@@ -278,7 +278,9 @@ export class WorkspaceIndex {
   }
 
   getDependents(uri: string): Set<string> {
-    return this.dependents.get(normUri(uri)) ?? new Set();
+    // A copy: re-indexing clears the internal Set, so a caller holding it across
+    // an await (or iterating while invalidating) would see it empty out.
+    return new Set(this.dependents.get(normUri(uri)));
   }
 
   /**

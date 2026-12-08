@@ -156,7 +156,7 @@ function collectInheritLink(
 
   const range = toLinkRange(pathNode);
 
-  if (pathNode.type === "string") {
+  if (pathNode.type === "string_literal") {
     pending.push(
       resolver.resolveInherit(pathNode.text, true, fromPath).then((res) => {
         if (res?.uri) links.push({ range, target: res.uri });

@@ -547,9 +547,11 @@ describe("S3: Cross-File Propagation Correctness", () => {
       ctx.openDoc(uriC, contentC);
       await ctx.waitForPublish(uriC);
 
-      // Verify dependency graph (uses the getter that returns the correct index)
+      // The graph must exist, or everything below is vacuous.
       const aDeps = ctx.server.index.getDependents(uriA);
       const bDeps = ctx.server.index.getDependents(uriB);
+      expect(aDeps.has(uriB)).toBe(true);
+      expect(bDeps.has(uriC)).toBe(true);
       console.log("──────────────────────────────────────────────");
       console.log(`S3 CORPUS CHAIN:`);
       console.log(`  chain-a dependents:  ${[...aDeps].map(u => u.split("/").pop()).join(", ") || "(none)"}`);
@@ -594,10 +596,14 @@ describe("S3: Cross-File Propagation Correctness", () => {
       console.log(`  Diagnose calls total:    ${ctx.diagnoseCallCount}`);
       console.log("──────────────────────────────────────────────");
 
-      // Propagation correctness: both B and C must receive diagnostics
-      if (aDeps.size > 0 || bDeps.size > 0) {
-        expect(bResult).toBeDefined();
-        expect(cResult).toBeDefined();
+      // Propagation: Pike re-diagnosed A, then B and C.
+      expect(ctx.diagnoseCallCount).toBeGreaterThanOrEqual(3);
+      // Diagnostics published for B and C belong to B and C. A's members are
+      // merged into their symbol tables (with A's coordinates); linting them
+      // there reported A's `label` as "unused" on B's and C's line 9.
+      for (const result of [bResult, cResult]) {
+        const messages = (result.diagnostics as { message: string }[]).map((d) => d.message);
+        expect(messages).not.toContain("Variable 'label' is unused");
       }
     } finally {
       await ctx.teardown();

@@ -6,6 +6,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { resolve } from "node:path";
 import { createTestServer, type TestServer } from "./helpers";
 
 interface LinkResult {
@@ -113,26 +114,24 @@ describe("US-030: textDocument/documentLink", () => {
   });
 
   test("includes range information for links", async () => {
+    // A link is only produced for a target that exists, so point at a real file.
+    const corpusDir = resolve(import.meta.dir, "../../corpus/files");
     const src = [
-      'inherit "path/to/file.pike";',
+      'inherit "cross-inherit-chain-a.pike";',
       "int main() { return 0; }",
     ].join("\n");
-    const uri = server.openDoc("file:///test/link-range.pike", src);
+    const uri = server.openDoc(`file://${corpusDir}/link-range.pike`, src);
 
     const result = await server.client.sendRequest("textDocument/documentLink", {
       textDocument: { uri },
     }) as LinkResult[] | null;
 
-    if (result && result.length > 0) {
-      const link = result[0];
-      // Range should span from start to end position
-      expect(link.range).toBeDefined();
-      expect(link.range.start).toBeDefined();
-      expect(link.range.end).toBeDefined();
-      expect(link.range.start.line).toBe(0);
-      // The path text should be inside the range
-      expect(link.range.end.character).toBeGreaterThan(link.range.start.character);
-    }
+    expect(result).toHaveLength(1);
+    const link = result![0];
+    expect(link.target).toBe(`file://${corpusDir}/cross-inherit-chain-a.pike`);
+    // The range covers the quoted path on line 0.
+    expect(link.range.start).toEqual({ line: 0, character: 8 });
+    expect(link.range.end).toEqual({ line: 0, character: 36 });
   });
 
   test("handles empty document", async () => {
