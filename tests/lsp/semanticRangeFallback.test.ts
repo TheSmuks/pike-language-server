@@ -1,6 +1,6 @@
 import { describe, expect, test, beforeAll } from "bun:test";
 import { CancellationToken, ResponseError } from "vscode-languageserver/node";
-import { LSPErrorCodes } from "vscode-languageserver-protocol/lib/common/api";
+import { LSPErrorCodes } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser, parse } from "../../server/src/parser";
 import { buildSymbolTable } from "../../server/src/features/symbolTable";

@@ -20,7 +20,7 @@ import type {
 } from "vscode-languageserver/node";
 
 import { organizeImports, extractVariable, withoutOverlaps } from "./codeActionSourceActions";
-import { removeUnusedVariableEdits } from "./codeActionUnusedVariable";
+import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
 
 // Re-export source actions for backward compatibility
 export { organizeImports, extractVariable };
@@ -56,7 +56,7 @@ interface QuickFix {
 /** Match Pike compiler "Unused local variable" warning. */
 const MATCH_UNUSED_LOCAL: DiagnosticMatcher = (diag) =>
   diag.source === "pike" &&
-  /^Unused local variable\b/.test(diag.message);
+  /^Unused local variable\b/.test(messageText(diag));
 
 // ---------------------------------------------------------------------------
 // Built-in quick-fixes: add missing import
@@ -68,14 +68,14 @@ const UNDEFINED_IDENTIFIER_RE = /^Undefined identifier '([^']+)'/;
 /** Match Pike compiler undefined identifier error. */
 const MATCH_UNDEFINED_IDENTIFIER: DiagnosticMatcher = (diag) =>
   diag.source === "pike" &&
-  UNDEFINED_IDENTIFIER_RE.test(diag.message);
+  UNDEFINED_IDENTIFIER_RE.test(messageText(diag));
 
 /**
  * Extract the identifier name from an undefined identifier diagnostic.
  * Returns null if the message doesn't match.
  */
 function extractUndefinedIdentifier(diag: Diagnostic): string | null {
-  const match = UNDEFINED_IDENTIFIER_RE.exec(diag.message);
+  const match = UNDEFINED_IDENTIFIER_RE.exec(messageText(diag));
   if (!match) return null;
   return match[1];
 }
@@ -163,7 +163,7 @@ const EXPECTED_GOT_RE = /Expected\s+(\d+),?\s*got\s+(\d+)/;
 /** Match Pike compiler wrong-arity error. */
 const MATCH_WRONG_ARITY: DiagnosticMatcher = (diag) =>
   diag.source === "pike" &&
-  (WRONG_ARITY_RE.test(diag.message) || EXPECTED_GOT_RE.test(diag.message));
+  (WRONG_ARITY_RE.test(messageText(diag)) || EXPECTED_GOT_RE.test(messageText(diag)));
 
 /** Parsed arity information from a diagnostic message. */
 interface ArityInfo {
@@ -177,7 +177,7 @@ interface ArityInfo {
  * Returns null if the message cannot be parsed or counts are missing.
  */
 function extractArityInfo(diag: Diagnostic): ArityInfo | null {
-  const match = WRONG_ARITY_RE.exec(diag.message);
+  const match = WRONG_ARITY_RE.exec(messageText(diag));
   if (match) {
     const functionName = match[1];
     if (match[2] !== undefined && match[3] !== undefined) {
@@ -188,7 +188,7 @@ function extractArityInfo(diag: Diagnostic): ArityInfo | null {
       };
     }
     // "Wrong number of arguments to foo()" without counts — try fallback
-    const fallback = EXPECTED_GOT_RE.exec(diag.message);
+    const fallback = EXPECTED_GOT_RE.exec(messageText(diag));
     if (fallback) {
       return {
         functionName,
@@ -201,7 +201,7 @@ function extractArityInfo(diag: Diagnostic): ArityInfo | null {
   }
 
   // Bare "Expected N, got M" without function name
-  const bareMatch = EXPECTED_GOT_RE.exec(diag.message);
+  const bareMatch = EXPECTED_GOT_RE.exec(messageText(diag));
   if (bareMatch) {
     return {
       functionName: "function",

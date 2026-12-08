@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **LSP 3.18 libraries: vscode-languageclient 12, vscode-languageserver 11, vscode-jsonrpc 10.** The extension now requires VS Code 1.91 or later (July 2024), the floor of vscode-languageclient 10+. `@types/vscode` is pinned to that floor so the client cannot call an API newer than it declares; it was 1.118 against a declared 1.85.
+
 ### Fixed
 
 - **CI builds Pike again on ubuntu-26.04.** GCC 14+ rejects implicit function declarations and GCC 15 defaults to C23, so Pike 8.0's configure aborted (`rusage.c does not work in CONFIGURE_TEST mode`) in every job that needs Pike. Pike is now built with `-std=gnu17 -fpermissive` (GCC 14+ rejects the implicit `exit()` declarations in its configure probes), in one composite action instead of three copies, with the runner image in its cache key.

@@ -17,7 +17,7 @@
  * absent quick fix is a minor annoyance, a destructive one is a bug report.
  */
 
-import type { Diagnostic, TextEdit } from "vscode-languageserver/node.js";
+import type { Diagnostic, TextEdit } from "vscode-languageserver/node";
 
 /** Pike's warning names the variable; without a name there is nothing to remove. */
 const UNUSED_NAME_RE = /^Unused local variable\s+'?([A-Za-z_][A-Za-z0-9_]*)'?/;
@@ -144,11 +144,16 @@ function locateName(
   return toOffset(lines, line, column);
 }
 
+/** LSP 3.18 lets a diagnostic message be markup; ours are always plain text. */
+export function messageText(diag: Diagnostic): string {
+  return typeof diag.message === "string" ? diag.message : diag.message.value;
+}
+
 /**
  * Edits removing the unused variable named by `diag`, or `[]` to decline.
  */
 export function removeUnusedVariableEdits(diag: Diagnostic, text: string): TextEdit[] {
-  const name = UNUSED_NAME_RE.exec(diag.message)?.[1];
+  const name = UNUSED_NAME_RE.exec(messageText(diag))?.[1];
   if (!name) return [];
 
   const lines = text.split("\n");

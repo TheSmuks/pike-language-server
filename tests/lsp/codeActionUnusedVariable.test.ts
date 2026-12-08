@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { removeUnusedVariableEdits } from "../../server/src/features/codeActionUnusedVariable";
-import type { Diagnostic } from "vscode-languageserver/node.js";
+import type { Diagnostic } from "vscode-languageserver/node";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 
 const PIKE = process.env.PIKE_BINARY ?? "pike";

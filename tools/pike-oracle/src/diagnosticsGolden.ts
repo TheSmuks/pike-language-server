@@ -73,7 +73,7 @@ function diagnosticToGolden(d: Diagnostic): GoldenDiagnostic {
     severity: d.severity ?? 1,
     code: d.code as string | number | undefined,
     source: d.source ?? undefined,
-    message: d.message,
+    message: typeof d.message === "string" ? d.message : d.message.value,
   };
 }
 

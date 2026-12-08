@@ -53,10 +53,10 @@ export function registerGoToHandlers(
 
   // Pike has no separate declaration/definition split (no header prototypes),
   // so "Go to Declaration" resolves to the same target as "Go to Definition".
-  connection.onRequest("textDocument/declaration", (params, token) =>
+  connection.onDeclaration((params, token) =>
     handleDefinition(connection, ctx, resolutionCtx, makeTypeInferrer, params, token));
 
-  connection.onRequest("textDocument/typeDefinition", (params, token) =>
+  connection.onTypeDefinition((params, token) =>
     handleTypeDefinition(ctx, makeTypeInferrer, params, token));
 
   connection.onReferences((params, token) =>

@@ -8,7 +8,7 @@
  */
 
 import { type ChildProcess } from "node:child_process";
-import { LSPErrorCodes } from "vscode-languageserver-protocol/lib/common/api";
+import { LSPErrorCodes } from "vscode-languageserver/node";
 import type {
   PikeWorkerConfig,
   PikeResponse,
