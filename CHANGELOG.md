@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-08
+
 ### Changed
 
 - **Find References and Rename are fast on large workspaces.** The first query indexed every workspace file (~10 s on Roxen's 448 files); it now indexes only files that spell the name and rebuilds only matching entries emptied by an edit. Roxen, measured over stdio: first query 10.4 s → 2.1 s, later queries 1.0 s → 0.08 s. Dependency discovery for each indexed file uses a native tree-sitter query instead of a per-node walk.
 
 - **LSP 3.18 libraries: vscode-languageclient 12, vscode-languageserver 11, vscode-jsonrpc 10.** The extension now requires VS Code 1.91 or later (July 2024), the floor of vscode-languageclient 10+. `@types/vscode` is pinned to that floor so the client cannot call an API newer than it declares; it was 1.118 against a declared 1.85.
+
+- **Tests check what they claim.** A mutation-driven audit found suites that stayed green with the feature they test disabled: cross-file diagnostic propagation, request cancellation, inlay type hints (a code path that could never fire on valid Pike, now removed), and 10 "valid" oracle corpus files whose Pike snapshots were failed compiles. Those tests now fail when the feature breaks. CI requires Pike (`REQUIRE_PIKE=1`), and a test calling `process.exit` fails instead of silently ending the run green.
+- **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ### Fixed
 
@@ -36,11 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ctrl+click on `inherit "file.pike"` works.** Document links were never produced for string inherits: the grammar names the node `string_literal` and the link collector looked for `string`.
 - **No more "Variable 'x' is unused" warnings borrowed from an inherited file.** A file inheriting another got the parent's unused-member warnings, placed at the parent's line and column.
 - **Parse errors land where recovery failed.** When the whole file failed to parse, the one parse error sat on line 1 (usually a comment); the nested errors that pinpoint the problem are reported instead.
-
-### Changed
-
-- **Tests check what they claim.** A mutation-driven audit found suites that stayed green with the feature they test disabled: cross-file diagnostic propagation, request cancellation, inlay type hints (a code path that could never fire on valid Pike, now removed), and 10 "valid" oracle corpus files whose Pike snapshots were failed compiles. Those tests now fail when the feature breaks. CI requires Pike (`REQUIRE_PIKE=1`), and a test calling `process.exit` fails instead of silently ending the run green.
-- **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ## [0.8.65] — 2026-08-04
 
