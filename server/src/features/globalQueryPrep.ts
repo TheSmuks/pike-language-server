@@ -36,6 +36,14 @@ export interface GlobalQueryPrepOptions {
    * instead of returning partial or empty results.
    */
   isDegraded?: () => boolean;
+  /**
+   * The name a name-based query (references, rename) matches on. Such a query
+   * only needs the files that spell the name (see BackgroundIndexOptions.
+   * contentMustInclude), so only those are indexed — on Roxen's 448 files the
+   * first references query went from ~10 s to well under one. The scan is
+   * then not a full one, so it is not recorded as done.
+   */
+  identifier?: string;
 }
 
 /**
@@ -112,6 +120,7 @@ export async function prepareGlobalQuery(
     ignoreGlobs: options.ignoreGlobs,
     maxFileSizeBytes: options.maxFileSizeBytes,
     fullScanFileLimit: options.fullScanFileLimit,
+    contentMustInclude: options.identifier,
   });
 
   // Per contract: cancelled preparation must NOT be cached as complete.
@@ -120,6 +129,30 @@ export async function prepareGlobalQuery(
     return index.size;
   }
 
-  index.markGlobalPrepDone();
+  // A name-filtered scan skipped every file without the name; marking it done
+  // would make the next query for another name skip them too.
+  if (options.identifier === undefined) {
+    index.markGlobalPrepDone();
+  } else {
+    await resolveDependenciesOfUsers(index, options.identifier);
+  }
   return index.size;
+}
+
+/**
+ * Resolve the dependency edges of every indexed file that uses `name` without
+ * resolving it locally. Cross-file references travel only along those edges
+ * (getDependents), and a scanned file is inserted with them unresolved (ADR
+ * 0023), so a reference in a file the user had not opened was never found,
+ * however long the scan ran. Stubs restored from the persistent cache carry
+ * their cached edges (depsResolved) and are hydrated by the sweep itself.
+ * Bounded by the number of index entries; each file resolves once.
+ */
+async function resolveDependenciesOfUsers(index: WorkspaceIndex, name: string): Promise<void> {
+  for (const entry of index.getAllEntries()) {
+    if (entry.depsResolved === true) continue;
+    if (!entry.symbolTable) continue;
+    if (!entry.symbolTable.references.some((ref) => ref.name === name && ref.resolvesTo === null)) continue;
+    await index.ensureDependenciesResolved(entry.uri);
+  }
 }

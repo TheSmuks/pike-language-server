@@ -1,4 +1,31 @@
 import type { WorkspaceIndex } from "./workspaceIndex";
+import { readSource } from "../util/sourceDecoder.js";
+import { uriToPath } from "../util/uri";
+
+/**
+ * Restricts a restore to the entries that spell `name`. A name-based sweep
+ * (references, rename) matches only references named like its target, so an
+ * emptied entry without the name cannot contribute, and rebuilding it was
+ * most of the cost of a references query on Roxen (stdlib modules such as
+ * Standards.pmod/X509.pmod, rewired by an unrelated upsert, rebuilt every
+ * time). It stays empty and stale; the on-demand path rebuilds it when asked.
+ */
+export interface RestoreNameFilter {
+  name: string;
+  /** The open buffer's text, which wins over the disk copy. */
+  openText: (uri: string) => string | undefined;
+}
+
+async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean> {
+  const open = filter.openText(uri);
+  if (open !== undefined) return open.includes(filter.name);
+  try {
+    return (await readSource(uriToPath(uri))).includes(filter.name);
+  } catch {
+    // Unreadable: keep it, so the rebuild reports the failure as it always has.
+    return true;
+  }
+}
 
 /**
  * Indexing a file rewires its dependents, which drops their symbol tables so
@@ -19,12 +46,16 @@ import type { WorkspaceIndex } from "./workspaceIndex";
  * invalidated, and each one is a file the on-demand indexer would have rebuilt
  * the moment it was asked for it.
  */
-export async function restoreEmptyLiveEntries(index: WorkspaceIndex): Promise<void> {
+export async function restoreEmptyLiveEntries(
+  index: WorkspaceIndex,
+  filter?: RestoreNameFilter,
+): Promise<void> {
   const emptied: string[] = [];
   for (const entry of index.getAllEntries()) {
     if (!entry.symbolTable && entry.stale) emptied.push(entry.uri);
   }
   for (const uri of emptied) {
+    if (filter !== undefined && !(await mentions(uri, filter))) continue;
     try {
       await index.getOrIndexSymbolTable(uri);
     } catch {

@@ -11,6 +11,8 @@ import {
   ResponseError,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
+import { referenceQueryName, nameFilter } from "./navigationGoTo";
+import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
 import {
   getRenameLocations,
   buildWorkspaceEdit,
@@ -152,14 +154,21 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     const validationError = validateRenameName(params.newName);
     if (validationError) return new ResponseError(ErrorCodes.InvalidRequest, validationError);
 
-    // Renames that miss a reference are destructive — ensure full workspace index.
+    const name = referenceQueryName(ctx, table, params);
+    // Renames that miss a reference are destructive. Rename edits only
+    // occurrences named like the target, so indexing every file that spells
+    // the name is complete; files that do not are skipped.
     await prepareGlobalQuery({
       connection: ctx.connection,
       index: ctx.index,
       workspaceRoot: ctx.index.workspaceRoot,
       cancellationToken: token,
+      identifier: name,
     });
     if (token.isCancellationRequested) return null;
+    // As for references: an entry emptied by a rewire would drop its edits
+    // from the rename, and a rename that misses an occurrence breaks the code.
+    await restoreEmptyLiveEntries(ctx.index, nameFilter(ctx, name));
 
     const renameResult = await getRenameLocations(table, params.textDocument.uri, params.position.line, params.position.character, ctx.index, protectedNames);
     if (!renameResult) return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");

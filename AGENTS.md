@@ -38,6 +38,26 @@ stops being detectable — the server is one long-lived process, so that bug cla
 is real. Use `test:fast` for local iteration, but let the serial run be the
 thing you trust before pushing.
 
+### Hazards (measured, not guessed)
+
+- **Index cache lives in `~/.cache/pike-lsp/<workspace>-<hash>/`** (respects `XDG_CACHE_HOME`).
+  A second server on the same workspace starts from stubs (entries without symbol tables).
+  Benchmarks must set `XDG_CACHE_HOME` to a fresh dir per run, or "cold" numbers are warm.
+  Tests that create servers leave a cache dir per temp workspace; give a test its own
+  `XDG_CACHE_HOME` when the cache state matters (see `tests/lsp/referencesUnopenedFiles.test.ts`).
+- **Indexing is `openFiles` by default (ADR 0031)**: no background scan runs, and the log says
+  "openFiles mode — skipping workspace scan". Global features prepare on demand.
+- **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
+  must call `restoreEmptyLiveEntries` *after* any preparation that indexes files.
+- **pmp layout**: the server expects `modules/pike_introspect/` (what pmp v0.5.0 links). pmp main
+  links `modules/Introspect.pmod` instead, and four Introspect-backed tests then fail locally.
+  Use `~/.pmp/bin/pmp install`; CI normalizes the path in `.github/actions/setup-pike-introspect`.
+- **Run a built server from `server/dist/` in place.** A copied `server.mjs` cannot find the Pike
+  worker runtime, and Pike-backed answers silently degrade.
+- **Perf bench recipe**: a stdio client that opens `base_server/roxen.pike` in `/tank/projects/roxen-6.1/server`
+  and times `textDocument/references`, plus a `--cpu-prof` profile of the server. Server logs arrive as
+  `pike/log` notifications, not `window/logMessage`.
+
 ## Code Style
 
 Adapted from [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) — a style rooted in safety, performance, and developer experience, in that order.

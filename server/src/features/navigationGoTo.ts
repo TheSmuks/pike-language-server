@@ -10,7 +10,7 @@ import {
   type Location as LspLocation,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
 import type { ResolutionContext } from "./accessResolver";
 import { parse, withBorrowedTree } from "../parser";
 import {
@@ -259,22 +259,26 @@ async function handleReferences(
   token: CancellationToken,
 ): Promise<LspLocation[]> {
   if (token.isCancellationRequested) return [];
-  // A reference the sweep skips because its entry is momentarily empty is a
-  // reference missing from a rename, not merely a slower answer.
-  await restoreEmptyLiveEntries(ctx.index);
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return [];
+  const name = referenceQueryName(ctx, table, params);
 
-  // Ensure the workspace is fully indexed for complete cross-file reference
-  // results. In openFiles mode this triggers a one-time full scan with
-  // progress and cancellation support (contracts/lsp-resource-state.md).
+  // Ensure every file that can hold a reference is indexed. In openFiles mode
+  // this scans the workspace with progress and cancellation support
+  // (contracts/lsp-resource-state.md), indexing only files that spell the name.
   await prepareGlobalQuery({
     connection: ctx.connection,
     index: ctx.index,
     workspaceRoot: ctx.index.workspaceRoot,
     cancellationToken: token,
+    identifier: name,
   });
   if (token.isCancellationRequested) return [];
+  // A reference the sweep skips because its entry is momentarily empty is a
+  // reference missing from a rename, not merely a slower answer. Restored
+  // after preparing, because preparing re-indexes files and that empties
+  // their dependents again.
+  await restoreEmptyLiveEntries(ctx.index, nameFilter(ctx, name));
 
   const includeDeclaration = params.context?.includeDeclaration === true;
 
@@ -391,6 +395,40 @@ function prependDeclIfNotDuplicate(
   );
   if (!isDuplicate) results.unshift(declLoc);
   return results;
+}
+
+/**
+ * The name a references query at this position matches on, or undefined when
+ * there is no plain identifier to match (the scan then covers every file).
+ * The declaration's own name when the cursor resolves locally; otherwise the
+ * identifier under the cursor, which is the name the cross-file fallback
+ * resolves and then matches.
+ */
+export function referenceQueryName(
+  ctx: NavigationContext,
+  table: import("./symbolTable").SymbolTable,
+  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+): string | undefined {
+  const decl = getDefinitionAt(table, params.position.line, params.position.character);
+  if (decl) return decl.name.length > 0 ? decl.name : undefined;
+  const lineText = ctx.documents.get(params.textDocument.uri)?.getText({
+    start: { line: params.position.line, character: 0 },
+    end: { line: params.position.line + 1, character: 0 },
+  });
+  if (lineText === undefined) return undefined;
+  for (const match of lineText.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
+    const start = match.index;
+    if (start <= params.position.character && params.position.character < start + match[0].length) {
+      return match[0];
+    }
+  }
+  return undefined;
+}
+
+/** The restore filter for a name-based sweep, or none when there is no name. */
+export function nameFilter(ctx: NavigationContext, name: string | undefined): RestoreNameFilter | undefined {
+  if (name === undefined) return undefined;
+  return { name, openText: (uri) => ctx.documents.get(uri)?.getText() };
 }
 
 /** Handle textDocument/implementation requests. */

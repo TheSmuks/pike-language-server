@@ -11,11 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Find References and Rename are fast on large workspaces.** The first query indexed every workspace file (~10 s on Roxen's 448 files); it now indexes only files that spell the name and rebuilds only matching entries emptied by an edit. Roxen, measured over stdio: first query 10.4 s → 2.1 s, later queries 1.0 s → 0.08 s. Dependency discovery for each indexed file uses a native tree-sitter query instead of a per-node walk.
+
 - **LSP 3.18 libraries: vscode-languageclient 12, vscode-languageserver 11, vscode-jsonrpc 10.** The extension now requires VS Code 1.91 or later (July 2024), the floor of vscode-languageclient 10+. `@types/vscode` is pinned to that floor so the client cannot call an API newer than it declares; it was 1.118 against a declared 1.85.
 
 ### Fixed
 
+- **Find References and Rename reach files you have not opened.** The workspace scan behind them inserted files without resolving their inherits, and cross-file references only follow those, so a call in an unopened file that inherits the declaring file was never found, and Rename left it unrenamed (pike then fails with `Undefined identifier`). Rename also now restores entries emptied by an edit before collecting its edits, as Find References already did.
+
 - **The weekly Pike dependency PR now runs CI, and the result shows on the PR.** GitHub holds the `pull_request` runs of a PR opened by `github-actions[bot]` for manual approval, so the PR showed one green check even with a broken `pike.lock` (#188). `dep-update.yml` dispatches `ci.yml` on the `pmp-update-deps` branch. A dispatched run's checks do not show on a PR, so `ci.yml` posts its overall result as a `CI (dispatched)` commit status, which does.
+
 - **Five cross-file navigation tests no longer race indexing.** They queried straight after `openDoc`, which only writes the notification, and one failed in CI with a null definition. They now wait with `waitForIndexed`.
 
 - **CI builds Pike again on ubuntu-26.04.** GCC 14+ rejects implicit function declarations and GCC 15 defaults to C23, so Pike 8.0's configure aborted (`rusage.c does not work in CONFIGURE_TEST mode`) in every job that needs Pike. Pike is now built with `-std=gnu17 -fpermissive` (GCC 14+ rejects the implicit `exit()` declarations in its configure probes), in one composite action instead of three copies, with the runner image in its cache key.

@@ -56,7 +56,7 @@ Global features (workspace symbol, find references, rename, call hierarchy, type
 - **Cancellation**: checks the `CancellationToken` between batches. A cancelled preparation is NOT marked done — the next global query retries. Per contracts/lsp-resource-state.md, cancelled preparation must not cache partial results as complete.
 - **File watcher invalidation**: when a file changes on disk, `invalidateGlobalPrep()` is called, ensuring the next global query re-scans to pick up the change.
 
-Global features route through lazy preparation:
+Global features route through lazy preparation (references and rename narrow it, see the 2026-12-08 amendment below):
 - `searchWorkspaceSymbolsLazy()` in `workspaceSymbol.ts`
 - References handler in `navigationGoTo.ts`
 - Rename handler in `navigationRefactoring.ts`
@@ -113,3 +113,32 @@ US2 test suite validated:
 - [x] Time-to-first-hover benchmark: openFiles vs full mode
 - [x] Cross-file feature correctness across indexing modes
 - [x] Dependency-closure depth/count cap validation
+
+---
+
+## Amendment 2026-12-08: name-filtered preparation for references and rename
+
+Measured on Roxen 6.1 (448 files, `base_server/roxen.pike` open, cold cache,
+stdio client): the first references query took ~10.4 s. All of it went to
+building a symbol table for every workspace file (~19 ms/file, not the
+0.18 ms/file of the synthetic benchmark above). Every later query also paid
+~1 s rebuilding entries emptied by rewiring. Worse, the scan did not make
+references complete. Scanned files are inserted with their dependency edges
+unresolved (ADR 0023), and cross-file references travel only along those
+edges, so a reference in a file the user had not opened was never found.
+
+References and rename match a reference only when its name equals the target's
+(`findMatchingRefs`). So `prepareGlobalQuery` takes the target's name
+(`identifier`) and then:
+
+- indexes only workspace files whose decoded text contains the name
+  (`filterByContent`), and does not mark the global scan done;
+- resolves the dependency edges of every indexed file holding an unresolved
+  reference by that name, so the sweep can reach it;
+- `restoreEmptyLiveEntries` rebuilds only emptied entries that spell the name,
+  after preparation (which itself re-indexes files and empties dependents).
+
+Result on the same benchmark: first references 10.4 s → 2.1 s, later ones
+0.98 s → 0.08 s. The other global features (workspace symbol, hierarchies,
+implementation) still use the full scan.
+
