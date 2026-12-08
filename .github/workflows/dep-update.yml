@@ -15,3 +15,30 @@ permissions:
 jobs:
   update-deps:
     uses: TheSmuks/pmp/.github/workflows/dep-update.yml@7f9f45981bef033eab9f0f99ee2f7ea06a1d04f2 # pmp main; the old pin was orphaned by a history rewrite
+
+  # The reusable workflow opens its PR with GITHUB_TOKEN as github-actions[bot],
+  # and GitHub holds that PR's pull_request runs for manual approval, so it got
+  # no CI (#188 looked green with a broken pike.lock). A workflow_dispatch run
+  # is not held. Its check runs attach to the branch head but do not show on
+  # the PR, so ci.yml's dispatched-status job posts the result as a commit
+  # status, which does.
+  dispatch-ci:
+    needs: update-deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Run CI on the update branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: pmp-update-deps
+        run: |
+          # No branch means there was nothing to update (create-pull-request
+          # deletes it when the diff is empty), so there is nothing to test.
+          if ! gh api --silent "repos/$GITHUB_REPOSITORY/branches/$BRANCH" 2>/dev/null; then
+            echo "No $BRANCH branch; nothing to test."
+            exit 0
+          fi
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

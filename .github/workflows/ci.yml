@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # dep-update.yml dispatches this for the pmp-update-deps PR, whose own
+  # pull_request runs wait for manual approval (a bot opened it). The result
+  # reaches the PR through the dispatched-status job below.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -212,3 +216,35 @@ jobs:
 
       - name: Run Pike tests
         run: bun run test:pike
+
+  # dep-update.yml dispatches this workflow for the pmp-update-deps PR. A
+  # dispatched run's check runs attach to the branch head but GitHub does not
+  # show them on the PR (seen on #197: statusCheckRollup stayed empty), and the
+  # PR's own pull_request runs wait for manual approval because a bot opened
+  # it. A commit status does show on the PR, so the dispatched run reports its
+  # overall result as one.
+  dispatched-status:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, vscode-integration, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Report the run's result on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          # Anything but success fails the status: a cancelled or skipped job
+          # means part of CI did not pass on this commit.
+          if echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null; then
+            state=success; description="All CI jobs passed"
+          else
+            state=failure; description="CI jobs failed: $(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" \
+            -f context="CI (dispatched)" \
+            -f description="${description:0:140}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
