@@ -18,7 +18,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { createTestServer, type TestServer } from "./helpers";
+import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -117,6 +117,17 @@ beforeAll(async () => {
   server.openDoc(classUri, CLASS_SRC);
   server.openDoc(multiUri, MULTI_SRC);
   server.openDoc(identUri, IDENT_SRC);
+  // openDoc only writes the notification; wait until every opened file is
+  // indexed so the first query cannot race that work.
+  await waitForIndexed(server, [
+    pathToFileURL(join(tempRoot, "base.pike")).href,
+    pathToFileURL(join(tempRoot, "middle.pike")).href,
+    pathToFileURL(join(tempRoot, "other.pike")).href,
+    leafUri,
+    classUri,
+    multiUri,
+    identUri,
+  ]);
 });
 
 afterAll(async () => {
