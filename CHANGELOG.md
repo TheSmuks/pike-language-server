@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The test suite no longer fills `~/.cache/pike-lsp`** (#202). Every test server wrote an index cache for its temp workspace and nothing removed it: 85 new dirs per full run, 10,700 on the dev machine. A test preload points `XDG_CACHE_HOME` at a per-run temp dir and removes it after the run; the one test that spawned a server subprocess without passing that environment now passes it.
+
 - **Go to Definition into a file you just opened answers from its buffer** (#196). A request that landed while the target's didOpen upsert was still running indexed the file on demand from disk, so it pointed at the disk copy's line (about half the time in a 20-run repro) or at nothing. On-demand indexing now waits for an open document's upsert and indexes its buffer.
 
 - **Find References and Rename reach files you have not opened.** The workspace scan behind them inserted files without resolving their inherits, and cross-file references only follow those, so a call in an unopened file that inherits the declaring file was never found, and Rename left it unrenamed (pike then fails with `Undefined identifier`). Rename also now restores entries emptied by an edit before collecting its edits, as Find References already did.

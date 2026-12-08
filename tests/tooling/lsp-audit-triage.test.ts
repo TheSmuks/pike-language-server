@@ -158,6 +158,10 @@ test("a notify reproduction has a live effect, not just a clean exit", async () 
   const { spawnSync } = await import("node:child_process");
   const run = (args: string[]) =>
     spawnSync("bun", ["run", "scripts/lsp-probe.ts", ...args], {
+      // Bun gives a child the environment the runner started with, not
+      // process.env as the test preload changed it; without this the probe's
+      // server writes its cache to the real ~/.cache (#202).
+      env: process.env,
       encoding: "utf8",
       timeout: 120_000,
     }).stdout ?? "";

@@ -45,6 +45,9 @@ thing you trust before pushing.
   Benchmarks must set `XDG_CACHE_HOME` to a fresh dir per run, or "cold" numbers are warm.
   Tests that create servers leave a cache dir per temp workspace; give a test its own
   `XDG_CACHE_HOME` when the cache state matters (see `tests/lsp/referencesUnopenedFiles.test.ts`).
+- **Tests isolate the cache in a preload** (`tests/helpers/isolateCache.ts`): `XDG_CACHE_HOME` points at a
+  per-run temp dir that is removed after the run. Bun does not pass that to child processes, so a test
+  that spawns a server must pass `env: process.env`, or it writes to the real `~/.cache/pike-lsp` (#202).
 - **Indexing is `openFiles` by default (ADR 0031)**: no background scan runs, and the log says
   "openFiles mode — skipping workspace scan". Global features prepare on demand.
 - **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
