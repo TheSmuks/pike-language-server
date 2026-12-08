@@ -224,3 +224,67 @@ describe.skipIf(!pikeAvailable)("import .pmod diagnostics propagation", () => {
     }
   }, 30_000);
 });
+
+// Inherit edges propagate the same way. Oracle (pike 8.0, same directory):
+// with foo() in base.pike both dependents compile (rc 0); without it each
+// reports "dep-X.pike:2:Undefined identifier foo." (rc 1). Both dependents of
+// one base must be re-diagnosed — a fan-out, not just a single edge.
+const BASE_CONTENT = "void foo() { }\n";
+const depContent = "inherit \"base.pike\";\nvoid use() { foo(); }\nint main() { return 0; }\n";
+
+/** A propagated re-diagnose publishes parse-only first, then Pike's verdict. */
+async function waitForPublishMatching(
+  ctx: ImportTestContext, uri: string, from: number, matches: (p: Publish) => boolean, timeoutMs = 10_000,
+): Promise<Publish> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const hit = (ctx.publishes.get(uri) ?? []).slice(from).find(matches);
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`no matching publish for ${uri}: ${JSON.stringify(ctx.publishes.get(uri)?.slice(from))}`);
+}
+
+describe.skipIf(!pikeAvailable)("inherit diagnostics propagation", () => {
+  let ctx: ImportTestContext;
+
+  beforeEach(async () => {
+    if (existsSync(TMP_DIR)) rmSync(TMP_DIR, { recursive: true });
+    mkdirSync(TMP_DIR, { recursive: true });
+    writeFileSync(join(TMP_DIR, "base.pike"), BASE_CONTENT);
+    writeFileSync(join(TMP_DIR, "dep-b.pike"), depContent);
+    writeFileSync(join(TMP_DIR, "dep-c.pike"), depContent);
+    ctx = await createImportTestServer();
+  });
+
+  afterEach(async () => {
+    await ctx.teardown();
+    if (existsSync(TMP_DIR)) rmSync(TMP_DIR, { recursive: true });
+  });
+
+  test("removing an inherited member errors every dependent; re-adding clears them", async () => {
+    const baseUri = ctx.openDoc(join(TMP_DIR, "base.pike"), BASE_CONTENT);
+    const depUris = ["dep-b.pike", "dep-c.pike"].map((f) => ctx.openDoc(join(TMP_DIR, f), depContent));
+    const undefinedFoo = (p: Publish) => errorsOf(p).some((d) => d.message.includes("Undefined identifier foo"));
+
+    for (const depUri of depUris) {
+      expect(errorsOf(await ctx.waitForPublishAt(depUri, 1))).toEqual([]);
+      expect(ctx.server.index.getDependents(baseUri).has(depUri)).toBe(true);
+    }
+
+    let marks = depUris.map((u) => (ctx.publishes.get(u) ?? []).length);
+    ctx.changeDoc(baseUri, "\n");
+    for (const [i, depUri] of depUris.entries()) {
+      await waitForPublishMatching(ctx, depUri, marks[i], undefinedFoo);
+    }
+
+    marks = depUris.map((u) => (ctx.publishes.get(u) ?? []).length);
+    ctx.changeDoc(baseUri, BASE_CONTENT);
+    for (const [i, depUri] of depUris.entries()) {
+      // Settled: the last publish after the revert is clean.
+      await waitForPublishMatching(ctx, depUri, marks[i], (p) => !undefinedFoo(p));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(errorsOf(ctx.publishes.get(depUri)!.at(-1)!)).toEqual([]);
+    }
+  }, 30_000);
+});

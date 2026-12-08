@@ -316,6 +316,33 @@ export function findScopeAtPosition(
   return bestScopeId;
 }
 
+type NameIndex = { size: number; byName: Map<string, number[]> };
+const scopeNameIndex = new WeakMap<object, NameIndex>();
+const NO_DECLARATIONS: number[] = [];
+
+/**
+ * A scope's declaration ids with this name, in declaration order. resolveName
+ * runs once per reference, and scanning every declaration of every enclosing
+ * scope for each one was O(references × declarations) — a measurable share of
+ * each keystroke on a large file. Rebuilt when the scope gains declarations.
+ */
+function declarationsNamed(scope: { declarations: number[] }, name: string, state: BuildState): number[] {
+  let index = scopeNameIndex.get(scope);
+  if (!index || index.size !== scope.declarations.length) {
+    const byName = new Map<string, number[]>();
+    for (const declId of scope.declarations) {
+      const declName = state.declMap.get(declId)?.name;
+      if (declName === undefined) continue;
+      const ids = byName.get(declName);
+      if (ids) ids.push(declId);
+      else byName.set(declName, [declId]);
+    }
+    index = { size: scope.declarations.length, byName };
+    scopeNameIndex.set(scope, index);
+  }
+  return index.byName.get(name) ?? NO_DECLARATIONS;
+}
+
 /**
  * Resolve a name by walking the scope chain from innermost to outermost.
  * Returns the Declaration ID of the first matching declaration, or null.
@@ -332,10 +359,10 @@ export function resolveName(name: string, refNode: Node, state: BuildState): num
     const scope = state.scopeMap.get(scopeId);
     if (!scope) break;
 
-    // Check declarations in this scope
-    for (const declId of scope.declarations) {
+    // Check declarations in this scope, in declaration order.
+    for (const declId of declarationsNamed(scope, name, state)) {
       const decl = state.declMap.get(declId);
-      if (decl && decl.name === name) {
+      if (decl) {
         // For non-class scopes, check that declaration is before reference
         // (class scope is flat — no ordering constraint)
         if (scope.kind === 'class' || decl.kind === 'parameter') {

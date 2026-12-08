@@ -1,24 +1,8 @@
 {
   "file": "corpus/files/basic-string-types.pike",
-  "parseCount": 1,
+  "parseCount": 0,
   "lintCount": 17,
   "diagnostics": [
-    {
-      "range": {
-        "start": {
-          "line": 11,
-          "character": 18
-        },
-        "end": {
-          "line": 11,
-          "character": 19
-        }
-      },
-      "severity": 1,
-      "code": "P1000",
-      "source": "pike-lsp",
-      "message": "Parse error: unexpected 'ERROR'"
-    },
     {
       "range": {
         "start": {

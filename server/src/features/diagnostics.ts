@@ -133,8 +133,20 @@ function describeError(node: Node, unexpected: string): string {
   }
 }
 
+/**
+ * When recovery fails outright the root itself is an ERROR spanning the file.
+ * Its children are then the file's own declarations, not recovery artifacts,
+ * and reporting the root put the squiggle on line 1 (usually a comment). Use
+ * the nested errors, which sit where the parser actually gave up.
+ */
+function findReportableErrors(root: Node): Node[] {
+  if (!root.isError) return findErrorNodes(root);
+  const nested = root.children.flatMap(findErrorNodes);
+  return nested.length > 0 ? nested : [root];
+}
+
 export function getParseDiagnostics(tree: Tree): Diagnostic[] {
-  const errorNodes = findErrorNodes(tree.rootNode);
+  const errorNodes = findReportableErrors(tree.rootNode);
   return errorNodes.map((node, index) => {
     const child = node.lastChild;
     const unexpected = child?.type;

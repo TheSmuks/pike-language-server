@@ -27,6 +27,11 @@ bun run test:fast
 bun run typecheck
 ```
 
+Pike-dependent tests skip when `pike` is missing; set `REQUIRE_PIKE=1` (CI does)
+to make that a failure instead. Roxen tests run only with `ROXEN_HOME` pointing at
+a real Roxen tree. A test preload (`bunfig.toml`) turns any `process.exit` inside
+the runner into a failure — bun otherwise exits 0 and skips every later file.
+
 `bun test` is deliberately serial. `--parallel` implies `--isolate`, so each
 file gets its own process and cross-file pollution from global mutable state
 stops being detectable — the server is one long-lived process, so that bug class

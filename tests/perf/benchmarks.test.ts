@@ -1,9 +1,12 @@
 /**
  * Performance regression benchmarks (US-027).
  *
- * Measures latency for key LSP operations. These are not unit tests —
- * they establish performance baselines and will fail if latency
- * regresses beyond 2x the baseline.
+ * Measures latency for key LSP operations against a 350-line file and fails
+ * when a request exceeds SLACK × its baseline. Warm requests report the median
+ * of SAMPLES runs, so one GC pause or a busy neighbour process can't fail the
+ * suite; the cold request is single-shot by definition. Every request must
+ * also return a real answer — timing a request that returns null measures
+ * nothing (the definition benchmark used to time the keyword `int`).
  *
  * Run: bun test tests/perf/benchmarks.test.ts
  */
@@ -13,8 +16,8 @@ import { createTestServer, type TestServer } from "../lsp/helpers";
 
 let server: TestServer;
 
-// Large source file for stress testing
 const LARGE_SRC = generateLargeSource();
+const uri = `file:///test/bench-large.pike`;
 
 beforeAll(async () => {
   server = await createTestServer();
@@ -40,14 +43,9 @@ function generateLargeSource(): string {
   return lines.join("\n");
 }
 
-function measureMs(start: bigint): number {
-  return Number(process.hrtime.bigint() - start) / 1_000_000;
-}
-
-// Baseline measurements (ms) — update when intentional changes improve performance.
-// These are measured on a shared dev server; tight baselines cause flaky failures.
-// Cold baselines are intentionally generous because the first request pays for
-// parser init, symbol table construction, and dependency resolution.
+// Baselines (ms) — update when intentional changes improve performance. The
+// cold baseline is generous: the first request pays for parser init, symbol
+// table construction and dependency resolution.
 const BASELINES: Record<string, number> = {
   completion_cold: 200,
   completion_warm: 40,
@@ -60,133 +58,67 @@ const BASELINES: Record<string, number> = {
   documentHighlight: 30,
 };
 
-// Allow 3x slack for shared-server / CI variability.
+// 3x slack for shared-server / CI variability.
 const SLACK = 3;
+const SAMPLES = 5;
+
+/** Line 2 is `  int method0(int x) { return x + 0; }`; this is the `x` in `return x`. */
+const USE_OF_X = { line: 2, character: "  int method0(int x) { return ".length };
+const DECL_OF_X = "  int method0(int ".length;
+const CLASS_BODY = { line: 252, character: 2 };
+const FIELD0 = { line: 1, character: 6 };
+
+async function timeOnce(method: string, params: object): Promise<{ ms: number; result: unknown }> {
+  const start = process.hrtime.bigint();
+  const result = await server.client.sendRequest(method, params);
+  return { ms: Number(process.hrtime.bigint() - start) / 1_000_000, result };
+}
+
+async function medianOf(method: string, params: object): Promise<{ ms: number; result: unknown }> {
+  const runs: { ms: number; result: unknown }[] = [];
+  for (let i = 0; i < SAMPLES; i++) runs.push(await timeOnce(method, params));
+  runs.sort((a, b) => a.ms - b.ms);
+  return runs[Math.floor(SAMPLES / 2)];
+}
+
+const nonEmptyArray = (r: unknown) => Array.isArray(r) && r.length > 0;
+const hasItems = (r: unknown) => ((r as { items?: unknown[] } | null)?.items?.length ?? 0) > 0;
 
 describe("US-027: Performance benchmarks", () => {
-  const uri = `file:///test/bench-large.pike`;
-
   test("completion (cold) < baseline", async () => {
     server.openDoc(uri, LARGE_SRC);
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/completion", {
-      textDocument: { uri },
-      position: { line: 252, character: 2 },
-      context: { triggerKind: 1 },
+    const { ms, result } = await timeOnce("textDocument/completion", {
+      textDocument: { uri }, position: CLASS_BODY, context: { triggerKind: 1 },
     });
-
-    const ms = measureMs(start);
+    expect(hasItems(result)).toBe(true);
     expect(ms).toBeLessThan(BASELINES.completion_cold * SLACK);
-    expect(result).toBeDefined();
-    expect((result as { items?: unknown[] }).items!.length).toBeGreaterThan(0);
   });
 
-  test("completion (warm) < baseline", async () => {
-    // Second request — cache warm
-    const start = process.hrtime.bigint();
+  const warm: [string, string, () => object, (r: unknown) => boolean][] = [
+    ["completion_warm", "textDocument/completion",
+      () => ({ textDocument: { uri }, position: CLASS_BODY, context: { triggerKind: 1 } }), hasItems],
+    ["hover", "textDocument/hover",
+      () => ({ textDocument: { uri }, position: FIELD0 }), (r) => r !== null],
+    ["definition", "textDocument/definition",
+      () => ({ textDocument: { uri }, position: USE_OF_X }),
+      (r) => {
+        const loc = (Array.isArray(r) ? r[0] : r) as { range?: { start: { line: number; character: number } } } | null;
+        return loc?.range?.start.line === 2 && loc.range.start.character === DECL_OF_X;
+      }],
+    ["semanticTokens", "textDocument/semanticTokens/full",
+      () => ({ textDocument: { uri } }), (r) => nonEmptyArray((r as { data?: unknown[] } | null)?.data)],
+    ["documentSymbol", "textDocument/documentSymbol", () => ({ textDocument: { uri } }), nonEmptyArray],
+    ["workspaceSymbol", "workspace/symbol", () => ({ query: "Class" }), nonEmptyArray],
+    ["foldingRange", "textDocument/foldingRange", () => ({ textDocument: { uri } }), nonEmptyArray],
+    ["documentHighlight", "textDocument/documentHighlight",
+      () => ({ textDocument: { uri }, position: FIELD0 }), nonEmptyArray],
+  ];
 
-    const result = await server.client.sendRequest("textDocument/completion", {
-      textDocument: { uri },
-      position: { line: 252, character: 2 },
-      context: { triggerKind: 1 },
+  for (const [name, method, params, isRealAnswer] of warm) {
+    test(`${name} < baseline (median of ${SAMPLES})`, async () => {
+      const { ms, result } = await medianOf(method, params());
+      expect(isRealAnswer(result), `${method} returned ${JSON.stringify(result)?.slice(0, 200)}`).toBe(true);
+      expect(ms).toBeLessThan(BASELINES[name] * SLACK);
     });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.completion_warm * SLACK);
-    expect(result).toBeDefined();
-    expect((result as { items?: unknown[] }).items!.length).toBeGreaterThan(0);
-  });
-
-  test("hover < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/hover", {
-      textDocument: { uri },
-      position: { line: 1, character: 6 },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.hover * SLACK);
-    expect(result).toBeDefined();
-    expect((result as { contents: unknown }).contents).toBeDefined();
-  });
-
-  test("definition < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/definition", {
-      textDocument: { uri },
-      position: { line: 252, character: 2 },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.definition * SLACK);
-    expect(result).toBeDefined();
-  });
-
-  test("semanticTokens < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/semanticTokens/full", {
-      textDocument: { uri },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.semanticTokens * SLACK);
-    expect(result).toBeDefined();
-    expect((result as { data: unknown[] }).data.length).toBeGreaterThan(0);
-  });
-
-  test("documentSymbol < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/documentSymbol", {
-      textDocument: { uri },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.documentSymbol * SLACK);
-    expect(Array.isArray(result)).toBe(true);
-    expect((result as unknown[]).length).toBeGreaterThan(0);
-  });
-
-  test("workspaceSymbol < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("workspace/symbol", {
-      query: "Class",
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.workspaceSymbol * SLACK);
-    expect(Array.isArray(result)).toBe(true);
-    expect((result as unknown[]).length).toBeGreaterThan(0);
-  });
-
-  test("foldingRange < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/foldingRange", {
-      textDocument: { uri },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.foldingRange * SLACK);
-    expect(Array.isArray(result)).toBe(true);
-    expect((result as unknown[]).length).toBeGreaterThan(0);
-  });
-
-  test("documentHighlight < baseline", async () => {
-    const start = process.hrtime.bigint();
-
-    const result = await server.client.sendRequest("textDocument/documentHighlight", {
-      textDocument: { uri },
-      position: { line: 1, character: 6 },
-    });
-
-    const ms = measureMs(start);
-    expect(ms).toBeLessThan(BASELINES.documentHighlight * SLACK);
-    expect(result).toBeDefined();
-  });
+  }
 });

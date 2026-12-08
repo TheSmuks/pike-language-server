@@ -189,12 +189,10 @@ describe("references to parameters", () => {
     const sDecls = table.declarations.filter(
       (d) => d.name === "s" && d.kind === "parameter",
     );
-    expect(sDecls.length).toBeGreaterThanOrEqual(1);
-
-    // Each parameter `s` should have at least one reference
+    // str_len, upper and the lambda each take `s` and use it exactly once.
+    expect(sDecls.length).toBe(3);
     for (const sDecl of sDecls) {
-      const rawRefs = countRefsTo(table, sDecl.id);
-      expect(rawRefs).toBeGreaterThanOrEqual(0);
+      expect(countRefsTo(table, sDecl.id)).toBe(1);
     }
   });
 
@@ -229,8 +227,8 @@ describe("references to class members", () => {
     // get_id is called via arrow access: leaf->info() → inside info(), get_id() is called
     // get_id is defined in Base and inherited by Middle and Leaf
     const rawRefs = refsTo(table, getIdDecl!.id);
-    // Should have at least the declaration itself
-    expect(rawRefs.length).toBeGreaterThanOrEqual(0);
+    // One call, in info(): `get_id(), get_label(), weight` (line 46).
+    expect(rawRefs.map((r) => r.loc.line)).toEqual([45]);
 
     // Verify we can query from the declaration position
     const refs = getReferencesTo(table, getIdDecl!.nameRange.start.line, getIdDecl!.nameRange.start.character);
@@ -386,15 +384,12 @@ describe("references to enum members", () => {
   test("finds references to STATUS_UNKNOWN in enum-basic.pike", () => {
     const src = readCorpus("enum-basic.pike");
     const table = buildTable(src);
-    // NOTE: Only STATUS_UNKNOWN is a separate enum_member node in the AST;
-    // STATUS_PENDING/STATUS_ACTIVE/STATUS_CLOSED are embedded in a comma_expr child.
     const statusDecl = findDecl(table, "STATUS_UNKNOWN", "enum_member");
     expect(statusDecl).toBeDefined();
 
     const refs = getReferencesTo(table, statusDecl!.nameRange.start.line, statusDecl!.nameRange.start.character);
-    // With declaration no longer included, only actual references remain
-    // STATUS_UNKNOWN may have no references beyond the declaration itself
-    expect(refs.length).toBeGreaterThanOrEqual(0);
+    // STATUS_UNKNOWN is declared and never used; the declaration is excluded.
+    expect(refs).toEqual([]);
   });
 });
 

@@ -1,19 +1,127 @@
 {
   "autodoc": "<?xml version='1.0' encoding='utf-8'?>\n\n<autodoc>\n<namespace name='predef'>\n<class name='stdlib-mapping'><doc><text><p>Test Mapping and m_delete functions in Pike.\n Valid file — all Mapping operations are valid.</p>\n</text></doc><docgroup homogen-name='' homogen-type='import'><doc/>\n<import name=''><source-position file='corpus/files/stdlib-mapping.pike' first-line='4'/><classname>7.8::</classname></import>\n</docgroup>\n</class>\n</namespace>\n</autodoc>\n\n\n",
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": false
   },
   "diagnostics": [
     {
-      "category": "syntax_error",
-      "line": 61,
-      "message": "syntax error, unexpected '+'",
-      "severity": "error"
+      "category": "unused_variable",
+      "line": 15,
+      "message": "Unused local variable val.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 23,
+      "message": "Unused local variable removed.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 30,
+      "message": "Unused local variable val.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 30,
+      "message": "Unused local variable key.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 33,
+      "message": "Unused local variable keys.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 34,
+      "message": "Unused local variable values.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 40,
+      "message": "Unused local variable val.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 41,
+      "message": "Unused local variable missing.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 47,
+      "message": "Unused local variable size.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 48,
+      "message": "Unused local variable has_x.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 49,
+      "message": "Unused local variable has_z.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 54,
+      "message": "Unused local variable string_map.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 55,
+      "message": "Unused local variable obj_map.",
+      "severity": "warning"
     }
   ],
   "error": null,
   "file": "corpus/files/stdlib-mapping.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "function",
+      "line": 8,
+      "name": "test_mapping_basics"
+    },
+    {
+      "kind": "function",
+      "line": 21,
+      "name": "test_m_delete"
+    },
+    {
+      "kind": "function",
+      "line": 28,
+      "name": "test_mapping_iteration"
+    },
+    {
+      "kind": "function",
+      "line": 38,
+      "name": "test_mapping_tryget"
+    },
+    {
+      "kind": "function",
+      "line": 45,
+      "name": "test_mapping_stats"
+    },
+    {
+      "kind": "function",
+      "line": 53,
+      "name": "test_typed_mapping"
+    },
+    {
+      "kind": "function",
+      "line": 59,
+      "name": "test_mapping_copy"
+    }
+  ]
 }

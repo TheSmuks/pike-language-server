@@ -47,31 +47,6 @@ beforeAll(async () => {
 // ---------------------------------------------------------------------------
 
 describe("findImplementations — same-file class with implementers", () => {
-  test("Animal has Dog and GuideDog as implementers", () => {
-    const src = readCorpus("class-single-inherit.pike");
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, corpusUri("class-single-inherit.pike"), 1, undefined, src);
-
-    // Find the Animal class declaration
-    const animalDecl = table.declarations.find(
-      (d) => d.kind === "class" && d.name === "Animal",
-    );
-    expect(animalDecl).toBeDefined();
-
-    // Build a workspace index with just this file
-    const index = new WorkspaceIndex({ workspaceRoot: CORPUS_DIR });
-    // Use getSymbolTable by upserting
-    const uri = corpusUri("class-single-inherit.pike");
-    // Since we need the symbol table in the index, upsert the file
-    // But upsertFile is async and requires a tree; we already have one
-    // Use a synchronous approach: directly test findImplementations with a
-    // minimally populated index via getAllEntries mock... No, let's just use
-    // the real index.
-
-    // We'll do async indexing in the test below, but for this test let's
-    // just verify the function works with a real WorkspaceIndex.
-  });
-
   test("Animal has Dog and GuideDog as implementers (with index)", async () => {
     const index = new WorkspaceIndex({ workspaceRoot: CORPUS_DIR });
     await indexFile(index, "class-single-inherit.pike");

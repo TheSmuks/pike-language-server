@@ -98,6 +98,22 @@ describe("produceFoldingRanges unit tests", () => {
     expect(commentGroup!.endLine).toBe(2);
   });
 
+  test("comment groups break at code and at a change of comment kind", () => {
+    const src = [
+      "// a",       // 0
+      "// b",       // 1
+      "int x = 1;", // 2
+      "// c",       // 3
+      "// d",       // 4
+      "//! doc 1",  // 5
+      "//! doc 2",  // 6
+    ].join("\n");
+    const groups = parseAndGetRanges(src)
+      .filter(r => r.kind === "comment")
+      .map(r => [r.startLine, r.endLine]);
+    expect(groups).toEqual([[0, 1], [3, 4], [5, 6]]);
+  });
+
   test("does not fold single-line blocks", () => {
     const src = "int main() { return 0; }";
     const ranges = parseAndGetRanges(src);

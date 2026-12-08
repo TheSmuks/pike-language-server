@@ -1,24 +1,8 @@
 {
   "file": "corpus/files/stdlib-mapping.pike",
-  "parseCount": 1,
+  "parseCount": 0,
   "lintCount": 12,
   "diagnostics": [
-    {
-      "range": {
-        "start": {
-          "line": 60,
-          "character": 29
-        },
-        "end": {
-          "line": 60,
-          "character": 30
-        }
-      },
-      "severity": 1,
-      "code": "P1000",
-      "source": "pike-lsp",
-      "message": "Parse error: unexpected '+'"
-    },
     {
       "range": {
         "start": {

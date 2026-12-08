@@ -185,6 +185,7 @@ describe("Cross-file resolution oracle — LSP agrees with Pike", () => {
     // For each cross-file case, verify that the symbols Pike reports
     // in the target file are present in the LSP's symbol table for that target
     const missingSymbols: string[] = [];
+    let comparedSymbols = 0;
 
     for (const { file, snapshot } of crossFileCases) {
       for (const resolution of snapshot.resolutions) {
@@ -206,6 +207,7 @@ describe("Cross-file resolution oracle — LSP agrees with Pike", () => {
           // Skip symbols without a defined_file matching the target
           if (pikeSymbol.defined_file && pikeSymbol.defined_file !== resolution.target_file) continue;
 
+          comparedSymbols++;
           if (!lspSymbolNames.has(pikeSymbol.name)) {
             missingSymbols.push(
               `${file}: symbol "${pikeSymbol.name}" (${pikeSymbol.kind}) not found in LSP's symbol table for ${resolution.target_file}`,
@@ -221,10 +223,8 @@ describe("Cross-file resolution oracle — LSP agrees with Pike", () => {
         console.error(`  ${s}`);
       }
     }
-    // Note: We don't fail on missing symbols yet because the LSP's symbol table
-    // uses tree-sitter parsing which may differ from Pike's runtime introspection
-    // for certain constructs. This is documented as an expected gap.
-    // The critical check is the resolution target comparison above.
+    expect(comparedSymbols).toBeGreaterThan(0);
+    expect(missingSymbols).toEqual([]);
   });
 });
 

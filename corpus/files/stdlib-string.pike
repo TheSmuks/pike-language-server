@@ -14,33 +14,33 @@ void test_string_buffer() {
   string result = (string)buf;
 }
 
-// String.trim removes whitespace from both ends
+// String.trim_all_whites removes whitespace from both ends
 void test_string_trim() {
   string s = " hello world ";
-  string trimmed = String.trim(s);
-  string left_only = String.trim_left(s);
-  string right_only = String.trim_right(s);
+  string trimmed = String.trim_all_whites(s);
+  string spaces_tabs = String.trim_whites(s); // spaces and tabs only
+  string untouched = s;
 }
 
 // String.split and join
 void test_string_split_join() {
   string s = "one,two,three";
   array(string) parts = s / ","; // split
-  parts = String.split(s, ","); // alternative
+  parts = s / ",";
   string joined = parts * ", "; // join
 }
 
 // String functions
 void test_string_functions() {
-  string upper = String.String0.upper_case("hello"); // "HELLO"
-  string lower = String.String0.lower_case("WORLD"); // "world"
-  int cmp = String.String0.nicmcmp("a", "b"); // case-insensitive compare
+  string upper = upper_case("hello"); // "HELLO"
+  string lower = lower_case("WORLD"); // "world"
+  int cmp = "a" < "b"; // strings compare lexically
 
   // String.capitalize
-  string cap = String.String0.capitalize("hello world");
+  string cap = String.capitalize("hello world");
 
   // String.replace
-  string replaced = String.replace("hello world", "world", "pike");
+  string replaced = replace("hello world", "world", "pike");
 }
 
 // String.count
@@ -53,5 +53,5 @@ void test_string_count() {
 // String.pad
 void test_string_pad() {
   string s = "42";
-  string left_padded = String.sprintf("%5s", ({s})); // " 42"
+  string left_padded = sprintf("%5s", s); // "   42"
 }

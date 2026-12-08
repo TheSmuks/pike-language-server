@@ -8,14 +8,14 @@
 // No #pragma strict_types — this file compiles in Pike's default lenient mode
 
 int main() {
-  // These assignments would be errors under strict_types but are silently
-  // accepted without it. The harness must capture this difference.
-  int x = "not an int";
-  string s = 42;
-  float f = "not a float";
+  // Narrowing a union is silently accepted without strict_types; with it,
+  // Pike warns "An expression of type int | string cannot be assigned ...".
+  int|string v = 1;
+  int x = v;
+  string|float sf = "s";
 
-  // Function call with wrong types — also silently accepted without strict
-  mixed result = add("wrong", "types");
+  // A mixed argument to a typed parameter — accepted without strict_types.
+  mixed result = add(sf == "s" ? 1 : 2, x);
 
   return 0;
 }

@@ -58,7 +58,7 @@ void test_typed_mapping() {
 // Mapping copy and merge
 void test_mapping_copy() {
   mapping(string:int) original = ([ "a": 1, "b": 2 ]);
-  mapping(string:int) copy = +original; // shallow copy
+  mapping(string:int) copy = original + ([]); // shallow copy
   copy["c"] = 3;
   // original unchanged
 }

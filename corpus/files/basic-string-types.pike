@@ -9,14 +9,14 @@ void test_string_literals() {
   string s1 = "hello"; // simple ASCII string
   string s2 = "你好"; // UTF-8 string (wide)
   string s3 = "line1\nline2"; // with escape
-  string s4 = `foo`; // backtick string
+  string s4 = #"foo"; // #"" literal (may span lines)
 }
 
 // String operations
 void test_string_ops() {
   string s = "hello world";
   int len = sizeof(s); // string length
-  string upper = String.trim(s); // trim whitespace
+  string upper = upper_case(s); // to upper
   array(string) parts = s / " "; // split
   string joined = parts * ","; // join
 }
@@ -33,10 +33,10 @@ void test_string_buffer() {
 // String trimming and manipulation
 void test_string_functions() {
   string s = " hello ";
-  string trimmed = String.trim(s); // "hello"
-  string upper = String.string_to_utf8(s); // encode
-  string lower = String.lowercase("HELLO"); // to lower
-  array(string) chars = String.chars("abc"); // character array
+  string trimmed = String.trim_all_whites(s); // "hello"
+  string upper = string_to_utf8(s); // encode
+  string lower = lower_case("HELLO"); // to lower
+  array(string) chars = "abc" / ""; // character array
 }
 
 // String ranges (substring operations)
