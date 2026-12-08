@@ -18,7 +18,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { createTestServer, type TestServer } from "./helpers";
+import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -66,6 +66,12 @@ beforeAll(async () => {
   server = await createTestServer({ rootUri: pathToFileURL(tempRoot).href });
   server.openDoc(pathToFileURL(join(tempRoot, "abase.pike")).href, BASE_SRC);
   server.openDoc(mainUri, MAIN_SRC);
+  // openDoc only writes the notification; wait until every opened file is
+  // indexed so the first query cannot race that work.
+  await waitForIndexed(server, [
+    pathToFileURL(join(tempRoot, "abase.pike")).href,
+    mainUri,
+  ]);
 });
 
 afterAll(async () => {
@@ -137,6 +143,9 @@ describe("a dotted module path binds its member", () => {
     try {
       s.openDoc(pathToFileURL(join(dir, "abase.pike")).href, BASE_SRC);
       s.openDoc(uri, src);
+      // A null answer is the assertion, so it must not come from querying
+      // before the files are indexed.
+      await waitForIndexed(s, [pathToFileURL(join(dir, "abase.pike")).href, uri]);
       const result = await s.client.sendRequest("textDocument/definition", {
         textDocument: { uri },
         position: { line: 1, character: src.split("\n")[1].indexOf("shared") },
