@@ -20,7 +20,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { createTestServer, type TestServer } from "./helpers";
+import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -89,6 +89,14 @@ beforeAll(async () => {
   server.openDoc(pathToFileURL(join(tempRoot, "ob.pike")).href, OB_SRC);
   server.openDoc(oeUri, OE_SRC);
   server.openDoc(clsUri, CLS_SRC);
+  // openDoc only writes the notification. Without this wait the first query
+  // races the indexing of oa.pike and ob.pike and can answer null (seen in CI).
+  await waitForIndexed(server, [
+    pathToFileURL(join(tempRoot, "oa.pike")).href,
+    pathToFileURL(join(tempRoot, "ob.pike")).href,
+    oeUri,
+    clsUri,
+  ]);
 });
 
 afterAll(async () => {
