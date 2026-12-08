@@ -172,9 +172,13 @@ int pad_four;
 int pad_five;
 `;
 
+// consumer.pike reaches module.pmod by an explicit inherit: a file inside
+// TestModule.pmod/ does not see module.pmod's names by their bare name (Pike
+// 8.0.1116: `Undefined identifier do_the_thing.`). With the inherit it compiles
+// and prints `did 3`. The call stays on line 3.
 const PMOD_CONSUMER_SRC = `#include "pad.h"
+inherit "module.pmod";
 int main() {
-  int local_pad;
   do_the_thing(3);
   return 0;
 }
@@ -244,7 +248,9 @@ describe("cross-file targets name the file the declaration is written in", () =>
 
   const HEADER = "// 0\n// 1\n// 2\n// 3\nvoid do_the_thing(int n) { }\n";
   const MODULE = '#include "header.h"\nint module_local;\n';
-  const CONSUMER = "int main() {\n  do_the_thing(3);\n  return 0;\n}\n";
+  // The inherit shares line 0 so the call stays on line 1. Pike 8.0.1116 runs
+  // it and prints the header's `hdr 3`.
+  const CONSUMER = 'inherit "module.pmod"; int main() {\n  do_the_thing(3);\n  return 0;\n}\n';
 
   beforeAll(async () => {
     await initParser();

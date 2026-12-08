@@ -107,7 +107,7 @@ function makeWorkspaceIndex(
 // ---------------------------------------------------------------------------
 
 describe("prepareCallHierarchy", () => {
-  test("returns empty when no function at position", () => {
+  test("returns empty when no function at position", async () => {
     const table = makeTable([
       makeDecl({ name: "x", kind: "variable", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } } }),
     ]);
@@ -115,7 +115,7 @@ describe("prepareCallHierarchy", () => {
     expect(result).toEqual([]);
   });
 
-  test("returns function when cursor is on function name", () => {
+  test("returns function when cursor is on function name", async () => {
     const fn = makeDecl({
       name: "main",
       kind: "function",
@@ -129,7 +129,7 @@ describe("prepareCallHierarchy", () => {
     expect(result[0].kind).toBe(12); // Function
   });
 
-  test("returns method with kind=6", () => {
+  test("returns method with kind=6", async () => {
     const method = makeDecl({
       name: "speak",
       kind: "method",
@@ -142,7 +142,7 @@ describe("prepareCallHierarchy", () => {
     expect(result[0].kind).toBe(6); // Method
   });
 
-  test("returns innermost function when cursor is in nested function", () => {
+  test("returns innermost function when cursor is in nested function", async () => {
     const outer = makeDecl({
       id: 1,
       name: "outer",
@@ -165,7 +165,7 @@ describe("prepareCallHierarchy", () => {
     expect(result[0].name).toBe("inner");
   });
 
-  test("returns empty when cursor is outside any function", () => {
+  test("returns empty when cursor is outside any function", async () => {
     const fn = makeDecl({
       name: "main",
       kind: "function",
@@ -184,7 +184,7 @@ describe("prepareCallHierarchy", () => {
 // ---------------------------------------------------------------------------
 
 describe("getIncomingCalls", () => {
-  test("returns empty when no references found", () => {
+  test("returns empty when no references found", async () => {
     const index = makeWorkspaceIndex({});
     const item: CallHierarchyItem = {
       name: "target",
@@ -193,11 +193,11 @@ describe("getIncomingCalls", () => {
       range: { start: { line: 0, character: 0 }, end: { line: 5, character: 1 } },
       selectionRange: { start: { line: 0, character: 4 }, end: { line: 0, character: 10 } },
     };
-    const result = getIncomingCalls(item, index);
+    const result = await getIncomingCalls(item, index);
     expect(result).toEqual([]);
   });
 
-  test("returns callers grouped by function", () => {
+  test("returns callers grouped by function", async () => {
     const callerFn = makeDecl({
       id: 1,
       name: "caller",
@@ -233,14 +233,14 @@ describe("getIncomingCalls", () => {
       selectionRange: { start: { line: 0, character: 4 }, end: { line: 0, character: 10 } },
     };
 
-    const result = getIncomingCalls(item, index);
+    const result = await getIncomingCalls(item, index);
     expect(result.length).toBe(1);
     expect(result[0].from.name).toBe("caller");
     expect(result[0].fromRanges.length).toBe(1);
     expect(result[0].fromRanges[0].start.line).toBe(2);
   });
 
-  test("excludes self-references from same function", () => {
+  test("excludes self-references from same function", async () => {
     const fn = makeDecl({
       id: 1,
       name: "recursive",
@@ -276,11 +276,11 @@ describe("getIncomingCalls", () => {
       selectionRange: fn.nameRange,
     };
 
-    const result = getIncomingCalls(item, index);
+    const result = await getIncomingCalls(item, index);
     expect(result).toEqual([]);
   });
 
-  test("merges multiple call sites from same caller", () => {
+  test("merges multiple call sites from same caller", async () => {
     const callerFn = makeDecl({
       id: 1,
       name: "multiCaller",
@@ -312,7 +312,7 @@ describe("getIncomingCalls", () => {
       selectionRange: { start: { line: 0, character: 4 }, end: { line: 0, character: 10 } },
     };
 
-    const result = getIncomingCalls(item, index);
+    const result = await getIncomingCalls(item, index);
     expect(result.length).toBe(1);
     expect(result[0].fromRanges.length).toBe(2);
   });

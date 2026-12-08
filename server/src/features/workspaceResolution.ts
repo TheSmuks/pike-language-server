@@ -6,13 +6,12 @@
  */
 
 import { type ModuleResolver } from "./moduleResolver";
-import { getDefinitionAt, getReferencesTo, type SymbolTable, type Declaration, type Reference } from "./symbolTable";
+import { type SymbolTable, type Declaration, type Reference, type Scope } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import type { FileEntry } from "./workspaceIndex";
 import { normalizeUri } from "../util/uri";
-import { resolveTypeName } from "./scope-helpers";
 import { receiverNamesNoMember } from "./receiverMembers";
-import { inheritSearchScope, inheritsReachableBy } from "./scopeQualifier";
+import { inheritsReachableBy } from "./scopeQualifier";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -32,7 +31,7 @@ export interface ResolutionContext {
 }
 
 /** Normalize and look up a file entry from the raw files map. */
-function getFile(ctx: ResolutionContext, uri: string): FileEntry | undefined {
+export function getFile(ctx: ResolutionContext, uri: string): FileEntry | undefined {
   return ctx.files.get(normalizeUri(uri));
 }
 
@@ -144,114 +143,6 @@ async function retryOrKeep(
 ): Promise<{ uri: string; decl: Declaration }> {
   const retried = await resolveCrossFileDefinition(ctx, uri, line, character, maxRetries - 1);
   return retried ?? fallback;
-}
-
-/**
- * Check whether a declaration is a class member (lives inside a class scope).
- */
-function isClassMember(decl: Declaration, table: SymbolTable): boolean {
-  // Only method/variable/constant/enum_member can be class members.
-  if (decl.kind !== "method" && decl.kind !== "variable" &&
-      decl.kind !== "constant" && decl.kind !== "enum_member") {
-    return false;
-  }
-  // Find a class scope whose declarations[] contains this decl's ID.
-  return table.scopes.some(
-    s => s.kind === "class" && s.declarations.includes(decl.id),
-  );
-}
-
-/**
- * Find the class name that owns a member declaration.
- * Returns the class name, or null if the declaration is not a class member.
- */
-function findOwningClassName(decl: Declaration, table: SymbolTable): string | null {
-  const classBodyScope = table.scopes.find(
-    s => s.kind === "class" && s.declarations.includes(decl.id),
-  );
-  if (!classBodyScope) return null;
-
-  const classDecl = table.declarations.find(
-    d => d.kind === "class" && d.scopeId === classBodyScope.parentId,
-  );
-  return classDecl?.name ?? null;
-}
-
-/**
- * Collect references in a dependent file that match the target name and
- * are unresolved (inherited/imported symbols have resolvesTo=null).
- */
-function findMatchingRefs(
-  table: SymbolTable,
-  targetName: string,
-): Reference[] {
-  return table.references.filter(
-    ref => ref.name === targetName && ref.resolvesTo === null,
-  );
-}
-
-/**
- * Check if a reference should be filtered out because the target is a
- * class member and the reference's receiver type doesn't match the
- * target's owning class.
- */
-function shouldFilterClassMemberRef(
-  ref: Reference,
-  target: Declaration,
-  table: SymbolTable,
-): boolean {
-  if (ref.kind !== 'arrow_access' && ref.kind !== 'dot_access') return false;
-  if (!ref.lhsName) return false;
-
-  const lhsDecl = table.declarations.find(
-    d => d.name === ref.lhsName && (d.kind === 'variable' || d.kind === 'parameter'),
-  );
-  if (!lhsDecl) return false;
-
-  const lhsType = resolveTypeName(lhsDecl);
-  if (!lhsType) return false;
-
-  const owningClass = findOwningClassName(target, table);
-  return owningClass !== null && lhsType !== owningClass;
-}
-
-export function getCrossFileReferences(
-  ctx: ResolutionContext,
-  uri: string,
-  line: number,
-  character: number,
-): Array<{
-  uri: string; ref: Reference;
-}> {
-  const results: Array<{ uri: string; ref: Reference }> = [];
-  const entry = getFile(ctx, uri);
-  if (!entry?.symbolTable) return results;
-
-  // Same-file references
-  for (const ref of getReferencesTo(entry.symbolTable, line, character)) {
-    results.push({ uri, ref });
-  }
-
-  const target = getDefinitionAt(entry.symbolTable, line, character);
-  if (!target) return results;
-
-  const targetIsMember = isClassMember(target, entry.symbolTable);
-
-  for (const depUri of ctx.getDependents(uri)) {
-    const depEntry = getFile(ctx, depUri);
-    if (!depEntry?.symbolTable) continue;
-    if (!depEntry.dependencies.has(uri)) continue;
-
-    const depTable = depEntry.symbolTable;
-    for (const ref of findMatchingRefs(depTable, target.name)) {
-      if (targetIsMember && shouldFilterClassMemberRef(ref, target, entry.symbolTable)) {
-        continue;
-      }
-      results.push({ uri: depUri, ref });
-    }
-  }
-
-  return results;
 }
 
 // ---------------------------------------------------------------------------
@@ -415,40 +306,82 @@ async function searchInheritChainForSymbol(
   uri: string,
   seen: Set<string>,
   currentDepth: number,
+  programScope: Scope | undefined,
 ): Promise<{ uri: string; decl: Declaration } | null> {
   for (const decl of inheritsReachableBy(ref, table, currentDepth)) {
+    // Past the first hop, only the inherits of the inherited program count —
+    // not every inherit written anywhere in its file.
+    if (programScope && !programScope.declarations.includes(decl.id)) continue;
     const target = await resolveInheritTarget(ctx, decl, uri);
     if (!target) continue;
-    const targetEntry = getFile(ctx, target.uri);
-    if (!targetEntry?.symbolTable) continue;
-    const direct = findDirectDeclaration(targetEntry.symbolTable, target.uri, ref.name);
+    const targetTable = getFile(ctx, target.uri)?.symbolTable;
+    if (!targetTable) continue;
+    const targetScope = inheritedProgramScope(targetTable, target.decl);
+    if (!targetScope) continue;
+    const direct = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name);
     if (direct) return direct;
     const transitive = await resolveUnresolvedReference(
-      ctx, ref, targetEntry.symbolTable, target.uri, seen, currentDepth + 1,
+      ctx, ref, targetTable, target.uri, seen, currentDepth + 1, targetScope,
     );
     if (transitive) return transitive;
   }
   return null;
 }
 
-function findDirectDeclaration(
+/**
+ * The scope whose members an inherit brings in.
+ *
+ * Inheriting a class brings in that class's members, not the file around it:
+ * with `class T { inherit .M.Tag; … Roxen … }` Pike 8.0.1116 reports
+ * `Undefined identifier Roxen.` although M's module.pmod declares `Roxen` at
+ * top level. Inheriting a file (or a target this table cannot place as one of
+ * its own classes) brings in the file's top level.
+ */
+function inheritedProgramScope(table: SymbolTable, target: Declaration): Scope | undefined {
+  const own = table.declById.get(target.id);
+  const isOwnClass = own !== undefined && own.kind === "class" &&
+    own.name === target.name && isWrittenInFile(table, own);
+  if (isOwnClass) {
+    const body = table.scopes.find(scope =>
+      scope.kind === "class" && scope.parentId === own.scopeId &&
+      scope.range.start.line >= own.range.start.line &&
+      scope.range.end.line <= own.range.end.line);
+    if (body) return body;
+  }
+  return table.scopes.find(scope => scope.kind === "file");
+}
+
+/**
+ * A member of `scope` that an inheriting program can see by name.
+ *
+ * `private` members are not inherited: with `inherit "mfile";` Pike 8.0.1116
+ * prints mfile's `protected` variable but reports `Undefined identifier
+ * hidden.` for its `private` one. Locals of the inherited file's functions are
+ * not members at all.
+ */
+function findInheritableDeclaration(
   table: SymbolTable,
+  scope: Scope,
   uri: string,
   name: string,
 ): { uri: string; decl: Declaration } | null {
-  for (const decl of table.declarations) {
-    if (decl.name === name) return locate(uri, decl);
+  for (const id of scope.declarations) {
+    const decl = table.declById.get(id);
+    if (!decl || decl.name !== name) continue;
+    if (decl.modifiers?.includes("private")) continue;
+    return locate(uri, decl);
   }
   return null;
 }
 
-async function resolveUnresolvedReference(
+export async function resolveUnresolvedReference(
   ctx: ResolutionContext,
   ref: Reference,
   table: SymbolTable,
   uri: string,
   visited?: Set<string>,
   depth?: number,
+  programScope?: Scope,
 ): Promise<{ uri: string; decl: Declaration } | null> {
   const MAX_DEPTH = 10;
   const seen = visited ?? new Set<string>();
@@ -462,36 +395,15 @@ async function resolveUnresolvedReference(
   if (currentDepth > MAX_DEPTH) return null;
 
   // Try explicit inherit chain
-  const fromInherit = await searchInheritChainForSymbol(ctx, ref, table, uri, seen, currentDepth);
+  const fromInherit = await searchInheritChainForSymbol(
+    ctx, ref, table, uri, seen, currentDepth, programScope,
+  );
   if (fromInherit) return fromInherit;
 
-  // Try the implicit directory module.pmod: files inside Foo.pmod/
-  // automatically see symbols from Foo.pmod/module.pmod.
-  //
-  // Not for a qualified `::`, and not for `predef::`. The implicit module is
-  // reached by writing the bare name; `A::name` asks a different question, and
-  // answering it from the sibling module.pmod is how `predef::cache` came back
-  // pointing at an unrelated local `cache`.
-  if (currentDepth === 0 && inheritSearchScope(ref) !== "all") return null;
-  const directoryModule = await ctx.resolver.findDirectoryModulePmod(uri);
-  if (directoryModule) {
-    const moduleEntry = getFile(ctx, directoryModule);
-    if (moduleEntry?.symbolTable) {
-      const direct = findDirectDeclaration(
-        moduleEntry.symbolTable, directoryModule, ref.name,
-      );
-      if (direct) return direct;
-
-      // What module.pmod itself inherits is visible to the whole directory
-      // too — Pike does not stop at the module file's own text. Recursing
-      // continues the search from module.pmod's position, so its inherit paths
-      // resolve against module.pmod rather than against the file that asked.
-      const viaModule = await resolveUnresolvedReference(
-        ctx, ref, moduleEntry.symbolTable, directoryModule, seen, currentDepth + 1,
-      );
-      if (viaModule) return viaModule;
-    }
-  }
-
+  // No implicit directory module.pmod: a file inside Foo.pmod/ does not see
+  // Foo.pmod/module.pmod's names by their bare name. With `string pub;` in
+  // M.pmod/module.pmod, both M.pmod/sib.pike and M.pmod/sib.pmod writing
+  // `return pub;` fail under Pike 8.0.1116 with `Undefined identifier pub.`
+  // Roxen's RXML.pmod files write `RXML.parse_error`, not `parse_error`.
   return null;
 }
