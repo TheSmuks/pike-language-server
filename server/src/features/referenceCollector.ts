@@ -286,6 +286,7 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
       kind: 'identifier',
       resolvesTo: declId,
       confidence: declId !== null ? 'high' : 'low',
+      inMacro: true,
     });
   }
 }
@@ -328,6 +329,7 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
         kind: 'identifier',
         resolvesTo: declId,
         confidence: declId !== null ? 'high' : 'low',
+        inMacro: true,
       });
     }
   }

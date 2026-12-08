@@ -11,9 +11,9 @@ import { withBorrowedTree } from "../parser";
 import { uriToPath as uriToPathUtil } from "../util/uri";
 import {
   resolveCrossFileDefinition as resolveCrossFileDefinitionFn,
-  getCrossFileReferences as getCrossFileReferencesFn,
   type ResolutionContext,
 } from "./workspaceResolution";
+import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
 import { warmResolverCache, extractDependencies, type DependencyContext } from "./workspaceDependencies";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
@@ -478,15 +478,14 @@ export class WorkspaceIndex {
   }
 
   /** Get all references to a declaration across the workspace. */
-  getCrossFileReferences(uri: string, line: number, character: number): Array<{
+  getCrossFileReferences(uri: string, line: number, character: number): Promise<Array<{
     uri: string; ref: Reference;
-  }> {
-    // Note: dependencies are resolved lazily on the source file above, but
-    // finding references IN dependents requires those dependents to also have
-    // resolved dependencies. Since getCrossFileReferences is synchronous,
-    // we can only work with whatever dependency data is available right now.
-    // The didOpen handler (navigationAdvanced.ts) calls ensureDependenciesResolved
+  }>> {
+    // Finding references IN dependents needs their dependencies resolved, and
+    // this works with whatever dependency data is available right now. The
+    // didOpen handler (navigationAdvanced.ts) calls ensureDependenciesResolved
     // asynchronously, so most actively-edited files will have deps resolved.
+    // It is async because each candidate is checked by definition resolution.
     return getCrossFileReferencesFn(this.resolutionCtx(), normUri(uri), line, character);
   }
 

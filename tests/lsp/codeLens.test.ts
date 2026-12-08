@@ -3,7 +3,7 @@
  *
  * Tests the lazily-resolved reference-count code lens feature:
  *   produceCodeLenses(symbolTable, uri) → CodeLens[]        (bare, no counts)
- *   resolveCodeLens(lens, workspaceIndex) → CodeLens        (fills in count)
+*   resolveCodeLens(lens, workspaceIndex) → Promise<CodeLens>       (fills in count)
  *
  * produce emits one lens per function/method declaration (counts are computed
  * on resolve, so zero-reference declarations show "0 references" rather than
@@ -70,12 +70,12 @@ function makeWorkspaceIndex(
 // ---------------------------------------------------------------------------
 
 describe("produceCodeLenses", () => {
-  test("returns empty array when there are no declarations", () => {
+  test("returns empty array when there are no declarations", async () => {
     const lenses = produceCodeLenses(makeTable([]), "file:///a.pike");
     expect(lenses).toEqual([]);
   });
 
-  test("emits a bare lens (no command) per function/method declaration", () => {
+  test("emits a bare lens (no command) per function/method declaration", async () => {
     const table = makeTable([
       { kind: "function", name: "a", nameRange: { start: { line: 3, character: 4 }, end: { line: 3, character: 5 } } },
       { kind: "method", name: "b", nameRange: { start: { line: 7, character: 0 }, end: { line: 7, character: 1 } } },
@@ -88,7 +88,7 @@ describe("produceCodeLenses", () => {
     expect(lenses[0].data).toEqual({ uri: "file:///a.pike", line: 3, character: 4 });
   });
 
-  test("omits non-function/method declarations", () => {
+  test("omits non-function/method declarations", async () => {
     const table = makeTable([
       { kind: "class", name: "Foo", nameRange: { start: { line: 1, character: 0 }, end: { line: 1, character: 3 } } },
       { kind: "variable", name: "bar", nameRange: { start: { line: 2, character: 0 }, end: { line: 2, character: 3 } } },
@@ -102,7 +102,7 @@ describe("produceCodeLenses", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveCodeLens", () => {
-  test("fills in the reference count (plural)", () => {
+  test("fills in the reference count (plural)", async () => {
     const table = makeTable([
       { kind: "function", name: "myFunc", nameRange: { start: { line: 3, character: 4 }, end: { line: 3, character: 10 } } },
     ]);
@@ -113,12 +113,12 @@ describe("resolveCodeLens", () => {
       ],
     });
     const [lens] = produceCodeLenses(table, "file:///a.pike");
-    const resolved = resolveCodeLens(lens, index);
+    const resolved = await resolveCodeLens(lens, index);
     expect(resolved.command?.title).toBe("2 references");
     expect(resolved.command?.command).toBe("pike.showReferences");
   });
 
-  test("uses singular 'reference' for exactly 1", () => {
+  test("uses singular 'reference' for exactly 1", async () => {
     const table = makeTable([
       { kind: "method", name: "doThing", nameRange: { start: { line: 7, character: 0 }, end: { line: 7, character: 6 } } },
     ]);
@@ -126,19 +126,19 @@ describe("resolveCodeLens", () => {
       "file:///a.pike:7": [{ ref: { loc: { line: 15, character: 0 } } }],
     });
     const [lens] = produceCodeLenses(table, "file:///a.pike");
-    expect(resolveCodeLens(lens, index).command?.title).toBe("1 reference");
+    expect((await resolveCodeLens(lens, index)).command?.title).toBe("1 reference");
   });
 
-  test("shows '0 references' for an unreferenced declaration", () => {
+  test("shows '0 references' for an unreferenced declaration", async () => {
     const table = makeTable([
       { kind: "function", name: "unused", nameRange: { start: { line: 5, character: 0 }, end: { line: 5, character: 6 } } },
     ]);
     const index = makeWorkspaceIndex({});
     const [lens] = produceCodeLenses(table, "file:///a.pike");
-    expect(resolveCodeLens(lens, index).command?.title).toBe("0 references");
+    expect((await resolveCodeLens(lens, index)).command?.title).toBe("0 references");
   });
 
-  test("excludes the self-reference from the count", () => {
+  test("excludes the self-reference from the count", async () => {
     const table = makeTable([
       { kind: "function", name: "recursive", nameRange: { start: { line: 4, character: 0 }, end: { line: 4, character: 9 } } },
     ]);
@@ -147,10 +147,10 @@ describe("resolveCodeLens", () => {
       "file:///a.pike:4": [{ ref: { loc: { line: 4, character: 0 } } }],
     });
     const [lens] = produceCodeLenses(table, "file:///a.pike");
-    expect(resolveCodeLens(lens, index).command?.title).toBe("0 references");
+    expect((await resolveCodeLens(lens, index)).command?.title).toBe("0 references");
   });
 
-  test("counts a reference at the same position in a DIFFERENT file", () => {
+  test("counts a reference at the same position in a DIFFERENT file", async () => {
     const table = makeTable([
       { kind: "function", name: "greet", nameRange: { start: { line: 4, character: 0 }, end: { line: 4, character: 5 } } },
     ]);
@@ -162,12 +162,12 @@ describe("resolveCodeLens", () => {
       "file:///a.pike:4": [{ uri: "file:///b.pike", ref: { loc: { line: 4, character: 0 } } }],
     });
     const [lens] = produceCodeLenses(table, "file:///a.pike");
-    expect(resolveCodeLens(lens, index).command?.title).toBe("1 reference");
+    expect((await resolveCodeLens(lens, index)).command?.title).toBe("1 reference");
   });
 
-  test("returns the lens unchanged when it carries no data payload", () => {
+  test("returns the lens unchanged when it carries no data payload", async () => {
     const index = makeWorkspaceIndex({});
     const bare = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } };
-    expect(resolveCodeLens(bare, index).command).toBeUndefined();
+    expect((await resolveCodeLens(bare, index)).command).toBeUndefined();
   });
 });

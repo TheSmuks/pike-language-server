@@ -23,7 +23,7 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { WorkspaceIndex, ModificationSource } from "../../server/src/features/workspaceIndex";
 import { produceCodeLenses } from "../../server/src/features/codeLens";
-import { getCrossFileReferences } from "../../server/src/features/workspaceResolution";
+import { getCrossFileReferences } from "../../server/src/features/crossFileReferences";
 import { initParser, parse } from "../../server/src/parser";
 import type { Tree } from "web-tree-sitter";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -197,7 +197,7 @@ describe("Large workspace profiling (1000 files)", () => {
     expect(ms).toBeLessThan(BUDGET_CODELENS_SINGLE);
   });
 
-  test("phase 4: getCrossFileReferences (single declaration)", () => {
+  test("phase 4: getCrossFileReferences (single declaration)", async () => {
     const targetIdx = Math.floor(TOTAL_FILES / 4);
     const f = files[targetIdx];
     const table = index.getSymbolTable(f.uri);
@@ -210,7 +210,7 @@ describe("Large workspace profiling (1000 files)", () => {
     }
 
     const start = process.hrtime.bigint();
-    const refs = getCrossFileReferences(
+    const refs = await getCrossFileReferences(
       {
         files: (index as any).files,
         getGeneration: () => (index as any).generation,
@@ -267,7 +267,7 @@ describe("Large workspace profiling (1000 files)", () => {
     newTree.delete();
   });
 
-  test("phase 7: getCrossFileReferences × 10 (rapid requests)", () => {
+  test("phase 7: getCrossFileReferences × 10 (rapid requests)", async () => {
     const targetIdx = Math.floor(TOTAL_FILES / 2);
     const f = files[targetIdx];
     const table = index.getSymbolTable(f.uri);
@@ -294,7 +294,7 @@ describe("Large workspace profiling (1000 files)", () => {
 
     const start = process.hrtime.bigint();
     for (let i = 0; i < 10; i++) {
-      getCrossFileReferences(ctx, f.uri, fnDecl.nameRange.start.line, fnDecl.nameRange.start.character);
+      await getCrossFileReferences(ctx, f.uri, fnDecl.nameRange.start.line, fnDecl.nameRange.start.character);
     }
     const ms = hrMs(start);
 
