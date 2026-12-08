@@ -19,7 +19,7 @@ runs:
       id: cache-pike
       with:
         path: ~/.pike
-        key: pike-${{ inputs.pike-version }}-${{ runner.os }}-${{ env.ImageOS }}-gnu17
+        key: pike-${{ inputs.pike-version }}-${{ runner.os }}-${{ env.ImageOS }}-gnu17-permissive
 
     - name: Install Pike build dependencies
       if: steps.cache-pike.outputs.cache-hit != 'true'
@@ -30,16 +30,19 @@ runs:
           make gcc g++ libgmp-dev nettle-dev bison \
           libreadline-dev zlib1g-dev
 
-    # Pike 8.0 predates C23, where `int f()` means `int f(void)`: its configure
-    # probes then fail ("rusage.c does not work in CONFIGURE_TEST mode") on any
-    # compiler defaulting to gnu23 (GCC 15+, ubuntu-26.04). Pin the dialect.
+    # Pike 8.0's configure probes call exit() without <stdlib.h>. GCC 14+ makes
+    # implicit declarations an error, so the probes fail, configure picks the
+    # wrong gettimeofday prototype, and aborts ("rusage.c does not work in
+    # CONFIGURE_TEST mode"); module probes fail the same way, silently.
+    # -fpermissive restores the pre-14 warnings. gnu17 because C23 (GCC 15's
+    # default, ubuntu-26.04) reads `int f()` as `int f(void)`.
     - name: Build Pike
       if: steps.cache-pike.outputs.cache-hit != 'true'
       shell: bash
       env:
-        CC: gcc -std=gnu17
+        CC: gcc -std=gnu17 -fpermissive
       run: |
-        curl -sfL "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz" \
+        curl -sSfL --retry 5 --retry-all-errors "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz" \
           | tar xz
         mkdir -p "Pike-v${{ inputs.pike-version }}/build"
         cd "Pike-v${{ inputs.pike-version }}/build"
