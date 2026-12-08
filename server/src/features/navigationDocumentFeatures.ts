@@ -13,7 +13,7 @@ import {
   DocumentHighlightKind,
   ResponseError,
 } from "vscode-languageserver/node";
-import { LSPErrorCodes } from "vscode-languageserver-protocol/lib/common/api";
+import { LSPErrorCodes, SemanticTokensDeltaRequest } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { initParser, isParserReady, parse } from "../parser";
 import { getDocumentSymbols } from "./documentSymbol";
@@ -61,7 +61,7 @@ export function registerDocumentFeatureHandlers(
   connection.onRequest("textDocument/semanticTokens/full", (params, token) =>
     handleSemanticTokensFull(ctx, params, token));
 
-  connection.onRequest("textDocument/semanticTokens/full/delta", (params, token) =>
+  connection.onRequest(SemanticTokensDeltaRequest.type, (params, token) =>
     handleSemanticTokensDelta(ctx, params, token));
 
   connection.onRequest("textDocument/semanticTokens/range", (params, token) =>

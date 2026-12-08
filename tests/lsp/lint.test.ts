@@ -61,9 +61,9 @@ void foo() {
 }
 `;
     const { unused } = buildAndLint(src);
-    const unusedVar = unused.find((d) => d.code === CODE_UNUSED_VARIABLE && d.message.includes("unused"));
+    const unusedVar = unused.find((d) => d.code === CODE_UNUSED_VARIABLE && (d.message as string).includes("unused"));
     expect(unusedVar).toBeDefined();
-    expect(unusedVar!.message).toContain("unused");
+    expect(unusedVar!.message as string).toContain("unused");
     expect(unusedVar!.severity).toBe(DiagnosticSeverity.Warning);
   });
 
@@ -75,7 +75,7 @@ void foo() {
 }
 `;
     const { unused } = buildAndLint(src);
-    const xDiag = unused.find((d) => d.message.includes("'x'"));
+    const xDiag = unused.find((d) => (d.message as string).includes("'x'"));
     expect(xDiag).toBeUndefined();
   });
 
@@ -86,7 +86,7 @@ void foo() {
 }
 `;
     const { unused } = buildAndLint(src);
-    const underscoreDiag = unused.find((d) => d.message.includes("_unused"));
+    const underscoreDiag = unused.find((d) => (d.message as string).includes("_unused"));
     expect(underscoreDiag).toBeUndefined();
   });
 
@@ -100,8 +100,8 @@ string module_level = "exported";
 private int scratch = 0;
 `;
     const { unused } = buildAndLint(src);
-    expect(unused.find((d) => d.message.includes("module_level"))).toBeUndefined();
-    const privateDiag = unused.find((d) => d.message.includes("scratch"));
+    expect(unused.find((d) => (d.message as string).includes("module_level"))).toBeUndefined();
+    const privateDiag = unused.find((d) => (d.message as string).includes("scratch"));
     expect(privateDiag).toBeDefined();
     expect(privateDiag!.severity).toBe(DiagnosticSeverity.Warning);
   });
@@ -117,8 +117,8 @@ string prefix = "hdr";
       const tree = parse(src);
       const table = buildSymbolTable(tree, uri, 1, undefined, src);
       const unused = detectUnusedSymbols(table);
-      expect(unused.find((d) => d.message.includes("doc_separator"))).toBeUndefined();
-      expect(unused.find((d) => d.message.includes("prefix"))).toBeUndefined();
+      expect(unused.find((d) => (d.message as string).includes("doc_separator"))).toBeUndefined();
+      expect(unused.find((d) => (d.message as string).includes("prefix"))).toBeUndefined();
     }
   });
 
@@ -131,7 +131,7 @@ void helper() {
     const tree = parse(src);
     const table = buildSymbolTable(tree, "file:///thing.h", 1, undefined, src);
     const unused = detectUnusedSymbols(table);
-    expect(unused.find((d) => d.message.includes("scratch"))).toBeDefined();
+    expect(unused.find((d) => (d.message as string).includes("scratch"))).toBeDefined();
   });
 
   test("does NOT flag class fields (may be external)", () => {
@@ -143,7 +143,7 @@ class Dog {
 `;
     const { unused } = buildAndLint(src);
     // 'name' is a class field, not a local — should not be flagged
-    const nameDiag = unused.find((d) => d.message.includes("'name'"));
+    const nameDiag = unused.find((d) => (d.message as string).includes("'name'"));
     expect(nameDiag).toBeUndefined();
   });
 
@@ -160,7 +160,7 @@ void foo() {
     const names = unused
       .filter((d) => d.code === CODE_UNUSED_VARIABLE)
       .map((d) => {
-        const match = d.message.match(/'(\w+)'/);
+        const match = (d.message as string).match(/'(\w+)'/);
         return match ? match[1] : "";
       });
     expect(names).toContain("a");
@@ -193,7 +193,7 @@ void foo(string _ignore) {
 }
 `;
     const { unused } = buildAndLint(src);
-    const paramDiag = unused.find((d) => d.message.includes("_ignore"));
+    const paramDiag = unused.find((d) => (d.message as string).includes("_ignore"));
     expect(paramDiag).toBeUndefined();
   });
 
