@@ -25,6 +25,11 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Must match engines.vscode (the oldest VS Code we support): newer
+      # typings expose APIs that version lacks, and vsce refuses to package.
+      # Raise both together by hand.
+      - dependency-name: "@types/vscode"
     open-pull-requests-limit: 5
     labels:
       - dependencies
