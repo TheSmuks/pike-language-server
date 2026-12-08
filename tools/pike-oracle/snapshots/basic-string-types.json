@@ -1,25 +1,146 @@
 {
   "autodoc": "<?xml version='1.0' encoding='utf-8'?>\n\n<autodoc>\n<namespace name='predef'>\n<class name='basic-string-types'><doc><text><p>Test string types and operations in Pike.\n Valid file — all string operations are valid.</p>\n</text></doc><docgroup homogen-name='' homogen-type='import'><doc/>\n<import name=''><source-position file='corpus/files/basic-string-types.pike' first-line='4'/><classname>7.8::</classname></import>\n</docgroup>\n</class>\n</namespace>\n</autodoc>\n\n\n",
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": false
   },
   "diagnostics": [
     {
-      "category": "unknown",
-      "line": 12,
-      "message": "Illegal ` identifier.",
-      "severity": "error"
+      "category": "unused_variable",
+      "line": 9,
+      "message": "Unused local variable s1.",
+      "severity": "warning"
     },
     {
-      "category": "syntax_error",
+      "category": "unused_variable",
+      "line": 10,
+      "message": "Unused local variable s2.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 11,
+      "message": "Unused local variable s3.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
       "line": 12,
-      "message": "syntax error, unexpected TOK_IDENTIFIER, expecting TOK_LEX_EOF or ';'",
-      "severity": "error"
+      "message": "Unused local variable s4.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 18,
+      "message": "Unused local variable len.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 19,
+      "message": "Unused local variable upper.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 21,
+      "message": "Unused local variable joined.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 30,
+      "message": "Unused local variable result.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 36,
+      "message": "Unused local variable trimmed.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 37,
+      "message": "Unused local variable upper.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 38,
+      "message": "Unused local variable lower.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 39,
+      "message": "Unused local variable chars.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 45,
+      "message": "Unused local variable substring.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 46,
+      "message": "Unused local variable tail.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 47,
+      "message": "Unused local variable middle.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 53,
+      "message": "Unused local variable first_char.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 54,
+      "message": "Unused local variable slice.",
+      "severity": "warning"
     }
   ],
   "error": null,
   "file": "corpus/files/basic-string-types.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "function",
+      "line": 8,
+      "name": "test_string_literals"
+    },
+    {
+      "kind": "function",
+      "line": 16,
+      "name": "test_string_ops"
+    },
+    {
+      "kind": "function",
+      "line": 25,
+      "name": "test_string_buffer"
+    },
+    {
+      "kind": "function",
+      "line": 34,
+      "name": "test_string_functions"
+    },
+    {
+      "kind": "function",
+      "line": 43,
+      "name": "test_string_ranges"
+    },
+    {
+      "kind": "function",
+      "line": 51,
+      "name": "test_string_index"
+    }
+  ]
 }

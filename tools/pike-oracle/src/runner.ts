@@ -74,12 +74,10 @@ interface CorpusManifest {
 function loadCorpusManifest(): Record<string, RunnerOptions> {
   const manifestPath = join(PROJECT_ROOT, "corpus", "corpus.json");
   if (!existsSync(manifestPath)) return {};
-  try {
-    const raw = JSON.parse(readFileSync(manifestPath, "utf-8"));
-    return (raw as CorpusManifest).files ?? {};
-  } catch {
-    return {};
-  }
+  // A malformed manifest must fail loudly: returning {} would silently drop
+  // every per-file option and regenerate snapshots from failed compiles.
+  const raw = JSON.parse(readFileSync(manifestPath, "utf-8"));
+  return (raw as CorpusManifest).files ?? {};
 }
 
 const CORPUS_MANIFEST = loadCorpusManifest();

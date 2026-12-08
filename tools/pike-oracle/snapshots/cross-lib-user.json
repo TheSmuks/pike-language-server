@@ -1,19 +1,22 @@
 {
   "autodoc": null,
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": true
   },
-  "diagnostics": [
-    {
-      "category": "undefined_identifier",
-      "line": 7,
-      "message": "Undefined identifier cross_lib_module.",
-      "severity": "error"
-    }
-  ],
+  "diagnostics": [],
   "error": null,
   "file": "corpus/files/cross-lib-user.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "variable",
+      "name": "MODULE_VERSION"
+    },
+    {
+      "kind": "function",
+      "line": 9,
+      "name": "main"
+    }
+  ]
 }
