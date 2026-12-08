@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # dep-update.yml dispatches this for the pmp-update-deps PR: that PR is opened
+  # with GITHUB_TOKEN, and GITHUB_TOKEN events never trigger pull_request runs.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
