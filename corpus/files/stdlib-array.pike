@@ -30,7 +30,7 @@ void test_array_sort() {
 void test_array_set_ops() {
   array(int) a = ({ 1, 2, 3, 4 });
   array(int) b = ({ 3, 4, 5, 6 });
-  array(int) common = Array.common_elements(a, b); // ({ 3, 4 })
+  array(int) common = a & b; // intersection: ({ 3, 4 })
   array(int) diff = a - b; // ({ 1, 2 })
 }
 
@@ -42,13 +42,13 @@ void test_array_transpose() {
 
 // Array.for_each and enumeration
 void test_array_enumerate() {
-  array(int) indices = indices(10); // ({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 })
-  array(string) values = values(([ "a": 1, "b": 2 ])); // ({ 1, 2 })
+  array(int) idx = indices(allocate(10)); // ({ 0, 1, ..., 9 })
+  array(int) vals = values(([ "a": 1, "b": 2 ])); // ({ 1, 2 }) in some order
 }
 
 // Array.sum and custom aggregation
 void test_array_aggregate() {
   array(int) nums = ({ 1, 2, 3, 4, 5 });
   int total = Array.sum(nums); // 15
-  array(int) prefix = Array.reduce(nums, lambda(int a, int b) { return a + b; });
+  int folded = Array.reduce(lambda(int a, int b) { return a + b; }, nums);
 }

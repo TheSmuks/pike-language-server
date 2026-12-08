@@ -1,7 +1,7 @@
 {
   "autodoc": "<?xml version='1.0' encoding='utf-8'?>\n\n<autodoc>\n<namespace name='predef'>\n<class name='stdlib-array'><doc><text><p>Test Array module functions in Pike.\n Valid file — all Array operations are valid.</p>\n</text></doc><docgroup homogen-name='' homogen-type='import'><doc/>\n<import name=''><source-position file='corpus/files/stdlib-array.pike' first-line='4'/><classname>7.8::</classname></import>\n</docgroup>\n</class>\n</namespace>\n</autodoc>\n\n\n",
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": false
   },
   "diagnostics": [
@@ -36,35 +36,98 @@
       "severity": "warning"
     },
     {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 33,
-      "message": "Index 'common_elements' not present in module Array.",
-      "severity": "error"
+      "message": "Unused local variable common.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 33,
-      "message": "Indexed module was: Array.",
-      "severity": "error"
+      "category": "unused_variable",
+      "line": 34,
+      "message": "Unused local variable diff.",
+      "severity": "warning"
     },
     {
-      "actual_type": "array(int)",
-      "category": "wrong_arity",
-      "line": 33,
-      "message": "Too many arguments to `() (function call) (expected 0 arguments).",
-      "severity": "error"
+      "category": "unused_variable",
+      "line": 40,
+      "message": "Unused local variable transposed.",
+      "severity": "warning"
     },
     {
-      "actual_type": "int(10..10)",
-      "category": "bad_argument",
-      "expected_type": "array | mapping | multiset | object | program | string(..)",
+      "category": "unused_variable",
       "line": 45,
-      "message": "Bad argument 1 to indices.",
-      "severity": "error"
+      "message": "Unused local variable idx.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 46,
+      "message": "Unused local variable vals.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 52,
+      "message": "Unused local variable total.",
+      "severity": "warning"
+    },
+    {
+      "category": "unknown",
+      "line": 52,
+      "message": "An expression of type mixed cannot be assigned to a variable of type int.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 53,
+      "message": "Unused local variable folded.",
+      "severity": "warning"
+    },
+    {
+      "category": "unknown",
+      "line": 53,
+      "message": "An expression of type mixed cannot be assigned to a variable of type int.",
+      "severity": "warning"
     }
   ],
   "error": null,
   "file": "corpus/files/stdlib-array.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "function",
+      "line": 8,
+      "name": "test_array_map"
+    },
+    {
+      "kind": "function",
+      "line": 15,
+      "name": "test_array_filter"
+    },
+    {
+      "kind": "function",
+      "line": 22,
+      "name": "test_array_sort"
+    },
+    {
+      "kind": "function",
+      "line": 30,
+      "name": "test_array_set_ops"
+    },
+    {
+      "kind": "function",
+      "line": 38,
+      "name": "test_array_transpose"
+    },
+    {
+      "kind": "function",
+      "line": 44,
+      "name": "test_array_enumerate"
+    },
+    {
+      "kind": "function",
+      "line": 50,
+      "name": "test_array_aggregate"
+    }
+  ]
 }

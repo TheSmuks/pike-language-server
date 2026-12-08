@@ -6,8 +6,8 @@ import { join } from "node:path";
  * rather than a fixture.
  *
  * Candidates, in order: an explicit `$ROXEN_HOME`, the corpus checkout named by
- * `$ROXEN_CORPUS`, the conventional sibling clone, and finally the install
- * location the Docker lab uses (present when the suite runs inside the lab).
+ * `$ROXEN_CORPUS`, and the install location the Docker lab uses (present when
+ * the suite runs inside the lab). No machine-specific paths: set ROXEN_HOME.
  *
  * A synthetic fixture can only ever confirm that detection matches the shape we
  * imagined; these confirm it matches the shape Roxen actually ships. Tests that
@@ -18,7 +18,6 @@ function findRoxenTree(): string | null {
   const candidates = [
     process.env.ROXEN_HOME,
     process.env.ROXEN_CORPUS,
-    "/tank/projects/roxen-6.1",
     "/usr/local/roxen6",
   ].filter((c): c is string => typeof c === "string" && c.length > 0);
 

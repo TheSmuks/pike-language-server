@@ -17,6 +17,7 @@ import {
   type SymbolTable,
   type Declaration,
 } from "../symbolTable";
+import { isWrittenInFile } from "../query";
 import { Diagnostic, DiagnosticSeverity, DiagnosticTag, Range } from "../diagnostics";
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,10 @@ function isLintable(
 
   // Skip parameters if not checking them.
   if (decl.kind === "parameter" && !checkParams) return false;
+
+  // Members merged in from an inherited or included file carry that file's
+  // coordinates; flagging them here put the warning on an unrelated line.
+  if (!isWrittenInFile(table, decl)) return false;
 
   // Skip `_`-prefixed names (Pike convention for intentionally unused).
   if (decl.name.startsWith("_")) return false;

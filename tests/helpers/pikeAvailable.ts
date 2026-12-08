@@ -31,6 +31,13 @@ try {
   // Pike not available
 }
 
+// Pike-dependent tests skip when pike is missing, so a CI job whose Pike setup
+// silently broke would otherwise go green with ~80 tests never run. CI sets
+// REQUIRE_PIKE=1 to turn that into a load failure.
+if (process.env.REQUIRE_PIKE === "1" && !_available) {
+  throw new Error(`REQUIRE_PIKE=1 but "${PIKE_BINARY} --version" failed — pike is not usable`);
+}
+
 export const pikeAvailable = _available;
 export const pikeVersion = _version;
 export const pikeHome = _pikeHome;

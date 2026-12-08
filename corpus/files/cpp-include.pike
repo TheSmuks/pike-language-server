@@ -1,7 +1,7 @@
 // Corpus: cpp-include.pike
 // Exercises: #include directive syntax and resolution
 // Priority: P1
-// Errors: None expected (file doesn't exist — tests include resolution)
+// Errors: Expected — includes a file that does not exist, to test unresolved-include handling
 #pragma strict_types
 
 // Note: #include requires actual files on include path.

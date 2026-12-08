@@ -1,19 +1,18 @@
 {
   "autodoc": null,
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": true
   },
-  "diagnostics": [
-    {
-      "category": "unknown",
-      "line": 12,
-      "message": "Module is neither mapping nor object",
-      "severity": "error"
-    }
-  ],
+  "diagnostics": [],
   "error": null,
   "file": "corpus/files/cross-pmod-user.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "function",
+      "line": 14,
+      "name": "main"
+    }
+  ]
 }

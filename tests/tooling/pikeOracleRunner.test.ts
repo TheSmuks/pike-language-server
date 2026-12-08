@@ -13,7 +13,7 @@ import {
   snapshotNameForFile,
 } from "../../tools/pike-oracle/src/runner";
 import { readSnapshot, diffSnapshot, writeSnapshot } from "../../tools/pike-oracle/src/snapshot";
-import { existsSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, mkdirSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IntrospectionResult } from "../../tools/pike-oracle/src/types";
 
@@ -155,5 +155,29 @@ describe("snapshot schema validation", () => {
       expect(typeof snap.compilation.strict_types).toBe("boolean");
       expect(Array.isArray(snap.diagnostics)).toBe(true);
     }
+  });
+});
+
+// A snapshot of a failed compile has no symbols, and every LSP-vs-Pike symbol
+// cross-check filters to files with symbols — so a "valid" corpus file that
+// does not compile silently drops out of all of them. Ten did, until each was
+// checked against pike 8.0. Only err-* files and the ones below may fail.
+const EXPECTED_COMPILE_FAILURES: Record<string, string> = {
+  "cpp-include.json": "includes a file that does not exist, on purpose",
+  "inference-failure.json": "syntax errors on purpose (lines 16, 18)",
+};
+
+describe("oracle snapshots of valid corpus files are clean compiles", () => {
+  const dir = join(import.meta.dir, "../../tools/pike-oracle/snapshots");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith("err-"));
+
+  test("at least the known corpus is present", () => {
+    expect(files.length).toBeGreaterThan(60);
+  });
+
+  test.each(files)("%s compiled (exit 0)", (file) => {
+    const snapshot = JSON.parse(readFileSync(join(dir, file), "utf-8"));
+    const expected = file in EXPECTED_COMPILE_FAILURES ? 1 : 0;
+    expect(snapshot.compilation.exit_code, JSON.stringify(snapshot.diagnostics?.slice(0, 2))).toBe(expected);
   });
 });

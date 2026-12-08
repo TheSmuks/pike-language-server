@@ -1,23 +1,39 @@
 {
   "file": "corpus/files/err-syntax-partial.pike",
-  "parseCount": 1,
+  "parseCount": 2,
   "lintCount": 1,
   "diagnostics": [
     {
       "range": {
         "start": {
-          "line": 0,
-          "character": 0
+          "line": 13,
+          "character": 10
         },
         "end": {
-          "line": 0,
-          "character": 66
+          "line": 13,
+          "character": 12
         }
       },
       "severity": 1,
       "code": "P1000",
       "source": "pike-lsp",
-      "message": "Unexpected '(', expected expression"
+      "message": "Parse error: unexpected 'identifier'"
+    },
+    {
+      "range": {
+        "start": {
+          "line": 20,
+          "character": 0
+        },
+        "end": {
+          "line": 20,
+          "character": 1
+        }
+      },
+      "severity": 1,
+      "code": "P1001",
+      "source": "pike-lsp",
+      "message": "Parse error: unexpected 'int'"
     },
     {
       "range": {

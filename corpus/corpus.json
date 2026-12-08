@@ -8,15 +8,15 @@
     },
     "cross-lib-user.pike": {
       "strict": true,
-      "modulePath": "."
+      "modulePath": "corpus/files"
     },
     "cross-import-b.pike": {
       "strict": true,
-      "modulePath": "."
+      "modulePath": "corpus/files"
     },
     "cross-pmod-user.pike": {
       "strict": true,
-      "modulePath": "."
+      "modulePath": "corpus/files"
     },
     "import-pmod.pike": {
       "strict": true,

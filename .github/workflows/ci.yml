@@ -206,6 +206,8 @@ jobs:
         uses: ./.github/actions/setup-pike-introspect
 
       - name: Run Bun tests with real Pike oracle
+        env:
+          REQUIRE_PIKE: "1"
         run: bun run test
 
       - name: Run Pike tests

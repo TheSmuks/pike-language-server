@@ -119,8 +119,9 @@ describe("remove unused variable never breaks the file", () => {
   for (const c of cases) {
     test(c.name, () => {
       const edits = removeUnusedVariableEdits(unusedDiag(c.src, c.unused), c.src);
-      // Declining is always allowed; producing a broken file is not.
-      if (edits.length === 0) return;
+      // Every case here is fixable; a fix that declines them all would pass
+      // "never breaks the file" while doing nothing.
+      expect(edits.length).toBeGreaterThan(0);
       const fixed = applyEdits(c.src, edits);
       for (const keep of c.mustKeep) {
         expect(fixed, `${c.name}: must keep ${JSON.stringify(keep)}\n--- got ---\n${fixed}`)
@@ -136,7 +137,7 @@ describe("remove unused variable never breaks the file", () => {
       expect(compileError(c.src), `${c.name}: fixture must compile first`).toBeNull();
 
       const edits = removeUnusedVariableEdits(unusedDiag(c.src, c.unused), c.src);
-      if (edits.length === 0) continue;
+      expect(edits.length).toBeGreaterThan(0);
       const fixed = applyEdits(c.src, edits);
       expect(compileError(fixed), `${c.name}: fixed source must still compile\n--- got ---\n${fixed}`)
         .toBeNull();

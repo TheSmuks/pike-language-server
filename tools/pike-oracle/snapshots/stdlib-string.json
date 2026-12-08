@@ -1,7 +1,7 @@
 {
   "autodoc": "<?xml version='1.0' encoding='utf-8'?>\n\n<autodoc>\n<namespace name='predef'>\n<class name='stdlib-string'><doc><text><p>Test String module functions in Pike.\n Valid file — all String operations are valid.</p>\n</text></doc><docgroup homogen-name='' homogen-type='import'><doc/>\n<import name=''><source-position file='corpus/files/stdlib-string.pike' first-line='4'/><classname>7.8::</classname></import>\n</docgroup>\n</class>\n</namespace>\n</autodoc>\n\n\n",
   "compilation": {
-    "exit_code": 1,
+    "exit_code": 0,
     "strict_types": false
   },
   "diagnostics": [
@@ -12,114 +12,111 @@
       "severity": "warning"
     },
     {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 20,
-      "message": "Index 'trim' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable trimmed.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 20,
-      "message": "Indexed module was: String.",
-      "severity": "error"
-    },
-    {
-      "actual_type": "string",
-      "category": "wrong_arity",
-      "line": 20,
-      "message": "Too many arguments to `() (function call) (expected 0 arguments).",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 21,
-      "message": "Index 'trim_left' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable spaces_tabs.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 21,
-      "message": "Indexed module was: String.",
-      "severity": "error"
-    },
-    {
-      "actual_type": "string",
-      "category": "wrong_arity",
-      "line": 21,
-      "message": "Too many arguments to `() (function call) (expected 0 arguments).",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 22,
-      "message": "Index 'trim_right' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable untouched.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 22,
-      "message": "Indexed module was: String.",
-      "severity": "error"
+      "category": "unused_variable",
+      "line": 30,
+      "message": "Unused local variable joined.",
+      "severity": "warning"
     },
     {
-      "actual_type": "string",
-      "category": "wrong_arity",
-      "line": 22,
-      "message": "Too many arguments to `() (function call) (expected 0 arguments).",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
-      "line": 29,
-      "message": "Index 'split' not present in module String.",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
-      "line": 29,
-      "message": "Indexed module was: String.",
-      "severity": "error"
-    },
-    {
-      "actual_type": "mixed",
-      "category": "wrong_arity",
-      "line": 29,
-      "message": "Too many arguments to `() (function call) (expected 0 arguments).",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 35,
-      "message": "Index 'String0' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable upper.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 35,
-      "message": "Indexed module was: String.",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 36,
-      "message": "Index 'String0' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable lower.",
+      "severity": "warning"
     },
     {
-      "category": "unknown",
-      "line": 36,
-      "message": "Indexed module was: String.",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
+      "category": "unused_variable",
       "line": 37,
-      "message": "Index 'String0' not present in module String.",
-      "severity": "error"
+      "message": "Unused local variable cmp.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 40,
+      "message": "Unused local variable cap.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 43,
+      "message": "Unused local variable replaced.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 49,
+      "message": "Unused local variable count.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 50,
+      "message": "Unused local variable count2.",
+      "severity": "warning"
+    },
+    {
+      "category": "unused_variable",
+      "line": 56,
+      "message": "Unused local variable left_padded.",
+      "severity": "warning"
     }
   ],
   "error": null,
   "file": "corpus/files/stdlib-string.pike",
   "pike_version": "8.0.1116",
-  "symbols": []
+  "symbols": [
+    {
+      "kind": "function",
+      "line": 8,
+      "name": "test_string_buffer"
+    },
+    {
+      "kind": "function",
+      "line": 18,
+      "name": "test_string_trim"
+    },
+    {
+      "kind": "function",
+      "line": 26,
+      "name": "test_string_split_join"
+    },
+    {
+      "kind": "function",
+      "line": 34,
+      "name": "test_string_functions"
+    },
+    {
+      "kind": "function",
+      "line": 47,
+      "name": "test_string_count"
+    },
+    {
+      "kind": "function",
+      "line": 54,
+      "name": "test_string_pad"
+    }
+  ]
 }
