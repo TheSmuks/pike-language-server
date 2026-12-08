@@ -8,7 +8,7 @@
 import { type ModuleResolver } from "./moduleResolver";
 import type { SymbolTable } from "./symbolTable";
 import { uriToPath as uriToPathUtil } from "../util/uri";
-import type { Tree } from "web-tree-sitter";
+import { Query, type Language, type Node, type Tree } from "web-tree-sitter";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -32,31 +32,37 @@ export interface DependencyContext {
 type WarmPromise = { key: string; promise: Promise<import("./moduleResolver").ResolveResult | null> };
 
 /**
- * Queue resolution promises for the inherit/import/include references on a
- * single node, keyed identically to how extractDependencies reads them back.
+ * Queue resolution promises for one inherit/import/include node, keyed
+ * identically to how extractDependencies reads them back.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectWarmPromises(node: any, ctx: DependencyContext, fromPath: string, promises: WarmPromise[]): void {
-  if (node.type === 'inherit_decl' || node.type === 'import_decl') {
-    const name = node.childForFieldName('path')?.text;
-    if (name === undefined) return;
-    if (name.startsWith('"') && name.endsWith('"')) {
-      promises.push({ key: `inh:${name}:true`, promise: ctx.resolver.resolveInherit(name, true, fromPath) });
-    } else {
-      promises.push({ key: `imp:${name}`, promise: ctx.resolver.resolveImport(name, fromPath) });
-      promises.push({ key: `inh:${name}:false`, promise: ctx.resolver.resolveInherit(name, false, fromPath) });
-    }
-  } else if (node.type === 'inherit') {
-    const name = node.childForFieldName('path')?.text;
-    if (name === undefined || name.startsWith('"')) return;
-    promises.push({ key: `imp:${name}`, promise: ctx.resolver.resolveImport(name, fromPath) });
-    promises.push({ key: `inh:${name}:false`, promise: ctx.resolver.resolveInherit(name, false, fromPath) });
-  } else if (node.type === 'preproc_include') {
-    const name = node.childForFieldName('path')?.text;
-    if (name === undefined) return;
+function collectWarmPromises(node: Node, ctx: DependencyContext, fromPath: string, promises: WarmPromise[]): void {
+  const name = node.childForFieldName('path')?.text;
+  if (name === undefined) return;
+  if (node.type === 'preproc_include') {
     const isSystem = name.startsWith('<');
     promises.push({ key: `inc:${name}:${isSystem}`, promise: ctx.resolver.resolveInclude(name, isSystem, fromPath) });
+  } else if (name.startsWith('"') && name.endsWith('"')) {
+    promises.push({ key: `inh:${name}:true`, promise: ctx.resolver.resolveInherit(name, true, fromPath) });
+  } else {
+    promises.push({ key: `imp:${name}`, promise: ctx.resolver.resolveImport(name, fromPath) });
+    promises.push({ key: `inh:${name}:false`, promise: ctx.resolver.resolveInherit(name, false, fromPath) });
   }
+}
+
+/**
+ * The nodes that name another file. A native Query finds them in one call;
+ * the recursive `node.child(i)` walk it replaces paid a WASM round trip per
+ * node and was ~1 s of every first references query on Roxen.
+ */
+let cachedDependencyQuery: { language: Language; query: Query } | null = null;
+function dependencyQuery(language: Language): Query {
+  if (cachedDependencyQuery?.language !== language) {
+    cachedDependencyQuery = {
+      language,
+      query: new Query(language, "[(inherit_decl) (import_decl) (preproc_include)] @dependency"),
+    };
+  }
+  return cachedDependencyQuery.query;
 }
 
 /**
@@ -71,18 +77,9 @@ export async function warmResolverCache(
 ): Promise<Map<string, string | null>> {
   const fromPath = uriToPathUtil(uri);
   const promises: WarmPromise[] = [];
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const walk = (node: any): void => {
-    if (!node) return;
+  for (const { node } of dependencyQuery(tree.language).captures(tree.rootNode)) {
     collectWarmPromises(node, ctx, fromPath, promises);
-    for (let i = 0; i < node.childCount; i++) {
-      const child = node.child(i);
-      if (child) walk(child);
-    }
-  };
-
-  walk(tree.rootNode);
+  }
 
   // Bounded by function execution scope (evict-eligible on GC after return).
   const resolved = new Map<string, string | null>();

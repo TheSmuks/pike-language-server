@@ -12,7 +12,7 @@
 import type { Connection } from "vscode-languageserver/node";
 import type { CancellationToken } from "vscode-jsonrpc";
 import { ProgressType } from "vscode-jsonrpc";
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { minimatch } from "minimatch";
@@ -22,6 +22,7 @@ import type { IndexingMode } from "./resourceTypes";
 import { resolveAutoMode } from "./resourceConfiguration";
 import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from "../util/errorLog.js";
 import { readSource } from "../util/sourceDecoder.js";
+import { filterByContent, filterByFileSize } from "./indexFileFilters";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 
 // ---------------------------------------------------------------------------
@@ -61,6 +62,13 @@ export interface BackgroundIndexOptions {
   maxFileSizeBytes?: number;
   /** Max files to index in full/auto mode. 0 = no cap. */
   fullScanFileLimit?: number;
+  /**
+   * Index only files whose decoded source contains this text. Name-based
+   * queries (references, rename) pass the target's name: a reference matches
+   * only when its name equals the target's, so a file that never spells the
+   * name cannot hold one, and building its symbol table is wasted work.
+   */
+  contentMustInclude?: string;
 }
 
 /** Parsed file ready for insertion into the index. */
@@ -109,32 +117,6 @@ function yieldToEventLoop(): Promise<void> {
 function isIgnored(relPath: string, ignoreGlobs?: string[]): boolean {
   if (!ignoreGlobs || ignoreGlobs.length === 0) return false;
   return ignoreGlobs.some(glob => minimatch(relPath, glob));
-}
-
-/**
- * Filter out files larger than maxBytes.
- * Stats each file in parallel; unstatable files are excluded.
- */
-async function filterByFileSize(
-  files: string[],
-  maxBytes: number,
-  connection: Connection,
-): Promise<string[]> {
-  const checks = await Promise.all(
-    files.map(async (fp) => {
-      try {
-        const s = await stat(fp);
-        if (s.size > maxBytes) {
-          logInfo(connection, `skipping ${fp}: ${s.size} bytes exceeds limit ${maxBytes}`);
-          return null;
-        }
-        return fp;
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return checks.filter((fp): fp is string => fp !== null);
 }
 
 // ---------------------------------------------------------------------------
@@ -393,6 +375,11 @@ export async function indexWorkspaceFiles(
   let pending = files.filter(fp => !index.getFile(pathToFileURL(fp).href));
   if (maxFileSizeBytes > 0) {
     pending = await filterByFileSize(pending, maxFileSizeBytes, connection);
+  }
+  if (options.contentMustInclude !== undefined) {
+    const before = pending.length;
+    pending = await filterByContent(pending, options.contentMustInclude, connection);
+    logInfo(connection, `${pending.length} of ${before} unindexed files mention "${options.contentMustInclude}"`);
   }
 
   const { indexed, errors } = await processBatches(
