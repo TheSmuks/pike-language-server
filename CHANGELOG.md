@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI builds Pike again on ubuntu-26.04.** GCC 14+ rejects implicit function declarations and GCC 15 defaults to C23, so Pike 8.0's configure aborted (`rusage.c does not work in CONFIGURE_TEST mode`) in every job that needs Pike. Pike is now built with `-std=gnu17 -fpermissive` (GCC 14+ rejects the implicit `exit()` declarations in its configure probes), in one composite action instead of three copies, with the runner image in its cache key.
+- **The weekly Pike dependency update runs again.** It pinned a pmp commit that a history rewrite had orphaned, so every scheduled run failed before starting.
+- **Dependabot updates `bun.lock`.** It was configured for `npm`, so each of its PRs changed `package.json` alone and failed `bun install --frozen-lockfile`.
+- **Commit lint no longer fails on merge commits** whose bodies carry long URLs or release notes.
+
 ## [0.8.65] — 2026-08-04
 
 ### Fixed

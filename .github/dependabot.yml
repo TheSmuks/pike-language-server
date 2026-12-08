@@ -15,7 +15,7 @@ updates:
       - dependencies
       - github-actions
 
-  - package-ecosystem: npm
+  - package-ecosystem: bun  # "npm" never updates bun.lock, so its PRs fail --frozen-lockfile
     directory: /
     schedule:
       interval: weekly

@@ -1,5 +1,7 @@
 name: Setup Pike introspection dependency
-description: Build Pike and install the pmp module required by packaged runtimes.
+description: >
+  Build Pike, put pike and pmp on PATH, export PIKE_BINARY, and install the
+  pmp modules (pike_introspect) the server's runtime resolver needs.
 
 inputs:
   pike-version:
@@ -10,11 +12,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # ImageOS (e.g. ubuntu26) is in the key because a Pike built on one runner
+    # image links against that image's libgmp/nettle and must not be restored
+    # onto another.
     - uses: actions/cache@v6
       id: cache-pike
       with:
         path: ~/.pike
-        key: pike-${{ inputs.pike-version }}-${{ runner.os }}
+        key: pike-${{ inputs.pike-version }}-${{ runner.os }}-${{ env.ImageOS }}-gnu17-permissive
 
     - name: Install Pike build dependencies
       if: steps.cache-pike.outputs.cache-hit != 'true'
@@ -25,11 +30,19 @@ runs:
           make gcc g++ libgmp-dev nettle-dev bison \
           libreadline-dev zlib1g-dev
 
+    # Pike 8.0's configure probes call exit() without <stdlib.h>. GCC 14+ makes
+    # implicit declarations an error, so the probes fail, configure picks the
+    # wrong gettimeofday prototype, and aborts ("rusage.c does not work in
+    # CONFIGURE_TEST mode"); module probes fail the same way, silently.
+    # -fpermissive restores the pre-14 warnings. gnu17 because C23 (GCC 15's
+    # default, ubuntu-26.04) reads `int f()` as `int f(void)`.
     - name: Build Pike
       if: steps.cache-pike.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        CC: gcc -std=gnu17 -fpermissive
       run: |
-        curl -sL "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz" \
+        curl -sSfL --retry 5 --retry-all-errors "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz" \
           | tar xz
         mkdir -p "Pike-v${{ inputs.pike-version }}/build"
         cd "Pike-v${{ inputs.pike-version }}/build"
@@ -37,16 +50,34 @@ runs:
         make -j"$(nproc)" || make
         make install
 
-    - name: Install pmp module
+    # A cache hit restores whatever was built the first time this key was used,
+    # including a silently crippled build: Pike's per-module autoconf probes can
+    # fail and swap in a stub .so with no warning. Image and Parser.HTML are the
+    # C modules the hover and oracle tiers reach through the runtime resolver.
+    - name: Put Pike on PATH and assert its modules
       shell: bash
       run: |
         pike_bin="$HOME/.pike/pike/${{ inputs.pike-version }}/bin"
-        test -x "$pike_bin/pike"
-        echo "$pike_bin" >> "$GITHUB_PATH"
-        export PATH="$pike_bin:$PATH"
         "$pike_bin/pike" --version
+        for module in Image Parser.HTML; do
+          if ! "$pike_bin/pike" -e "if (!master()->resolv(\"$module\")) exit(1); exit(0);"; then
+            echo "Pike is missing module '$module' — the build silently dropped it." >&2
+            exit 1
+          fi
+        done
+        echo "$pike_bin" >> "$GITHUB_PATH"
+        echo "$HOME/.pmp/bin" >> "$GITHUB_PATH"
+        echo "PIKE_BINARY=$pike_bin/pike" >> "$GITHUB_ENV"
+
+    # pmp resolves `pike` from PATH. Without modules/pike_introspect the worker
+    # starts with no -M and every C-module symbol degrades to no answer instead
+    # of failing a test.
+    - name: Install pmp modules
+      shell: bash
+      run: |
+        export PATH="$HOME/.pike/pike/${{ inputs.pike-version }}/bin:$PATH"
         curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.5.0/install.sh | PMP_VERSION=v0.5.0 sh
-        PATH="$pike_bin:$PATH" "$HOME/.pmp/bin/pmp" install
+        "$HOME/.pmp/bin/pmp" install
         if [ -d modules/Introspect/src/Introspect.pmod ] && [ ! -e modules/pike_introspect ]; then
           ln -s Introspect modules/pike_introspect
         fi

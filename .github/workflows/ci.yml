@@ -13,9 +13,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PIKE_VERSION: "8.0.1116"
-
 jobs:
 
   repository-guards:
@@ -182,79 +179,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libgbm1 libasound2t64
-      - name: Cache pike install
-        id: cache-pike
-        uses: actions/cache@v6
-        with:
-          path: ~/.pike
-          key: pike-${{ env.PIKE_VERSION }}-${{ runner.os }}
-      - name: Install Pike build dependencies
-        if: steps.cache-pike.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            make gcc g++ libgmp-dev nettle-dev bison \
-            libreadline-dev zlib1g-dev
-      - name: Build Pike
-        if: steps.cache-pike.outputs.cache-hit != 'true'
-        run: |
-          curl -sL "https://pike.lysator.liu.se/pub/pike/all/${PIKE_VERSION}/Pike-v${PIKE_VERSION}.tar.gz" \
-            | tar xz
-          mkdir -p "Pike-v${PIKE_VERSION}/build"
-          cd "Pike-v${PIKE_VERSION}/build"
-          ../src/configure \
-            --prefix="$HOME/.pike" \
-            --without-debug \
-            --without-mysql
-          make -j$(nproc) || make
-          make install
-      - name: Set Pike binary
-        run: |
-          echo "PIKE_BINARY=$HOME/.pike/pike/$PIKE_VERSION/bin/pike" >> "$GITHUB_ENV"
-          "$HOME/.pike/pike/$PIKE_VERSION/bin/pike" --version
-
-      # A cache hit restores whatever was built the first time this key was
-      # used, including a silently crippled build: Pike's per-module autoconf
-      # probes can fail for reasons unrelated to the library (e.g. Gz against
-      # zlib 1.3+) and swap in a stub .so with no warning at build OR run time.
-      # Probe every run, cached or not, so a crippled Pike fails loudly here
-      # instead of degrading hover/completion for the modules it silently lost.
-      - name: Assert Pike has the modules the suite depends on
-        run: |
-          # Only what the suite actually resolves. Image and Parser.HTML are C
-          # modules the hover and oracle tiers reach through the runtime
-          # resolver, and their absence degrades to empty answers rather than a
-          # failure. Gz and Mysql are deliberately not checked: Mysql is
-          # configured out, and Gz is dropped by an autoconf probe unrelated to
-          # the library being present -- nothing in the suite resolves it.
-          for module in Image Parser.HTML; do
-            if ! "$PIKE_BINARY" -e "if (!master()->resolv(\"$module\")) exit(1); exit(0);"; then
-              echo "Pike is missing module '$module' — the build silently dropped it." >&2
-              exit 1
-            fi
-            echo "Pike has module: $module"
-          done
-
-      # Must precede the test run. `pmp install` puts the introspect module at
-      # `modules/pike_introspect` (gitignored, absent on a bare checkout).
-      # Without it INTROSPECT_PATH never resolves, the worker starts with no
-      # `-M`, and every C-module symbol (Image, Parser.HTML — reachable only
-      # through the runtime resolver) hovers as nothing instead of failing the
-      # test. The `test` job below hit exactly this gap; this job builds the
-      # same Pike but was never given the same module, so its integration
-      # tests ran the degraded path unnoticed.
-      # pmp resolves `pike` from PATH, not from PIKE_BINARY.
-      - name: Put Pike on PATH
-        run: echo "$HOME/.pike/pike/${PIKE_VERSION}/bin" >> $GITHUB_PATH
-
-      - name: Install pmp
-        run: curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.5.0/install.sh | PMP_VERSION=v0.5.0 sh
-
-      - name: Install Pike dependencies
-        run: ~/.pmp/bin/pmp install
-
-      - name: Verify the module the runtime resolver needs is installed
-        run: test -d modules/pike_introspect/src || test -d modules/Introspect/src
+      - name: Install Pike and pmp modules
+        uses: ./.github/actions/setup-pike-introspect
 
       - run: bash scripts/test-vscode.sh
 
@@ -273,87 +199,11 @@ jobs:
             bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
 
-      - name: Cache pike install
-        id: cache-pike
-        uses: actions/cache@v6
-        with:
-          path: ~/.pike
-          key: pike-${{ env.PIKE_VERSION }}-${{ runner.os }}
-      - name: Install build dependencies
-        if: steps.cache-pike.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            make gcc g++ libgmp-dev nettle-dev bison \
-            libreadline-dev zlib1g-dev
-      - name: Build Pike
-        if: steps.cache-pike.outputs.cache-hit != 'true'
-        run: |
-          curl -sL "https://pike.lysator.liu.se/pub/pike/all/${PIKE_VERSION}/Pike-v${PIKE_VERSION}.tar.gz" \
-            | tar xz
-          mkdir -p "Pike-v${PIKE_VERSION}/build"
-          cd "Pike-v${PIKE_VERSION}/build"
-          ../src/configure \
-            --prefix="$HOME/.pike" \
-            --without-debug \
-            --without-mysql
-          make -j$(nproc) || make
-          make install
-      - name: Set and verify Pike binary
-        run: |
-          echo "PIKE_BINARY=$HOME/.pike/pike/$PIKE_VERSION/bin/pike" >> "$GITHUB_ENV"
-          "$HOME/.pike/pike/$PIKE_VERSION/bin/pike" --version
-
-      # A cache hit restores whatever was built the first time this key was
-      # used, including a silently crippled build: Pike's per-module autoconf
-      # probes can fail for reasons unrelated to the library (e.g. Gz against
-      # zlib 1.3+) and swap in a stub .so with no warning at build OR run time.
-      # Probe every run, cached or not, so a crippled Pike fails loudly here
-      # instead of degrading hover/completion for the modules it silently lost.
-      - name: Assert Pike has the modules the suite depends on
-        run: |
-          # Only what the suite actually resolves. Image and Parser.HTML are C
-          # modules the hover and oracle tiers reach through the runtime
-          # resolver, and their absence degrades to empty answers rather than a
-          # failure. Gz and Mysql are deliberately not checked: Mysql is
-          # configured out, and Gz is dropped by an autoconf probe unrelated to
-          # the library being present -- nothing in the suite resolves it.
-          for module in Image Parser.HTML; do
-            if ! "$PIKE_BINARY" -e "if (!master()->resolv(\"$module\")) exit(1); exit(0);"; then
-              echo "Pike is missing module '$module' — the build silently dropped it." >&2
-              exit 1
-            fi
-            echo "Pike has module: $module"
-          done
-
-      # Must precede the test run. The server shells out to `pike` from PATH
-      # (initializationOptions.pikeBinaryPath defaults to "pike") to read
-      # --show-paths. With Pike off PATH it falls back to well-known locations
-      # (/usr/local/pike/<ver>, /opt/pike, ...) — none of which match a CI build
-      # under $HOME/.pike, so include paths came back empty and #include
-      # resolution silently returned the including file.
-      - name: Add Pike and pmp to PATH
-        run: echo "$HOME/.pike/pike/${PIKE_VERSION}/bin" >> $GITHUB_PATH && echo "$HOME/.pmp/bin" >> $GITHUB_PATH
-
-      - name: Install pmp
-        run: curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.5.0/install.sh | PMP_VERSION=v0.5.0 sh
-
-      # Must precede the test run, not follow it. `pmp install` is what puts the
-      # introspect module at `modules/pike_introspect` — the directory is
-      # gitignored, so a checkout alone never has it. INTROSPECT_PATH resolves
-      # from that path, and the worker is spawned with `-M $INTROSPECT_PATH`
-      # only when it resolved; with the module absent every `worker.resolve()`
-      # answers `Introspect module not available` and each caller degrades to no
-      # answer rather than failing loudly. Running these steps after
-      # `bun run test` left the Pike oracle the job is named for half present:
-      # `Image` and `Parser.HTML` — C modules, reachable only through the
-      # runtime resolver — hovered as nothing, while the `.pmod` directory
-      # modules kept passing, so the gap looked like three unrelated hover bugs.
-      - name: Install Pike dependencies
-        run: ~/.pmp/bin/pmp install
-
-      - name: Verify the module the runtime resolver needs is installed
-        run: test -d modules/pike_introspect/src || test -d modules/Introspect/src
+      # Must precede the test run: it puts pike on PATH (the server reads
+      # --show-paths from it) and installs modules/pike_introspect, without
+      # which C-module symbols hover as nothing instead of failing a test.
+      - name: Install Pike and pmp modules
+        uses: ./.github/actions/setup-pike-introspect
 
       - name: Run Bun tests with real Pike oracle
         run: bun run test
