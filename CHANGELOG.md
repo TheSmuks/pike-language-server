@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The weekly Pike dependency update runs again.** It pinned a pmp commit that a history rewrite had orphaned, so every scheduled run failed before starting.
 - **Dependabot updates `bun.lock`.** It was configured for `npm`, so each of its PRs changed `package.json` alone and failed `bun install --frozen-lockfile`.
 - **Commit lint no longer fails on merge commits** whose bodies carry long URLs or release notes.
+- **Ctrl+click on `inherit "file.pike"` works.** Document links were never produced for string inherits: the grammar names the node `string_literal` and the link collector looked for `string`.
+- **No more "Variable 'x' is unused" warnings borrowed from an inherited file.** A file inheriting another got the parent's unused-member warnings, placed at the parent's line and column.
+- **Parse errors land where recovery failed.** When the whole file failed to parse, the one parse error sat on line 1 (usually a comment); the nested errors that pinpoint the problem are reported instead.
+
+### Changed
+
+- **Tests check what they claim.** A mutation-driven audit found suites that stayed green with the feature they test disabled: cross-file diagnostic propagation, request cancellation, inlay type hints (a code path that could never fire on valid Pike, now removed), and 10 "valid" oracle corpus files whose Pike snapshots were failed compiles. Those tests now fail when the feature breaks. CI requires Pike (`REQUIRE_PIKE=1`), and a test calling `process.exit` fails instead of silently ending the run green.
 
 ## [0.8.65] — 2026-08-04
 
