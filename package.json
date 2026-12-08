@@ -77,7 +77,7 @@
     "vscode-textmate": "^9.4.1"
   },
   "dependencies": {
-    "minimatch": "^10.2.6",
+    "minimatch": "^11.0.10",
     "pike-fmt": "^0.1.10",
     "vscode-jsonrpc": "^9.0.3",
     "vscode-languageclient": "^9.0.1",
