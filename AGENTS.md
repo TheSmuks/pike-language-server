@@ -54,6 +54,10 @@ thing you trust before pushing.
   Use `~/.pmp/bin/pmp install`; CI normalizes the path in `.github/actions/setup-pike-introspect`.
 - **Run a built server from `server/dist/` in place.** A copied `server.mjs` cannot find the Pike
   worker runtime, and Pike-backed answers silently degrade.
+- **Roxen benches hit the memory governor**: at the default `memoryBudgetMb` (512) the server
+  enters degraded mode at ~420 MB RSS (heap ~70 MB) and demotes hundreds of non-open files mid-run,
+  so later references queries silently return fewer results (#205). Comparing builds needs
+  `initializationOptions: { memoryBudgetMb: 4096 }` and a check for "demoted" in the `pike/log` notifications.
 - **Perf bench recipe**: a stdio client that opens `base_server/roxen.pike` in `/tank/projects/roxen-6.1/server`
   and times `textDocument/references`, plus a `--cpu-prof` profile of the server. Server logs arrive as
   `pike/log` notifications, not `window/logMessage`.

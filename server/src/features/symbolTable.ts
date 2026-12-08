@@ -95,6 +95,12 @@ export interface Reference {
    * match from whichever inherit happens to come first.
    */
   scopeQualifier?: string;
+  /**
+   * Written in a preprocessor token sequence — a `#define` body or a `#if`
+   * condition. What the name binds to is decided where the macro expands, so
+   * no scope rule at the definition site can rule it out.
+   */
+  inMacro?: true;
 }
 
 export type RefKind =
