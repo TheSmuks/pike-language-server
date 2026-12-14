@@ -88,6 +88,7 @@ export class WorkspaceIndex {
       getGeneration: () => this.generation,
       getDependents: (u) => this.getDependents(u),
       resolveInherit: (p, s, f) => this.resolveInherit(p, s, f),
+      resolveInclude: (p, s, f) => this.resolveInclude(p, s, f),
       onDemandIndex: this.onDemandIndex,
       resolver: this.resolver,
     };

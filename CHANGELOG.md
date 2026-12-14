@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Go to Definition on `inherit Base;` follows imports, `#include`s and same-file classes.** Ctrl+click landed on the inherit line itself when `Base` was a program file in an imported directory module (`import DirLib;` → `DirLib.pmod/Base.pike`), when the `import` sat in an `#include`d header, or when `class Base` was declared in the same file or in a header. Only classes inside the files of the includer's own inherits and imports were searched. Imports and inherits in included headers (nested too) now count, a visible class is found first, and an import also resolves `Base` as its submodule.
+
 - **Find References and Rename reach files you have not opened.** The workspace scan behind them inserted files without resolving their inherits, and cross-file references only follow those, so a call in an unopened file that inherits the declaring file was never found, and Rename left it unrenamed (pike then fails with `Undefined identifier`). Rename also now restores entries emptied by an edit before collecting its edits, as Find References already did.
 
 - **The weekly Pike dependency PR now runs CI, and the result shows on the PR.** GitHub holds the `pull_request` runs of a PR opened by `github-actions[bot]` for manual approval, so the PR showed one green check even with a broken `pike.lock` (#188). `dep-update.yml` dispatches `ci.yml` on the `pmp-update-deps` branch. A dispatched run's checks do not show on a PR, so `ci.yml` posts its overall result as a `CI (dispatched)` commit status, which does.
