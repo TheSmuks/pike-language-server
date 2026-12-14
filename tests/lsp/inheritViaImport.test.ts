@@ -10,6 +10,11 @@
  *
  * The same holds when the import (or the class itself) comes from an
  * `#include`d header: c.pike, d.pike and e.pike print "dir", "file" and "hdr".
+ *
+ * A relative import in a header resolves from the HEADER's directory, not the
+ * includer's: with inc/h.h holding `import .Sub;`, g.pike (`#include
+ * "inc/h.h"` then `inherit Base;`) prints "from inc/Sub", not the decoy
+ * Sub.pmod/Base.pike beside g.pike.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
@@ -34,6 +39,7 @@ const INCLUDERS: Record<string, string> = {
   "d.pike": includer("file.h"),
   "e.pike": includer("cls.h"),
   // Same text as e.pike after preprocessing; pike prints "same".
+  "g.pike": `#include "inc/h.h"\ninherit Base;\nint main() { write(hello() + "\\n"); return 0; }\n`,
   "f.pike": `class Base { string hello() { return "same"; } }\ninherit Base;\nint main() { write(hello() + "\\n"); return 0; }\n`,
 };
 
@@ -45,6 +51,11 @@ describe("inherit of a name made visible by import", () => {
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "pike-inherit-import-"));
     mkdirSync(join(root, "DirLib.pmod"));
+    mkdirSync(join(root, "inc", "Sub.pmod"), { recursive: true });
+    mkdirSync(join(root, "Sub.pmod"));
+    writeFileSync(join(root, "inc", "Sub.pmod", "Base.pike"), `string hello() { return "from inc/Sub"; }\n`);
+    writeFileSync(join(root, "Sub.pmod", "Base.pike"), `string hello() { return "from root/Sub"; }\n`);
+    writeFileSync(join(root, "inc", "h.h"), "import .Sub;\n");
     writeFileSync(join(root, "DirLib.pmod", "Base.pike"), DIR_BASE_SRC);
     writeFileSync(join(root, "FileLib.pmod"), FILE_LIB_SRC);
     writeFileSync(join(root, "a.pike"), A_SRC);
@@ -106,5 +117,10 @@ describe("inherit of a name made visible by import", () => {
     const target = await defineAt("f.pike", 1, 9);
     expect(target?.uri).toBe(uri("f.pike"));
     expect(target?.range.start.line).toBe(0);
+  });
+
+  test("a header's relative import resolves from the header's directory", async () => {
+    const target = await defineAt("g.pike", 1, 9);
+    expect(target?.uri).toBe(pathToFileURL(join(root, "inc", "Sub.pmod", "Base.pike")).href);
   });
 });
