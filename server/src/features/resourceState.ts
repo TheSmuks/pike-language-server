@@ -121,8 +121,12 @@ export function sampleResourceMetrics(): ResourceProcessMetrics {
 // ---------------------------------------------------------------------------
 
 /**
- * Injectable heap-usage source. Defaults to process.memoryUsage().rss.
- * Tests inject a controllable source to simulate pressure scenarios.
+ * Injectable heap-usage source. Defaults to the V8 heap in use
+ * (process.memoryUsage().heapUsed): the memory demotion can release and the
+ * memory the --max-old-space-size cap guards. Process RSS also counts
+ * tree-sitter WASM and native buffers, which demotion cannot release, so an
+ * RSS trigger kept a Roxen 6.1 session demoting every tick with no effect
+ * (#205, ADR 0040). Tests inject a controllable source to simulate pressure.
  */
 export interface HeapSource {
   getHeapUsedMb(): number;
@@ -159,7 +163,7 @@ export class HeapPressureMonitor {
     this.onRecovery = onRecovery;
     this.onSustainedPressure = onSustainedPressure;
     this.heapSource = heapSource ?? {
-      getHeapUsedMb: () => process.memoryUsage().rss / (1024 * 1024),
+      getHeapUsedMb: () => process.memoryUsage().heapUsed / (1024 * 1024),
     };
   }
 
@@ -172,9 +176,9 @@ export class HeapPressureMonitor {
    * is level-triggered: it fires on *every* check while usage stays above the
    * demotion threshold. Relief work (dropping non-open symbol tables) must run
    * here, not on the edge — otherwise the very first demotion latches `degraded`
-   * and, because RSS seldom falls back below the recovery threshold after a GC,
-   * the governor would go silent while newly-opened files keep growing the heap
-   * unbounded toward the hard cap.
+   * and, if usage does not fall back below the recovery threshold, the governor
+   * would go silent while newly-opened files keep growing the heap unbounded
+   * toward the hard cap.
    */
   check(): void {
     const usedMb = this.heapSource.getHeapUsedMb();

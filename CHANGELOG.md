@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The memory governor measures the heap, as its setting says** (#205). `memory.budgetMb` is documented as a heap budget, but the governor compared process RSS, which also counts tree-sitter WASM and native memory that demotion cannot free. On Roxen 6.1, RSS sat above the threshold all session (412–460 MB against 410 MB, heap 70–190 MB), so every 10 s tick demoted files and every repeat references query rebuilt them: 1.7–1.9 s per query. Comparing the V8 heap (ADR 0040): no demotion, 0.10–0.13 s, and peak RSS 386–399 MB instead of 414–460 MB.
+
 - **Find References, Rename and the other global queries no longer drop results under memory pressure** (#205). The memory governor demotes files that are not open, and global queries skipped demoted files, so the answer depended on query order: on Roxen 6.1, references to RXML's `t_text` returned 62 locations when a demotion landed during the run and 178 otherwise. Global queries now rebuild the demoted files they need and hold demotion until they have answered (ADR 0039): 178 in both orders, with median query time unchanged (53 ms). The unenforced rule that global features refuse while degraded is removed.
 
 - **`bun run test:fast` passes again.** The lifecycle test for `pike/resourceState` notifications kept only the last state it received. Under parallel load, the memory governor sent `degraded` right after the test's `indexing`, so the test waited for `indexing` until it timed out, on every `test:fast` run on main. It now records every state.

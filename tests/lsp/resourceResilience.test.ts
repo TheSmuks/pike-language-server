@@ -214,6 +214,25 @@ describe("US3: Heap-pressure monitor hysteresis (Phase 5, T065)", () => {
     expect(reliefCalls).toBe(3);   // relief: runs every check while over budget
   });
 
+  // ADR 0040 (#205): the default source is the V8 heap in use, not process
+  // RSS. RSS also counts tree-sitter WASM and native buffers that demotion
+  // cannot release, so an RSS trigger demoted every tick with no effect.
+  // Method: put the threshold halfway between this process's heapUsed and its
+  // RSS; a heap source stays below it, an RSS source is above it.
+  test("the default source measures the V8 heap, not process RSS", () => {
+    const memory = process.memoryUsage();
+    const heapMb = memory.heapUsed / (1024 * 1024);
+    const rssMb = memory.rss / (1024 * 1024);
+    expect(rssMb - heapMb, "this test needs RSS well above the heap").toBeGreaterThan(40);
+    const monitor = new HeapPressureMonitor(
+      { budgetMb: (heapMb + rssMb) / 2, demotionThresholdFraction: 1, recoveryThresholdFraction: 0.5 },
+      () => {},
+      () => {},
+    );
+    monitor.check();
+    expect(monitor.isDegraded()).toBe(false);
+  });
+
   test("sustained relief stops once usage recovers", () => {
     let reliefCalls = 0;
     const letHeap = { mb: 90 };
