@@ -65,7 +65,10 @@ export async function resolveCrossFileDefinition(
   uri: string; decl: Declaration;
 } | null> {
   const snapshotGen = ctx.getGeneration();
-  const entry = getFile(ctx, uri);
+  // A rewire (an upsert of a file this one depends on) empties the entry until
+  // something rebuilds it; a request landing in that window answered nothing.
+  let entry = getFile(ctx, uri);
+  if (!entry?.symbolTable) entry = await indexOnDemand(ctx, uri);
   if (!entry?.symbolTable) return null;
 
   const table = entry.symbolTable;

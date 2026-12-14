@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Go to Definition no longer answers nothing right after a file it inherits is indexed.** Indexing a file empties its dependents' symbol tables until they are rebuilt, and a cross-file definition, hover or call-hierarchy request from a dependent that landed in that window returned nothing. It now rebuilds the requesting file first. This was the occasional `null` in `definitionDuringOpenUpsert.test.ts` (1 of 36 runs under load before, 0 of 48 after).
+
 - **The test suite no longer litters `/tmp`** (#210). About 20 temp workspace dirs stayed behind per run (416 after a day). The test preload, now `tests/helpers/isolateTestDirs.ts`, points `TMPDIR` as well as `XDG_CACHE_HOME` into one per-run dir and removes it after the run. A full `bun test` now adds no entries to `/tmp`.
 
 - **Completion no longer offers a directory `module.pmod`'s names bare in sibling files** (#204). In `Foo.pmod/consumer.pike`, `helper` from `Foo.pmod/module.pmod` was offered as a plain identifier, and accepting it gave `Undefined identifier helper.` in Pike 8.0.1116 (Pike needs `.helper`). Definition and references already follow this rule (#200).
