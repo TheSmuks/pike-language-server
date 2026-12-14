@@ -12,6 +12,7 @@ import type { FileEntry } from "./workspaceIndex";
 import { normalizeUri } from "../util/uri";
 import { receiverNamesNoMember } from "./receiverMembers";
 import { inheritsReachableBy } from "./scopeQualifier";
+import { resolveInheritedClassTarget, synthesizeFileClassDecl } from "./inheritedClassTarget";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -26,6 +27,7 @@ export interface ResolutionContext {
   readonly getGeneration: () => number;
   readonly getDependents: (uri: string) => Set<string>;
   readonly resolveInherit: (pathText: string, isStringLiteral: boolean, fromUri: string) => Promise<string | null>;
+  readonly resolveInclude: (pathText: string, isSystem: boolean, fromUri: string) => Promise<string | null>;
   readonly onDemandIndex: ((uri: string) => Promise<FileEntry | null>) | null;
   readonly resolver: ModuleResolver;
 }
@@ -108,29 +110,6 @@ export async function resolveCrossFileDefinition(
   return null;
 }
 
-async function resolveInheritedClassTarget(
-  ctx: ResolutionContext,
-  table: SymbolTable,
-  decl: Declaration,
-  uri: string,
-): Promise<{ uri: string; decl: Declaration } | null> {
-  for (const dependency of table.declarations) {
-    if (dependency.id === decl.id) continue;
-    if (dependency.kind !== "inherit" && dependency.kind !== "import") continue;
-    if (!isWrittenInFile(table, dependency)) continue;
-    const isString = dependency.name.startsWith('"') && dependency.name.endsWith('"');
-    const dependencyUri = await ctx.resolveInherit(dependency.name, isString, uri);
-    if (!dependencyUri) continue;
-    const dependencyTable = getFile(ctx, dependencyUri)?.symbolTable;
-    if (!dependencyTable) continue;
-    const target = dependencyTable.declarations.find(
-      candidate => candidate.kind === "class" && candidate.name === decl.name,
-    );
-    if (target) return locate(dependencyUri, target);
-  }
-  return null;
-}
-
 /** Re-resolve after the index moved without trading a good answer for nothing. */
 async function retryOrKeep(
   ctx: ResolutionContext,
@@ -161,21 +140,6 @@ async function retryOrKeep(
  */
 function locate(uri: string, decl: Declaration): { uri: string; decl: Declaration } {
   return { uri: decl.sourceUri ?? uri, decl };
-}
-
-/** Synthesize a top-of-file class declaration for files with no explicit class. */
-function synthesizeFileClassDecl(name: string, uri: string): { uri: string; decl: Declaration } {
-  return {
-    uri,
-    decl: {
-      id: -1,
-      name,
-      kind: "class",
-      nameRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-      scopeId: -1,
-    },
-  };
 }
 
 /**

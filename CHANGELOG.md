@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Completion after a leading `.` offers the file's own directory module** (#219). `.he` now lists the top-level names of the directory's `module.pmod` and its sibling modules (`X.pike`, `X.pmod`), which is what Pike resolves there (`.helper("world")` prints `hello world` from a file in `M.pmod/`). Unqualified globals are not offered after the dot. Member access (`obj.`, `f().`, `arr[0].`), floats and ranges are unaffected.
+
+### Fixed
+
+- **The memory governor measures the heap, as its setting says** (#205). `memory.budgetMb` is documented as a heap budget, but the governor compared process RSS, which also counts tree-sitter WASM and native memory that demotion cannot free. On Roxen 6.1, RSS sat above the threshold all session (412–460 MB against 410 MB, heap 70–190 MB), so every 10 s tick demoted files and every repeat references query rebuilt them: 1.7–1.9 s per query. Comparing the V8 heap (ADR 0040): no demotion, 0.10–0.13 s, and peak RSS 386–399 MB instead of 414–460 MB.
+
+- **Find References, Rename and the other global queries no longer drop results under memory pressure** (#205). The memory governor demotes files that are not open, and global queries skipped demoted files, so the answer depended on query order: on Roxen 6.1, references to RXML's `t_text` returned 62 locations when a demotion landed during the run and 178 otherwise. Global queries now rebuild the demoted files they need and hold demotion until they have answered (ADR 0039): 178 in both orders, with median query time unchanged (53 ms). The unenforced rule that global features refuse while degraded is removed.
+
+- **`bun run test:fast` passes again.** The lifecycle test for `pike/resourceState` notifications kept only the last state it received. Under parallel load, the memory governor sent `degraded` right after the test's `indexing`, so the test waited for `indexing` until it timed out, on every `test:fast` run on main. It now records every state.
+
+- **The test suite no longer litters `/tmp`** (#210). About 20 temp workspace dirs stayed behind per run (416 after a day). The test preload, now `tests/helpers/isolateTestDirs.ts`, points `TMPDIR` as well as `XDG_CACHE_HOME` into one per-run dir and removes it after the run. A full `bun test` now adds no entries to `/tmp`.
+
+- **Completion no longer offers a directory `module.pmod`'s names bare in sibling files** (#204). In `Foo.pmod/consumer.pike`, `helper` from `Foo.pmod/module.pmod` was offered as a plain identifier, and accepting it gave `Undefined identifier helper.` in Pike 8.0.1116 (Pike needs `.helper`). Definition and references already follow this rule (#200).
+
+- **Go to Definition on `inherit Base;` follows imports, `#include`s and same-file classes.** Ctrl+click landed on the inherit line itself when `Base` was a program file in an imported directory module (`import DirLib;` → `DirLib.pmod/Base.pike`), when the `import` sat in an `#include`d header, or when `class Base` was declared in the same file or in a header. Only classes inside the files of the includer's own inherits and imports were searched. Imports and inherits in included headers (nested too) now count, a visible class is found first, and an import also resolves `Base` as its submodule.
+
 ## [0.9.0] — 2026-12-08
 
 ### Changed
@@ -21,10 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ### Fixed
-
-- **The memory governor measures the heap, as its setting says** (#205). `memory.budgetMb` is documented as a heap budget, but the governor compared process RSS, which also counts tree-sitter WASM and native memory that demotion cannot free. On Roxen 6.1, RSS sat above the threshold all session (412–460 MB against 410 MB, heap 70–190 MB), so every 10 s tick demoted files and every repeat references query rebuilt them: 1.7–1.9 s per query. Comparing the V8 heap (ADR 0040): no demotion, 0.10–0.13 s, and peak RSS 386–399 MB instead of 414–460 MB.
-
-- **Find References, Rename and the other global queries no longer drop results under memory pressure** (#205). The memory governor demotes files that are not open, and global queries skipped demoted files, so the answer depended on query order: on Roxen 6.1, references to RXML's `t_text` returned 62 locations when a demotion landed during the run and 178 otherwise. Global queries now rebuild the demoted files they need and hold demotion until they have answered (ADR 0039): 178 in both orders, with median query time unchanged (53 ms). The unenforced rule that global features refuse while degraded is removed.
 
 - **The test suite no longer fills `~/.cache/pike-lsp`** (#202). Every test server wrote an index cache for its temp workspace and nothing removed it: 85 new dirs per full run, 10,700 on the dev machine. A test preload points `XDG_CACHE_HOME` at a per-run temp dir and removes it after the run; the one test that spawned a server subprocess without passing that environment now passes it.
 
