@@ -34,6 +34,8 @@
 
 ## Decision: Degraded mode suspends new on-demand indexing and returns explicit unavailable errors for global features
 
+> **Superseded for global features by [ADR 0039](../../docs/decisions/0039-global-queries-under-demotion.md) (#205):** the refusal was never enforced, and the RSS-based trigger keeps a Roxen session degraded, so global queries now rebuild what demotion emptied, with demotion held, instead of refusing.
+
 **Rationale**: Under memory pressure, correctness is more important than producing plausible partial data. Open files and already-indexed dependency closure remain fully functional; global expansion reports temporary unavailability.
 
 **Alternatives considered**:

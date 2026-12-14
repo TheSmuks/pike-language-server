@@ -29,9 +29,12 @@ Cancellation:
 
 ## Degraded global feature behavior
 
-When `state=degraded`, global features that require new candidate expansion return explicit unavailability:
-- Workspace symbol: return protocol error or documented unavailable result with message `temporarily unavailable under memory pressure`.
-- Find references/rename/hierarchies/implementation: same message and no partial success.
+Global features (workspace symbol, find references, rename, call and type hierarchy, implementation) never answer from a partially demoted index:
+- Before sweeping, they rebuild the entries they need that demotion emptied (`restoreEmptyLiveEntries`), exactly as they do for entries emptied by a rewire.
+- They hold demotion (`withDemotionHeld`) from the start of the request until the answer is built. The governor's tick waits; demotion resumes after release.
+- No partial success: a shorter list with no error is a wrong answer.
+
+This replaced an earlier rule that global features return `temporarily unavailable under memory pressure` while degraded (#205). It was never enforced, and the governor compares process RSS, which on Roxen 6.1 stays above the demotion threshold for the whole session (~420 MB against 410 MB at the default 512 MB budget), so enforcing it would have disabled references there for good.
 
 Open-file hover/completion/diagnostics/semantic tokens over already-indexed closure remain available.
 

@@ -66,6 +66,33 @@ export function invalidateWithDependentsImpl(
 // ---------------------------------------------------------------------------
 
 /**
+ * Holds that keep the memory governor from demoting while a query that sweeps
+ * the index runs. Such a query first rebuilds the entries it needs, then
+ * reads them across several awaits; a governor tick in between would empty
+ * them again and the answer would silently lose their results (#205).
+ * Demotion only waits: the governor's next tick after release does the work.
+ */
+export class DemotionHold {
+  private holds = 0;
+
+  /** Take a hold. The returned release is idempotent. */
+  take(): () => void {
+    this.holds++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds--;
+      if (this.holds < 0) throw new Error("DemotionHold released more often than taken");
+    };
+  }
+
+  isHeld(): boolean {
+    return this.holds > 0;
+  }
+}
+
+/**
  * Demote non-essential "full" entries under memory pressure.
  *
  * `essential` is the pre-normalized set of URIs (open files + their dependency

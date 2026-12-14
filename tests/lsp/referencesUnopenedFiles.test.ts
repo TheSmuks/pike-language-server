@@ -24,6 +24,11 @@
  * entry; those that spell the name must be hydrated, or a second session
  * finds nothing in unopened files again.
  *
+ * Under memory pressure the governor demotes every file that is not open: its
+ * symbol table is dropped and the entry kept. The scan skips those too, so a
+ * query after a demotion answered with a shorter list and no error (#205), and
+ * the governor's timer can demote again while a query is running.
+ *
  * Method: a temp workspace with only base.pike open, and a private cache dir
  * (XDG_CACHE_HOME) so whether a cache exists is decided here, not by earlier
  * runs. Each session is a fresh server; the first one leaves a cache behind.
@@ -122,4 +127,54 @@ describe("references reach unopened files", () => {
       expect(edit.changes![userUri].map((e) => e.range.start.line)).toEqual([1]);
     });
   });
+
+  test("references after the memory governor demotes the unopened file", async () => {
+    await withBaseOpen(async (server) => {
+      const before = await referencesFromBase(server);
+      expect(before).toEqual(["base.pike:0:4", "user.pike:1:19"]);
+      demoteUnopened(server);
+      expect(server.server.index.getEntryLifecycle(userUri)).toBe("demoted");
+      expect(await referencesFromBase(server)).toEqual(before);
+    });
+  });
+
+  test("rename after the memory governor demotes the unopened file", async () => {
+    await withBaseOpen(async (server) => {
+      await referencesFromBase(server);
+      demoteUnopened(server);
+      const edit = await server.client.sendRequest("textDocument/rename", {
+        textDocument: { uri: baseUri },
+        position: DECL,
+        newName: "renamed_fn",
+      }) as { changes?: Record<string, unknown[]> };
+      expect(Object.keys(edit.changes ?? {}).sort()).toEqual([baseUri, userUri].sort());
+    });
+  });
+
+  test("a demotion while the query runs does not drop results", async () => {
+    await withBaseOpen(async (server) => {
+      await referencesFromBase(server);
+      demoteUnopened(server);
+      // The governor runs on a timer and can fire at any await of a query.
+      // Demote after every on-demand index, the latest point it could land.
+      const index = server.server.index;
+      const original = index.getOrIndexSymbolTable.bind(index);
+      index.getOrIndexSymbolTable = async (uri: string) => {
+        const table = await original(uri);
+        demoteUnopened(server);
+        return table;
+      };
+      try {
+        expect(await referencesFromBase(server)).toEqual(["base.pike:0:4", "user.pike:1:19"]);
+      } finally {
+        index.getOrIndexSymbolTable = original;
+      }
+    });
+  });
 });
+
+/** What the memory governor does under pressure: drop every non-open symbol table. */
+function demoteUnopened(server: TestServer): void {
+  const index = server.server.index;
+  index.demoteNonEssentialEntries(new Set([baseUri]), new Set(), index.size);
+}
