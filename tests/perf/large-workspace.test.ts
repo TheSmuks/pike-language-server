@@ -217,6 +217,8 @@ describe("Large workspace profiling (1000 files)", () => {
         getDependents: (u: string) => index.getDependents(u),
         resolveInherit: (p: string, s: boolean, f: string) =>
           index.resolveInherit(p, s, f),
+        resolveInclude: (p: string, s: boolean, f: string) =>
+          index.resolveInclude(p, s, f),
         onDemandIndex: null,
         resolver: index.resolver,
       },
@@ -288,6 +290,8 @@ describe("Large workspace profiling (1000 files)", () => {
       getDependents: (u: string) => index.getDependents(u),
       resolveInherit: (p: string, s: boolean, f: string) =>
         index.resolveInherit(p, s, f),
+      resolveInclude: (p: string, s: boolean, f: string) =>
+        index.resolveInclude(p, s, f),
       onDemandIndex: null,
       resolver: index.resolver,
     };
