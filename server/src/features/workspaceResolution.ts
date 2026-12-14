@@ -65,33 +65,19 @@ export async function resolveCrossFileDefinition(
   uri: string; decl: Declaration;
 } | null> {
   const snapshotGen = ctx.getGeneration();
-  // A rewire (an upsert of a file this one depends on) empties the entry until
-  // something rebuilds it; a request landing in that window answered nothing.
-  let entry = getFile(ctx, uri);
-  if (!entry?.symbolTable) entry = await indexOnDemand(ctx, uri);
-  if (!entry?.symbolTable) return null;
+  const table = await liveSymbolTable(ctx, uri);
+  if (!table) return null;
 
-  const table = entry.symbolTable;
-  // Check if the position is on an inherit declaration
-  for (const decl of table.declarations) {
-    // A clone merged from another file carries that file's coordinates, so it
-    // cannot answer a position query about this one — and resolving its path
-    // relative to this file would resolve it against the wrong base.
-    if (!isWrittenInFile(table, decl)) continue;
-    if (decl.kind === "inherit" || decl.kind === "import") {
-      const nr = decl.nameRange;
-      if (nr.start.line === line && nr.end.line === line &&
-          character >= nr.start.character && character < nr.end.character) {
-        const result = await resolveInheritTarget(ctx, decl, uri)
-          ?? await resolveInheritedClassTarget(ctx, table, decl, uri);
-        // If the index was mutated while we yielded, the result may be stale.
-        // Retry once — the mutation already updated the data.
-        if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-          return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
-        }
-        return result;
-      }
+  const inheritDecl = inheritOrImportAt(table, line, character);
+  if (inheritDecl) {
+    const result = await resolveInheritTarget(ctx, inheritDecl, uri)
+      ?? await resolveInheritedClassTarget(ctx, table, inheritDecl, uri);
+    // If the index was mutated while we yielded, the result may be stale.
+    // Retry once — the mutation already updated the data.
+    if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
+      return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
     }
+    return result;
   }
 
   // Check if a reference resolves to null (unresolved within file).
@@ -111,6 +97,34 @@ export async function resolveCrossFileDefinition(
     }
   }
 
+  return null;
+}
+
+/**
+ * The file's symbol table, rebuilt if a rewire emptied it. Indexing a file this
+ * one depends on empties its entry until something rebuilds it, and a request
+ * landing in that window answered nothing.
+ */
+async function liveSymbolTable(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
+  const entry = getFile(ctx, uri);
+  if (entry?.symbolTable) return entry.symbolTable;
+  return (await indexOnDemand(ctx, uri))?.symbolTable ?? null;
+}
+
+/** The inherit or import written in this file whose name covers the position. */
+function inheritOrImportAt(table: SymbolTable, line: number, character: number): Declaration | null {
+  for (const decl of table.declarations) {
+    // A clone merged from another file carries that file's coordinates, so it
+    // cannot answer a position query about this one — and resolving its path
+    // relative to this file would resolve it against the wrong base.
+    if (!isWrittenInFile(table, decl)) continue;
+    if (decl.kind !== "inherit" && decl.kind !== "import") continue;
+    const nr = decl.nameRange;
+    if (nr.start.line === line && nr.end.line === line &&
+        character >= nr.start.character && character < nr.end.character) {
+      return decl;
+    }
+  }
   return null;
 }
 
