@@ -49,6 +49,7 @@ import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
 import { isNonCodePosition } from "./completionNonCode";
+import { isRelativeModulePosition, completeRelativeModule } from "./completion-relativeModule";
 
 // Re-export for backward compatibility
 export { type CompletionContext, resetCompletionCache } from "./completionTrigger";
@@ -84,6 +85,12 @@ export async function getCompletions(
     return { isIncomplete: false, items: [] };
   }
   if (isNonCodePosition(caretNode)) return { isIncomplete: false, items: [] };
+
+  // `.name`: the module of the file's own directory (#219). Decided from the
+  // text, since the parser does not mark a leading dot reliably.
+  if (isRelativeModulePosition(lines[line] ?? "", character)) {
+    return { isIncomplete: false, items: await completeRelativeModule(ctx) };
+  }
 
   // Determine completion context
   const { node, context: triggerContext } = resolveTriggerAtCaret(
@@ -176,7 +183,6 @@ async function completeUnqualified(
 
   collectLocalScopeItems(table, line, character, items, seenNames);
   await collectImportedItems(table, ctx, items, seenNames);
-  await collectDirectoryModuleItems(ctx, items, seenNames);
   collectMagicConstantItems(items, seenNames);
   collectPredefBuiltinItems(ctx, items, seenNames);
   collectRoxenItems(ctx, items, seenNames);
@@ -219,25 +225,6 @@ async function collectImportedItems(
       seenNames.add(decl.name);
       items.push(declToCompletionItem(decl, 20, targetTable));
     }
-  }
-}
-
-/** Add symbols from implicit directory module.pmod. */
-async function collectDirectoryModuleItems(
-  ctx: CompletionContext,
-  items: CompletionItem[], seenNames: Set<string>,
-): Promise<void> {
-  const directoryModule = await ctx.index.resolver.findDirectoryModulePmod(ctx.uri);
-  if (!directoryModule) return;
-  const moduleTable = await ctx.index.getOrIndexSymbolTable(directoryModule);
-  if (!moduleTable) return;
-  const fileScope = moduleTable.scopes.find(s => s.kind === "file");
-  if (!fileScope) return;
-  const moduleDecls = getDeclarationsInScope(moduleTable, fileScope.id);
-  for (const decl of moduleDecls) {
-    if (seenNames.has(decl.name)) continue;
-    seenNames.add(decl.name);
-    items.push(declToCompletionItem(decl, 15, moduleTable));
   }
 }
 
