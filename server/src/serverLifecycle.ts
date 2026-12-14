@@ -315,9 +315,9 @@ function startMemoryMonitorStep(ctx: InitializedContext, connection: Connection)
   // 10s not 60s: heap can blow the --max-old-space-size cap within one 60s window.
   const MEMORY_CHECK_INTERVAL_MS = 10_000;
 
-  // Budget-aware governor: RSS vs memory.budgetMb with demotion/recovery
-  // hysteresis. Replaces the old advisory heapUsed/heapTotal ratio check —
-  // memory.budgetMb is now actually enforced.
+  // Budget-aware governor: V8 heap in use vs memory.budgetMb, with
+  // demotion/recovery hysteresis (ADR 0040: not RSS, which demotion cannot
+  // lower).
   const governor = createHeapPressureGovernor({
     index: ctx.index,
     documents: ctx.documents,
