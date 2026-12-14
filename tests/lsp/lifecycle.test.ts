@@ -297,20 +297,22 @@ describe("lifecycle: resource-resilience context", () => {
   test("resource state transition emits notification to client", async () => {
     const { server, client, teardown } = await createTestServer();
 
-    // Held in an object: TypeScript's control-flow analysis narrows a plain
-    // `let` to `null` here, since it cannot see the callback assign to it.
-    const received: { state: string | null } = { state: null };
+    // Every state, not only the last: the server can send its own transition
+    // right after ours. Under `test:fast` the memory governor sent `degraded`
+    // straight after `indexing`, and a test that kept only the last state
+    // waited for `indexing` until it timed out.
+    const received: string[] = [];
     client.onNotification("pike/resourceState", (params: { state: string }) => {
-      received.state = params.state;
+      received.push(params.state);
     });
 
-    server.context.resourceState.transition("indexing", "test transition");
+    expect(server.context.resourceState.transition("indexing", "test transition")).toBe(true);
 
     // Poll for the notification rather than sleeping a fixed interval —
     // it arrives over the same async connection as everything else, and a
     // blind sleep either wastes time or races the client on a loaded box.
-    await waitForCount(() => (received.state === "indexing" ? 1 : 0), 1);
-    expect(received.state).toBe("indexing");
+    await waitForCount(() => (received.includes("indexing") ? 1 : 0), 1);
+    expect(received).toContain("indexing");
 
     await teardown();
   });
