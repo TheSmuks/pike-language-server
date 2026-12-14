@@ -1,9 +1,10 @@
 // Run by tests/tooling/testCacheIsolation.test.ts in a child `bun test`. Not a
 // *.test.ts file, so the main run does not pick it up. Starts a real server on
 // a temp workspace, waits until its index cache is on disk, and prints where
-// the cache went so the parent can check the dir is gone after the run.
+// the cache and the workspace went so the parent can check both are gone after
+// the run. The workspace is deliberately not removed here: the run must do it.
 import { test, expect } from "bun:test";
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -19,8 +20,8 @@ test("a server writes its cache under XDG_CACHE_HOME", async () => {
   await waitForIndexed(server, [uri]);
   await server.teardown();
   const cachePath = getCachePath(root);
-  rmSync(root, { recursive: true, force: true });
   expect(existsSync(cachePath)).toBe(true);
   console.log(`CACHE_HOME=${process.env.XDG_CACHE_HOME}`);
   console.log(`CACHE_PATH=${cachePath}`);
+  console.log(`WORKSPACE=${root}`);
 });
