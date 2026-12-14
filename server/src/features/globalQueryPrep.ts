@@ -4,10 +4,10 @@
  * Extracted from workspaceResolution.ts to keep that file under the 500-line
  * TigerStyle limit. The first global query (workspace symbol, find references,
  * rename, call hierarchy) must block to build the complete index; this module
- * owns that on-demand full-scan orchestration plus the degraded-mode guard.
+ * owns that on-demand full-scan orchestration.
  *
- * Re-exported from workspaceResolution.ts so existing import sites (and the
- * resource-resilience tests) keep working unchanged.
+ * Re-exported from workspaceResolution.ts so existing import sites keep
+ * working unchanged.
  */
 
 import type { Connection } from "vscode-languageserver/node";
@@ -16,7 +16,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import { indexWorkspaceFiles } from "./backgroundIndex";
 
 // ---------------------------------------------------------------------------
-// Options & error
+// Options
 // ---------------------------------------------------------------------------
 
 /**
@@ -31,12 +31,6 @@ export interface GlobalQueryPrepOptions {
   maxFileSizeBytes?: number;
   fullScanFileLimit?: number;
   /**
-   * When true, global features are temporarily unavailable because the server
-   * is under memory pressure. prepareGlobalQuery throws DegradedGlobalUnavailableError
-   * instead of returning partial or empty results.
-   */
-  isDegraded?: () => boolean;
-  /**
    * The name a name-based query (references, rename) matches on. Such a query
    * only needs the files that spell the name (see BackgroundIndexOptions.
    * contentMustInclude), so only those are indexed — on Roxen's 448 files the
@@ -44,25 +38,6 @@ export interface GlobalQueryPrepOptions {
    * then not a full one, so it is not recorded as done.
    */
   identifier?: string;
-}
-
-/**
- * Error thrown when a global feature is requested while the server is in
- * degraded mode (under memory pressure).
- *
- * Global features (workspace symbol, find references, rename, call hierarchy)
- * require a complete index. Under memory pressure, the index may be partially
- * demoted. Rather than returning incomplete results, the feature reports this
- * honest error so the client can show an accurate message.
- */
-export class DegradedGlobalUnavailableError extends Error {
-  constructor() {
-    super(
-      "Global features are temporarily unavailable while the server is under memory pressure. " +
-      "Try again after memory pressure subsides.",
-    );
-    this.name = "DegradedGlobalUnavailableError";
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -83,8 +58,8 @@ export class DegradedGlobalUnavailableError extends Error {
  * - The first request reports workDoneProgress and supports cancellation.
  * - Without cancellation, results must be complete — never partial.
  * - Cancelled preparation is NOT marked done; the next query retries.
- * - When degraded (memory pressure), throws DegradedGlobalUnavailableError
- *   instead of returning partial or empty results.
+ * - Entries emptied by memory-pressure demotion are not rebuilt here: the
+ *   caller restores them (restoreEmptyLiveEntries) with demotion held (#205).
  *
  * Idempotent: if the index has already been globally prepared, returns 0
  * immediately without re-scanning.
@@ -94,11 +69,6 @@ export class DegradedGlobalUnavailableError extends Error {
 export async function prepareGlobalQuery(
   options: GlobalQueryPrepOptions,
 ): Promise<number> {
-  // Degraded guard: never return partial results under memory pressure.
-  if (options.isDegraded?.()) {
-    throw new DegradedGlobalUnavailableError();
-  }
-
   const { connection, index, workspaceRoot } = options;
 
   // Idempotency: skip if a full scan has already completed.

@@ -126,7 +126,7 @@ See:
 Gate status: PASS.
 
 - All resource-bearing structures have named bounds or an explicit task to add one.
-- Degraded/global-feature behavior is explicit: unavailable under memory pressure is an error signal, never empty success.
+- Degraded/global-feature behavior is explicit: never empty or partial success. Global queries rebuild demoted entries with demotion held (ADR 0039, #205).
 - The cache design preserves truth during migration: valid old entries are upgraded from source-file metadata; corrupt/superseded entries are dropped and pruned.
 - Worker liveness has paired enforcement: server-side timeout/kill plus worker-side heartbeat watchdog.
 - Hibernation never exits the LSP process, preserving VS Code Remote behavior while dropping retained state.

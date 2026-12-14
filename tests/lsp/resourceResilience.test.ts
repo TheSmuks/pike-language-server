@@ -98,21 +98,18 @@ describe("US1: Bloated-cache startup (Phase 3)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// US3: Degraded-mode global-feature unavailability (Phase 5, T065)
+// US3: Heap-pressure monitor (Phase 5, T065)
 //
-// Goal: Verify that global features (workspace symbol, find references) return
-// an explicit "temporarily unavailable under memory pressure" signal when the
-// resource state is degraded — never partial or empty success.
+// Goal: the governor enters and leaves degraded mode with hysteresis and runs
+// its relief on every check while over the threshold. Global features under
+// demotion are covered by tests/lsp/referencesUnopenedFiles.test.ts: they
+// rebuild what demotion emptied instead of refusing (#205).
 //
 // Methodology: Test the HeapPressureMonitor hysteresis (enter/exit degraded)
-// and prepareGlobalQuery's degraded guard directly.
+// directly.
 // ---------------------------------------------------------------------------
 
 import { HeapPressureMonitor } from "../../server/src/features/resourceState";
-import {
-  prepareGlobalQuery,
-  DegradedGlobalUnavailableError,
-} from "../../server/src/features/workspaceResolution";
 import type { MemoryBudget } from "../../server/src/features/resourceTypes";
 
 const TEST_BUDGET: MemoryBudget = {
@@ -235,25 +232,5 @@ describe("US3: Heap-pressure monitor hysteresis (Phase 5, T065)", () => {
     monitor.check();       // still recovered → no relief
 
     expect(reliefCalls).toBe(2);
-  });
-});
-
-describe("US3: Degraded global feature unavailability (Phase 5, T065)", () => {
-  test("T065: prepareGlobalQuery throws DegradedGlobalUnavailableError when degraded", async () => {
-    // prepareGlobalQuery must reject when the degraded check returns true.
-    await expect(
-      prepareGlobalQuery({
-        connection: null as never,
-        index: null as never,
-        workspaceRoot: "",
-        isDegraded: () => true,
-      }),
-    ).rejects.toThrow(DegradedGlobalUnavailableError);
-  });
-
-  test("T065: DegradedGlobalUnavailableError has the standard message", () => {
-    const err = new DegradedGlobalUnavailableError();
-    expect(err.message).toContain("temporarily unavailable");
-    expect(err.message).toContain("memory pressure");
   });
 });

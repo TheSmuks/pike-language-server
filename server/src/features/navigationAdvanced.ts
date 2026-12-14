@@ -22,7 +22,7 @@ import type {
   TypeHierarchyItem,
 } from "vscode-languageserver-protocol";
 import type { NavigationContext } from "./navigationHandler";
-import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, withDemotionHeld } from "./restoreLiveEntries";
 import { parse, withBorrowedTree } from "../parser";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
 import {
@@ -187,11 +187,12 @@ function registerCallHierarchyHandlers(
   );
   connection.onRequest(
     "callHierarchy/incomingCalls",
-    (params, token) => handleIncomingCalls(params, token, connection, ctx),
+    // Sweeping queries hold demotion: see withDemotionHeld (#205).
+    (params, token) => withDemotionHeld(ctx.index, () => handleIncomingCalls(params, token, connection, ctx)),
   );
   connection.onRequest(
     "callHierarchy/outgoingCalls",
-    (params, token) => handleOutgoingCalls(params, token, connection, ctx),
+    (params, token) => withDemotionHeld(ctx.index, () => handleOutgoingCalls(params, token, connection, ctx)),
   );
 }
 
@@ -206,11 +207,12 @@ function registerTypeHierarchyHandlers(
   );
   connection.onRequest(
     "typeHierarchy/supertypes",
-    (params, token) => handleSupertypes(params, token, connection, ctx),
+    // Sweeping queries hold demotion: see withDemotionHeld (#205).
+    (params, token) => withDemotionHeld(ctx.index, () => handleSupertypes(params, token, connection, ctx)),
   );
   connection.onRequest(
     "typeHierarchy/subtypes",
-    (params, token) => handleSubtypes(params, token, connection, ctx),
+    (params, token) => withDemotionHeld(ctx.index, () => handleSubtypes(params, token, connection, ctx)),
   );
 }
 

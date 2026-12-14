@@ -12,7 +12,7 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { referenceQueryName, nameFilter } from "./navigationGoTo";
-import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, withDemotionHeld } from "./restoreLiveEntries";
 import {
   getRenameLocations,
   buildWorkspaceEdit,
@@ -128,9 +128,10 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
 function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationContext): void {
   connection.onRequest("workspace/symbol", async (params, token: CancellationToken) => {
     if (token.isCancellationRequested) return [];
-    return searchWorkspaceSymbolsLazy(
+    // Sweeps the index: hold demotion, see withDemotionHeld (#205).
+    return withDemotionHeld(ctx.index, () => searchWorkspaceSymbolsLazy(
       params.query ?? "", ctx.index, ctx.connection, token, params.workDoneToken,
-    );
+    ));
   });
 }
 
@@ -147,7 +148,8 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     };
   });
 
-  connection.onRenameRequest(async (params, token: CancellationToken) => {
+  // Demotion is held for the whole rename: see withDemotionHeld (#205).
+  connection.onRenameRequest((params, token: CancellationToken) => withDemotionHeld(ctx.index, async () => {
     if (token.isCancellationRequested) return null;
     const table = await ctx.getSymbolTable(params.textDocument.uri);
     if (!table) return null;
@@ -174,5 +176,5 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     if (!renameResult) return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");
     if (renameResult.oldName === params.newName) return new ResponseError(ErrorCodes.InvalidRequest, "New name is the same as the current name");
     return buildWorkspaceEdit(renameResult.locations, params.newName);
-  });
+  }));
 }
