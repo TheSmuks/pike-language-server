@@ -16,7 +16,8 @@
  * module.pmod's `protected object Roxen` (#200).
  *
  * @goal Definition on a bare name in a sibling file does not answer from the
- * directory's module.pmod.
+ * directory's module.pmod, and completion does not offer those names bare
+ * (#204): accepting one produced code Pike rejects.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
@@ -89,5 +90,22 @@ describe("directory module.pmod is not implicitly in scope", () => {
 
   test("go-to-definition on bare HelperClass answers nothing", async () => {
     expect(await definitionAt(3, 2)).toBeNull();
+  });
+
+  async function completionLabelsAt(line: number, character: number): Promise<string[]> {
+    const result = await server.client.sendRequest("textDocument/completion", {
+      textDocument: { uri: consumerPikeUri },
+      position: { line, character },
+    }) as { items: Array<{ label: string }> } | Array<{ label: string }> | null;
+    const items = Array.isArray(result) ? result : result?.items ?? [];
+    return items.map(item => item.label);
+  }
+
+  test("completion at a bare identifier does not offer module.pmod's names", async () => {
+    // Line 2 is `  string msg = helper("world");`; complete after `he`.
+    const labels = await completionLabelsAt(2, 17);
+    expect(labels.length, "completion must answer something").toBeGreaterThan(0);
+    expect(labels).not.toContain("helper");
+    expect(labels).not.toContain("HelperClass");
   });
 });

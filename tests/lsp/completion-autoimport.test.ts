@@ -38,7 +38,6 @@ describe("Completion — F5: auto-import suggestions", () => {
         getOrIndexSymbolTable: async () => null,
         getAllFiles: () => [],
         findUrisByModule: () => [],
-        resolver: { findDirectoryModulePmod: async () => null },
       } as any,
       stdlibIndex: stdlibIndex as any,
       predefBuiltins,
