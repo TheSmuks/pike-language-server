@@ -1,11 +1,12 @@
 /**
  * Budget-aware memory governor.
  *
- * Wraps HeapPressureMonitor with the concrete relief action: when RSS crosses
- * the demotion threshold of memory.budgetMb, drop symbol tables for every file
- * not open in the editor (they rehydrate from cache/source on next query),
- * evict half the tree cache, and force a GC when --expose-gc is available so
- * the reclaim shows up in RSS. Hysteresis (recovery < demotion) guards thrash.
+ * Wraps HeapPressureMonitor with the concrete relief action: when the V8 heap
+ * in use crosses the demotion threshold of memory.budgetMb, drop symbol tables
+ * for every file not open in the editor (they rehydrate on the next query that
+ * needs them), evict half the tree cache, and force a GC when --expose-gc is
+ * available so the reclaim shows up at once. Hysteresis (recovery < demotion)
+ * guards thrash. The trigger is the heap, not process RSS: see ADR 0040.
  *
  * Extracted from serverLifecycle so that file stays under the module-size gate.
  */
@@ -35,8 +36,8 @@ export interface MemoryGovernorDeps {
  *
  * Cheap when there is nothing left to free: dropping already-demoted files is a
  * no-op, so we only force a GC / log when this pass actually reclaimed
- * something — avoiding GC-churn every tick when RSS is pinned high by
- * non-demotable memory (tree-sitter WASM, the Pike worker).
+ * something — avoiding GC-churn every tick when usage stays high with nothing
+ * left to demote.
  */
 function relieveMemoryPressure(deps: MemoryGovernorDeps): void {
   const { index, documents, connection } = deps;
