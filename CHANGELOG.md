@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Find References, Rename and the other global queries no longer drop results under memory pressure** (#205). The memory governor demotes files that are not open, and global queries skipped demoted files, so the answer depended on query order: on Roxen 6.1, references to RXML's `t_text` returned 62 locations when a demotion landed during the run and 178 otherwise. Global queries now rebuild the demoted files they need and hold demotion until they have answered (ADR 0039): 178 in both orders, with median query time unchanged (53 ms). The unenforced rule that global features refuse while degraded is removed.
+
 - **`bun run test:fast` passes again.** The lifecycle test for `pike/resourceState` notifications kept only the last state it received. Under parallel load, the memory governor sent `degraded` right after the test's `indexing`, so the test waited for `indexing` until it timed out, on every `test:fast` run on main. It now records every state.
 
 - **The test suite no longer litters `/tmp`** (#210). About 20 temp workspace dirs stayed behind per run (416 after a day). The test preload, now `tests/helpers/isolateTestDirs.ts`, points `TMPDIR` as well as `XDG_CACHE_HOME` into one per-run dir and removes it after the run. A full `bun test` now adds no entries to `/tmp`.
@@ -35,8 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ### Fixed
-
-- **Find References, Rename and the other global queries no longer drop results under memory pressure** (#205). The memory governor demotes files that are not open, and global queries skipped demoted files, so the answer depended on query order: on Roxen 6.1, references to RXML's `t_text` returned 62 locations when a demotion landed during the run and 178 otherwise. Global queries now rebuild the demoted files they need and hold demotion until they have answered (ADR 0039): 178 in both orders, with median query time unchanged (53 ms). The unenforced rule that global features refuse while degraded is removed.
 
 - **The test suite no longer fills `~/.cache/pike-lsp`** (#202). Every test server wrote an index cache for its temp workspace and nothing removed it: 85 new dirs per full run, 10,700 on the dev machine. A test preload points `XDG_CACHE_HOME` at a per-run temp dir and removes it after the run; the one test that spawned a server subprocess without passing that environment now passes it.
 
