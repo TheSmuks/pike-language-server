@@ -10,7 +10,7 @@ import {
   type Location as LspLocation,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, withDemotionHeld, type RestoreNameFilter } from "./restoreLiveEntries";
 import type { ResolutionContext } from "./accessResolver";
 import { parse, withBorrowedTree } from "../parser";
 import {
@@ -59,11 +59,12 @@ export function registerGoToHandlers(
   connection.onTypeDefinition((params, token) =>
     handleTypeDefinition(ctx, makeTypeInferrer, params, token));
 
+  // Queries that sweep the index hold demotion: see withDemotionHeld (#205).
   connection.onReferences((params, token) =>
-    handleReferences(ctx, params, token));
+    withDemotionHeld(ctx.index, () => handleReferences(ctx, params, token)));
 
   connection.onRequest("textDocument/implementation", (params, token) =>
-    handleImplementation(connection, ctx, params, token));
+    withDemotionHeld(ctx.index, () => handleImplementation(connection, ctx, params, token)));
 }
 
 /**

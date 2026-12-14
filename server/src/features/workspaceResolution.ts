@@ -37,11 +37,10 @@ export function getFile(ctx: ResolutionContext, uri: string): FileEntry | undefi
 
 
 // Global query preparation lives in globalQueryPrep.ts; re-exported here so
-// existing import sites (and the resource-resilience tests) stay unchanged.
+// existing import sites stay unchanged.
 export {
   prepareGlobalQuery,
   type GlobalQueryPrepOptions,
-  DegradedGlobalUnavailableError,
 } from "./globalQueryPrep";
 
 // ---------------------------------------------------------------------------

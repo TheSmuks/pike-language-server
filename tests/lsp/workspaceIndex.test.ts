@@ -506,4 +506,29 @@ describe("US3: Index entry demotion and rehydration (Phase 5, T064)", () => {
     }
     expect(fullCount).toBe(7);
   });
+
+  // A query that sweeps the index holds demotion until it has read what it
+  // restored; the governor's timer must not empty those entries meanwhile (#205).
+  test("demotion waits while a query holds it, and resumes after release", () => {
+    index.clear();
+    const content = `int foo() { return 1; }`;
+    const uri = "file:///test/us3-held.pike";
+    index.upsertBackgroundFile(uri, 1, parse(content), content);
+
+    const releaseOuter = index.demotionHold.take();
+    const releaseInner = index.demotionHold.take();
+    expect(index.demoteNonEssentialEntries(new Set(), new Set(), 10)).toEqual([]);
+    expect(index.demoteEntry(uri)).toBe(false);
+
+    releaseInner();
+    releaseInner(); // Idempotent: a double release must not free the outer hold.
+    expect(index.demotionHold.isHeld()).toBe(true);
+    expect(index.demoteNonEssentialEntries(new Set(), new Set(), 10)).toEqual([]);
+    expect(index.getEntryLifecycle(uri)).toBe("full");
+
+    releaseOuter();
+    expect(index.demotionHold.isHeld()).toBe(false);
+    expect(index.demoteNonEssentialEntries(new Set(), new Set(), 10)).toEqual([uri]);
+    expect(index.getEntryLifecycle(uri)).toBe("demoted");
+  });
 });

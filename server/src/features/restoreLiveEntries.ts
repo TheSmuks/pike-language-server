@@ -42,9 +42,16 @@ async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean
  * snapshot can stand in, because a snapshot holds what is on disk and never the
  * unsaved buffer.
  *
+ * The memory governor empties entries too: a demoted entry keeps its identity
+ * and dependency edges but drops its symbol table, and is not stale. The
+ * workspace scan skips it because it has an entry, so it must be restored here
+ * or its references silently drop out of the answer (#205). The caller holds
+ * demotion (`withDemotionHeld`) across this and the sweep, or the
+ * governor's next tick empties what was just restored.
+ *
  * Restoring the emptied entries before such a sweep is bounded by how many were
- * invalidated, and each one is a file the on-demand indexer would have rebuilt
- * the moment it was asked for it.
+ * invalidated or demoted, and each one is a file the on-demand indexer would
+ * have rebuilt the moment it was asked for it.
  */
 export async function restoreEmptyLiveEntries(
   index: WorkspaceIndex,
@@ -52,7 +59,8 @@ export async function restoreEmptyLiveEntries(
 ): Promise<void> {
   const emptied: string[] = [];
   for (const entry of index.getAllEntries()) {
-    if (!entry.symbolTable && entry.stale) emptied.push(entry.uri);
+    if (entry.symbolTable) continue;
+    if (entry.stale || entry.lifecycle === "demoted") emptied.push(entry.uri);
   }
   for (const uri of emptied) {
     if (filter !== undefined && !(await mentions(uri, filter))) continue;
@@ -62,5 +70,18 @@ export async function restoreEmptyLiveEntries(
       // A file that cannot be re-indexed stays out of the results, which is
       // what it would have done anyway.
     }
+  }
+}
+
+/**
+ * Run a query that sweeps the index with demotion held, so what it restores
+ * stays resident until it has read it (#205).
+ */
+export async function withDemotionHeld<T>(index: WorkspaceIndex, run: () => Promise<T>): Promise<T> {
+  const release = index.demotionHold.take();
+  try {
+    return await run();
+  } finally {
+    release();
   }
 }

@@ -29,6 +29,7 @@ import {
   invalidateWithDependentsImpl, demoteNonEssentialEntriesImpl,
   restoreDependenciesImpl, restoreStubImpl, hydrateStubImpl, rehydrateEntryImpl,
   ensureDependenciesResolvedImpl, buildDependencyForwardEdges, indexOnDemand,
+  DemotionHold,
 } from "./workspaceLifecycle";
 import { ModificationSource, type FileEntry, type WorkspaceIndexOptions,
   type OnDemandIndexFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
@@ -55,6 +56,8 @@ export class WorkspaceIndex {
   private onDemandIndex: OnDemandIndexFn | null = null;
   /** True after a global scan has completed (full mode or on-demand prep). */
   private globalPrepDone = false;
+  /** Taken by queries that sweep the index; demotion waits while held (#205). */
+  readonly demotionHold = new DemotionHold();
 
   constructor(options: WorkspaceIndexOptions) {
     this.workspaceRoot = options.workspaceRoot;
@@ -302,14 +305,12 @@ export class WorkspaceIndex {
   }
 
   /**
-   * Demote an entry under memory pressure: drop the symbol table but retain
-   * identity and dependency edges. The entry can be rehydrated from cache or
-   * source when next queried.
-   *
-   * Returns true if the entry was demoted, false if it doesn't exist or is
-   * already demoted/stub.
+   * Demote an entry under memory pressure: drop the symbol table, keep identity
+   * and dependency edges for rehydration. Returns false if absent, already
+   * demoted/stub, or a query holds demotion.
    */
   demoteEntry(uri: string): boolean {
+    if (this.demotionHold.isHeld()) return false;
     const normalizedUri = normUri(uri);
     const entry = this.files.get(normalizedUri);
     if (!entry) return false;
@@ -319,9 +320,7 @@ export class WorkspaceIndex {
     return true;
   }
 
-  /**
-   * Get the lifecycle state of an entry, or null if not indexed.
-   */
+  /** Get the lifecycle state of an entry, or null if not indexed. */
   getEntryLifecycle(uri: string): string | null {
     const entry = this.files.get(normUri(uri));
     return entry?.lifecycle ?? null;
@@ -337,13 +336,14 @@ export class WorkspaceIndex {
    * Demotion stops after maxToDemote entries — the bound prevents a single
    * pressure event from dropping the entire index.
    *
-   * Returns the list of demoted URIs (in iteration order).
+   * Returns the demoted URIs in iteration order; none while a query holds demotion.
    */
   demoteNonEssentialEntries(
     openUris: Set<string>,
     closureUris: Set<string>,
     maxToDemote: number,
   ): string[] {
+    if (this.demotionHold.isHeld()) return [];
     // Build the essential set (normalized) from open + closure.
     const essential = new Set<string>();
     for (const uri of openUris) essential.add(normUri(uri));
