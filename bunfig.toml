@@ -1,2 +1,2 @@
 [test]
-preload = ["./tests/helpers/trapProcessExit.ts"]
+preload = ["./tests/helpers/trapProcessExit.ts", "./tests/helpers/isolateCache.ts"]

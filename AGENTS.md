@@ -43,8 +43,11 @@ thing you trust before pushing.
 - **Index cache lives in `~/.cache/pike-lsp/<workspace>-<hash>/`** (respects `XDG_CACHE_HOME`).
   A second server on the same workspace starts from stubs (entries without symbol tables).
   Benchmarks must set `XDG_CACHE_HOME` to a fresh dir per run, or "cold" numbers are warm.
-  Tests that create servers leave a cache dir per temp workspace; give a test its own
+  Test servers share one per-run cache dir (next item); give a test its own
   `XDG_CACHE_HOME` when the cache state matters (see `tests/lsp/referencesUnopenedFiles.test.ts`).
+- **Tests isolate the cache in a preload** (`tests/helpers/isolateCache.ts`): `XDG_CACHE_HOME` points at a
+  per-run temp dir that is removed after the run. Bun does not pass that to child processes, so a test
+  that spawns a server must pass `env: process.env`, or it writes to the real `~/.cache/pike-lsp` (#202).
 - **Indexing is `openFiles` by default (ADR 0031)**: no background scan runs, and the log says
   "openFiles mode — skipping workspace scan". Global features prepare on demand.
 - **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
@@ -54,6 +57,10 @@ thing you trust before pushing.
   Use `~/.pmp/bin/pmp install`; CI normalizes the path in `.github/actions/setup-pike-introspect`.
 - **Run a built server from `server/dist/` in place.** A copied `server.mjs` cannot find the Pike
   worker runtime, and Pike-backed answers silently degrade.
+- **Roxen benches hit the memory governor**: at the default `memoryBudgetMb` (512) the server
+  enters degraded mode at ~420 MB RSS (heap ~70 MB) and demotes hundreds of non-open files mid-run,
+  so later references queries silently return fewer results (#205). Comparing builds needs
+  `initializationOptions: { memoryBudgetMb: 4096 }` and a check for "demoted" in the `pike/log` notifications.
 - **Perf bench recipe**: a stdio client that opens `base_server/roxen.pike` in `/tank/projects/roxen-6.1/server`
   and times `textDocument/references`, plus a `--cpu-prof` profile of the server. Server logs arrive as
   `pike/log` notifications, not `window/logMessage`.
@@ -311,7 +318,7 @@ VSIX build + Marketplace publish via `release.yml`).
 ## Template Version
 
 
-This project was generated from `ai-project-template` version **0.8.65**. See [`.template-version`](./.template-version) for the current release. Agents can read this file to determine which conventions and files to expect. Bump it (and every other version marker) with [`scripts/bump-version.sh`](./scripts/bump-version.sh) — see [Releasing](#releasing).
+This project was generated from `ai-project-template` version **0.9.0**. See [`.template-version`](./.template-version) for the current release. Agents can read this file to determine which conventions and files to expect. Bump it (and every other version marker) with [`scripts/bump-version.sh`](./scripts/bump-version.sh) — see [Releasing](#releasing).
 
 
 <!-- SPECKIT START -->

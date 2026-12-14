@@ -138,11 +138,15 @@ export function inheritsReachableBy(
   );
   if (depth > 0) return all;
 
+  // A bare name reaches only the inherits of the programs that enclose it:
+  // with `class Y { inherit "mfile"; } class X { … pub … }` Pike 8.0.1116
+  // reports `Undefined identifier pub.`, and the same for a top-level
+  // function. A nested class does see its outer class's inherits.
   const scope = inheritSearchScope(ref);
-  if (scope === "all") return all;
   if (scope === "none") return [];
-  return enclosingInherits(all, ref, table)
-    .filter(d => inheritMatchesQualifier(d, ref.scopeQualifier!));
+  const enclosing = enclosingInherits(all, ref, table);
+  if (scope === "all") return enclosing;
+  return enclosing.filter(d => inheritMatchesQualifier(d, ref.scopeQualifier!));
 }
 
 /**

@@ -320,7 +320,7 @@ async function collectCrossFileReferences(
   uri: string,
   index: WorkspaceIndex,
 ): Promise<void> {
-  const crossFileRefs = index.getCrossFileReferences(uri, decl.nameRange.start.line, decl.nameRange.start.character);
+  const crossFileRefs = await index.getCrossFileReferences(uri, decl.nameRange.start.line, decl.nameRange.start.character);
   for (const { uri: refUri, ref } of crossFileRefs) {
     if (refUri === uri && ref.loc.line === decl.nameRange.start.line &&
         ref.loc.character === decl.nameRange.start.character) continue;

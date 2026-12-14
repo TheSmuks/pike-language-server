@@ -106,16 +106,16 @@ function findEnclosingFunction(
  * Get incoming calls for a call hierarchy item.
  * Returns all locations where this function is called.
  */
-export function getIncomingCalls(
+export async function getIncomingCalls(
   item: CallHierarchyItem,
   workspaceIndex: WorkspaceIndex,
-): CallHierarchyIncomingCall[] {
+): Promise<CallHierarchyIncomingCall[]> {
   const uri = item.uri;
   const line = item.selectionRange.start.line;
   const character = item.selectionRange.start.character;
 
   // Get all references to this function across the workspace
-  const refs = workspaceIndex.getCrossFileReferences(uri, line, character);
+  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character);
   if (refs.length === 0) return [];
 
   // Group references by calling function (by URI + approximate range)

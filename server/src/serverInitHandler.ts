@@ -17,7 +17,7 @@ import { logInfo, logWarn, logError, ErrorCategory, setLogPathRedactionEnabled, 
 import { readSource } from "./util/sourceDecoder.js";
 import { getPikePaths } from "./features/pikeDetection.js";
 import type { PikePathOverrides } from "./features/pikeDetection.js";
-import type { ServerContext } from "./serverContext";
+import { getSymbolTable, type ServerContext } from "./serverContext";
 import { parseResourceConfig, type RawResourceSettings } from "./features/resourceConfiguration";
 import { getRoxenPaths } from "./features/roxenDetection.js";
 import { DEFAULT_ROXEN_MODE, isRoxenMode, type RoxenMode } from "./features/roxenActivation.js";
@@ -219,6 +219,14 @@ async function onDemandIndex(
   ctx: ServerContext,
   targetUri: string,
 ): Promise<import("./features/workspaceTypes").FileEntry | null> {
+  // An open document is authoritative: its buffer may differ from the disk
+  // copy, and its didOpen/didChange upsert may still be in flight. Indexing it
+  // from disk here would answer from stale text and could overwrite the
+  // buffer's entry when it lands (#196).
+  if (ctx.documents.get(targetUri)) {
+    await getSymbolTable(ctx, targetUri);
+    return ctx.index.getFile(targetUri) ?? null;
+  }
   try {
     const filePath = uriToPath(targetUri);
     const content = await readSource(filePath, (declared) =>

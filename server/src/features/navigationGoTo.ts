@@ -282,7 +282,7 @@ async function handleReferences(
 
   const includeDeclaration = params.context?.includeDeclaration === true;
 
-  const crossFileRefs = ctx.index.getCrossFileReferences(
+  const crossFileRefs = await ctx.index.getCrossFileReferences(
     params.textDocument.uri, params.position.line, params.position.character,
   );
   if (crossFileRefs.length > 0) {
@@ -298,7 +298,7 @@ async function handleReferences(
     params.position.character,
   );
   if (crossFileDecl) {
-    const anchoredRefs = ctx.index.getCrossFileReferences(
+    const anchoredRefs = await ctx.index.getCrossFileReferences(
       crossFileDecl.uri,
       crossFileDecl.decl.nameRange.start.line,
       crossFileDecl.decl.nameRange.start.character,

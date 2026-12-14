@@ -1,27 +1,30 @@
 /**
- * Tests for Pike's directory module convention:
- * files inside Foo.pmod/ automatically see symbols from Foo.pmod/module.pmod.
+ * A file inside Foo.pmod/ does not see Foo.pmod/module.pmod's names by their
+ * bare name.
  *
- * @goal Verify that hover, definition, and completion resolve symbols from
- * an implicit module.pmod without explicit inherit/import.
+ * This suite used to assert the opposite ("files inside Foo.pmod/ automatically
+ * see symbols from Foo.pmod/module.pmod") without asking Pike. Pike 8.0.1116,
+ * on exactly this fixture:
+ *
+ *     $ pike -M . -e 'TestModule.consumer()->main();'
+ *     TestModule.pmod/consumer.pike:3:Undefined identifier helper.
+ *     TestModule.pmod/consumer.pike:4:Undefined identifier HelperClass.
+ *
+ * and with the names written `.helper(…)` / `.HelperClass(…)` it prints
+ * `hello world hi test`. Answering the bare names from module.pmod is what
+ * gave RXML.pmod/PXml.pike's `Roxen.html_encode_string` a reference to
+ * module.pmod's `protected object Roxen` (#200).
+ *
+ * @goal Definition on a bare name in a sibling file does not answer from the
+ * directory's module.pmod.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { createTestServer, waitForFileEntry, type TestServer } from "./helpers";
+import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-
-// Create a temp directory module structure:
-//   TestDir/
-//     TestModule.pmod/
-//       module.pmod    — defines helper() and HelperClass
-//       consumer.pike  — uses helper() and HelperClass
-let tempRoot: string;
-let moduleDir: string;
-let modulePmodUri: string;
-let consumerPikeUri: string;
 
 const MODULE_PMOD_SRC = `
 string helper(string s) {
@@ -48,63 +51,43 @@ int main() {
 }
 `;
 
-describe("directory module.pmod implicit resolution", () => {
+describe("directory module.pmod is not implicitly in scope", () => {
   let server: TestServer;
+  let tempRoot: string;
+  let consumerPikeUri: string;
 
   beforeAll(async () => {
     tempRoot = mkdtempSync(join(tmpdir(), "pike-lsp-modtest-"));
-    moduleDir = join(tempRoot, "TestModule.pmod");
+    const moduleDir = join(tempRoot, "TestModule.pmod");
     mkdirSync(moduleDir, { recursive: true });
     writeFileSync(join(moduleDir, "module.pmod"), MODULE_PMOD_SRC);
     writeFileSync(join(moduleDir, "consumer.pike"), CONSUMER_PIKE_SRC);
-
-    modulePmodUri = pathToFileURL(join(moduleDir, "module.pmod")).href;
+    const modulePmodUri = pathToFileURL(join(moduleDir, "module.pmod")).href;
     consumerPikeUri = pathToFileURL(join(moduleDir, "consumer.pike")).href;
 
     server = await createTestServer({ rootUri: pathToFileURL(tempRoot).href });
+    server.openDoc(modulePmodUri, MODULE_PMOD_SRC);
+    server.openDoc(consumerPikeUri, CONSUMER_PIKE_SRC);
+    await waitForIndexed(server, [modulePmodUri, consumerPikeUri]);
   });
 
   afterAll(async () => {
     await server.teardown();
-    try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+    rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  test("hover on helper() call resolves to module.pmod", async () => {
-    server.openDoc(modulePmodUri, MODULE_PMOD_SRC);
-    server.openDoc(consumerPikeUri, CONSUMER_PIKE_SRC);
-
-    // Wait for indexing
-    await waitForFileEntry(server, [modulePmodUri, consumerPikeUri]);
-
-    // helper("world") — "helper" starts at line 2, char 18
-    const result = await server.client.sendRequest("textDocument/hover", {
+  async function definitionAt(line: number, character: number): Promise<unknown> {
+    return server.client.sendRequest("textDocument/definition", {
       textDocument: { uri: consumerPikeUri },
-      position: { line: 2, character: 18 },
-    }) as { contents?: { value?: string } } | null;
+      position: { line, character },
+    });
+  }
 
-    expect(result).not.toBeNull();
-    expect(result!.contents?.value).toContain("helper");
+  test("go-to-definition on bare helper() answers nothing", async () => {
+    expect(await definitionAt(2, 18)).toBeNull();
   });
 
-  test("hover on HelperClass resolves to module.pmod", async () => {
-    // HelperClass at line 3, char 2
-    const result = await server.client.sendRequest("textDocument/hover", {
-      textDocument: { uri: consumerPikeUri },
-      position: { line: 3, character: 2 },
-    }) as { contents?: { value?: string } } | null;
-
-    expect(result).not.toBeNull();
-    expect(result!.contents?.value).toContain("HelperClass");
-  });
-
-  test("go-to-definition on helper() resolves to module.pmod", async () => {
-    const result = await server.client.sendRequest("textDocument/definition", {
-      textDocument: { uri: consumerPikeUri },
-      position: { line: 2, character: 18 },
-    }) as { uri?: string } | null;
-
-    expect(result).not.toBeNull();
-    // The definition should point to module.pmod
-    expect(result!.uri).toContain("module.pmod");
+  test("go-to-definition on bare HelperClass answers nothing", async () => {
+    expect(await definitionAt(3, 2)).toBeNull();
   });
 });

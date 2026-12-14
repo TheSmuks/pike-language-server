@@ -9,17 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-08
+
 ### Changed
 
 - **Find References and Rename are fast on large workspaces.** The first query indexed every workspace file (~10 s on Roxen's 448 files); it now indexes only files that spell the name and rebuilds only matching entries emptied by an edit. Roxen, measured over stdio: first query 10.4 s → 2.1 s, later queries 1.0 s → 0.08 s. Dependency discovery for each indexed file uses a native tree-sitter query instead of a per-node walk.
 
 - **LSP 3.18 libraries: vscode-languageclient 12, vscode-languageserver 11, vscode-jsonrpc 10.** The extension now requires VS Code 1.91 or later (July 2024), the floor of vscode-languageclient 10+. `@types/vscode` is pinned to that floor so the client cannot call an API newer than it declares; it was 1.118 against a declared 1.85.
 
+- **Tests check what they claim.** A mutation-driven audit found suites that stayed green with the feature they test disabled: cross-file diagnostic propagation, request cancellation, inlay type hints (a code path that could never fire on valid Pike, now removed), and 10 "valid" oracle corpus files whose Pike snapshots were failed compiles. Those tests now fail when the feature breaks. CI requires Pike (`REQUIRE_PIKE=1`), and a test calling `process.exit` fails instead of silently ending the run green.
+- **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
+
 ### Fixed
 
 - **Go to Definition on `inherit Base;` follows imports, `#include`s and same-file classes.** Ctrl+click landed on the inherit line itself when `Base` was a program file in an imported directory module (`import DirLib;` → `DirLib.pmod/Base.pike`), when the `import` sat in an `#include`d header, or when `class Base` was declared in the same file or in a header. Only classes inside the files of the includer's own inherits and imports were searched. Imports and inherits in included headers (nested too) now count, a visible class is found first, and an import also resolves `Base` as its submodule.
 
-- **Find References and Rename reach files you have not opened.** The workspace scan behind them inserted files without resolving their inherits, and cross-file references only follow those, so a call in an unopened file that inherits the declaring file was never found, and Rename left it unrenamed (pike then fails with `Undefined identifier`). Rename also now restores entries emptied by an edit before collecting its edits, as Find References already did.
+- **The test suite no longer fills `~/.cache/pike-lsp`** (#202). Every test server wrote an index cache for its temp workspace and nothing removed it: 85 new dirs per full run, 10,700 on the dev machine. A test preload points `XDG_CACHE_HOME` at a per-run temp dir and removes it after the run; the one test that spawned a server subprocess without passing that environment now passes it.
+
+- **Find References, Rename and Go to Definition follow Pike's scoping across files** (#200). A name in another file counted as a reference whenever it had the same spelling and that file depended on the declaring one; Rename would have rewritten those too. Now a name is a reference only when it binds to the declaration under Pike's rules, each checked against Pike 8.0.1116: inheriting a class brings in that class's members, not its file's top level; `private` members are not inherited; a bare name reaches only the inherits of its enclosing classes; and a file inside `Foo.pmod/` does not see `module.pmod`'s names (Pike reports `Undefined identifier`). Names in `#define` bodies keep the plain name match, since they bind where the macro expands. Uses of members inherited through a class, which were missed, are now found. On Roxen 6.1, references to RXML's `protected object Roxen` went from 274 locations in 38 files to 14 in its own file; across 80 RXML declarations, 393 of 1695 locations were dropped and none added. The check costs time: median per query 25 → 50 ms. The index cache format is bumped (5), so the first start after updating rebuilds it.
+
+- **Go to Definition into a file you just opened answers from its buffer** (#196). A request that landed while the target's didOpen upsert was still running indexed the file on demand from disk, so it pointed at the disk copy's line (about half the time in a 20-run repro) or at nothing. On-demand indexing now waits for an open document's upsert and indexes its buffer.
+
+- **Find References and Rename reach files you have not opened** (#201). The workspace scan behind them inserted files without resolving their inherits, and cross-file references only follow those, so a call in an unopened file that inherits the declaring file was never found, and Rename left it unrenamed (pike then fails with `Undefined identifier`). Rename also now restores entries emptied by an edit before collecting its edits, as Find References already did. On Roxen 6.1, references to `report_error` in `base_server/module.pike` went from its own 2 uses to 52, across 24 modules that `inherit "module";`.
 
 - **The weekly Pike dependency PR now runs CI, and the result shows on the PR.** GitHub holds the `pull_request` runs of a PR opened by `github-actions[bot]` for manual approval, so the PR showed one green check even with a broken `pike.lock` (#188). `dep-update.yml` dispatches `ci.yml` on the `pmp-update-deps` branch. A dispatched run's checks do not show on a PR, so `ci.yml` posts its overall result as a `CI (dispatched)` commit status, which does.
 
@@ -32,11 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ctrl+click on `inherit "file.pike"` works.** Document links were never produced for string inherits: the grammar names the node `string_literal` and the link collector looked for `string`.
 - **No more "Variable 'x' is unused" warnings borrowed from an inherited file.** A file inheriting another got the parent's unused-member warnings, placed at the parent's line and column.
 - **Parse errors land where recovery failed.** When the whole file failed to parse, the one parse error sat on line 1 (usually a comment); the nested errors that pinpoint the problem are reported instead.
-
-### Changed
-
-- **Tests check what they claim.** A mutation-driven audit found suites that stayed green with the feature they test disabled: cross-file diagnostic propagation, request cancellation, inlay type hints (a code path that could never fire on valid Pike, now removed), and 10 "valid" oracle corpus files whose Pike snapshots were failed compiles. Those tests now fail when the feature breaks. CI requires Pike (`REQUIRE_PIKE=1`), and a test calling `process.exit` fails instead of silently ending the run green.
-- **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ## [0.8.65] — 2026-08-04
 
