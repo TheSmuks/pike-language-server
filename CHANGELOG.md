@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Completion after a leading `.` offers the file's own directory module** (#219). `.he` now lists the top-level names of the directory's `module.pmod` and its sibling modules (`X.pike`, `X.pmod`), which is what Pike resolves there (`.helper("world")` prints `hello world` from a file in `M.pmod/`). Unqualified globals are not offered after the dot. Member access (`obj.`, `f().`, `arr[0].`), floats and ranges are unaffected.
+
 ## [0.9.0] — 2026-12-08
 
 ### Changed

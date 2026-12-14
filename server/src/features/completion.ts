@@ -49,6 +49,7 @@ import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
 import { isNonCodePosition } from "./completionNonCode";
+import { isRelativeModulePosition, completeRelativeModule } from "./completion-relativeModule";
 
 // Re-export for backward compatibility
 export { type CompletionContext, resetCompletionCache } from "./completionTrigger";
@@ -84,6 +85,12 @@ export async function getCompletions(
     return { isIncomplete: false, items: [] };
   }
   if (isNonCodePosition(caretNode)) return { isIncomplete: false, items: [] };
+
+  // `.name`: the module of the file's own directory (#219). Decided from the
+  // text, since the parser does not mark a leading dot reliably.
+  if (isRelativeModulePosition(lines[line] ?? "", character)) {
+    return { isIncomplete: false, items: await completeRelativeModule(ctx) };
+  }
 
   // Determine completion context
   const { node, context: triggerContext } = resolveTriggerAtCaret(
