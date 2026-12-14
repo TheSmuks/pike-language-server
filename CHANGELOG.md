@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The test suite no longer litters `/tmp`** (#210). About 20 temp workspace dirs stayed behind per run (416 after a day). The test preload, now `tests/helpers/isolateTestDirs.ts`, points `TMPDIR` as well as `XDG_CACHE_HOME` into one per-run dir and removes it after the run. A full `bun test` now adds no entries to `/tmp`.
+
 - **Completion no longer offers a directory `module.pmod`'s names bare in sibling files** (#204). In `Foo.pmod/consumer.pike`, `helper` from `Foo.pmod/module.pmod` was offered as a plain identifier, and accepting it gave `Undefined identifier helper.` in Pike 8.0.1116 (Pike needs `.helper`). Definition and references already follow this rule (#200).
 
 - **Go to Definition on `inherit Base;` follows imports, `#include`s and same-file classes.** Ctrl+click landed on the inherit line itself when `Base` was a program file in an imported directory module (`import DirLib;` → `DirLib.pmod/Base.pike`), when the `import` sat in an `#include`d header, or when `class Base` was declared in the same file or in a header. Only classes inside the files of the includer's own inherits and imports were searched. Imports and inherits in included headers (nested too) now count, a visible class is found first, and an import also resolves `Base` as its submodule.
@@ -31,8 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Faster folding and symbol tables on large files.** Folding ranges come from one native tree-sitter query instead of walking every node from JS: 148 → 29 ms on Roxen's 8,347-line `roxen.pike`, identical ranges across 552 files. Name resolution indexes each scope's declarations by name, and call-site detection compares node ids instead of positions: symbol table 358 → 266 ms on `roxen.pike`, so an edit republishes diagnostics in ~606 ms instead of ~720–780 ms.
 
 ### Fixed
-
-- **The test suite no longer litters `/tmp`** (#210). About 20 temp workspace dirs stayed behind per run (416 after a day). The test preload, now `tests/helpers/isolateTestDirs.ts`, points `TMPDIR` as well as `XDG_CACHE_HOME` into one per-run dir and removes it after the run. A full `bun test` now adds no entries to `/tmp`.
 
 - **The test suite no longer fills `~/.cache/pike-lsp`** (#202). Every test server wrote an index cache for its temp workspace and nothing removed it: 85 new dirs per full run, 10,700 on the dev machine. A test preload points `XDG_CACHE_HOME` at a per-run temp dir and removes it after the run; the one test that spawned a server subprocess without passing that environment now passes it.
 
