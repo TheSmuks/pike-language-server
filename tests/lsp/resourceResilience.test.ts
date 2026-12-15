@@ -6,7 +6,7 @@
  * large caches gracefully.
  */
 
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -217,20 +217,30 @@ describe("US3: Heap-pressure monitor hysteresis (Phase 5, T065)", () => {
   // ADR 0040 (#205): the default source is the V8 heap in use, not process
   // RSS. RSS also counts tree-sitter WASM and native buffers that demotion
   // cannot release, so an RSS trigger demoted every tick with no effect.
-  // Method: put the threshold halfway between this process's heapUsed and its
-  // RSS; a heap source stays below it, an RSS source is above it.
+  // Method: stub process.memoryUsage with a heap below the threshold and an RSS
+  // above it. The runner's real values are unusable: after a collection RSS can
+  // sit below heapUsed, which failed this test in CI.
   test("the default source measures the V8 heap, not process RSS", () => {
-    const memory = process.memoryUsage();
-    const heapMb = memory.heapUsed / (1024 * 1024);
-    const rssMb = memory.rss / (1024 * 1024);
-    expect(rssMb - heapMb, "this test needs RSS well above the heap").toBeGreaterThan(40);
-    const monitor = new HeapPressureMonitor(
-      { budgetMb: (heapMb + rssMb) / 2, demotionThresholdFraction: 1, recoveryThresholdFraction: 0.5 },
-      () => {},
-      () => {},
-    );
-    monitor.check();
-    expect(monitor.isDegraded()).toBe(false);
+    const bytesPerMb = 1024 * 1024;
+    const memoryUsage = spyOn(process, "memoryUsage").mockReturnValue({
+      rss: 400 * bytesPerMb,
+      heapTotal: 120 * bytesPerMb,
+      heapUsed: 100 * bytesPerMb,
+      external: 0,
+      arrayBuffers: 0,
+    });
+    try {
+      const monitor = new HeapPressureMonitor(
+        { budgetMb: 200, demotionThresholdFraction: 1, recoveryThresholdFraction: 0.5 },
+        () => {},
+        () => {},
+      );
+      monitor.check();
+      expect(memoryUsage).toHaveBeenCalled();
+      expect(monitor.isDegraded()).toBe(false);
+    } finally {
+      memoryUsage.mockRestore();
+    }
   });
 
   test("sustained relief stops once usage recovers", () => {
