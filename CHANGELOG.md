@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-12-15
+
 ### Fixed
 
 - **Releases reach the VS Code Marketplace and npm again.** The tokens both publish steps used were rejected, so 0.9.0 and 0.9.1 got GitHub releases but the Marketplace and npm stayed at 0.8.65, and VS Code had nothing to update to. `release.yml` now uses trusted publishing (OIDC) for both, with no token to expire.
