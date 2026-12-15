@@ -280,9 +280,19 @@ export function findDeclInScope(name: string, scopeId: number, state: BuildState
     const decl = state.declMap.get(declId);
     if (decl && decl.name === name) return declId;
   }
-  for (const inheritedId of scope.inheritedScopes) {
+  return findInheritedDecl(name, scope.inheritedScopes, state);
+}
+
+/**
+ * Find a declaration by name among inherited scopes, as Pike does: the last
+ * inherit that has the name wins, and a `private` member is not inherited.
+ */
+export function findInheritedDecl(name: string, inheritedScopes: number[], state: BuildState): number | null {
+  for (const inheritedId of [...inheritedScopes].reverse()) {
     const match = findDeclInScope(name, inheritedId, state);
-    if (match !== null) return match;
+    if (match === null) continue;
+    if (state.declMap.get(match)?.modifiers?.includes('private')) continue;
+    return match;
   }
   return null;
 }
@@ -383,10 +393,8 @@ export function resolveName(name: string, refNode: Node, state: BuildState): num
 
     // For class scopes, also check inherited scopes
     if (scope.kind === 'class') {
-      for (const inheritedId of scope.inheritedScopes) {
-        const match = findDeclInScope(name, inheritedId, state);
-        if (match !== null) return match;
-      }
+      const match = findInheritedDecl(name, scope.inheritedScopes, state);
+      if (match !== null) return match;
     }
 
     scopeId = scope.parentId;

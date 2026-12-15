@@ -12,7 +12,10 @@ import type { FileEntry } from "./workspaceIndex";
 import { normalizeUri } from "../util/uri";
 import { receiverNamesNoMember } from "./receiverMembers";
 import { inheritsReachableBy } from "./scopeQualifier";
-import { resolveInheritedClassTarget, synthesizeFileClassDecl } from "./inheritedClassTarget";
+import {
+  findVisibleClass, resolveInheritedClassTarget, synthesizeFileClassDecl, type Target,
+} from "./inheritedClassTarget";
+import { roxenGlobalClassFile } from "./roxenLoaderGlobals";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -30,6 +33,8 @@ export interface ResolutionContext {
   readonly resolveInclude: (pathText: string, isSystem: boolean, fromUri: string) => Promise<string | null>;
   readonly onDemandIndex: ((uri: string) => Promise<FileEntry | null>) | null;
   readonly resolver: ModuleResolver;
+  /** The detected Roxen installation's root, or null. */
+  readonly roxenHome: string | null;
 }
 
 /** Normalize and look up a file entry from the raw files map. */
@@ -69,8 +74,7 @@ export async function resolveCrossFileDefinition(
 
   const inheritDecl = inheritOrImportAt(table, line, character);
   if (inheritDecl) {
-    const result = await resolveInheritTarget(ctx, inheritDecl, uri)
-      ?? await resolveInheritedClassTarget(ctx, table, inheritDecl, uri);
+    const result = await resolveInheritedProgram(ctx, table, inheritDecl, uri, new Map());
     // If the index was mutated while we yielded, the result may be stale.
     // Retry once — the mutation already updated the data.
     if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
@@ -88,7 +92,7 @@ export async function resolveCrossFileDefinition(
         character >= ref.loc.character &&
         character < ref.loc.character + ref.name.length) {
       if (receiverNamesNoMember(ref, table)) return null;
-      const result = await resolveUnresolvedReference(ctx, ref, table, uri);
+      const result = await resolveUnresolvedReference(ctx, ref, table, uri, new Map());
       if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
         return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
       }
@@ -239,6 +243,101 @@ function findTargetClassOrProgram(
   return synthesizeFileClassDecl(name, targetUri);
 }
 
+/**
+ * Programs already resolved during one query, by inherit. An inherit still
+ * being resolved maps to null, which ends a cycle of inherits that name each
+ * other, and no inherit is resolved twice however many paths reach it.
+ */
+export type ResolvedPrograms = Map<string, Target | null>;
+
+/**
+ * The program an inherit or import names. Every walk of an inherit chain goes
+ * through here, so following a member finds whatever following the inherit
+ * itself finds.
+ */
+async function resolveInheritedProgram(
+  ctx: ResolutionContext,
+  table: SymbolTable,
+  decl: Declaration,
+  uri: string,
+  programs: ResolvedPrograms,
+): Promise<Target | null> {
+  const key = `${normalizeUri(uri)}#${decl.id}`;
+  const known = programs.get(key);
+  if (known !== undefined) return known;
+  programs.set(key, null);
+  const target = await findInheritedProgram(ctx, table, decl, uri, programs);
+  programs.set(key, target);
+  return target;
+}
+
+async function findInheritedProgram(
+  ctx: ResolutionContext,
+  table: SymbolTable,
+  decl: Declaration,
+  uri: string,
+  programs: ResolvedPrograms,
+): Promise<Target | null> {
+  // A class in scope wins over a module file of the same name: with Foo.pike
+  // beside it, `class Foo {…} class Kid { inherit Foo; }` inherits the class.
+  if (decl.kind === "inherit") {
+    const visible = findVisibleClass(table, decl);
+    if (visible) return locate(uri, visible);
+  }
+  const direct = await resolveInheritTarget(ctx, decl, uri);
+  if (direct) return direct;
+  if (decl.kind === "inherit") {
+    const inherited = await findClassThroughInherits(ctx, table, decl, uri, programs);
+    if (inherited) return inherited;
+  }
+  return await resolveInheritedClassTarget(ctx, table, decl, uri)
+    ?? await findRoxenGlobalClass(ctx, decl);
+}
+
+/**
+ * A class the inherit's own program, or one enclosing it, inherits:
+ * `inherit "lib.pike"; inherit Frame;` and, with the parent named,
+ * `inherit "lib.pike" : parent; class Frame { inherit parent::Frame; }`.
+ */
+async function findClassThroughInherits(
+  ctx: ResolutionContext,
+  table: SymbolTable,
+  decl: Declaration,
+  uri: string,
+  programs: ResolvedPrograms,
+): Promise<Target | null> {
+  const path = /^(?:(\w*)::)?(\w+)$/.exec(decl.name);
+  if (!path) return null;
+  const [, qualifier, name] = path;
+  if (qualifier === "global") {
+    const own = table.declarations.find(d =>
+      d.kind === "class" && d.name === name && table.scopeById.get(d.scopeId)?.kind === "file");
+    if (own) return locate(uri, own);
+  }
+  const ref: Reference = {
+    name,
+    loc: decl.nameRange.start,
+    kind: qualifier === undefined ? "inherit_ref" : "scope_access",
+    resolvesTo: null,
+    confidence: "low",
+    ...(qualifier === undefined ? {} : { scopeQualifier: qualifier }),
+  };
+  const found = await resolveUnresolvedReference(ctx, ref, table, uri, programs);
+  return found?.decl.kind === "class" ? found : null;
+}
+
+/** A class Roxen's loader adds to every program's globals. */
+async function findRoxenGlobalClass(ctx: ResolutionContext, decl: Declaration): Promise<Target | null> {
+  if (ctx.roxenHome === null) return null;
+  if (decl.kind !== "inherit") return null;
+  if (!/^\w+$/.test(decl.name)) return null;
+  const uri = roxenGlobalClassFile(ctx.roxenHome, decl.name);
+  const table = await liveSymbolTable(ctx, uri);
+  const target = table?.declarations.find(d =>
+    d.kind === "class" && d.name === decl.name && table.scopeById.get(d.scopeId)?.kind === "file");
+  return target ? locate(uri, target) : null;
+}
+
 async function resolveInheritTarget(
   ctx: ResolutionContext,
   decl: Declaration,
@@ -287,21 +386,22 @@ async function searchInheritChainForSymbol(
   seen: Set<string>,
   currentDepth: number,
   programScope: Scope | undefined,
+  programs: ResolvedPrograms,
 ): Promise<{ uri: string; decl: Declaration } | null> {
   for (const decl of inheritsReachableBy(ref, table, currentDepth)) {
     // Past the first hop, only the inherits of the inherited program count —
     // not every inherit written anywhere in its file.
     if (programScope && !programScope.declarations.includes(decl.id)) continue;
-    const target = await resolveInheritTarget(ctx, decl, uri);
+    const target = await resolveInheritedProgram(ctx, table, decl, uri, programs);
     if (!target) continue;
-    const targetTable = getFile(ctx, target.uri)?.symbolTable;
+    const targetTable = await liveSymbolTable(ctx, target.uri);
     if (!targetTable) continue;
     const targetScope = inheritedProgramScope(targetTable, target.decl);
     if (!targetScope) continue;
     const direct = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name);
     if (direct) return direct;
     const transitive = await resolveUnresolvedReference(
-      ctx, ref, targetTable, target.uri, seen, currentDepth + 1, targetScope,
+      ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
     );
     if (transitive) return transitive;
   }
@@ -359,6 +459,7 @@ export async function resolveUnresolvedReference(
   ref: Reference,
   table: SymbolTable,
   uri: string,
+  programs: ResolvedPrograms,
   visited?: Set<string>,
   depth?: number,
   programScope?: Scope,
@@ -367,16 +468,18 @@ export async function resolveUnresolvedReference(
   const seen = visited ?? new Set<string>();
   const currentDepth = depth ?? 0;
 
-  // Cycle detection: don't revisit files already on the resolution path.
-  if (seen.has(uri)) return null;
-  seen.add(uri);
+  // Cycle detection: don't revisit a program already on the resolution path.
+  // Programs, not files: a class chain usually stays within one file.
+  const program = `${uri}#${programScope?.id ?? "start"}`;
+  if (seen.has(program)) return null;
+  seen.add(program);
 
   // Depth limit: prevent unbounded recursion on deeply nested inherit chains.
   if (currentDepth > MAX_DEPTH) return null;
 
   // Try explicit inherit chain
   const fromInherit = await searchInheritChainForSymbol(
-    ctx, ref, table, uri, seen, currentDepth, programScope,
+    ctx, ref, table, uri, seen, currentDepth, programScope, programs,
   );
   if (fromInherit) return fromInherit;
 

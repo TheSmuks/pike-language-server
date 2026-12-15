@@ -93,7 +93,7 @@ export class WorkspaceIndex {
       resolveInherit: (p, s, f) => this.resolveInherit(p, s, f),
       resolveInclude: (p, s, f) => this.resolveInclude(p, s, f),
       onDemandIndex: this.onDemandIndex,
-      resolver: this.resolver,
+      resolver: this.resolver, roxenHome: this.roxenPaths?.roxenHome ?? null,
     };
   }
 

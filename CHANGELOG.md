@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Go to Definition follows inherits that depend on another inherit, and the members that come through them.** With `inherit "lib.pike"; inherit Frame;`, Ctrl+click on a member of `Frame` answered nothing, as it did for `import Lib; inherit Base;` and for a class chain inside one other file; `inherit parent::Frame;` landed on its own line. Following a member now resolves each inherit the same way as following the inherit itself.
+- **Go to Definition follows Roxen's global classes.** `inherit Protocol;`, `inherit User;`, `inherit RequestID;` and the other classes Roxen's loader makes global now open their declaration in `base_server/`. On Roxen 6.1, inherits that landed on their own line went from 56 to 8 of 1,125; the rest are C modules and runtime objects with no Pike class to open.
+- **When several inherits define a name, the last one wins, as in Pike.** The server picked the first. An inherited `private` member is also skipped. The index cache format is bumped (6), so the first start after updating rebuilds it.
+
 ## [0.9.2] — 2026-12-15
 
 ### Fixed
