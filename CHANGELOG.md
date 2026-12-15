@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-12-15
+
 ### Fixed
 
 - **Go to Definition follows inherits that depend on another inherit, and the members that come through them.** With `inherit "lib.pike"; inherit Frame;`, Ctrl+click on a member of `Frame` answered nothing, as it did for `import Lib; inherit Base;` and for a class chain inside one other file; `inherit parent::Frame;` landed on its own line. Following a member now resolves each inherit the same way as following the inherit itself.
