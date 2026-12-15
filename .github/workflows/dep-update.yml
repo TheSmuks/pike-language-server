@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   update-deps:
-    uses: TheSmuks/pmp/.github/workflows/dep-update.yml@7f9f45981bef033eab9f0f99ee2f7ea06a1d04f2 # pmp main; the old pin was orphaned by a history rewrite
+    uses: TheSmuks/pmp/.github/workflows/dep-update.yml@d62533694190826491da9353799ce3779744cb1b # pmp main; the old pin was orphaned by a history rewrite
 
   # The reusable workflow opens its PR with GITHUB_TOKEN as github-actions[bot],
   # and GitHub holds that PR's pull_request runs for manual approval, so it got
