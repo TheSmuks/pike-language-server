@@ -313,7 +313,9 @@ scripts/bump-version.sh <X.Y.Z>          # e.g. scripts/bump-version.sh 0.8.38
 It intentionally does **not** touch `package.json` (the extension/VSIX version
 is decoupled). Then commit as `chore: cut vX.Y.Z`, merge to `main`, and
 `gh release create vX.Y.Z --target main` (publishing the release triggers the
-VSIX build + Marketplace publish via `release.yml`).
+VSIX build + Marketplace publish via `release.yml`). The release is done only
+when that run is green and the Marketplace and npm list the new version. Both use
+trusted publishing (OIDC): no stored token, but each site's policy names `release.yml`.
 
 ## Template Version
 

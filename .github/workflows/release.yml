@@ -15,8 +15,8 @@ jobs:
   #
   # This job owns that check exclusively; build-vsix, build-binaries,
   # build-tarball, and publish-npm all `needs: verify-release` and none of
-  # them depend on each other, so a Marketplace outage or an expired
-  # VSCODE_MARKETPLACE_TOKEN inside build-vsix's publish step can no longer
+  # them depend on each other, so a Marketplace outage or a
+  # rejected login inside build-vsix's publish step can no longer
   # block the other three unrelated artifacts — only a genuinely bad release
   # ref (wrong tag, or a ref that isn't main's own history) does.
   verify-release:
@@ -45,6 +45,9 @@ jobs:
     needs: verify-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,19 +85,17 @@ jobs:
           VSIX_PATH=$(cat out/.latest-vsix)
           gh release upload "${{ github.event.release.tag_name }}" "$VSIX_PATH" --clobber
 
+      # Trusted publishing (OIDC), no stored token: the PAT this used expired
+      # and v0.9.0 and v0.9.1 never reached the Marketplace. The publisher's
+      # Trusted Publishing policy names this repository and this file, so
+      # renaming release.yml breaks publishing.
       - name: Publish to VS Code Marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCODE_MARKETPLACE_TOKEN }}
         run: |
-          if [ -z "${VSCE_PAT:-}" ]; then
-            echo "VSCODE_MARKETPLACE_TOKEN secret is not set; refusing to publish" >&2
-            exit 1
-          fi
           VSIX_PATH=$(cat out/.latest-vsix)
           VSCE_BIN="$(command -v vsce || echo "$HOME/.bun/bin/vsce")"
           # Publish the exact VSIX already attached to the release, so the
           # Marketplace and GitHub artifacts are byte-identical.
-          "$VSCE_BIN" publish --packagePath "$VSIX_PATH"
+          "$VSCE_BIN" publish --oidc --packagePath "$VSIX_PATH"
 
   # ---------------------------------------------------------------------------
   # Non-VSCode artifacts: everything below installs without a build step.
@@ -182,19 +183,22 @@ jobs:
 
   # npm package — `npm i -g pike-language-server`, runs on Node 18+.
   #
-  # Requires the NPM_SECRET repository secret (an npm automation token). Without
-  # it this job fails loudly rather than skipping, so a release never silently
-  # ships without the npm artifact.
+  # Trusted publishing (OIDC), no stored token: the package's settings on
+  # npmjs.com name this repository and this file, so renaming release.yml breaks
+  # publishing. It needs npm >= 11.5.1, hence Node 24 (Node 22 ships npm 10).
   publish-npm:
     needs: verify-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
       - run: bun install --frozen-lockfile
 
@@ -223,12 +227,7 @@ jobs:
         run: bash scripts/check-distributions.sh npm
 
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_SECRET }}
         run: |
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "NPM_SECRET secret is not set; refusing to publish" >&2
-            exit 1
-          fi
+          echo "npm $(npm --version)"
           cd dist-npm
           npm publish --access public
