@@ -10,7 +10,8 @@
 import type { Node } from 'web-tree-sitter';
 import type { BuildState } from './symbolTable';
 import {
-  findDeclInScope, findEnclosingClassScopeId, findScopeForNode, resolveName, toLoc,
+  findDeclInScope, findEnclosingClassScopeId, findInheritedDecl, findScopeForNode,
+  resolveName, toLoc,
 } from './scope-helpers';
 import { scopeQualifierText, inheritMatchesQualifier } from './scopeQualifier';
 
@@ -90,11 +91,7 @@ export function resolveBareScopeAccess(name: string, refNode: Node, state: Build
   const classScope = state.scopeMap.get(classScopeId);
   if (!classScope) return null;
 
-  for (const inheritedId of classScope.inheritedScopes) {
-    const match = findDeclInScope(name, inheritedId, state);
-    if (match !== null) return match;
-  }
-  return null;
+  return findInheritedDecl(name, classScope.inheritedScopes, state);
 }
 
 /**

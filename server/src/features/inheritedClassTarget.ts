@@ -18,7 +18,7 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { isWrittenInFile } from "./query";
 import { normalizeUri } from "../util/uri";
 
-type Target = { uri: string; decl: Declaration };
+export type Target = { uri: string; decl: Declaration };
 
 /** An inherit or import, and the file its path resolves relative to. */
 interface Dependency { decl: Declaration; baseUri: string }
@@ -26,16 +26,13 @@ interface Dependency { decl: Declaration; baseUri: string }
 /** Nested `#include` depth followed when collecting dependencies. */
 const INCLUDE_DEPTH_MAX = 8;
 
-/** Find the target of an inherit `decl` whose own name did not resolve. */
+/** Find the target of an inherit `decl` through the file's and its headers' dependencies. */
 export async function resolveInheritedClassTarget(
   ctx: ResolutionContext,
   table: SymbolTable,
   decl: Declaration,
   uri: string,
 ): Promise<Target | null> {
-  const visible = findVisibleClass(table, decl);
-  if (visible) return { uri: visible.sourceUri ?? uri, decl: visible };
-
   const dependencies: Dependency[] = [];
   await collectDependencies(ctx, table, uri, new Set([normalizeUri(uri)]), dependencies, 0);
   for (const dependency of dependencies) {
@@ -51,7 +48,7 @@ export async function resolveInheritedClassTarget(
  * enclosing it. Include-merged classes sit in the file scope with their
  * header's coordinates and `sourceUri`.
  */
-function findVisibleClass(table: SymbolTable, decl: Declaration): Declaration | null {
+export function findVisibleClass(table: SymbolTable, decl: Declaration): Declaration | null {
   let scopeId: number | null = decl.scopeId;
   for (let depth = 0; scopeId !== null && depth < table.scopes.length; depth++) {
     const scope = table.scopes.find(s => s.id === scopeId);

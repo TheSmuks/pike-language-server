@@ -133,9 +133,9 @@ export function inheritsReachableBy(
   table: SymbolTable,
   depth: number,
 ): Declaration[] {
-  const all = table.declarations.filter(
+  const all = byPrecedence(table, table.declarations.filter(
     d => d.kind === "inherit" || d.kind === "import",
-  );
+  ));
   if (depth > 0) return all;
 
   // A bare name reaches only the inherits of the programs that enclose it:
@@ -147,6 +147,34 @@ export function inheritsReachableBy(
   const enclosing = enclosingInherits(all, ref, table);
   if (scope === "all") return enclosing;
   return enclosing.filter(d => inheritMatchesQualifier(d, ref.scopeQualifier!));
+}
+
+/**
+ * Order inherits and imports as Pike searches them: the innermost program
+ * first, its inherits before its imports, and the LAST one written first. With
+ * `class K { inherit A; inherit B; }` and `f` in both, Pike 8.0.1116 answers
+ * B's. Inherits merged from an `#include`d header come after the file's own:
+ * their positions are the header's, and headers are included at the top.
+ */
+function byPrecedence(table: SymbolTable, candidates: Declaration[]): Declaration[] {
+  const ranked = candidates.map((decl, index) => ({
+    decl,
+    depth: scopeDepth(table, decl.scopeId),
+    isImport: decl.kind === "import" ? 1 : 0,
+    order: decl.sourceUri === undefined || decl.sourceUri === table.uri ? index : index - candidates.length,
+  }));
+  ranked.sort((a, b) => b.depth - a.depth || a.isImport - b.isImport || b.order - a.order);
+  return ranked.map(entry => entry.decl);
+}
+
+function scopeDepth(table: SymbolTable, scopeId: number): number {
+  let depth = 0;
+  let scope = table.scopeById.get(scopeId);
+  while (scope && scope.parentId !== null && depth < table.scopes.length) {
+    depth++;
+    scope = table.scopeById.get(scope.parentId);
+  }
+  return depth;
 }
 
 /**

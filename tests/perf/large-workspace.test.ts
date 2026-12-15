@@ -221,6 +221,7 @@ describe("Large workspace profiling (1000 files)", () => {
           index.resolveInclude(p, s, f),
         onDemandIndex: null,
         resolver: index.resolver,
+        roxenHome: null,
       },
       f.uri,
       fnDecl.nameRange.start.line,
@@ -294,6 +295,7 @@ describe("Large workspace profiling (1000 files)", () => {
         index.resolveInclude(p, s, f),
       onDemandIndex: null,
       resolver: index.resolver,
+      roxenHome: null,
     };
 
     const start = process.hrtime.bigint();

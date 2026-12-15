@@ -10,7 +10,7 @@
 import { getDefinitionAt, getReferencesTo, type SymbolTable, type Declaration, type Reference } from "./symbolTable";
 import { normalizeUri } from "../util/uri";
 import { resolveTypeName } from "./scope-helpers";
-import { getFile, resolveUnresolvedReference, type ResolutionContext } from "./workspaceResolution";
+import { getFile, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 
 /**
  * Check whether a declaration is a class member (lives inside a class scope).
@@ -103,17 +103,23 @@ export async function getCrossFileReferences(
 
   const targetIsMember = isClassMember(target, entry.symbolTable);
 
+  // Tables are taken before the first await: binding a name can index a file on
+  // demand, which empties its dependents' entries while this loop still needs them.
+  const dependents: Array<{ depUri: string; depTable: SymbolTable }> = [];
   for (const depUri of ctx.getDependents(uri)) {
     const depEntry = getFile(ctx, depUri);
     if (!depEntry?.symbolTable) continue;
     if (!depEntry.dependencies.has(uri)) continue;
+    dependents.push({ depUri, depTable: depEntry.symbolTable });
+  }
 
-    const depTable = depEntry.symbolTable;
+  const programs: ResolvedPrograms = new Map();
+  for (const { depUri, depTable } of dependents) {
     for (const ref of findMatchingRefs(depTable, target.name)) {
       if (targetIsMember && shouldFilterClassMemberRef(ref, target, entry.symbolTable)) {
         continue;
       }
-      if (!await bindsToTarget(ctx, ref, depTable, depUri, uri, target)) continue;
+      if (!await bindsToTarget(ctx, ref, depTable, depUri, uri, target, programs)) continue;
       results.push({ uri: depUri, ref });
     }
     for (const ref of refsToClonesOf(depTable, uri, target)) {
@@ -164,10 +170,11 @@ async function bindsToTarget(
   depUri: string,
   targetUri: string,
   target: Declaration,
+  programs: ResolvedPrograms,
 ): Promise<boolean> {
   if (ref.kind === "arrow_access" || ref.kind === "dot_access") return true;
   if (ref.inMacro) return true;
-  const bound = await resolveUnresolvedReference(ctx, ref, depTable, depUri);
+  const bound = await resolveUnresolvedReference(ctx, ref, depTable, depUri, programs);
   if (!bound) return false;
   if (normalizeUri(bound.uri) !== targetUri) return false;
   const start = bound.decl.nameRange.start;

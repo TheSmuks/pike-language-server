@@ -235,6 +235,10 @@ semantic-token coverage went from 76/81 to 81/81 files. See
 
 **Verified by**: `bun test tests/lsp/callHierarchy.test.ts` — 14 tests pass including new adversarial tests for nested calls, deduplication, and method chains.
 
+### An inherited prototype can hide the inherited body
+
+When two inherits declare a name, Go to Definition answers the last one, as Pike's lookup does, even if that one is a bodyless prototype. Roxen's `roxen.pike` inherits `query` from `basic_defvar.pike` (the body) and then `smtprelay.pike` (`mixed query(string|void var, int|void ok);`), so it opens the prototype. Deferred: declarations do not record whether they have a body, and it affected 2 of about 1,570 resolved calls sampled on Roxen 6.1.
+
 ### Transitive inherit resolution — RESOLVED
 
 **Problem**: `resolveUnresolvedReference()` only checked direct inherit targets (one-hop). A chain like A→B→C where C references a symbol from A (grandparent) failed because resolution stopped at B.
