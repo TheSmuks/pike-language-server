@@ -97,15 +97,13 @@ This project uses AI agent skills stored in `.omp/skills/`. Each skill is a self
 
 | Skill | Purpose |
 |-------|---------|
-| `pike-introspection/` | Pike runtime introspection, parser, and stdlib APIs |
-| `pike-language-reference/` | Pike language syntax, semantics, and type system |
-| `pike-stdlib-api/` | Pike 8.0.1116 standard library API surface |
-| `pike-debugging/` | Debugging Pike code, introspecting the runtime |
-| `setup/` | Interactive project setup workflow |
+| `pmp-guide/` | Installing Pike dependencies and running Pike scripts and tests |
+
+`quality-gates/` holds only the detector script that `scripts/quality-gates.sh` runs.
 
 ### Using Skills
 
-AI agents automatically discover skills via the `.omp/skills/` directory. When an agent asks about Pike APIs, syntax, or debugging, it should consult the relevant skill first.
+AI agents automatically discover skills via the `.omp/skills/` directory.
 
 ### Contributing Skills
 
