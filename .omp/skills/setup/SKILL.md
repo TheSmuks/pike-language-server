@@ -35,7 +35,7 @@ The setup workflow operates on **opt-in feature groups**. Each group can be acce
 |[CI Workflows](#ci-workflows)|On|commit-lint, changelog-check, blob-size-policy, ci.yml|
 |[Agent Config](#agent-config)|On|.omp/agents/ (code-reviewer, adr-writer, changelog-updater)|
 |[OMP Extensions](#omp-extensions)|On|.omp/rules/, .omp/hooks/, .omp/tools/|
-|[OMP Skills](#omp-skills)|On|.omp/skills/ (template-guide, quality-gates, setup, pmp-guide)|
+|[OMP Skills](#omp-skills)|On|.omp/skills/ (quality-gates, setup, pmp-guide)|
 |[Dev Container](#dev-container)|Off|.devcontainer/ configuration|
 |[Code Quality](#code-quality)|On|.editorconfig, code style thresholds|
 |[ADR Process](#adr-process)|On|docs/decisions/, initial ADR template|
@@ -272,26 +272,13 @@ For each selected feature group:
 
 ## Step 5: Verify
 
-After generation, run the audit to confirm compliance:
-
-```bash
-bash .omp/skills/template-guide/scripts/audit.sh
-```
-
-### Expected Output
-
-```
-[PASS] file-structure: Required directories exist
-[PASS] required-files: All required files present
-[PASS] yaml-frontmatter: Agent files have valid frontmatter
-[PASS] format: Files follow template format
-```
+After generation, run the project's lint, type-check and test commands, and confirm each file the selected groups list exists.
 
 ### Handling Failures
 
 If any checks fail:
 
-1. **Review failure details** — audit output shows which check failed
+1. **Review failure details** — read which command or file failed
 2. **Fix manually** or re-run setup for that group
 3. **Document issues** in a `SETUP_ISSUES.md` for future resolution
 
