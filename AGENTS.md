@@ -246,7 +246,7 @@ CI uses separate workflow files, one concern per file. See [docs/ci.md](./docs/c
 
 ## Agent Behavior
 
-Agents can invoke the Hermes skill `pike-merge-to-main` to automate the PR lifecycle after completing feature work, and the Hermes skill `pike-cut-release` to cut a new release with proper version bumping and GitHub release creation.
+Agents can invoke the Hermes skill `pike-merge-to-main` to automate the PR lifecycle after completing feature work. To cut a release, follow [Releasing](#releasing).
 
 When an AI agent is working in this repository:
 
