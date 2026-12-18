@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The `template-guide` agent skill and its audit script.** It described files this repository deleted in May. `scripts/bump-version.sh` no longer updates them, so a release now changes four files instead of six.
+- **The `setup` agent skill.** It set up new projects from the template and pointed to files this repository no longer has. `CONTRIBUTING.md` now lists only the skills that exist.
+
+### Fixed
+
+- **The `pmp-guide` agent skill says how the Pike tests run.** `bun run test:pike` and CI call `pike` directly, not `pmp run`. Its broken header is also repaired.
+
 ## [0.9.3] — 2026-12-15
 
 ### Fixed

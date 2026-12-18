@@ -246,7 +246,7 @@ CI uses separate workflow files, one concern per file. See [docs/ci.md](./docs/c
 
 ## Agent Behavior
 
-Agents can invoke the `template-guide` skill (`.omp/skills/template-guide/SKILL.md` or Hermes skill `pike-template-guide`) to look up conventions, audit compliance, or get upgrade guidance. Agents can also invoke the Hermes skill `pike-merge-to-main` to automate the PR lifecycle after completing feature work, and the Hermes skill `pike-cut-release` to cut a new release with proper version bumping and GitHub release creation.
+Agents can invoke the Hermes skill `pike-merge-to-main` to automate the PR lifecycle after completing feature work. To cut a release, follow [Releasing](#releasing).
 
 When an AI agent is working in this repository:
 
@@ -298,11 +298,9 @@ Follow [Keep a Changelog](https://keepachangelog.com/). Update `CHANGELOG.md` un
 
 ### Releasing
 
-The release version is recorded in **six** places that must stay in lock-step:
+The release version is recorded in **four** places that must stay in lock-step:
 `.template-version`, the `README.md` `template-vX.Y.Z` badge, the `AGENTS.md`
-"generated from … version **X.Y.Z**" line, `.omp/skills/template-guide/SKILL.md`
-(`template-version:`), `.omp/skills/template-guide/scripts/audit.sh`
-(`TEMPLATE_VERSION=`), and the `CHANGELOG.md` heading. **Do not edit these by
+"generated from … version **X.Y.Z**" line, and the `CHANGELOG.md` heading. **Do not edit these by
 hand** — run the bump script, which updates all of them (and rolls
 `[Unreleased]` → the new version) atomically:
 

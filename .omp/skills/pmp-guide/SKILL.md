@@ -1,58 +1,19 @@
 ---
 name: pmp-guide
-description: Use pmp for Pike module resolution, dependency management, and script execution
-category: reference
-tags: [pike, pmp, module-resolution, dependencies, runtime]
-version: 1.0.0
-mu|
-md|
+description: Use when installing or updating this repository's Pike dependencies, running a Pike script that needs them, or when a Pike module is not found.
+---
+
 # pmp Guide
 
-`pmp` is the Pike module package manager. Use it instead of raw `pike -M` for running scripts that depend on project modules.
+`pmp` is the Pike package manager. Dependencies are declared in `pike.json` and installed into `modules/`.
 
-## When to Use pmp
+| Task | Command |
+|------|---------|
+| Install the Pike dependencies (once, before the tests) | `pmp install` |
+| Run the Pike test suite, as CI does | `bun run test:pike` |
+| Run a script that needs an installed module | `pmp run <script> [args]` |
 
-| Situation | Command |
-|---------|---------|
-| Running a Pike script with project modules | `pmp run <script> [args]` |
-| Installing Pike dependencies | `pmp install` |
-| CI / automated test runs | `bun run test:pike` (wraps `pmp run`) |
-
-**Use `pmp run`** instead of `pike -M modules -M harness ... <script>`.
-
-## Why pmp
-
-- `pmp` reads module path configuration automatically — no need to chain `-M` flags
-- `pmp install` fetches and links Pike dependencies (like `npm install`)
-- CI installs `pmp` v0.5.0 to `~/.pmp/bin/pmp` and adds it to `PATH`
-- `pmp run` sets up module paths correctly for the full test suite
-
-## When to Use Raw pike
-
-- **One-liners** via `pike -e 'code'`
-- **Scripts with no external module dependencies**
-- **Debugging module resolution** — raw `pike -M module -M harness` for manual troubleshooting
-
-## Key Commands
-
-```bash
-# Run a Pike script with automatic module resolution
-pmp run tests/pike/run_tests.pike tests/pike
-
-# Install Pike dependencies (run once before tests)
-pmp install
-
-# Via npm (what CI uses)
-bun run test:pike
-```
-
-## Module Resolution Order
-
-`pmp` resolves modules from:
-1. Local `pike.json` / `pmp.json` project configuration
-2. `~/.pike/modules/` user-level modules
-3. Pike standard library
-
-## CI Pipeline
-
-CI runs `pmp install` then `pmp run tests/pike/run_tests.pike tests/pike`. Do not use raw `pike -M modules -M harness` in CI — use `bun run test:pike`.
+- `bun run test:pike` runs `scripts/test-pike.sh`, which calls `pike` directly with `-M modules -M server/pike -M tests/pike`. It does not use `pmp run`.
+- `pmp run` adds only the project's `modules/` and the global module directory to Pike's paths. A script that needs `server/pike` or `tests/pike` needs those `-M` flags itself.
+- CI installs `pmp` and the modules in `.github/actions/setup-pike-introspect/action.yml`, which also pins the `pmp` version.
+- The server expects `modules/pike_introspect`. Without it, C-module symbols return no answer instead of an error.

@@ -3,13 +3,11 @@
 # bump-version.sh — set the template/release version in every file that records
 # it, and roll the CHANGELOG, in one atomic step.
 #
-# The release version lives in six places that must stay in lock-step:
+# The release version lives in four places that must stay in lock-step:
 #   1. .template-version                                  (canonical)
 #   2. README.md                                          (<!-- template-vX.Y.Z -->)
 #   3. AGENTS.md                                          (version **X.Y.Z**)
-#   4. .omp/skills/template-guide/SKILL.md                (template-version: X.Y.Z)
-#   5. .omp/skills/template-guide/scripts/audit.sh        (TEMPLATE_VERSION=X.Y.Z)
-#   6. CHANGELOG.md                                       ([Unreleased] -> [X.Y.Z])
+#   4. CHANGELOG.md                                       ([Unreleased] -> [X.Y.Z])
 #
 # This script updates all of them so a release cut can't drift. Note: it does
 # NOT touch package.json — the extension/VSIX version is intentionally
@@ -37,7 +35,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --date)         DATE="${2:?--date needs a value}"; shift 2 ;;
     --no-changelog) ROLL_CHANGELOG=0; shift ;;
-    -h|--help)      sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)      sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)             echo "error: unknown option '$1'" >&2; exit 2 ;;
     *)              if [ -z "$VERSION" ]; then VERSION="$1"; else echo "error: unexpected arg '$1'" >&2; exit 2; fi; shift ;;
   esac
@@ -85,19 +83,7 @@ replace_in AGENTS.md \
   "AGENTS.md version" \
   'version \*\*[0-9]+\.[0-9]+\.[0-9]+\*\*'
 
-# 4. template-guide SKILL front matter
-replace_in .omp/skills/template-guide/SKILL.md \
-  "s/^template-version: .*/template-version: $VERSION/" \
-  "SKILL template-version" \
-  '^template-version: '
-
-# 5. audit.sh constant
-replace_in .omp/skills/template-guide/scripts/audit.sh \
-  "s/^TEMPLATE_VERSION=.*/TEMPLATE_VERSION=$VERSION/" \
-  "audit.sh TEMPLATE_VERSION" \
-  '^TEMPLATE_VERSION='
-
-# 6. CHANGELOG roll: insert a new version heading under [Unreleased], keeping
+# 4. CHANGELOG roll: insert a new version heading under [Unreleased], keeping
 #    [Unreleased] on top (Keep-a-Changelog order).
 if [ "$ROLL_CHANGELOG" -eq 1 ]; then
   [ -f CHANGELOG.md ] || { echo "error: CHANGELOG.md not found" >&2; exit 1; }
@@ -123,7 +109,5 @@ echo "Updated:"
 echo "  .template-version"
 echo "  README.md"
 echo "  AGENTS.md"
-echo "  .omp/skills/template-guide/SKILL.md"
-echo "  .omp/skills/template-guide/scripts/audit.sh"
 [ "$ROLL_CHANGELOG" -eq 1 ] && echo "  CHANGELOG.md  ([Unreleased] -> [$VERSION] — $DATE)"
 echo "Done. Review the diff, then commit as 'chore: cut v$VERSION'."
