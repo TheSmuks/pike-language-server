@@ -9,10 +9,10 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createTestServer } from "./helpers";
+import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
 import { writeProject } from "../helpers/definitionClicks";
 import { initParser, parse } from "../../server/src/parser";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
@@ -55,6 +55,56 @@ describe("names from included headers", () => {
     const names = await namesAfterIndexing("b.h");
     expect(names).toContain("FROM_A");
     expect(names).toContain("FROM_B");
+  });
+
+  // `main.pike` was indexed when `a.h` did not declare ADDED yet. Both variants
+  // run: Pike prints 5 once the header has the name.
+  describe("that the header gains after the includer was indexed", () => {
+    const user = '#include "a.h"\nint main() { write("%d\\n", ADDED); return 0; }\n';
+    const before = "#define FROM_A 1\n";
+    const after = `${before}#define ADDED 5\n`;
+
+    async function clickAfter(change: (server: TestServer, headerUri: string) => Promise<void>): Promise<string[]> {
+      const root = writeProject({ "main.pike": user, "a.h": before });
+      const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+      try {
+        const uri = server.openDoc(pathToFileURL(join(root, "main.pike")).href, user);
+        const headerUri = pathToFileURL(join(root, "a.h")).href;
+        await waitForIndexed(server, [uri, headerUri]);
+        const ask = async (): Promise<{ uri: string; range: { start: { line: number } } } | null> =>
+          await server.client.sendRequest("textDocument/definition", {
+            textDocument: { uri }, position: { line: 1, character: user.split("\n")[1].indexOf("ADDED") + 1 },
+          });
+        expect(await ask()).toBeNull();
+        await change(server, headerUri);
+        const found = await ask();
+        const names = server.server.index.getSymbolTable(uri)?.declarations.map(d => d.name) ?? [];
+        expect(names).toContain("ADDED");
+        return found ? [`${found.uri === headerUri ? "a.h" : found.uri}:${found.range.start.line}`] : [];
+      } finally {
+        await server.teardown();
+      }
+    }
+
+    test("is seen when the header is edited in the editor", async () => {
+      expect(await clickAfter(async (server, uri) => {
+        server.openDoc(uri, before);
+        await server.client.sendNotification("textDocument/didChange", {
+          textDocument: { uri, version: 2 }, contentChanges: [{ text: after }],
+        });
+      })).toEqual(["a.h:1"]);
+    });
+
+    test("is seen when the closed header changes on disk", async () => {
+      expect(await clickAfter(async (server, uri) => {
+        writeFileSync(new URL(uri), after);
+        await server.client.sendNotification("workspace/didChangeWatchedFiles", { changes: [{ uri, type: 2 }] });
+        // The event handler reads the file; wait for that, not for an answer.
+        const hasName = (): boolean =>
+          server.server.index.getSymbolTable(uri)?.declarations.some(d => d.name === "ADDED") ?? false;
+        for (let i = 0; i < 40 && !hasName(); i++) await Bun.sleep(25);
+      })).toEqual(["a.h:1"]);
+    });
   });
 
   test("answer clicks and completion at every moment after opening the file", async () => {

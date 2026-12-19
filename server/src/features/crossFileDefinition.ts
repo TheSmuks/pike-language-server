@@ -104,17 +104,20 @@ async function inheritedBeforeOuter(
   return { uri: entity.uri, decl: entity.decl };
 }
 
-/** Is there a class that inherits between a scope and one around it? */
+/**
+ * Is there a class that inherits between a scope and the one a name was bound
+ * in: one around it, or one that a class around it inherits?
+ */
 function crossesInheritingClass(table: SymbolTable, from: number | null, to: number): boolean {
   let crosses = false;
   let scope = from === null ? undefined : table.scopeById.get(from);
   // Bounded: each step moves to the parent in a finite scope tree.
   for (let depth = 0; scope && depth <= table.scopes.length; depth++) {
-    if (scope.id === to) return crosses;
+    if (scope.id === to || scope.inheritedScopes.includes(to)) return crosses;
     crosses ||= scope.kind === "class" && scope.declarations.some(id => table.declById.get(id)?.kind === "inherit");
     scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
   }
-  return false;
+  return crosses;
 }
 
 /**

@@ -37,6 +37,26 @@ export async function coldClick(
   }
 }
 
+/**
+ * The different answers the same click gets from a server's start until the
+ * indexing behind it has settled: indexing must not change an answer.
+ */
+export async function clicksWhileIndexing(
+  root: string, file: string, marker: string, name: string,
+): Promise<(string | null)[]> {
+  const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+  const answers = new Set<string | null>();
+  try {
+    for (let i = 0; i < 20; i++) {
+      answers.add(await click(server, root, file, marker, name, 0));
+      await Bun.sleep(20);
+    }
+  } finally {
+    await server.teardown();
+  }
+  return [...answers];
+}
+
 async function click(
   server: TestServer, root: string, file: string, marker: string, name: string, occurrence: number,
 ): Promise<string | null> {

@@ -7,7 +7,7 @@
  */
 
 import { describe, test, expect, beforeAll } from "bun:test";
-import { coldClick, writeProject } from "../helpers/definitionClicks";
+import { clicksWhileIndexing, coldClick, writeProject } from "../helpers/definitionClicks";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 
 describe("typed receivers", () => {
@@ -114,6 +114,24 @@ describe("a class inside a class", () => {
   });
   test("a name the inner class does not inherit is the outer class's", async () => {
     expect(await coldClick(writeProject(files), "use.pike", "class Inner", "other")).toBe("use.pike: int other = 3;");
+  });
+  // Roxen's `class Frame { inherit FrameIf; … content_type … }` inside a tag
+  // that inherits a `content_type` of its own. Prints 1; the table knows what
+  // Case inherits, and not what Frame gets through its base's base.
+  test("a name inherited through another class hides what the outer class inherits", async () => {
+    const root = writeProject({
+      "M.pmod": "class Tag { int kind = 2; }\nclass Frame { int kind = 1; }\n",
+      "use.pike": [
+        "class Base { inherit M.Frame; }",
+        "class Case {",
+        "  inherit M.Tag;",
+        "  class Inner { inherit Base; int f() { return kind; } }",
+        "}",
+        "int main() { write(\"%d\\n\", Case()->Inner()->f()); return 0; }",
+      ].join("\n"),
+    });
+    const clicks = await clicksWhileIndexing(root, "use.pike", "class Inner", "kind");
+    expect(clicks).toEqual(["M.pmod: class Frame { int kind = 1; }"]);
   });
 });
 
