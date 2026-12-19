@@ -43,7 +43,8 @@ query_location(RequestID id)` has to take `id` whether it uses it or not.
 
 - Roxen 6.1 goes from 2,672 visible problems to 44 in 26 files, and no file reaches the cap.
 - Unused locals with an initializer no longer appear in the Problems list. They
-  are still faded, and the code action to remove them still works.
+  are still faded. The quick fix "Remove unused variable" acts only on the
+  compiler's own warning, as before, so it is not offered for them.
 - A name that occurs in a `#define` of the file is not reported. Macros from an
   included header are not consulted.
 

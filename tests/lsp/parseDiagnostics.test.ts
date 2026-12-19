@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { initParser, parse } from "../../server/src/parser";
 import { DiagnosticSeverity, getParseDiagnostics } from "../../server/src/features/diagnostics";
 
@@ -29,10 +28,9 @@ describe("parse diagnostics", () => {
   });
 
   test("the message names the token in the file, not a grammar node", () => {
-    const source = readFileSync(new URL("../../corpus/files/inference-failure.pike", import.meta.url), "utf8");
-    const messages = getParseDiagnostics(parse(source)).map(d => d.message);
-    expect(messages.length).toBeGreaterThan(0);
-    for (const message of messages) expect(message).not.toMatch(/'(identifier|\w+_expr)'/);
+    // Pike: "syntax error, unexpected TOK_IDENTIFIER, ...", which hides the name too.
+    const messages = getParseDiagnostics(parse("void f(int x) { x = 1 y; }\n")).map(d => d.message);
+    expect(messages).toEqual(["Parse error: unexpected 'y'"]);
   });
 
   // roxenloader.pike:1429 has this typo. Pike compiles the file, and rejects it

@@ -99,7 +99,7 @@ Configure under **Settings → Extensions → Pike Language Server**, or in `set
 | `pike.languageServer.includePaths` | `[]` | Additional include search paths (`-I`). |
 | `pike.languageServer.diagnosticMode` | `"realtime"` | When to report diagnostics: `realtime`, `saveOnly`, or `off`. |
 | `pike.languageServer.diagnosticDebounceMs` | `500` | Debounce for realtime diagnostics, in ms (100–5000). |
-| `pike.languageServer.maxNumberOfProblems` | `100` | Max diagnostics reported per file (1–1000). |
+| `pike.languageServer.maxNumberOfProblems` | `100` | Max errors, warnings and infos reported per file, most severe first (1–1000). Hints are not counted. |
 | `pike.languageServer.indexing.mode` | `"openFiles"` | Startup indexing: `openFiles` (fastest start), `full` (immediate global features), or `auto`. |
 | `pike.languageServer.format.operatorSpacing` | `false` | Add spaces around operators when formatting. |
 | `pike.languageServer.memory.budgetMb` | `512` | Heap budget (MB) before the server sheds non-essential index entries. |
