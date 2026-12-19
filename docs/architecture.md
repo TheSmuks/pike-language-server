@@ -134,7 +134,7 @@ Definition follows Pike's own binding order (ADR 0041). A name never resolves be
 
 - `crossFileDefinition.ts` — a name this file does not declare: headers, inherits, imports, globals, modules
 - `accessTarget.ts` — the member in `expr->name` and `Module.name`
-- `expressionType.ts` — what an expression can be, read from the source
+- `expressionType.ts` — what an expression can be, read from the source; `macroArguments.ts` reads what a macro's parameter is from its calls
 - `nameBinding.ts` — one name in one place: scopes → headers → imports → globals → module path
 - `globalNames.ts`, `roxenLoaderGlobals.ts` — `add_constant()` names of Pike's master and of Roxen's loader
 - `liveSymbolTable.ts` — the only way these read another file's table: it indexes the file when the index has none, so the first click needs no scan

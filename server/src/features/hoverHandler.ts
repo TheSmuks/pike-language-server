@@ -15,10 +15,11 @@ import type {
   Hover,
 } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
+import { ownDefinitionAt } from "./crossFileDefinition";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { parse, withBorrowedTree } from "../parser";
 import type { Tree, Node } from "web-tree-sitter";
-import { getDefinitionAt, getLocalDeclarationAt, type SymbolTable, type Declaration } from "./symbolTable";
+import { getLocalDeclarationAt, type SymbolTable, type Declaration } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import {
   resolveAccessDeclaration,
@@ -191,7 +192,8 @@ async function handleHover(
 
   // `Outer::this` leads to a class, and is described as that class's object.
   const decl = isScopedThisAt(table, params.position)
-    ? null : getDefinitionAt(table, params.position.line, params.position.character);
+    ? null : await ownDefinitionAt(
+      ctx.index.resolutionCtx(), table, doc.uri, params.position.line, params.position.character);
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
     : await resolveHoverFallback(ctx, baseResolutionCtx, makeTypeInferrer, table, doc, params);

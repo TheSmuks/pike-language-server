@@ -93,6 +93,30 @@ describe("headers and inherited files", () => {
   });
 });
 
+describe("a class inside a class", () => {
+  // What Inner inherits hides Outer's own member; the fixture prints "1 3".
+  const files = {
+    "base.pike": "class Base { int flags = 1; }\n",
+    "use.pike": [
+      'inherit "base.pike";',
+      "class Outer {",
+      "  int flags = 2;",
+      "  int other = 3;",
+      "  class Inner { inherit Base; int f() { return flags; } int g() { return other; } }",
+      "}",
+      "int main() { object o = Outer()->Inner(); write(\"%d %d\\n\", o->f(), o->g()); return 0; }",
+    ].join("\n"),
+  };
+
+  test("an inherited name hides the outer class's", async () => {
+    expect(await coldClick(writeProject(files), "use.pike", "class Inner", "flags"))
+      .toBe("base.pike: class Base { int flags = 1; }");
+  });
+  test("a name the inner class does not inherit is the outer class's", async () => {
+    expect(await coldClick(writeProject(files), "use.pike", "class Inner", "other")).toBe("use.pike: int other = 3;");
+  });
+});
+
 describe("names declared inside an expression or a class head", () => {
   let root: string;
   beforeAll(() => {

@@ -81,7 +81,8 @@ export async function bindName(ctx: ResolutionContext, place: Place, name: strin
     ?? await bindModule(ctx, name, place.uri);
 }
 
-async function bindInScopes(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
+/** A name from the scopes around a place: each one's own, then what it inherits. */
+export async function bindInScopes(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   const { table, uri } = place;
   let scopeId = place.scopeId;
   // Bounded: each step moves to the parent in a finite scope tree.

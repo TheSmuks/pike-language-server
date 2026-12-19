@@ -3,7 +3,7 @@
  */
 
 import type { Declaration, Reference, SymbolTable } from "./symbolTable";
-import { isWrittenInFile } from "./query";
+import { getDefinitionAt, isWrittenInFile } from "./query";
 import { receiverNamesNoMember } from "./receiverMembers";
 import {
   resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext,
@@ -12,7 +12,7 @@ import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes } from "./includedName";
-import { bindImported, bindPath, scopeAt, targetOf, type Place } from "./nameBinding";
+import { bindImported, bindInScopes, bindPath, scopeAt, targetOf, type Place } from "./nameBinding";
 
 /**
  * Resolve a cross-file definition.
@@ -43,6 +43,9 @@ export async function resolveCrossFileDefinition(
     return result;
   }
 
+  const inherited = await inheritedBeforeOuter(ctx, table, uri, line, character);
+  if (inherited) return inherited;
+
   const foreign = boundElsewhere(table, line, character);
   if (foreign) return foreign;
 
@@ -64,6 +67,52 @@ export async function resolveCrossFileDefinition(
   }
 
   return null;
+}
+
+/**
+ * The declaration this file's own table binds the position to, or null when
+ * the name belongs to another file.
+ */
+export async function ownDefinitionAt(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, line: number, character: number,
+): Promise<Declaration | null> {
+  const decl = getDefinitionAt(table, line, character);
+  if (!decl || await inheritedBeforeOuter(ctx, table, uri, line, character)) return null;
+  return decl;
+}
+
+/**
+ * What a class inherits hides the same name outside the class. The table is
+ * built before the inherited file may be read, and binds the name outside; so
+ * when a class with an inherit lies between a name and its declaration, ask
+ * again.
+ */
+async function inheritedBeforeOuter(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, line: number, character: number,
+): Promise<{ uri: string; decl: Declaration } | null> {
+  const ref = table.references.find(r => r.resolvesTo !== null && r.loc.line === line &&
+    character >= r.loc.character && character < r.loc.character + r.name.length);
+  const decl = ref && ref.resolvesTo !== null ? table.declById.get(ref.resolvesTo) : undefined;
+  // A macro is replaced before any scope is looked at.
+  if (!ref || !decl || !BARE_KINDS.has(ref.kind) || ref.lhsName !== undefined || decl.kind === "macro") return null;
+  const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
+  if (!crossesInheritingClass(table, place.scopeId, decl.scopeId)) return null;
+  const entity = await bindInScopes(ctx, place, ref.name);
+  if (entity?.kind !== "declaration" || entity.uri === uri && entity.decl.id === decl.id) return null;
+  return { uri: entity.uri, decl: entity.decl };
+}
+
+/** Is there a class that inherits between a scope and one around it? */
+function crossesInheritingClass(table: SymbolTable, from: number | null, to: number): boolean {
+  let crosses = false;
+  let scope = from === null ? undefined : table.scopeById.get(from);
+  // Bounded: each step moves to the parent in a finite scope tree.
+  for (let depth = 0; scope && depth <= table.scopes.length; depth++) {
+    if (scope.id === to) return crosses;
+    crosses ||= scope.kind === "class" && scope.declarations.some(id => table.declById.get(id)?.kind === "inherit");
+    scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
+  }
+  return false;
 }
 
 /**

@@ -22,7 +22,7 @@ Binding order, checked with Pike 8.0.1116: local scopes, inherited, imported, `a
 
 ## Decision
 
-One resolver binds a name at a place in that order (`nameBinding.ts`). One typer follows an expression through declared types, initializers, calls, casts, indexing and object-like macros (`expressionType.ts`). Both read other files only through `liveSymbolTable()`, which indexes a missing file at once. Steps and depth are bounded.
+One resolver binds a name at a place in that order (`nameBinding.ts`). One typer follows an expression through declared types, initializers, calls, casts, indexing and macros (`expressionType.ts`). Both read other files only through `liveSymbolTable()`, which indexes a missing file at once. Steps and depth are bounded.
 
 A file's symbol table is built only after the headers it includes have theirs (`includePreparation.ts`), so the names merged from headers, which completion and highlighting read, do not depend on timing either.
 
