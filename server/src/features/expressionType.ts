@@ -175,10 +175,11 @@ export class ExpressionTyper {
   /** The value of a macro without parameters: `#define roxen roxenp()`. */
   private async expanded(macro: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
     if (macro.decl.functionLike) return [];
-    const tree = await this.treeOf(macro.uri);
-    const { line, character } = macro.decl.nameRange.start;
-    const name = tree?.rootNode.descendantForPosition({ row: line, column: character });
-    const body = name?.parent?.childForFieldName("body")?.text.replace(/\\\r?\n/g, " ").trim();
+    // Read as text: parsing a large file for one line evicts the tree of the
+    // open file, and every click would then parse both again.
+    const lines = (await this.readText(macro.uri))?.split("\n") ?? [];
+    const { line, character } = macro.decl.nameRange.end;
+    const body = definitionText(lines, line, character).trim();
     return body ? await this.written(body, placeOf(macro), depth) : [];
   }
 
@@ -196,7 +197,7 @@ export class ExpressionTyper {
   /** The values of an expression given as text, read as if it stood at `place`. */
   async written(text: string, place: Place, depth = 0): Promise<Value[]> {
     const key = `text:${text}`;
-    const expansion = this.trees.get(key) ?? parse(`mixed value = ${text};`).copy();
+    const expansion = this.trees.get(key) ?? parse(`mixed value = ${text}\n;`).copy();
     this.trees.set(key, expansion);
     const value = expansion.rootNode.descendantsOfType("=")[0]?.nextSibling;
     return value ? await this.values(value, place, depth + 1) : [];
@@ -292,6 +293,15 @@ export class ExpressionTyper {
     }
     return programs;
   }
+}
+
+/** The rest of a `#define` from a position on, its continued lines joined. */
+function definitionText(lines: string[], line: number, character: number): string {
+  let text = lines[line]?.slice(character) ?? "";
+  for (let next = line + 1; /\\\r?$/.test(text) && next < lines.length; next++) {
+    text = `${text.replace(/\\\r?$/, "")} ${lines[next]}`;
+  }
+  return text;
 }
 
 /** The class around a place, or the file when there is none. */
