@@ -299,8 +299,8 @@ export function produceSemanticTokens(
     // Unresolved scope access — skip
     if (ref.kind === 'scope_access') continue;
 
-    // Unresolved type_ref — produce as 'type' token
-    if (ref.kind === 'type_ref') {
+    // Unresolved type_ref, or a renamed inherit's name — produce as 'type' token
+    if (ref.kind === 'type_ref' || ref.kind === 'inherit_ref') {
       tokens.push({
         line: ref.loc.line,
         character: ref.loc.character,

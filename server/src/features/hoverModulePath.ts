@@ -6,9 +6,10 @@
  * qualified name and a bare one are different symbols.
  */
 
+import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Hover } from "vscode-languageserver/node";
 import { formatHover } from "./hoverContent";
-import { modulePathAtPosition, headOfDottedPath } from "./accessResolver";
+import { lineText, modulePathAtPosition, headOfDottedPath } from "./modulePathText";
 import type { HoverContext } from "./hoverHandler";
 
 /**
@@ -20,11 +21,11 @@ import type { HoverContext } from "./hoverHandler";
  */
 export async function hoverFromModulePath(
   ctx: HoverContext,
-  doc: { getText(): string },
+  doc: Pick<TextDocument, "getText">,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): Promise<Hover | null> {
-  const lines = doc.getText().split('\n');
-  const path = modulePathAtPosition(lines, params.position.line, params.position.character);
+  const line = lineText(doc, params.position.line);
+  const path = modulePathAtPosition(line, params.position.character);
   if (!path) return null;
 
   // The bundled Roxen API is dotted too, but it is consulted before the
@@ -69,7 +70,7 @@ export async function hoverFromModulePath(
   // Without the trailing-dot test every unresolved identifier in the file
   // would cost a worker round-trip.
   const isModuleHead = /^[A-Za-z_][A-Za-z0-9_]*$/.test(path) &&
-    headOfDottedPath(lines, params.position.line, path);
+    headOfDottedPath(line, path);
   if (!path.startsWith(".") && (path.includes(".") || isModuleHead)) {
     try {
       const resolved = await ctx.worker.resolve(path);

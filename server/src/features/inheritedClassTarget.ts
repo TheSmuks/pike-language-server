@@ -16,6 +16,7 @@
 import type { Declaration, SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 import { isWrittenInFile } from "./query";
+import { liveSymbolTable } from "./liveSymbolTable";
 import { normalizeUri } from "../util/uri";
 
 export type Target = { uri: string; decl: Declaration };
@@ -34,13 +35,25 @@ export async function resolveInheritedClassTarget(
   uri: string,
 ): Promise<Target | null> {
   const dependencies: Dependency[] = [];
+  const visible = enclosingScopes(table, decl.scopeId);
   await collectDependencies(ctx, table, uri, new Set([normalizeUri(uri)]), dependencies, 0);
   for (const dependency of dependencies) {
-    if (dependency.decl.id === decl.id && dependency.baseUri === uri) continue;
+    // What another class of the file inherits gives this one no names.
+    if (dependency.baseUri === uri && (dependency.decl.id === decl.id || !visible.has(dependency.decl.scopeId))) continue;
     const target = await resolveThroughDependency(ctx, dependency, decl.name);
     if (target) return target;
   }
   return null;
+}
+
+/** A scope and the ones around it. */
+function enclosingScopes(table: SymbolTable, from: number): Set<number> {
+  const scopes = new Set<number>();
+  // Bounded: a scope is added once, and the walk ends at one already added.
+  for (let id: number | null = from; id !== null && !scopes.has(id); id = table.scopeById.get(id)?.parentId ?? null) {
+    scopes.add(id);
+  }
+  return scopes;
 }
 
 /**
@@ -85,7 +98,7 @@ async function collectDependencies(
     if (!headerUri) continue;
     if (visited.has(normalizeUri(headerUri))) continue;
     visited.add(normalizeUri(headerUri));
-    const header = await symbolTableOf(ctx, headerUri);
+    const header = await liveSymbolTable(ctx, headerUri);
     if (header) await collectDependencies(ctx, header, headerUri, visited, out, depth + 1);
   }
 }
@@ -100,7 +113,7 @@ async function resolveThroughDependency(
   const isString = path.startsWith('"') && path.endsWith('"');
   const dependencyUri = await ctx.resolveInherit(path, isString, dependency.baseUri);
   if (!dependencyUri) return null;
-  const dependencyTable = await symbolTableOf(ctx, dependencyUri);
+  const dependencyTable = await liveSymbolTable(ctx, dependencyUri);
   const target = dependencyTable?.declarations.find(
     candidate => candidate.kind === "class" && candidate.name === name,
   );
@@ -110,14 +123,6 @@ async function resolveThroughDependency(
   // directory module (DirLib.pmod/Base.pike), not a class inside it.
   const submoduleUri = await resolveImportedSubmodule(ctx, path, dependencyUri, name, dependency.baseUri);
   return submoduleUri ? synthesizeFileClassDecl(name, submoduleUri) : null;
-}
-
-/** An indexed file's symbol table, indexing it on demand when allowed. */
-async function symbolTableOf(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
-  const entry = ctx.files.get(normalizeUri(uri));
-  if (entry?.symbolTable) return entry.symbolTable;
-  if (!ctx.onDemandIndex) return null;
-  return (await ctx.onDemandIndex(uri))?.symbolTable ?? null;
 }
 
 /**

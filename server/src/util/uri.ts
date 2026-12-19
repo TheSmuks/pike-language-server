@@ -32,6 +32,20 @@ export function pathToUri(path: string): string {
 }
 
 /**
+ * Real URIs already looked up. Every index access goes through `normalizeUri`,
+ * so one click asked the disk for the same few paths a hundred times. Like the
+ * module resolver's answers, these stay until the workspace's files change. A
+ * file that does not exist is asked for again: it may be created.
+ */
+const realUris = new Map<string, string>();
+const REAL_URIS_MAX = 20_000;
+
+/** Ask the disk again from now on: files or links may have moved. */
+export function forgetRealUris(): void {
+  realUris.clear();
+}
+
+/**
  * Canonicalize a file:// URI by resolving symlinks via realpath.
  *
  * This is the critical normalization that ensures the WorkspaceIndex
@@ -46,10 +60,15 @@ export function pathToUri(path: string): string {
  */
 export function normalizeUri(uri: string): string {
   if (!uri.startsWith("file://")) return uri;
+  const known = realUris.get(uri);
+  if (known !== undefined) return known;
   try {
     const filePath = fileURLToPath(uri);
     const realPath = realpathSync(filePath);
-    return pathToFileURL(realPath).href;
+    const realUri = pathToFileURL(realPath).href;
+    if (realUris.size >= REAL_URIS_MAX) realUris.clear();
+    realUris.set(uri, realUri);
+    return realUri;
   } catch {
     // File may not exist yet (e.g., created event before file is written).
     // Fall back to path normalization only.

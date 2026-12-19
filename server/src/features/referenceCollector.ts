@@ -13,6 +13,7 @@ import type { TypedNode } from './typedDescendants';
 import { collectPostfixRef } from './postfixRefs';
 import { resolveScoped, collectScopeQualifierRef } from './scopeRefs';
 import { scopeQualifierText } from './scopeQualifier';
+import { macroReceiver, namesOwnMember } from './preprocMacros';
 import { PIKE_KEYWORDS } from './pikeKeywords';
 
 // ---------------------------------------------------------------------------
@@ -199,6 +200,7 @@ function collectIdTypeRefs(idType: Node, state: BuildState): void {
 function collectPreprocDefineRefs(node: Node, state: BuildState): void {
   const body = node.childForFieldName('body');
   if (!body) return;
+  const bodyText = body.text;
 
   for (const child of body.children) {
     if (child.type !== 'identifier') continue;
@@ -209,7 +211,13 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
     // exactly as Pike's textual substitution does.
     if (PIKE_KEYWORDS.has(name)) continue;
 
-    const declId = resolveName(name, child, state);
+    const before = bodyText.slice(0, child.startIndex - body.startIndex);
+    const bound = resolveName(name, child, state);
+    // The preprocessor puts the argument in place of a parameter anywhere,
+    // `args->X` included.
+    const isParameter = bound !== null && state.declMap.get(bound)?.kind === 'macro_parameter';
+    const receiver = isParameter || namesOwnMember(before) ? null : macroReceiver(before);
+    const declId = receiver === null ? bound : null;
     state.references.push({
       name,
       loc: toLoc(child.startPosition),
@@ -217,6 +225,7 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
       resolvesTo: declId,
       confidence: declId !== null ? 'high' : 'low',
       inMacro: true,
+      ...(receiver === null ? {} : { lhsName: receiver }),
     });
   }
 }
@@ -245,14 +254,19 @@ const PREPROC_OPERATORS = new Set(['defined', 'constant', 'efun']);
  */
 function collectPreprocConditionRefs(node: Node, state: BuildState): void {
   for (const child of node.children) {
+    const isBody = child.type === 'preproc_body';
+    const bodyText = isBody ? child.text : '';
     const identifiers = child.type === 'identifier' ? [child]
-      : child.type === 'preproc_body' ? child.children.filter(c => c.type === 'identifier')
+      : isBody ? child.children.filter(c => c.type === 'identifier')
       : [];
     for (const id of identifiers) {
       const name = id.text;
       if (PIKE_KEYWORDS.has(name) || PREPROC_OPERATORS.has(name)) continue;
 
-      const declId = resolveName(name, id, state);
+      const before = bodyText.slice(0, Math.max(0, id.startIndex - child.startIndex));
+      // `this::name` names this class's own member, which scopes already find.
+      const receiver = isBody && !namesOwnMember(before) ? macroReceiver(before) : null;
+      const declId = receiver === null ? resolveName(name, id, state) : null;
       state.references.push({
         name,
         loc: toLoc(id.startPosition),
@@ -260,6 +274,7 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
         resolvesTo: declId,
         confidence: declId !== null ? 'high' : 'low',
         inMacro: true,
+        ...(receiver === null ? {} : { lhsName: receiver }),
       });
     }
   }
@@ -339,7 +354,9 @@ function collectScopeRef(node: Node, state: BuildState): void {
   state.references.push({
     name,
     loc: toLoc(nameNode.startPosition),
-    kind: 'scope_access',
+    // `Outer::this` leads to the class but does not spell it: renaming the
+    // class must leave it alone, as it does a plain `this`.
+    kind: name === 'this' ? 'this_ref' : 'scope_access',
     resolvesTo: declId,
     confidence: declId !== null ? 'medium' : 'low',
     // Recorded even when resolution succeeded: the cross-file fallback needs

@@ -118,6 +118,16 @@ describe("hover on `this` used as the member of a scoped access", () => {
     expect(hover).not.toBeNull();
     expect(hover!.contents.value).toContain("file's own object");
   });
+
+  test("Outer::this names that class's object, and a file-level this no class", async () => {
+    const text = "object file() { return this; }\nclass Outer { class In { object up() { return Outer::this; } } }\n";
+    const uri = server.openDoc("file:///test/hover-self.pike", text);
+    const hover = async (line: number) => await server.client.sendRequest("textDocument/hover", {
+      textDocument: { uri }, position: { line, character: text.split("\n")[line].indexOf("this;") + 1 },
+    }) as HoverResult | null;
+    expect((await hover(1))?.contents.value).toContain("The `Outer` object");
+    expect(await hover(0)).toBeNull();
+  });
 });
 
 describe("hover on a member behind an alias of a stdlib class", () => {

@@ -87,7 +87,7 @@ interface CacheIndex {
 
 const CACHE_SUBDIR = "cache";
 const CACHE_INDEX_FILENAME = "cacheIndex.json";
-export const FORMAT_VERSION = 7; // re-exported for cacheManifest.ts — one constant, bump it here only; was 6: bare blocks had no scope of their own; was 5: names found in several inherits resolved to the first instead of the last; was 4: references cached without `inMacro`, which the cross-file references binding check needs; was 3: class/function decls cached without modifiers
+export const FORMAT_VERSION = 8; // re-exported for cacheManifest.ts — one constant, bump it here only; was 7: members in macro bodies without `lhsName`, class parameters undeclared; was 6: bare blocks had no scope of their own; was 5: names found in several inherits resolved to the first instead of the last; was 4: references cached without `inMacro`, which the cross-file references binding check needs; was 3: class/function decls cached without modifiers
 const MAX_ENTRIES = 100_000;
 /** Maximum entries to load in one batch. Prevents memory spike on large caches. */
 const LOAD_BATCH_SIZE = 50;

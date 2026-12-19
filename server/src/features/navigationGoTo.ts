@@ -20,7 +20,8 @@ import {
   getReferencesTo,
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
-import { resolveAccessDefinition, modulePathAtPosition } from "./accessResolver";
+import { ownDefinitionAt } from "./crossFileDefinition";
+import { resolveAccessDefinition } from "./accessResolver";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolveType, type TypeResolutionContext } from "./typeResolver";
@@ -164,7 +165,9 @@ async function handleDefinition(
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return null;
 
-  const decl = getDefinitionAt(table, params.position.line, params.position.character);
+  const { uri } = params.textDocument;
+  const decl = await ownDefinitionAt(
+    ctx.index.resolutionCtx(), table, uri, params.position.line, params.position.character);
   if (decl) return resolveDeclLocation(decl, table, params);
 
   // The type-driven resolver runs FIRST. `resolveCrossFileDefinition` searches

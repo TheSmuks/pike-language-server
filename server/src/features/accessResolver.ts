@@ -9,15 +9,22 @@
  * recursively unwrapping nested postfix_expr nodes.
  */
 
+import { outlineUriOf } from "./fileOutline";
+import { liveSymbolTable } from "./liveSymbolTable";
 import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location as LspLocation } from "vscode-languageserver/node";
-import type { SymbolTable, Declaration } from "./symbolTable";
+import type { SymbolTable, Declaration, Reference } from "./symbolTable";
 import { isWrittenInFile } from "./query";
+import { declarationsNamed, referencesAt } from "./tableLookup";
 import type { TypeResolutionContext } from "./typeResolver";
 import { resolveMemberAccess, resolveLhsTypeName, elementTypeOf } from "./typeResolver";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { parse } from "../parser";
+import { resolveAccessTarget } from "./accessTarget";
+import { MODULE_PATH_RE } from "./modulePathText";
+import { readSource } from "../util/sourceDecoder";
+import { uriToPath } from "../util/uri";
 import type { Tree, Node } from "web-tree-sitter";
 // ---------------------------------------------------------------------------
 // Types
@@ -63,6 +70,12 @@ export async function resolveAccessCore(
   character: number,
   tree?: Tree,
 ): Promise<AccessResult | null> {
+  const ref = accessReferenceAt(table, line, character) ?? macroMemberAt(table, line, character);
+  if (!ref) return null;
+  const target = await resolveAccessTarget(
+    ctx.index.resolutionCtx(), table, uri, ref, file => readDocument(ctx, file));
+  if (target) return target;
+
   const site = await locateAccessSite(ctx, table, uri, line, character, tree);
   if (!site) return null;
 
@@ -89,6 +102,33 @@ export async function resolveAccessCore(
   return { decl: targetDecl, uri: targetUri };
 }
 
+/**
+ * The member reference under the cursor. A range match, not exact-start: the
+ * cursor may sit anywhere inside the identifier (`f->op|en`).
+ */
+function accessReferenceAt(table: SymbolTable, line: number, character: number): Reference | null {
+  return referencesAt(table, line, character)
+    .find(r => r.kind === 'arrow_access' || r.kind === 'dot_access') ?? null;
+}
+
+/** A member in a macro's text, which no expression rule collects: `ctx->id`. */
+function macroMemberAt(table: SymbolTable, line: number, character: number): Reference | null {
+  return referencesAt(table, line, character)
+    .find(r => r.inMacro === true && r.lhsName !== undefined) ?? null;
+}
+
+/** A file's text as the editor shows it, else from disk; null when unreadable. */
+async function readDocument(ctx: ResolutionContext, uri: string): Promise<string | null> {
+  const open = ctx.documents.get(uri);
+  if (open) return open.getText();
+  try {
+    return await readSource(uriToPath(uri));
+  } catch (err) {
+    console.debug(`[accessResolver] cannot read ${uri}:`, err);
+    return null;
+  }
+}
+
 /** The located pieces of an arrow/dot access, shared by the resolvers below. */
 interface AccessSite {
   lhsNode: Node;
@@ -108,14 +148,7 @@ async function locateAccessSite(
   character: number,
   tree?: Tree,
 ): Promise<AccessSite | null> {
-  // Range match, not exact-start match: the cursor may sit anywhere inside
-  // the member identifier (`f->op|en`), and clients send that position as-is.
-  const ref = table.references.find(
-    r => r.loc.line === line &&
-      character >= r.loc.character &&
-      character < r.loc.character + r.name.length &&
-      (r.kind === 'arrow_access' || r.kind === 'dot_access'),
-  );
+  const ref = accessReferenceAt(table, line, character);
   if (!ref) return null;
 
   const doc = ctx.documents.get(uri);
@@ -242,60 +275,6 @@ function findLhsNode(postfixNode: Node, target: Node): Node | null {
 }
 
 /**
- * A module path as it appears on the LHS of a dot access: an optional
- * leading dot (relative module) followed by dot-separated identifiers.
- */
-const MODULE_PATH_RE = /^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
-
-const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
-
-/**
- * Extract the dotted module/type path that ENDS at the identifier under the
- * cursor: for `Stdio.File f` with the cursor on `File` this returns
- * "Stdio.File"; on `Stdio` it returns "Stdio"; for `.Util.double_it` on
- * `Util` it returns ".Util" (Pike's relative-module form). Pure text scan —
- * works the same in type positions, expressions, and inherit paths.
- * Returns null when the cursor is not on an identifier.
- */
-export function modulePathAtPosition(
-  lines: string[],
-  line: number,
-  character: number,
-): string | null {
-  const text = lines[line];
-  if (text === undefined) return null;
-
-  // Identifier bounds around the cursor.
-  let start = character;
-  let end = character;
-  while (start > 0 && IDENT_CHAR_RE.test(text[start - 1])) start--;
-  while (end < text.length && IDENT_CHAR_RE.test(text[end])) end++;
-  if (start === end) return null;
-  if (/^[0-9]/.test(text[start])) return null;
-
-  // Extend left over `Segment.` prefixes, then over one bare leading dot
-  // (the relative-module marker `.Util`).
-  let pathStart = start;
-  while (pathStart > 0 && text[pathStart - 1] === ".") {
-    let segStart = pathStart - 1;
-    while (segStart > 0 && IDENT_CHAR_RE.test(text[segStart - 1])) segStart--;
-    if (segStart === pathStart - 1) {
-      // Bare dot with no identifier before it: include it only when it is
-      // not itself preceded by an identifier or another dot (a chained
-      // member access like `a().b` must not swallow the dot).
-      const before = segStart > 0 ? text[segStart - 1] : "";
-      if (before === "." || IDENT_CHAR_RE.test(before) || before === ")") break;
-      pathStart = segStart;
-      break;
-    }
-    pathStart = segStart;
-  }
-
-  const path = text.slice(pathStart, end);
-  return MODULE_PATH_RE.test(path) ? path : null;
-}
-
-/**
  * Resolve `Module.member` / `.Module.member` where the LHS is a module
  * reference rather than a declaration. The module resolver maps the path to
  * a file; the member is then looked up among that file's top-level symbols
@@ -312,9 +291,7 @@ async function resolveModuleMemberAccess(
 
   const moduleUri = await ctx.index.resolveModule(lhsText, uri);
   if (!moduleUri) return null;
-  // The module file may not have been opened or reached by the background
-  // index yet — index it on demand so navigation works immediately.
-  const moduleTable = await ctx.index.getOrIndexSymbolTable(moduleUri);
+  const moduleTable = await liveSymbolTable(ctx.index.resolutionCtx(), moduleUri);
   if (!moduleTable) return null;
 
   const fileScope = moduleTable.scopes.find(s => s.kind === 'file');
@@ -423,20 +400,17 @@ function resolveIdentifierDecl(
   table: SymbolTable,
 ): Declaration | null {
   const name = node.text;
-  const nodeRow = node.startPosition.row;
   // Tree-sitter columns and LSP characters are both UTF-16 code units.
-  const ref = table.references.find(
-    r => r.name === name && r.resolvesTo !== null &&
-      r.loc.line === nodeRow &&
-      r.loc.character === node.startPosition.column,
-  );
+  const { row, column } = node.startPosition;
+  const ref = referencesAt(table, row, column)
+    .find(r => r.name === name && r.resolvesTo !== null && r.loc.character === column);
   if (ref && ref.resolvesTo !== null) {
     return table.declById.get(ref.resolvesTo) ?? null;
   }
   // An `inherit Variable;` copied in with a class of another file names nothing
   // here: the `Variable` of `Variable.StringChoice()` is still the module.
-  return table.declarations.find(
-    d => d.name === name && (d.kind !== 'inherit' || isWrittenInFile(table, d)),
+  return declarationsNamed(table, name).find(
+    d => (d.kind !== 'inherit' || isWrittenInFile(table, d)),
   ) ?? null;
 }
 
@@ -462,33 +436,12 @@ function findDeclUri(
   // there. The resolver hands back the very object it found, so `includes`
   // answers the question that was actually being asked.
   if (localTable.declarations.includes(targetDecl)) return localUri;
+  const outlined = outlineUriOf(targetDecl);
+  if (outlined) return outlined;
   for (const uri of ctx.index.getAllUris()) {
     if (uri === localUri) continue;
     const t = ctx.index.getSymbolTable(uri);
     if (t?.declarations.includes(targetDecl)) return uri;
   }
   return localUri;
-}
-
-/**
- * True when `path` appears on this line immediately followed by a `.`.
- *
- * Distinguishes the head of a module path from an ordinary identifier, so a
- * bare name can be sent to the runtime resolver without every unresolved
- * identifier in the file costing a worker round-trip. `Image` is installed as
- * `Image.so`, a compiled C module with no `.pmod` on disk, so nothing else
- * could tell it from a local.
- */
-export function headOfDottedPath(lines: string[], line: number, path: string): boolean {
-  const text = lines[line] ?? "";
-  let from = 0;
-  // Bounded by the line length: every iteration advances `from` by at least 1.
-  for (;;) {
-    const at = text.indexOf(path, from);
-    if (at < 0) return false;
-    const before = at > 0 ? text[at - 1] : "";
-    const after = text[at + path.length] ?? "";
-    if (!/[A-Za-z0-9_.]/.test(before) && after === ".") return true;
-    from = at + 1;
-  }
 }

@@ -219,7 +219,7 @@ describe("Large workspace profiling (1000 files)", () => {
           index.resolveInherit(p, s, f),
         resolveInclude: (p: string, s: boolean, f: string) =>
           index.resolveInclude(p, s, f),
-        onDemandIndex: null,
+        onDemandIndex: null, outline: null,
         resolver: index.resolver,
         roxenHome: null,
       },
@@ -293,7 +293,7 @@ describe("Large workspace profiling (1000 files)", () => {
         index.resolveInherit(p, s, f),
       resolveInclude: (p: string, s: boolean, f: string) =>
         index.resolveInclude(p, s, f),
-      onDemandIndex: null,
+      onDemandIndex: null, outline: null,
       resolver: index.resolver,
       roxenHome: null,
     };

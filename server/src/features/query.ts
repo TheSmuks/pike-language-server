@@ -1,5 +1,6 @@
 import type { SymbolTable, Declaration, Reference } from './symbolTable';
 import { resolveTypeName } from './scope-helpers';
+import { declarationsOnLine, referencesAt } from './tableLookup';
 
 // ---------------------------------------------------------------------------
 // Public query API
@@ -33,21 +34,12 @@ export function getDefinitionAt(
   // Find a reference at this position.
   // References store only the start position, so check if the cursor is
   // anywhere within the identifier name (start..start+name.length).
-  for (const ref of table.references) {
-    if (ref.loc.line === line) {
-      const nameStart = ref.loc.character;
-      const nameEnd = nameStart + ref.name.length;
-      if (character >= nameStart && character < nameEnd) {
-        if (ref.resolvesTo !== null) {
-          return table.declById.get(ref.resolvesTo) ?? null;
-        }
-      }
-    }
+  for (const ref of referencesAt(table, line, character)) {
+    if (ref.resolvesTo !== null) return table.declById.get(ref.resolvesTo) ?? null;
   }
 
   // Also check if the position is on a declaration name itself
-  for (const decl of table.declarations) {
-    if (!isWrittenInFile(table, decl)) continue;
+  for (const decl of declarationsOnLine(table, line)) {
     const nr = decl.nameRange;
     if (nr.start.line === line && nr.end.line === line &&
         character >= nr.start.character && character < nr.end.character) {
@@ -90,8 +82,7 @@ export function getLocalDeclarationAt(
   line: number,
   character: number,
 ): Declaration | null {
-  for (const decl of table.declarations) {
-    if (!isWrittenInFile(table, decl)) continue;
+  for (const decl of declarationsOnLine(table, line)) {
     if (declOccurrenceRangeAt(decl, line, character)) return decl;
   }
   return null;

@@ -62,6 +62,10 @@ export {
   clampPriority,
 } from "./pikeWorkerTypes.js";
 
+/** Questions the worker could not answer, kept at most. */
+const FAILURES_MAX = 2_000;
+const NO_TYPE: TypeofResult = { type: "mixed", error: "Compilation failed for typeof query" };
+
 // ---------------------------------------------------------------------------
 // PikeWorker class
 // ---------------------------------------------------------------------------
@@ -77,11 +81,15 @@ export class PikeWorker extends PikeWorkerProcess {
   // completions on unchanged content hit memory instead of the Pike worker.
   //
   // Keys: typeof is keyed by hash(source)+expression (source-dependent);
-  // resolve is keyed by symbol (workspace-global). Only successful results are
-  // cached — errors and unresolved symbols may change once module paths are
-  // added, so caching them would return stale negatives. Both caches are
-  // cleared on stop()/restart() because the worker resets its module-path
-  // state, which can change what resolves.
+  // resolve is keyed by symbol (workspace-global). Both caches are cleared on
+  // stop()/restart() because the worker resets its module-path state, which can
+  // change what resolves.
+  //
+  // What the worker could NOT answer is remembered apart, in `failures`, and
+  // only until something can change the answer: a diagnose, which adds module
+  // paths and refreshes the worker's module caches, or a changed file. A Roxen
+  // file does not compile on its own, so each `args->name` in it used to cost
+  // a 25 ms compilation that failed like the one before.
   // -----------------------------------------------------------------------
 
   private readonly typeofCache = new LRUCache<TypeofResult>({
@@ -96,6 +104,19 @@ export class PikeWorker extends PikeWorkerProcess {
     estimateSize: (v) => JSON.stringify(v).length,
   });
 
+  /** Questions without an answer: `typeofKey`s, and symbols behind `resolve `. */
+  private readonly failures = new Set<string>();
+
+  /** Ask again what had no answer: module paths or files have changed. */
+  forgetFailures(): void {
+    this.failures.clear();
+  }
+
+  private rememberFailure(question: string): void {
+    if (this.failures.size >= FAILURES_MAX) this.failures.clear();
+    this.failures.add(question);
+  }
+
   /**
    * Clear interactive-query caches. Called whenever the worker stops so a
    * fresh process (with reset module-path state) never serves stale results.
@@ -104,6 +125,7 @@ export class PikeWorker extends PikeWorkerProcess {
     super.stop();
     this.typeofCache.clear();
     this.resolveCache.clear();
+    this.forgetFailures();
   }
 
   // -----------------------------------------------------------------------
@@ -212,6 +234,7 @@ export class PikeWorker extends PikeWorkerProcess {
         throw new Error(`Pike diagnose failed: ${response.error.message}`);
       }
 
+      this.forgetFailures();
       return validateDiagnoseResult(response.result);
     } catch (err) {
       // Check if this was a timeout — surface as a special result
@@ -251,10 +274,13 @@ export class PikeWorker extends PikeWorkerProcess {
 
   /** Get the type of an expression in context. */
   async typeof_(source: string, expression: string, token?: CancellationToken): Promise<TypeofResult> {
-    const cacheKey = hashContent(source) + "\0" + expression;
+    const cacheKey = this.typeofKey(source, expression);
     const cached = this.typeofCache.get(cacheKey);
     if (cached) return cached;
-
+    // `typeof(0)` fails only when the source itself does not compile, and then
+    // no other expression in it has an answer either.
+    const sourceKey = this.typeofKey(source, "0");
+    if (this.failures.has(cacheKey) || this.failures.has(sourceKey)) return NO_TYPE;
     const response = await this.enqueue("typeof", {
       source,
       expression,
@@ -265,9 +291,21 @@ export class PikeWorker extends PikeWorkerProcess {
     }
 
     const result = validateTypeofResult(response.result);
-    // Only cache successful evaluations — an error may resolve on retry.
-    if (!result.error) this.typeofCache.set(cacheKey, result);
+    if (!result.error) {
+      this.typeofCache.set(cacheKey, result);
+      return result;
+    }
+    this.rememberFailure(cacheKey);
+    if (expression !== "0") await this.typeof_(source, "0", token);
     return result;
+  }
+
+  /** The source a hash was last taken of: a session asks about one text many times. */
+  private lastHashed = { source: "", hash: "" };
+
+  private typeofKey(source: string, expression: string): string {
+    if (this.lastHashed.source !== source) this.lastHashed = { source, hash: hashContent(source) };
+    return `${this.lastHashed.hash}\0${expression}`;
   }
 
 
@@ -275,6 +313,8 @@ export class PikeWorker extends PikeWorkerProcess {
   async resolve(symbol: string, token?: CancellationToken): Promise<ResolveResult> {
     const cached = this.resolveCache.get(symbol);
     if (cached) return cached;
+    const question = `resolve ${symbol}`;
+    if (this.failures.has(question)) return { resolved: false };
 
     try {
       const response = await this.enqueue("resolve", { symbol }, token, PikePriority.interactive);
@@ -282,9 +322,8 @@ export class PikeWorker extends PikeWorkerProcess {
         return { resolved: false, error: response.error.message };
       }
       const result = validateResolveResult(response.result);
-      // Only cache positive resolutions — a symbol that does not resolve yet
-      // may resolve later once a diagnose adds its module path to the worker.
       if (result.resolved) this.resolveCache.set(symbol, result);
+      else this.rememberFailure(question);
       return result;
     } catch (err) {
       if ((err as Error).message?.startsWith("TIMEOUT:")) {

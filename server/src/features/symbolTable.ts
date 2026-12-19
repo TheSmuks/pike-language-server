@@ -51,6 +51,8 @@ export interface Declaration {
    * when it takes one or more.
    */
   varargs?: boolean;
+  /** For functions: declared without a body, as in `mixed query(string name);`. */
+  isPrototype?: true;
 }
 
 export type DeclKind =
@@ -82,7 +84,11 @@ export interface Reference {
   kind: RefKind;
   resolvesTo: number | null; // Declaration.id, null if unresolved
   confidence: 'high' | 'medium' | 'low';
-  /** For arrow/dot access: the LHS identifier name (e.g., 'd' in d->bark). */
+  /**
+   * For arrow/dot access: the LHS identifier name (e.g., 'd' in d->bark).
+   * For a member in a macro body, where every name is an `identifier`: the
+   * module path before it, or "" when the receiver is anything else.
+   */
   lhsName?: string;
   /**
    * For scope access: the text before the `::`.
@@ -112,6 +118,7 @@ export type RefKind =
   | 'type_ref'
   | 'this_ref'
   | 'label'
+  // The `doc` of `doc::create()` after `inherit Doc : doc;`.
   | 'inherit_ref';
 
 export interface Scope {
@@ -181,6 +188,8 @@ export interface BuildState {
   sourceText: string;
   /** Depth of absorbed-statement recovery, so the walk cannot recurse forever. */
   recoveryDepth: number;
+  /** See BuildOptions. */
+  declarationsOnly: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -208,10 +217,10 @@ import { toRange, resolveTypeName } from './scope-helpers';
 import { pushScope, popScope } from './scope-helpers-state';
 import { wireInheritance } from './scopeBuilder';
 import { wireIncludes } from './includeWiring';
-import { collectTreeDeclarations } from './declarationCollector';
+import { collectTreeDeclarations, DISPATCHED_DECL_TYPES } from './declarationCollector';
 import { collectReferences } from './referenceCollector';
 import { listSymbolTableNodes } from './symbolTableNodes';
-import type { TypedNode } from './typedDescendants';
+import { typedDescendants, type TypedNode } from './typedDescendants';
 import { startSpan, stopSpan, bump, measureSync } from './profiler';
 
 // ---------------------------------------------------------------------------
@@ -234,6 +243,11 @@ export interface BuildOptions {
   index?: BuildIndex;
   /** `listSymbolTableNodes` of this tree, when the caller already has it. */
   nodes?: TypedNode[];
+  /**
+   * For a table only read for what other files can see: no references, and
+   * nothing from inside a function, its parameters included.
+   */
+  declarationsOnly?: true;
 }
 
 /**
@@ -258,8 +272,10 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
 
     bump("symbolTablesBuilt");
     assertSourceCoversTree(sourceText, root, uri);
-    const state = initBuildState(sourceText);
-    const nodes = options?.nodes ?? listSymbolTableNodes(tree);
+    const declarationsOnly = options?.declarationsOnly === true;
+    const state = initBuildState(sourceText, declarationsOnly);
+    const nodes = options?.nodes
+      ?? (declarationsOnly ? typedDescendants(root, DISPATCHED_DECL_TYPES) : listSymbolTableNodes(tree));
 
     startSpan("declarationPass");
     runDeclarationPass(root, nodes, state);
@@ -289,6 +305,7 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
     wireIncludes(table, options?.index, uri);
     stopSpan("wireIncludes");
 
+    if (declarationsOnly) return table;
     startSpan("referencePass");
     runReferencePass(nodes, state, table);
     stopSpan("referencePass");
@@ -340,7 +357,7 @@ function emptySymbolTable(uri: string, version: number): SymbolTable {
 }
 
 /** Initialize fresh builder state. */
-function initBuildState(sourceText: string, recoveryDepth = 0): BuildState {
+function initBuildState(sourceText: string, declarationsOnly: boolean): BuildState {
   return {
     nextId: 0,
     declarations: [],
@@ -352,7 +369,8 @@ function initBuildState(sourceText: string, recoveryDepth = 0): BuildState {
     sortedScopes: [],
     declarationStarts: [],
     sourceText,
-    recoveryDepth,
+    recoveryDepth: 0,
+    declarationsOnly,
   };
 }
 

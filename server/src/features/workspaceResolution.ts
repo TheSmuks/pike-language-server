@@ -9,13 +9,16 @@ import { type ModuleResolver } from "./moduleResolver";
 import { type SymbolTable, type Declaration, type Reference, type Scope } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import type { FileEntry } from "./workspaceIndex";
+import type { OutlineFn } from "./workspaceTypes";
 import { normalizeUri } from "../util/uri";
-import { receiverNamesNoMember } from "./receiverMembers";
 import { inheritsReachableBy } from "./scopeQualifier";
 import {
   findVisibleClass, resolveInheritedClassTarget, synthesizeFileClassDecl, type Target,
 } from "./inheritedClassTarget";
-import { roxenGlobalClassFile } from "./roxenLoaderGlobals";
+import { resolveGlobalName } from "./globalNames";
+import { liveSymbolTable } from "./liveSymbolTable";
+import { findInIncludes, PATH_KINDS } from "./includedName";
+import { scopeDeclarationsNamed } from "./tableLookup";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -32,6 +35,8 @@ export interface ResolutionContext {
   readonly resolveInherit: (pathText: string, isStringLiteral: boolean, fromUri: string) => Promise<string | null>;
   readonly resolveInclude: (pathText: string, isSystem: boolean, fromUri: string) => Promise<string | null>;
   readonly onDemandIndex: ((uri: string) => Promise<FileEntry | null>) | null;
+  /** Null when there is only `onDemandIndex` to ask. */
+  readonly outline: OutlineFn | null;
   readonly resolver: ModuleResolver;
   /** The detected Roxen installation's root, or null. */
   readonly roxenHome: string | null;
@@ -49,100 +54,6 @@ export {
   prepareGlobalQuery,
   type GlobalQueryPrepOptions,
 } from "./globalQueryPrep";
-
-// ---------------------------------------------------------------------------
-// Cross-file resolution
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve a cross-file definition.
- * Given a position in a file, attempt to find the definition across files.
- * Returns the target URI and declaration, or null.
- */
-export async function resolveCrossFileDefinition(
-  ctx: ResolutionContext,
-  uri: string,
-  line: number,
-  character: number,
-  maxRetries = 1,
-): Promise<{
-  uri: string; decl: Declaration;
-} | null> {
-  const snapshotGen = ctx.getGeneration();
-  const table = await liveSymbolTable(ctx, uri);
-  if (!table) return null;
-
-  const inheritDecl = inheritOrImportAt(table, line, character);
-  if (inheritDecl) {
-    const result = await resolveInheritedProgram(ctx, table, inheritDecl, uri, new Map());
-    // If the index was mutated while we yielded, the result may be stale.
-    // Retry once — the mutation already updated the data.
-    if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-      return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
-    }
-    return result;
-  }
-
-  // Check if a reference resolves to null (unresolved within file).
-  // This might be a cross-file reference through inheritance or import.
-  // Use range-based matching: the hover position may be anywhere within
-  // the identifier (ref.loc is the start, name.length gives the extent).
-  for (const ref of table.references) {
-    if (ref.resolvesTo === null && ref.loc.line === line &&
-        character >= ref.loc.character &&
-        character < ref.loc.character + ref.name.length) {
-      if (receiverNamesNoMember(ref, table)) return null;
-      const result = await resolveUnresolvedReference(ctx, ref, table, uri, new Map());
-      if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-        return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
-      }
-      return result;
-    }
-  }
-
-  return null;
-}
-
-/**
- * The file's symbol table, rebuilt if a rewire emptied it. Indexing a file this
- * one depends on empties its entry until something rebuilds it, and a request
- * landing in that window answered nothing.
- */
-async function liveSymbolTable(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
-  const entry = getFile(ctx, uri);
-  if (entry?.symbolTable) return entry.symbolTable;
-  return (await indexOnDemand(ctx, uri))?.symbolTable ?? null;
-}
-
-/** The inherit or import written in this file whose name covers the position. */
-function inheritOrImportAt(table: SymbolTable, line: number, character: number): Declaration | null {
-  for (const decl of table.declarations) {
-    // A clone merged from another file carries that file's coordinates, so it
-    // cannot answer a position query about this one — and resolving its path
-    // relative to this file would resolve it against the wrong base.
-    if (!isWrittenInFile(table, decl)) continue;
-    if (decl.kind !== "inherit" && decl.kind !== "import") continue;
-    const nr = decl.nameRange;
-    if (nr.start.line === line && nr.end.line === line &&
-        character >= nr.start.character && character < nr.end.character) {
-      return decl;
-    }
-  }
-  return null;
-}
-
-/** Re-resolve after the index moved without trading a good answer for nothing. */
-async function retryOrKeep(
-  ctx: ResolutionContext,
-  uri: string,
-  line: number,
-  character: number,
-  maxRetries: number,
-  fallback: { uri: string; decl: Declaration },
-): Promise<{ uri: string; decl: Declaration }> {
-  const retried = await resolveCrossFileDefinition(ctx, uri, line, character, maxRetries - 1);
-  return retried ?? fallback;
-}
 
 // ---------------------------------------------------------------------------
 // Internal: cross-file resolution helpers
@@ -169,13 +80,10 @@ function locate(uri: string, decl: Declaration): { uri: string; decl: Declaratio
  */
 function findTargetDeclInFile(
   decl: Declaration,
-  targetEntry: FileEntry,
+  table: SymbolTable,
   targetUri: string,
   isStringLit: boolean,
 ): { uri: string; decl: Declaration } | null {
-  const table = targetEntry.symbolTable;
-  if (!table) return null;
-
   // For directory modules (.pmod/), the target brings all top-level symbols into scope.
   // Return the first class declaration as a representative target.
   if (targetUri.endsWith(".pmod")) {
@@ -255,7 +163,7 @@ export type ResolvedPrograms = Map<string, Target | null>;
  * through here, so following a member finds whatever following the inherit
  * itself finds.
  */
-async function resolveInheritedProgram(
+export async function resolveInheritedProgram(
   ctx: ResolutionContext,
   table: SymbolTable,
   decl: Declaration,
@@ -291,7 +199,7 @@ async function findInheritedProgram(
     if (inherited) return inherited;
   }
   return await resolveInheritedClassTarget(ctx, table, decl, uri)
-    ?? await findRoxenGlobalClass(ctx, decl);
+    ?? await findGlobalClass(ctx, table, decl, uri);
 }
 
 /**
@@ -326,16 +234,13 @@ async function findClassThroughInherits(
   return found?.decl.kind === "class" ? found : null;
 }
 
-/** A class Roxen's loader adds to every program's globals. */
-async function findRoxenGlobalClass(ctx: ResolutionContext, decl: Declaration): Promise<Target | null> {
-  if (ctx.roxenHome === null) return null;
-  if (decl.kind !== "inherit") return null;
-  if (!/^\w+$/.test(decl.name)) return null;
-  const uri = roxenGlobalClassFile(ctx.roxenHome, decl.name);
-  const table = await liveSymbolTable(ctx, uri);
-  const target = table?.declarations.find(d =>
-    d.kind === "class" && d.name === decl.name && table.scopeById.get(d.scopeId)?.kind === "file");
-  return target ? locate(uri, target) : null;
+/** A class added to every program's globals with add_constant(). */
+async function findGlobalClass(
+  ctx: ResolutionContext, table: SymbolTable, decl: Declaration, uri: string,
+): Promise<Target | null> {
+  if (decl.kind !== "inherit" || !/^\w+$/.test(decl.name)) return null;
+  const target = await resolveGlobalName(ctx, table, uri, decl.name);
+  return target?.decl.kind === "class" && !target.isObject ? target : null;
 }
 
 async function resolveInheritTarget(
@@ -349,35 +254,15 @@ async function resolveInheritTarget(
   const targetUri = await ctx.resolveInherit(decl.name, isStringLit, fromUri);
   if (!targetUri) return null;
 
-  let targetEntry = getFile(ctx, targetUri);
-
-  // On-demand indexing: if the target file is not yet indexed and an
-  // on-demand callback is registered, trigger indexing so we can resolve
-  // into it.
-  if (!targetEntry?.symbolTable && ctx.onDemandIndex) {
-    targetEntry = await indexOnDemand(ctx, targetUri);
-  }
-
-  if (!targetEntry?.symbolTable) return null;
-
-  return findTargetDeclInFile(decl, targetEntry, targetUri, isStringLit);
+  const table = await liveSymbolTable(ctx, targetUri);
+  return table && findTargetDeclInFile(decl, table, targetUri, isStringLit);
 }
 
-/** Attempt on-demand indexing of a target URI. Returns the indexed entry or the original. */
-async function indexOnDemand(
-  ctx: ResolutionContext,
-  targetUri: string,
-): Promise<FileEntry | undefined> {
-  if (!ctx.onDemandIndex) return undefined;
-  try {
-    const indexed = await ctx.onDemandIndex(targetUri);
-    return indexed ?? undefined;
-  } catch (err) {
-    console.debug(`[workspaceResolution] on-demand indexing failed for ${targetUri}:`, err);
-    return undefined;
-  }
-}
-
+/**
+ * The last inherit that has the name wins, except that a prototype only wins
+ * when no inherit defines the function: smtprelay.pike's `mixed query(…);` is
+ * there for roxen.pike to mix in the real one, and Pike calls the real one.
+ */
 async function searchInheritChainForSymbol(
   ctx: ResolutionContext,
   ref: Reference,
@@ -388,7 +273,11 @@ async function searchInheritChainForSymbol(
   programScope: Scope | undefined,
   programs: ResolvedPrograms,
 ): Promise<{ uri: string; decl: Declaration } | null> {
+  let prototype: Target | null = null;
+  let prototypeScopeId: number | null = null;
   for (const decl of inheritsReachableBy(ref, table, currentDepth)) {
+    // Only the same program's other inherits can define it, not an outer class's.
+    if (prototype && (decl.scopeId !== prototypeScopeId || decl.kind === "import")) return prototype;
     // Past the first hop, only the inherits of the inherited program count —
     // not every inherit written anywhere in its file.
     if (programScope && !programScope.declarations.includes(decl.id)) continue;
@@ -398,14 +287,17 @@ async function searchInheritChainForSymbol(
     if (!targetTable) continue;
     const targetScope = inheritedProgramScope(targetTable, target.decl);
     if (!targetScope) continue;
-    const direct = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name);
-    if (direct) return direct;
-    const transitive = await resolveUnresolvedReference(
-      ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
-    );
-    if (transitive) return transitive;
+    const found = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name)
+      ?? await findInheritableInclude(ctx, targetTable, targetScope, target.uri, ref.name)
+      ?? await resolveUnresolvedReference(
+        ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
+      );
+    if (!found) continue;
+    if (!found.decl.isPrototype) return found;
+    prototype ??= found;
+    prototypeScopeId ??= decl.scopeId;
   }
-  return null;
+  return prototype;
 }
 
 /**
@@ -417,7 +309,7 @@ async function searchInheritChainForSymbol(
  * top level. Inheriting a file (or a target this table cannot place as one of
  * its own classes) brings in the file's top level.
  */
-function inheritedProgramScope(table: SymbolTable, target: Declaration): Scope | undefined {
+export function inheritedProgramScope(table: SymbolTable, target: Declaration): Scope | undefined {
   const own = table.declById.get(target.id);
   const isOwnClass = own !== undefined && own.kind === "class" &&
     own.name === target.name && isWrittenInFile(table, own);
@@ -445,13 +337,29 @@ function findInheritableDeclaration(
   uri: string,
   name: string,
 ): { uri: string; decl: Declaration } | null {
-  for (const id of scope.declarations) {
-    const decl = table.declById.get(id);
-    if (!decl || decl.name !== name) continue;
-    if (decl.modifiers?.includes("private")) continue;
-    return locate(uri, decl);
-  }
-  return null;
+  const decl = scopeDeclarationsNamed(table, scope, name).find(isInheritable);
+  return decl ? locate(uri, decl) : null;
+}
+
+/**
+ * A member the inherited file gets from a header that is not merged into its
+ * table yet: `constant MODULE_TAG` reaches every Roxen module this way.
+ */
+export async function findInheritableInclude(
+  ctx: ResolutionContext, table: SymbolTable, scope: Scope, uri: string, name: string,
+): Promise<{ uri: string; decl: Declaration } | null> {
+  if (scope.kind !== "file") return null;
+  const found = await findInIncludes(ctx, table, uri, name);
+  return found && isInheritable(found.decl) ? found : null;
+}
+
+/**
+ * Not a private member; not a macro, which is text of its own file only; not
+ * an inherit, whose name is no identifier: after `inherit Stdio.File;` Pike
+ * 8.0.1116 reports `Undefined identifier File.` for `File.x`.
+ */
+function isInheritable(decl: Declaration): boolean {
+  return decl.kind !== "macro" && !PATH_KINDS.has(decl.kind) && !decl.modifiers?.includes("private");
 }
 
 export async function resolveUnresolvedReference(

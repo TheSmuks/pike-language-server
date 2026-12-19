@@ -53,13 +53,15 @@ const BUILDER_SRC = `class Builder {
   string own_type() {
     return sprintf("%O", this_program);
   }
+
+  object qualified() { return Builder::this; }
 }
 
 int main() {
   Builder b = Builder();
   string result = b->add("hello")->add(" ")->add("world")->build();
   write("result = %s\\n", result);
-  write("self_ref same? %d\\n", b == b->self_ref());
+  write("self_ref same? %d\\n", b == b->self_ref() && b == b->qualified());
   return 0;
 }
 `;

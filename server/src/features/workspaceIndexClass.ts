@@ -9,13 +9,12 @@ import type { SymbolTable, Declaration, Reference } from "./symbolTable";
 import { listSymbolTableNodes } from "./symbolTableNodes";
 import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
-import { uriToPath as uriToPathUtil } from "../util/uri";
-import {
-  resolveCrossFileDefinition as resolveCrossFileDefinitionFn,
-  type ResolutionContext,
-} from "./workspaceResolution";
+import { forgetRealUris, uriToPath } from "../util/uri";
+import { type ResolutionContext } from "./workspaceResolution";
+import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { IncludePreparation } from "./includePreparation";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
 import {
@@ -33,7 +32,7 @@ import {
   DemotionHold,
 } from "./workspaceLifecycle";
 import { ModificationSource, type FileEntry, type WorkspaceIndexOptions,
-  type OnDemandIndexFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
+  type OnDemandIndexFn, type OutlineFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
 
 // ---------------------------------------------------------------------------
 // WorkspaceIndex
@@ -55,10 +54,12 @@ export class WorkspaceIndex {
   /** Resident outline-symbol index for cheap workspace/symbol (set at startup). */
   symbolIndex: import("./symbolIndex").SymbolIndex | null = null;
   private onDemandIndex: OnDemandIndexFn | null = null;
+  private outline: OutlineFn | null = null;
   /** True after a global scan has completed (full mode or on-demand prep). */
   private globalPrepDone = false;
   /** Taken by queries that sweep the index; demotion waits while held (#205). */
   readonly demotionHold = new DemotionHold();
+  private readonly includes = new IncludePreparation((uri) => this.getOrIndexSymbolTable(uri));
 
   constructor(options: WorkspaceIndexOptions) {
     this.workspaceRoot = options.workspaceRoot;
@@ -69,8 +70,9 @@ export class WorkspaceIndex {
     this.scopedResolvers = built.scopedResolvers;
   }
 
-  setOnDemandIndexFn(fn: OnDemandIndexFn): void {
+  setOnDemandIndexFn(fn: OnDemandIndexFn, outline: OutlineFn | null = null): void {
     this.onDemandIndex = fn;
+    this.outline = outline;
   }
 
   /** Build an index, detecting Pike and (unless Roxen mode is `off`) Roxen. */
@@ -86,14 +88,14 @@ export class WorkspaceIndex {
 
   // -- Context helpers for delegating to sub-modules --
 
-  private resolutionCtx(): ResolutionContext {
+  resolutionCtx(): ResolutionContext {
     return {
       files: this.files,
       getGeneration: () => this.generation,
       getDependents: (u) => this.getDependents(u),
       resolveInherit: (p, s, f) => this.resolveInherit(p, s, f),
       resolveInclude: (p, s, f) => this.resolveInclude(p, s, f),
-      onDemandIndex: this.onDemandIndex,
+      onDemandIndex: this.onDemandIndex, outline: this.outline,
       resolver: this.resolver, roxenHome: this.roxenPaths?.roxenHome ?? null,
     };
   }
@@ -132,6 +134,7 @@ export class WorkspaceIndex {
       const warmCacheResult = await measureAsync("warmResolverCache", () =>
         warmResolverCache(this.depCtx(), nodes, normalizedUri));
 
+      await this.includes.prepare(normalizedUri, includedUris(warmCacheResult));
       const contentHash = hashContent(content);
       const adapter = createSyncIndexAdapter(this);
       // Read again after the await: a concurrent upsert may have stored a table.
@@ -403,10 +406,9 @@ export class WorkspaceIndex {
 
   isUpToDate(uri: string): boolean { return isEntryUpToDate(this.files.get(normUri(uri)), createSyncIndexAdapter(this)); }
 
-  /** The files a tree names in inherit/import/include, resolver cache warmed. */
-  async resolveTreeDependencies(tree: Tree, uri: string): Promise<TreeDependencies> {
-    return resolveTreeDependencies(this.depCtx(), tree, normUri(uri));
-  }
+  /** The files a tree names in inherit/import/include, or includes; resolver cache warmed. */
+  resolveTreeDependencies(tree: Tree, uri: string): Promise<TreeDependencies> { return resolveTreeDependencies(this.depCtx(), tree, normUri(uri)); }
+  resolveTreeIncludes(tree: Tree, content: string, uri: string): Promise<Set<string>> { return resolveTreeIncludes(this.depCtx(), tree, content, normUri(uri)); }
 
   hasFile(uri: string): boolean { return this.files.has(uri); }
   clear(): void {
@@ -417,6 +419,7 @@ export class WorkspaceIndex {
     this.globalPrepDone = false;
     this.generation++;
     this.resolver.clearCache();
+    forgetRealUris();
   }
 
   // ---------------------------------------------------------------------------
@@ -425,7 +428,7 @@ export class WorkspaceIndex {
 
   /** Path of the version-scoped resolver for a file (respects its #pike directive). */
   private fromPath(fromUri: string): string {
-    return this.uriToPath(normUri(fromUri));
+    return uriToPath(normUri(fromUri));
   }
 
   async resolveModule(modulePath: string, fromUri: string): Promise<string | null> {
@@ -468,7 +471,7 @@ export class WorkspaceIndex {
     return this.resolver.getCachedInclude(pathText, isSystem, this.fromPath(fromUri))?.uri ?? null;
   }
 
-  // Cross-file resolution (delegated to workspaceResolution.ts).
+  // Cross-file resolution (delegated to crossFileDefinition.ts).
   /** Resolve a cross-file definition at a position. Returns target URI + declaration, or null. */
   async resolveCrossFileDefinition(uri: string, line: number, character: number): Promise<{
     uri: string; decl: Declaration;
@@ -490,11 +493,8 @@ export class WorkspaceIndex {
     return getCrossFileReferencesFn(this.resolutionCtx(), normUri(uri), line, character);
   }
 
-  // Internal helpers.
   /** Create a resolver scoped to the file's #pike version, or the default resolver. */
   private scopedResolver(entry: FileEntry | undefined): ModuleResolver {
     return this.scopedResolvers.get(entry);
   }
-
-  private uriToPath(uri: string): string { return uriToPathUtil(uri); }
 }

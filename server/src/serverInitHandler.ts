@@ -174,9 +174,12 @@ async function applyWorkspaceIndex(
   ctx.diagnosticManager.setIndex(newIndex);
   await logRoxenDetection(ctx, rootPath, roxenMode, initOpts?.roxenPath);
 
-  newIndex.setOnDemandIndexFn(async (targetUri: string) => {
-    return onDemandIndex(ctx, targetUri);
-  });
+  newIndex.setOnDemandIndexFn(
+    (targetUri) => onDemandIndex(ctx, targetUri),
+    // Of an open document the buffer counts, not the file.
+    (targetUri, name) => ctx.documents.get(targetUri)
+      ? getSymbolTable(ctx, targetUri) : ctx.outlines.table(targetUri, name),
+  );
 
   logInfo(ctx.connection, "[init] step 6b: workspace index created");
 }

@@ -27,6 +27,7 @@ import {
   collectSimpleDecl,
   collectModifiers,
 } from './declarationBlockCollectors';
+import { collectClassParameters } from './classParameters';
 import { collectPreprocDefine, collectPreprocInclude } from './preprocMacros';
 import {
   recoverAbsorbedStatements,
@@ -314,6 +315,7 @@ function collectClassDecl(node: Node, state: BuildState): void {
 
   // Enter class scope
   pushScope(state, 'class', toRange(node));
+  collectClassParameters(node, state);
 
   const body = node.childForFieldName('body');
   if (body) {
@@ -355,6 +357,7 @@ function declaredInScope(state: BuildState, name: string, scopeId: number): bool
 
 /** Enter the function's own scope and collect its parameters and body. */
 function collectFunctionBody(node: Node, state: BuildState): void {
+  if (state.declarationsOnly) return;
   pushScope(state, 'function', toRange(node));
   const params = node.childForFieldName('parameters');
   if (params) collectParameters(params, state);
@@ -397,6 +400,7 @@ function collectFunctionDecl(node: Node, state: BuildState): void {
         ? firstParameterType(node)
         : returnType?.text,
       modifiers: collectModifiers(node),
+      ...(node.childForFieldName('body') ? {} : { isPrototype: true }),
     });
   }
 

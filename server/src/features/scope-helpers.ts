@@ -272,27 +272,37 @@ export function findEnclosingClassDecl(node: Node, state: BuildState): number | 
 
 /**
  * Find a declaration by name in a specific scope (and its inherited scopes).
+ * The name of an inherit or import in it is no member: after `inherit M.Choice;`,
+ * where Choice itself says `inherit Var;`, Pike 8.0.1116 still reads `Var` as
+ * the module of that name.
  */
 export function findDeclInScope(name: string, scopeId: number, state: BuildState): number | null {
   const scope = state.scopeMap.get(scopeId);
   if (!scope) return null;
-  const own = declarationsNamed(scope, name, state);
-  if (own.length > 0) return own[0];
-  return findInheritedDecl(name, scope.inheritedScopes, state);
+  const own = declarationsNamed(scope, name, state).find(id => {
+    const kind = state.declMap.get(id)?.kind;
+    return kind !== 'inherit' && kind !== 'import';
+  });
+  return own ?? findInheritedDecl(name, scope.inheritedScopes, state);
 }
 
 /**
  * Find a declaration by name among inherited scopes, as Pike does: the last
- * inherit that has the name wins, and a `private` member is not inherited.
+ * inherit that has the name wins, and a `private` member is not inherited. A
+ * prototype only wins when no inherit defines the function: with
+ * `inherit "real"; inherit "proto";` Pike 8.0.1116 calls real's.
  */
 export function findInheritedDecl(name: string, inheritedScopes: number[], state: BuildState): number | null {
+  let prototype: number | null = null;
   for (const inheritedId of [...inheritedScopes].reverse()) {
     const match = findDeclInScope(name, inheritedId, state);
     if (match === null) continue;
-    if (state.declMap.get(match)?.modifiers?.includes('private')) continue;
-    return match;
+    const decl = state.declMap.get(match);
+    if (decl?.modifiers?.includes('private')) continue;
+    if (!decl?.isPrototype) return match;
+    prototype ??= match;
   }
-  return null;
+  return prototype;
 }
 
 /**

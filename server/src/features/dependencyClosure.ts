@@ -91,10 +91,8 @@ export async function indexIncludedFiles(
   rootTree: Tree,
   rootContent: string,
 ): Promise<ReadonlySet<string>> {
-  // Most library files include nothing, and the text says so without a walk
-  // over the tree.
-  if (!/#\s*include\b/.test(rootContent)) return new Set();
-  const { includes } = await ctx.index.resolveTreeDependencies(rootTree, rootUri);
+  const includes = await ctx.index.resolveTreeIncludes(rootTree, rootContent, rootUri);
+  if (includes.size === 0) return includes;
   const walk: Walk = { ctx, found: new Map(), requested: new Set(), follow: "includes", pause: yieldToRequests, treeBytesHeld: 0 };
   await indexWalk(walk, rootUri, includes, new Set());
   return new Set([...includes, ...walk.found.keys()]);

@@ -117,8 +117,9 @@ function resolveSurroundingClass(
       const parent = state.scopeMap.get(scope.parentId);
       const owner = parent?.declarations
         .map(id => state.declMap.get(id))
-        .find(d => d?.kind === 'class' && d.name === className);
-      if (owner) return findDeclInScope(name, scopeId, state);
+        .find(d => d?.kind === 'class' && d.name === className && scopeIsBodyOf(scope, d));
+      // `Outer::this` is the object the surrounding class was cloned into.
+      if (owner) return name === 'this' ? owner.id : findDeclInScope(name, scopeId, state);
     }
     scopeId = scope.parentId;
   }
@@ -210,6 +211,12 @@ export function resolveInheritedScopeMember(
  * declaration, references, hover, completion, documentHighlight — returns
  * null there while the member after `::` resolves fine.
  *
+ * A renamed inherit comes first: in `class X { inherit Doc : doc;
+ * void create(string doc) { doc::create(doc); } }` Pike calls Doc's create,
+ * although the parameter hides everything else called `doc`. The reference
+ * stays unresolved: the inherit's declaration is named `Doc`, and renaming or
+ * finding references to that must not reach `doc`.
+ *
  * Bare `::` has no identifier child and is skipped: there is no qualifier to
  * point at.
  */
@@ -218,12 +225,26 @@ export function collectScopeQualifierRef(scopeNode: Node, state: BuildState): vo
   const qualifier = scopeNode.children.find(c => c.type === 'identifier');
   if (!qualifier) return;
 
-  const declId = resolveName(qualifier.text, qualifier, state);
+  const isRenamed = namesRenamedInherit(qualifier.text, qualifier, state);
+  const declId = isRenamed ? null : resolveName(qualifier.text, qualifier, state);
   state.references.push({
     name: qualifier.text,
     loc: toLoc(qualifier.startPosition),
-    kind: 'type_ref',
+    kind: isRenamed ? 'inherit_ref' : 'type_ref',
     resolvesTo: declId,
     confidence: declId !== null ? 'high' : 'low',
   });
+}
+
+/** Does the program around a node, or one around that, inherit something as `alias`? */
+function namesRenamedInherit(alias: string, refNode: Node, state: BuildState): boolean {
+  let scopeId: number | null = findScopeForNode(refNode, state);
+  while (scopeId !== null) {
+    const scope = state.scopeMap.get(scopeId);
+    if (!scope) return false;
+    const decls = scope.declarations.map(id => state.declMap.get(id));
+    if (decls.some(decl => decl?.kind === 'inherit' && decl.alias === alias)) return true;
+    scopeId = scope.parentId;
+  }
+  return false;
 }

@@ -118,3 +118,9 @@ export interface WorkspaceIndexOptions {
  * The server provides this so WorkspaceIndex stays free of parser/file I/O imports.
  */
 export type OnDemandIndexFn = (uri: string) => Promise<FileEntry | null>;
+
+/**
+ * The declarations of a file the index has no table for, without indexing it.
+ * Null when it cannot be read or cannot declare `name`.
+ */
+export type OutlineFn = (uri: string, name?: string) => Promise<SymbolTable | null>;

@@ -11,6 +11,7 @@ import { parse, deleteTree } from "./parser";
 import { ModificationSource } from "./features/workspaceIndex";
 import type { ServerContext } from "./serverContext";
 import { waitForEdits } from "./features/requestPriority";
+import { forgetRealUris } from "./util/uri";
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -22,6 +23,9 @@ export function registerFileWatchHandlers(
   ctx: ServerContext,
 ): void {
   connection.onDidChangeWatchedFiles((params) => {
+    forgetRealUris();
+    ctx.worker.forgetFailures();
+    ctx.outlines.forget();
     handleWatchedFilesChange(ctx, params.changes);
   });
 
@@ -30,6 +34,9 @@ export function registerFileWatchHandlers(
   // vscode-languageserver mixes file-operation handlers into
   // connection.workspace, not onto connection itself.
   connection.workspace.onDidRenameFiles(async (params) => {
+    forgetRealUris();
+    ctx.worker.forgetFailures();
+    ctx.outlines.forget();
     await waitForEdits(ctx);
     await handleFileRenames(ctx, params.files);
   });

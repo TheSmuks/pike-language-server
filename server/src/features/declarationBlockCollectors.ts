@@ -194,16 +194,18 @@ function addTypedName(name: Node | null, type: Node | null, state: BuildState): 
 }
 
 /**
- * Collect a catch expression: push a 'catch' scope for the block.
- * catch_expr has field 'value' pointing to the block (verified in WASM 2026-05-03).
+ * Collect a catch expression: push a 'catch' scope for its block, or for the
+ * expression in `catch (expr)`.
  */
 export function collectCatchExpr(node: Node, state: BuildState): void {
-  const block = node.childForFieldName('value');
-  if (block) {
-    pushScope(state, 'catch', toRange(block));
-    collectDeclarations(block, state);
-    popScope(state);
-  }
+  // `catch { … }` has the block as its `value`. In `catch (expr)` the field
+  // is the parenthesis, and the expression can hold a lambda with
+  // declarations of its own.
+  const value = node.childForFieldName('value');
+  const block = value?.type === 'block' ? value : null;
+  pushScope(state, 'catch', toRange(block ?? node));
+  for (const child of block ? [block] : node.children) collectDeclarations(child, state);
+  popScope(state);
 }
 
 export function collectSimpleDecl(node: Node, state: BuildState): void {

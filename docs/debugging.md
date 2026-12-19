@@ -195,3 +195,41 @@ Within noise of each other — the Roxen work cost nothing measurable. Note the
 first run of each is high: page cache is cold, and peak in particular swings
 320–410 MB on GC timing alone. Always take at least three paired runs before
 calling a difference real.
+
+## Measuring Go to Definition the way a user clicks
+
+`tools/lsp-audit/cold-click-sweep.ts` starts the built server over stdio with an
+empty cache for every Pike file below a root, opens that one file, and asks for
+the definition of every reference at once. Nothing is warmed up. This is the
+number to quote for Ctrl+click; an in-process test or a sampled run is not.
+
+```bash
+bun run build     # the sweep runs server/dist; do not rebuild while it runs
+bun tools/lsp-audit/cold-click-sweep.ts /path/to/roxen/server after.tsv --jobs 4
+bun tools/lsp-audit/cold-click-diff.ts before.tsv after.tsv       # lost, moved and new answers
+bun tools/lsp-audit/cold-click-classify.ts /path/to/roxen/server after.tsv  # why the rest is empty
+```
+
+To time two builds, run `--jobs 1` on a quiet machine, alternate them, and name each
+with `--server`. A second checkout needs `server/dist`, `server/pike` and `modules/`:
+without `modules/` the Pike worker cannot answer `resolve`, about 250 clicks turn
+empty and the times mean nothing.
+
+Use `--match base_server/` or `--every 10` while iterating. Verdicts:
+
+| Verdict | Meaning |
+|---|---|
+| `ok` | the target line holds the name |
+| `whole-file` | the target is a file: a module, a program, an inherit |
+| `alias`, `self-reference`, `quoted-target` | right answers whose line does not hold the name: `add_constant("name", other)`, `this`, `inherit "file"` |
+| `self-line` | the target is the clicked line: macro parameters, declarations |
+| `empty` | no answer, cold or warm |
+| `empty-then-answered` | nothing at first, an answer when asked again; must be 0 |
+| `wrong:…` | the target line does not hold the name; must be 0 |
+
+To compare two builds, run both at the same time, with `--server` naming the
+other build's `server.mjs`: a result that depends on the machine's load then
+shows up as a difference between two runs of the same build.
+
+A Roxen sweep takes about ten minutes with four jobs. Latencies (column `ms`)
+are only comparable between runs with the same `--jobs`.
