@@ -12,6 +12,7 @@ import {
   Position,
 } from 'vscode-languageserver/node';
 import { Tree, Node, Point } from 'web-tree-sitter';
+import { uncompiledRegions } from './uncompiledRegions';
 
 export { Diagnostic, DiagnosticSeverity, DiagnosticTag, Range, Position };
 
@@ -147,27 +148,49 @@ function findReportableErrors(root: Node): Node[] {
 
 export function getParseDiagnostics(tree: Tree): Diagnostic[] {
   const errorNodes = findReportableErrors(tree.rootNode);
-  return errorNodes.map((node, index) => {
-    const child = node.lastChild;
-    const unexpected = child?.type;
-    let message: string;
-    if (unexpected) {
-      message = describeError(node, unexpected);
-    } else {
-      // Check if we're at EOF.
-      const next = node.nextSibling;
-      if (!next && node.endPosition.row === tree.rootNode.endPosition.row) {
-        message = 'Unexpected end of file';
-      } else {
-        message = 'Parse error: unexpected token';
-      }
-    }
-    return Diagnostic.create(
-      narrowErrorRange(node),
-      message,
-      DiagnosticSeverity.Error,
-      `P1${String(index).padStart(3, '0')}`, // Parse error code
-      'pike-lsp',
-    );
+  if (errorNodes.length === 0) return [];
+
+  const uncompiled = uncompiledRegions(tree.rootNode);
+  return errorNodes.flatMap((node, index) => {
+    const diagnostic = parseDiagnostic(tree, node, index);
+    const row = diagnostic.range.start.line;
+    const region = uncompiled.find((r) => row > r.startRow && row < r.endRow);
+    if (!region) return [diagnostic];
+    if (region.macro === null) return []; // `#if 0`
+    diagnostic.severity = DiagnosticSeverity.Warning;
+    diagnostic.message += ` (compiled only when ${region.macro} is defined)`;
+    return [diagnostic];
   });
+}
+
+/** The first token of `node` as the file spells it; node types mean nothing to a user. */
+function tokenText(node: Node): string {
+  let leaf = node;
+  while (leaf.firstChild) leaf = leaf.firstChild;
+  const firstLine = leaf.text.split("\n", 1)[0].trim();
+  return firstLine || node.type;
+}
+
+function parseDiagnostic(tree: Tree, node: Node, index: number): Diagnostic {
+  const child = node.lastChild;
+  const unexpected = child ? tokenText(child) : undefined;
+  let message: string;
+  if (unexpected) {
+    message = describeError(node, unexpected);
+  } else {
+    // Check if we're at EOF.
+    const next = node.nextSibling;
+    if (!next && node.endPosition.row === tree.rootNode.endPosition.row) {
+      message = 'Unexpected end of file';
+    } else {
+      message = 'Parse error: unexpected token';
+    }
+  }
+  return Diagnostic.create(
+    narrowErrorRange(node),
+    message,
+    DiagnosticSeverity.Error,
+    `P1${String(index).padStart(3, '0')}`, // Parse error code
+    'pike-lsp',
+  );
 }

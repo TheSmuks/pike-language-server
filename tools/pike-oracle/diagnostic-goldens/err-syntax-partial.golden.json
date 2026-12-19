@@ -17,7 +17,7 @@
       "severity": 1,
       "code": "P1000",
       "source": "pike-lsp",
-      "message": "Parse error: unexpected 'identifier'"
+      "message": "Parse error: unexpected 'int'"
     },
     {
       "range": {
@@ -46,7 +46,7 @@
           "character": 7
         }
       },
-      "severity": 2,
+      "severity": 4,
       "code": "P3001",
       "source": "pike-lsp-lint",
       "message": "Variable 'x' is unused"

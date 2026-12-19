@@ -14,7 +14,7 @@
           "character": 14
         }
       },
-      "severity": 2,
+      "severity": 4,
       "code": "P3001",
       "source": "pike-lsp-lint",
       "message": "Variable 'result' is unused"

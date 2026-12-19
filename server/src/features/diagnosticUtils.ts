@@ -27,6 +27,31 @@ export function buildTruncationNotice(total: number, maxProblems: number): Diagn
   };
 }
 
+/** Bound on fade-only hints per file; the largest Roxen 6.1 file has about 380. */
+const HINTS_MAX = 1000;
+
+/**
+ * Cap a file's diagnostics at `maxProblems`, most severe first.
+ *
+ * Diagnostics arrive with parse errors and lint ahead of compiler errors, so
+ * cutting by position dropped real errors in favour of lint. Hints get their
+ * own bound: an editor does not list them as problems, so they must neither use
+ * up the cap nor make a clean file say "Showing first 99 of 300 problems".
+ */
+export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): Diagnostic[] {
+  const isHint = (d: Diagnostic): boolean => d.severity === DiagnosticSeverity.Hint;
+  const hints = diagnostics.filter(isHint).slice(0, HINTS_MAX);
+  let problems = diagnostics.filter((d) => !isHint(d));
+  if (problems.length > maxProblems) {
+    const total = problems.length;
+    const rank = (d: Diagnostic): number => d.severity ?? DiagnosticSeverity.Error;
+    // Keep room for the notice so the total stays within maxProblems.
+    problems = problems.sort((a, b) => rank(a) - rank(b)).slice(0, Math.max(0, maxProblems - 1));
+    problems.push(buildTruncationNotice(total, maxProblems));
+  }
+  return [...problems, ...hints];
+}
+
 /** Placeholder shown while a slow diagnose is still running. */
 export function buildStaleDiagnostic(): Diagnostic {
   return {

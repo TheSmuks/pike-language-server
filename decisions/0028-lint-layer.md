@@ -3,6 +3,7 @@
 **Status:** Accepted  
 **Date:** 2026-05-14  
 **Context:** Phase E of the intelligent LSP features plan.
+**Amended by:** `docs/decisions/0043-lint-severity-follows-the-compiler.md` (severity of P3001 and P3002)
 
 ## Problem
 

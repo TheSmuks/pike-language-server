@@ -14,7 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `template-guide` agent skill and its audit script.** It described files this repository deleted in May. `scripts/bump-version.sh` no longer updates them, so a release now changes four files instead of six.
 - **The `setup` agent skill.** It set up new projects from the template and pointed to files this repository no longer has. `CONTRIBUTING.md` now lists only the skills that exist.
 
+### Changed
+
+- **An unused symbol is a Warning only where `pike -w` warns about it.** Every unused parameter, and every unused variable Pike is silent about (`int v = f();`, foreach, `sscanf` and destructured variables), is now a Hint: the editor fades the name and the Problems list stays clean. Parameters of prototypes, members of a class that are not `private`, variables used in another branch of an `#ifdef` and names used in a `#define` of the file are not reported at all. On Roxen 6.1, the problems shown over all 442 files went from 2,672 in 303 files to 44 in 26. See ADR 0043.
+- **A syntax error under an `#ifdef` whose macro the file does not define is a Warning that names the macro**, and one under `#if 0` is not reported. Pike compiles such files.
+
 ### Fixed
+
+- **The problem limit no longer hides errors behind lint.** The first 100 diagnostics won, whatever their severity. They are now sorted by severity first, and Hints are counted apart.
+- **Unreachable code and missing return are no longer reported across preprocessor branches**, after a macro that returns, or for functions inherited or included from another file. On Roxen 6.1, unreachable code went from 69 reports to 8, all real, and missing returns from 688 to 119.
+- **Syntax errors name the token in the file** (`unexpected 'return'`) instead of a grammar node (`unexpected 'identifier'`).
+- **Completion answers for the right class in a file that inherits from another file.** The inherited class was copied with the line numbers of its own file, so the cursor could land in it, and completion changed after the first request.
+- **Completion after `::` follows inherits the way Go to Definition does.** `inherit User;` (a class Roxen makes global), `inherit "cgi.pike" : cgi; inherit cgi::Script;` and the qualifier itself now offer their members. `this_program::` works too, and so does an argument after a space in `Module.f( x )->g()`.
+- **Variables declared inside an expression exist.** Hover, completion, references and highlight now work for `sscanf(s, "%d", int c)` and `[string a, int b] = pair();`, and for anything declared in a lambda or `catch` block in a condition. Two `case` blocks that declare the same name no longer share one scope.
+- **Asking for a type no longer runs the user's program.** The Pike worker created an instance of the open file to read `typeof()`, which ran its `create()`. The index cache format is bumped (7), so the first start after updating rebuilds it.
 
 - **The `pmp-guide` agent skill says how the Pike tests run.** `bun run test:pike` and CI call `pike` directly, not `pmp run`. Its broken header is also repaired.
 

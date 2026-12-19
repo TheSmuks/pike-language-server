@@ -19,7 +19,9 @@ import { detectUnreachableCode, CODE_UNREACHABLE } from "../../server/src/featur
 import { detectMissingReturn, CODE_MISSING_RETURN } from "../../server/src/features/lintRules/missingReturn";
 import { detectUnusedImports, CODE_UNUSED_IMPORT } from "../../server/src/features/lintRules/unusedImports";
 import { runLintRules } from "../../server/src/features/lintRules";
-import { DiagnosticSeverity } from "../../server/src/features/diagnostics";
+import { DiagnosticSeverity, DiagnosticTag } from "../../server/src/features/diagnostics";
+import { readFileSync } from "node:fs";
+import { pikeAvailable } from "../helpers/pikeAvailable";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -28,7 +30,7 @@ import { DiagnosticSeverity } from "../../server/src/features/diagnostics";
 function buildAndLint(src: string) {
   const tree = parse(src);
   const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-  const unused = detectUnusedSymbols(table);
+  const unused = detectUnusedSymbols(tree, table, src);
   const unreachable = detectUnreachableCode(tree, "file:///test.pike");
   return { tree, table, unused, unreachable };
 }
@@ -64,7 +66,8 @@ void foo() {
     const unusedVar = unused.find((d) => d.code === CODE_UNUSED_VARIABLE && (d.message as string).includes("unused"));
     expect(unusedVar).toBeDefined();
     expect(unusedVar!.message as string).toContain("unused");
-    expect(unusedVar!.severity).toBe(DiagnosticSeverity.Warning);
+    // `pike -w` says nothing about a variable that was given a value.
+    expect(unusedVar!.severity).toBe(DiagnosticSeverity.Hint);
   });
 
   test("does NOT flag used variables", () => {
@@ -97,7 +100,7 @@ void foo() {
     // pollute every module/library file opened on its own.
     const src = `
 string module_level = "exported";
-private int scratch = 0;
+private int scratch;
 `;
     const { unused } = buildAndLint(src);
     expect(unused.find((d) => (d.message as string).includes("module_level"))).toBeUndefined();
@@ -116,7 +119,7 @@ string prefix = "hdr";
     for (const uri of ["file:///thing.h", "file:///thing.inc"]) {
       const tree = parse(src);
       const table = buildSymbolTable(tree, uri, 1, undefined, src);
-      const unused = detectUnusedSymbols(table);
+      const unused = detectUnusedSymbols(tree, table, src);
       expect(unused.find((d) => (d.message as string).includes("doc_separator"))).toBeUndefined();
       expect(unused.find((d) => (d.message as string).includes("prefix"))).toBeUndefined();
     }
@@ -130,7 +133,7 @@ void helper() {
 `;
     const tree = parse(src);
     const table = buildSymbolTable(tree, "file:///thing.h", 1, undefined, src);
-    const unused = detectUnusedSymbols(table);
+    const unused = detectUnusedSymbols(tree, table, src);
     expect(unused.find((d) => (d.message as string).includes("scratch"))).toBeDefined();
   });
 
@@ -170,9 +173,92 @@ void foo() {
   });
 });
 
+/** Names of the unused variables reported at Warning. */
+function warnedVariables(src: string): string[] {
+  return buildAndLint(src).unused
+    .filter((d) => d.code === CODE_UNUSED_VARIABLE && d.severity === DiagnosticSeverity.Warning)
+    .map((d) => /'(\w+)'/.exec(d.message as string)![1])
+    .sort();
+}
+
+// What `pike -w` reports as unused is the oracle for Warning severity.
+describe("unused variable severity follows pike -w (ADR 0043)", () => {
+  const source = readFileSync("tests/fixtures/lint-unused-severity.pike", "utf8");
+
+  test.skipIf(!pikeAvailable)("warns on exactly the variables pike warns on", () => {
+    const run = Bun.spawnSync(["pike", "-w", "tests/fixtures/lint-unused-severity.pike"]);
+    const pikeSays = [...run.stderr.toString().matchAll(
+      /Warning: (?:Unused local variable (\w+)|(\w+) is private but not used)/g,
+    )].map((m) => m[1] ?? m[2]).sort();
+    expect(pikeSays.length).toBeGreaterThan(5);
+    expect(warnedVariables(source)).toEqual(pikeSays);
+  });
+
+  test("every other unused variable is a Hint with the Unnecessary tag", () => {
+    const hints = buildAndLint(source).unused.filter((d) => d.severity !== DiagnosticSeverity.Warning);
+    expect(hints.length).toBeGreaterThan(5);
+    for (const hint of hints) {
+      expect(hint.severity).toBe(DiagnosticSeverity.Hint);
+      expect(hint.tags).toEqual([DiagnosticTag.Unnecessary]);
+    }
+  });
+
+  test("a public class member is not reported", () => {
+    const { unused } = buildAndLint("class Stats { int runs; private int scratch; }");
+    expect(unused.map((d) => d.message)).toEqual(["Variable 'scratch' is unused"]);
+  });
+
+  test("one variable declared per #ifdef arm counts as used", () => {
+    const { unused } = buildAndLint(`
+void f() {
+#ifdef FD_DEBUG
+  object o;
+#else
+  Stdio.File o;
+#endif
+  o = 0;
+}
+`);
+    expect(unused).toEqual([]);
+  });
+
+  test("two bare blocks may reuse a name", () => {
+    const { unused, table } = buildAndLint(`
+void f(int a) {
+  switch (a) {
+    case 1: { string lit; write(lit); }
+    case 2: { string lit; write(lit); }
+  }
+}
+`);
+    expect(unused).toEqual([]);
+    const targets = table.references.filter((r) => r.name === "lit").map((r) => r.resolvesTo);
+    expect(new Set(targets).size).toBe(2);
+  });
+});
+
 // ===========================================================================
 // E1: Unused parameter detection
 // ===========================================================================
+
+describe("a name only a macro body uses", () => {
+  // Roxen's configuration.pike. `pike -w` is silent: LOCK() expands to `key = …`.
+  const source = `Thread.Mutex m = Thread.Mutex();
+#define LOCK(X) \\
+  key=m->lock(X)
+void f() { Thread.MutexKey key; int other; LOCK(); }
+`;
+
+  test("is not reported, and the next unused local is", () => {
+    expect(buildAndLint(source).unused.map(d => d.message)).toEqual(["Variable 'other' is unused"]);
+  });
+
+  test.skipIf(!pikeAvailable)("pike -w agrees", () => {
+    const result = Bun.spawnSync(["pike", "-w", "-e", `compile_string(${JSON.stringify(source)});`], { stderr: "pipe" });
+    expect(result.stderr.toString()).toContain("Unused local variable other.");
+    expect(result.stderr.toString()).not.toContain("key");
+  });
+});
 
 describe("unused parameter lint (P3002)", () => {
   test("detects unused parameter", () => {
@@ -185,6 +271,13 @@ void foo(string used, int unused_param) {
     const paramDiag = unused.find((d) => d.code === CODE_UNUSED_PARAMETER);
     expect(paramDiag).toBeDefined();
     expect(paramDiag!.message).toContain("unused_param");
+    // Pike never warns about parameters: callbacks have fixed signatures.
+    expect(paramDiag!.severity).toBe(DiagnosticSeverity.Hint);
+    expect(paramDiag!.tags).toEqual([DiagnosticTag.Unnecessary]);
+  });
+
+  test("does NOT flag the parameters of a prototype", () => {
+    expect(buildAndLint("int f(int x);").unused).toEqual([]);
   });
 
   test("does NOT flag _-prefixed parameters", () => {
@@ -216,7 +309,7 @@ void foo(string used, int unused_param) {
 `;
     const tree = parse(src);
     const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-    const diags = detectUnusedSymbols(table, { checkParameters: false });
+    const diags = detectUnusedSymbols(tree, table, src, { checkParameters: false });
     const paramDiag = diags.find((d) => d.code === CODE_UNUSED_PARAMETER);
     expect(paramDiag).toBeUndefined();
   });
@@ -308,6 +401,29 @@ int foo() {
 `;
     const { unreachable } = buildAndLint(src);
     expect(unreachable).toHaveLength(0);
+  });
+
+  test("does NOT flag directives or the other arm of a conditional in a switch", () => {
+    const { unreachable } = buildAndLint(`
+int f(int a) {
+  switch (a) {
+    case 1:
+#if 1
+      return 1;
+#else
+      a++;
+      return a;
+#endif
+    case 2:
+      return 2;
+#define X 1
+#if 0
+#endif
+  }
+  return 0;
+}
+`);
+    expect(unreachable).toEqual([]);
   });
 
   test("flags multiple unreachable statements", () => {
@@ -480,6 +596,22 @@ describe("Missing return lint rule (E3)", () => {
     const table = buildSymbolTable(tree, src, 1, undefined, src);
     const diags = detectMissingReturn(tree, table, src);
     expect(diags.length).toBe(0);
+  });
+
+  test("does not flag a prototype or a macro that returns", () => {
+    expect(lintAll("int f();\nint g(mixed h) { ISIP(h, return h); }")
+      .filter((d) => d.code === CODE_MISSING_RETURN)).toEqual([]);
+  });
+
+  test("does not flag a function merged in from an inherited file", () => {
+    const src = "void mine() {}\nint own() { }\n";
+    const tree = parse(src);
+    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const own = table.declarations.find((d) => d.name === "own")!;
+    table.declarations.push({ ...own, id: 999, name: "inherited", sourceUri: "file:///base.pike" });
+    const messages = runLintRules(tree, table, src).map((d) => d.message as string);
+    expect(messages.filter((m) => m.includes("no return statement"))).toHaveLength(1);
+    expect(messages.join()).not.toContain("inherited");
   });
 
   test("does not flag create constructor", () => {
