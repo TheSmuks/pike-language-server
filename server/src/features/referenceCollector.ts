@@ -33,6 +33,10 @@ export const REFERENCE_NODE_TYPES: ReadonlySet<string> = new Set([
   'preproc_define',
   'preproc_if',
   'preproc_undef',
+  'macro_invocation',
+  'macro_invocation_stmt',
+  'macro_invocation_bare_stmt',
+  'macro_statement',
 ]);
 
 /**
@@ -101,6 +105,14 @@ function dispatchReferences(type: string, node: Node, state: BuildState, callees
     case 'preproc_if':
     case 'preproc_undef':
       collectPreprocConditionRefs(node, state);
+      break;
+    // A call whose arguments only a macro can take (`ENTER(mixed id = x)`,
+    // `TRY (x, ;)`). Its name is a direct child, not an identifier_expr.
+    case 'macro_invocation':
+    case 'macro_invocation_stmt':
+    case 'macro_invocation_bare_stmt':
+    case 'macro_statement':
+      collectIdentifierRef(node, state, true);
       break;
     default:
       break;
@@ -258,7 +270,7 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
 // ---------------------------------------------------------------------------
 
 function collectIdentifierRef(node: Node, state: BuildState, isCallee: boolean): void {
-  const nameNode = node.childForFieldName('name');
+  const nameNode = node.childForFieldName('name') ?? node.childForFieldName('macro');
   if (!nameNode) return;
 
   const name = nameNode.text;

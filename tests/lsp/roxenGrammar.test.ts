@@ -79,6 +79,22 @@ describe("preprocessor forms Roxen uses", () => {
   }
 });
 
+describe("the name of a macro call", () => {
+  // These parse as macro nodes, not as calls, so Ctrl+click on the name
+  // answered nothing until the collector knew them.
+  test.each([
+    ["an initialized declaration as an argument", "#define M(A, B) A; B\nvoid f() { M(mixed id = 1, id = 2); }\n"],
+    ["a comma operand spliced into a for update", "#define M(X...) X\nvoid f(int i, int n) { for (; i; i-- M (, n++)) ; }\n"],
+    ["a string macro in a conditional branch", "#define M(X) #X\nstring f(string t) {\n  t = \"a\" +\n#ifdef D\n \"b\"\n#else\n M (c) \";\"\n#endif\n  ;\n  return t;\n}\n"],
+    ["a call that brings its own terminator", "#define M(X) write(X);\nvoid f() { M(\"a\") write(\"b\"); }\n"],
+    ["a call that heads a block", "#define M(X) if (X)\nvoid f(int i) { M(i) { write(\"b\"); } }\n"],
+  ])("refers to its #define: %s", (_name, source) => {
+    const table = buildSymbolTable(parse(source), "file:///t.pike", 1, undefined, source);
+    const macro = table.declarations.find(d => d.name === "M")!;
+    expect(table.references.filter(r => r.name === "M").map(r => r.resolvesTo)).toEqual([macro.id]);
+  });
+});
+
 describe("a declaration with a dotted type after a comment", () => {
   test("declares its name, not a macro call and a loose identifier", () => {
     const source = "int a;\n// The queue.\nADT.Queue q;\n//! Opens it.\nStdio.File open() { return 0; }\n";
