@@ -57,7 +57,8 @@ export async function resolveCrossFileDefinition(
     if (ref.resolvesTo === null && ref.loc.line === line &&
         character >= ref.loc.character &&
         character < ref.loc.character + ref.name.length) {
-      if (receiverNamesNoMember(ref, table)) return null;
+      // `alias::` names an inherit of this file, never another file's symbol.
+      if (ref.kind === "inherit_ref" || receiverNamesNoMember(ref, table)) return null;
       const result = await resolveReference(ctx, ref, table, uri);
       if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
         return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
@@ -93,8 +94,9 @@ async function inheritedBeforeOuter(
   const ref = table.references.find(r => r.resolvesTo !== null && r.loc.line === line &&
     character >= r.loc.character && character < r.loc.character + r.name.length);
   const decl = ref && ref.resolvesTo !== null ? table.declById.get(ref.resolvesTo) : undefined;
+  if (!ref || !decl || !BARE_KINDS.has(ref.kind) || ref.lhsName !== undefined) return null;
   // A macro is replaced before any scope is looked at.
-  if (!ref || !decl || !BARE_KINDS.has(ref.kind) || ref.lhsName !== undefined || decl.kind === "macro") return null;
+  if (decl.kind === "macro") return null;
   const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
   if (!crossesInheritingClass(table, place.scopeId, decl.scopeId)) return null;
   const entity = await bindInScopes(ctx, place, ref.name);

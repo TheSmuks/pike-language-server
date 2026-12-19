@@ -51,6 +51,8 @@ export interface Declaration {
    * when it takes one or more.
    */
   varargs?: boolean;
+  /** For functions: declared without a body, as in `mixed query(string name);`. */
+  isPrototype?: true;
 }
 
 export type DeclKind =
@@ -116,6 +118,7 @@ export type RefKind =
   | 'type_ref'
   | 'this_ref'
   | 'label'
+  // The `doc` of `doc::create()` after `inherit Doc : doc;`.
   | 'inherit_ref';
 
 export interface Scope {

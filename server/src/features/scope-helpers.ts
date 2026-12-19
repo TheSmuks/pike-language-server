@@ -298,16 +298,21 @@ export function findDeclInScope(name: string, scopeId: number, state: BuildState
 
 /**
  * Find a declaration by name among inherited scopes, as Pike does: the last
- * inherit that has the name wins, and a `private` member is not inherited.
+ * inherit that has the name wins, and a `private` member is not inherited. A
+ * prototype only wins when no inherit defines the function: with
+ * `inherit "real"; inherit "proto";` Pike 8.0.1116 calls real's.
  */
 export function findInheritedDecl(name: string, inheritedScopes: number[], state: BuildState): number | null {
+  let prototype: number | null = null;
   for (const inheritedId of [...inheritedScopes].reverse()) {
     const match = findDeclInScope(name, inheritedId, state);
     if (match === null) continue;
-    if (state.declMap.get(match)?.modifiers?.includes('private')) continue;
-    return match;
+    const decl = state.declMap.get(match);
+    if (decl?.modifiers?.includes('private')) continue;
+    if (!decl?.isPrototype) return match;
+    prototype ??= match;
   }
-  return null;
+  return prototype;
 }
 
 /**

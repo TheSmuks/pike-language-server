@@ -8,7 +8,8 @@ import type { Location as LspLocation } from "vscode-languageserver/node";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { NavigationContext } from "./navigationHandler";
-import { type SymbolTable } from "./symbolTable";
+import type { Declaration, Location, SymbolTable } from "./symbolTable";
+import { scopeAt } from "./nameBinding";
 import { isWrittenInFile } from "./query";
 import { modulePathAtPosition } from "./modulePathText";
 import { refineRuntimeTarget } from "./runtimeTargetRefine";
@@ -41,9 +42,7 @@ export async function resolveModulePathTarget(
   // the right line. This is the rule the rest of the query layer already
   // follows (see declOccurrenceRangeAt).
   if (!path.includes(".")) {
-    const aliasDecl = table.declarations.find(
-      d => d.kind === "inherit" && d.alias === path && isWrittenInFile(table, d),
-    );
+    const aliasDecl = renamedInherit(table, path, params.position);
     if (aliasDecl) {
       const range = aliasDecl.aliasRange ?? aliasDecl.nameRange;
       return declToLspLocation(table.uri, { nameRange: range });
@@ -88,4 +87,22 @@ export async function resolveModulePathTarget(
   }
 
   return null;
+}
+
+/**
+ * The inherit called `alias`, from the innermost class outwards: every datatype
+ * class in Roxen's SNMP.pmod has its own `inherit Documentation : doc;`.
+ */
+function renamedInherit(table: SymbolTable, alias: string, at: Location): Declaration | undefined {
+  const named = table.declarations.filter(d =>
+    d.kind === "inherit" && d.alias === alias && isWrittenInFile(table, d));
+  let scope = table.scopeById.get(scopeAt(table, at) ?? -1);
+  // Bounded: each step moves to the parent in a finite scope tree.
+  for (let depth = 0; scope && depth <= table.scopes.length; depth++) {
+    const { id, parentId } = scope;
+    const own = named.find(d => d.scopeId === id);
+    if (own) return own;
+    scope = parentId === null ? undefined : table.scopeById.get(parentId);
+  }
+  return named[0];
 }

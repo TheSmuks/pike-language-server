@@ -399,6 +399,7 @@ function collectFunctionDecl(node: Node, state: BuildState): void {
         ? firstParameterType(node)
         : returnType?.text,
       modifiers: collectModifiers(node),
+      ...(node.childForFieldName('body') ? {} : { isPrototype: true }),
     });
   }
 

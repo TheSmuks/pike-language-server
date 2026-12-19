@@ -267,6 +267,11 @@ async function resolveInheritTarget(
   return findTargetDeclInFile(decl, targetEntry, targetUri, isStringLit);
 }
 
+/**
+ * The last inherit that has the name wins, except that a prototype only wins
+ * when no inherit defines the function: smtprelay.pike's `mixed query(…);` is
+ * there for roxen.pike to mix in the real one, and Pike calls the real one.
+ */
 async function searchInheritChainForSymbol(
   ctx: ResolutionContext,
   ref: Reference,
@@ -277,7 +282,11 @@ async function searchInheritChainForSymbol(
   programScope: Scope | undefined,
   programs: ResolvedPrograms,
 ): Promise<{ uri: string; decl: Declaration } | null> {
+  let prototype: Target | null = null;
+  let prototypeScopeId: number | null = null;
   for (const decl of inheritsReachableBy(ref, table, currentDepth)) {
+    // Only the same program's other inherits can define it, not an outer class's.
+    if (prototype && (decl.scopeId !== prototypeScopeId || decl.kind === "import")) return prototype;
     // Past the first hop, only the inherits of the inherited program count —
     // not every inherit written anywhere in its file.
     if (programScope && !programScope.declarations.includes(decl.id)) continue;
@@ -287,15 +296,17 @@ async function searchInheritChainForSymbol(
     if (!targetTable) continue;
     const targetScope = inheritedProgramScope(targetTable, target.decl);
     if (!targetScope) continue;
-    const direct = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name)
-      ?? await findInheritableInclude(ctx, targetTable, targetScope, target.uri, ref.name);
-    if (direct) return direct;
-    const transitive = await resolveUnresolvedReference(
-      ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
-    );
-    if (transitive) return transitive;
+    const found = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name)
+      ?? await findInheritableInclude(ctx, targetTable, targetScope, target.uri, ref.name)
+      ?? await resolveUnresolvedReference(
+        ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
+      );
+    if (!found) continue;
+    if (!found.decl.isPrototype) return found;
+    prototype ??= found;
+    prototypeScopeId ??= decl.scopeId;
   }
-  return null;
+  return prototype;
 }
 
 /**

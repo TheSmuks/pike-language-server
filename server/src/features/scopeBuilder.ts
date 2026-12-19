@@ -311,6 +311,7 @@ function cloneDeclarationList(
       alias: remoteDecl.alias,
       // The inherited class may itself have it from a third file.
       sourceUri: remoteDecl.sourceUri ?? targetUri,
+      ...(remoteDecl.isPrototype ? { isPrototype: true } : {}),
     };
     table.declarations.push(d);
     table.declById.set(nextId, d);

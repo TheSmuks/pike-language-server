@@ -278,3 +278,50 @@ describe("a typedef of a module file", () => {
       .toEndWith("/Protocols.pmod/HTTP.pmod/Session.pike: typedef string|Standards.URI|SessionURL URL;");
   });
 });
+
+// Pike 8.0.1116 prints `inherited b`, `real`, `real` for main() below: an
+// `alias::` is the inherit whatever else has the name, and a prototype in a
+// later inherit does not hide the function an earlier one defines.
+describe("inherits that share a name with something else", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "real.pike": 'mixed query() { return "real"; }\n',
+      "proto.pike": "mixed query();\n",
+      "both.pike": 'inherit "real";\ninherit "proto";\n',
+      "outer.pike": 'inherit "real";\nclass Inner { inherit "proto"; mixed ask() { return query(); } }\n',
+      "use.pike": [
+        'inherit "real";',
+        'inherit "proto";',
+        'class Doc(string text) { string show() { return "inherited " + text; } }',
+        'class Other { inherit "real" : doc; mixed f() { return doc::query(); } }',
+        "class Page {",
+        "  inherit Doc : doc;",
+        '  void create(string doc) { doc::create(doc); write(doc::show() + "\\n"); }',
+        "}",
+        "int main() {",
+        '  Page("b");',
+        '  write("%s\\n", query());',
+        '  write("%s\\n", ((program) "both")()->query());',
+        "}",
+      ].join("\n"),
+      "member.pike": 'class Both { inherit "both"; }\nmixed f(Both both) { return both->query(); }\n',
+    });
+  });
+
+  test("alias:: is the inherit, not the parameter with its name", async () => {
+    expect(await coldClick(root, "use.pike", "doc::create", "doc", 1)).toBe("use.pike: inherit Doc : doc;");
+  });
+  test("a bare call goes to the definition, not a later prototype", async () => {
+    expect(await coldClick(root, "use.pike", 'write("%s\\n", query', "query"))
+      .toBe('real.pike: mixed query() { return "real"; }');
+  });
+  test("a member call goes to the definition, not a later prototype", async () => {
+    expect(await coldClick(root, "member.pike", "both->query", "query"))
+      .toBe('real.pike: mixed query() { return "real"; }');
+  });
+  // Pike 8.0.1116 stops with `Calling undefined function.`
+  test("a prototype a class inherits still hides the outer program's function", async () => {
+    expect(await coldClick(root, "outer.pike", "ask()", "query")).toBe("proto.pike: mixed query();");
+  });
+});
