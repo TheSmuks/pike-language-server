@@ -11,9 +11,9 @@ import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
 import { uriToPath as uriToPathUtil } from "../util/uri";
 import {
-  resolveCrossFileDefinition as resolveCrossFileDefinitionFn,
   type ResolutionContext,
 } from "./workspaceResolution";
+import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
 import { warmResolverCache, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
@@ -86,7 +86,7 @@ export class WorkspaceIndex {
 
   // -- Context helpers for delegating to sub-modules --
 
-  private resolutionCtx(): ResolutionContext {
+  resolutionCtx(): ResolutionContext {
     return {
       files: this.files,
       getGeneration: () => this.generation,
@@ -468,7 +468,7 @@ export class WorkspaceIndex {
     return this.resolver.getCachedInclude(pathText, isSystem, this.fromPath(fromUri))?.uri ?? null;
   }
 
-  // Cross-file resolution (delegated to workspaceResolution.ts).
+  // Cross-file resolution (delegated to crossFileDefinition.ts).
   /** Resolve a cross-file definition at a position. Returns target URI + declaration, or null. */
   async resolveCrossFileDefinition(uri: string, line: number, character: number): Promise<{
     uri: string; decl: Declaration;

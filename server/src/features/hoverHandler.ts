@@ -23,8 +23,6 @@ import { isWrittenInFile } from "./query";
 import {
   resolveAccessDeclaration,
   resolveAccessQualifiedType,
-  modulePathAtPosition,
-  headOfDottedPath,
   type ResolutionContext,
 } from "./accessResolver";
 import type { PikeWorker } from "./pikeWorker";
@@ -191,7 +189,9 @@ async function handleHover(
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return null;
 
-  const decl = getDefinitionAt(table, params.position.line, params.position.character);
+  // `Outer::this` leads to a class, and is described as that class's object.
+  const decl = isScopedThisAt(table, params.position)
+    ? null : getDefinitionAt(table, params.position.line, params.position.character);
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
     : await resolveHoverFallback(ctx, baseResolutionCtx, makeTypeInferrer, table, doc, params);
@@ -199,6 +199,12 @@ async function handleHover(
   // Every tier computes its own range from what it resolved; only this knows
   // what the user actually hovered.
   return pinHoverRange(hover, doc.getText(), params.position);
+}
+
+/** True on the `this` of `Outer::this` or `global::this`. */
+function isScopedThisAt(table: SymbolTable, at: { line: number; character: number }): boolean {
+  return table.references.some(r => r.kind === "this_ref" && r.scopeQualifier !== undefined &&
+    r.loc.line === at.line && at.character >= r.loc.character && at.character < r.loc.character + "this".length);
 }
 
 /** Resolve hover when a local declaration is found. */
@@ -232,7 +238,9 @@ async function resolveHoverFallback(
   const crossFile = await ctx.index.resolveCrossFileDefinition(
     params.textDocument.uri, params.position.line, params.position.character,
   );
-  if (crossFile) return crossFileHover(crossFile, ctx, params.position);
+  // `this` outside every class leads to this file, which has no signature.
+  const isFileObject = crossFile?.decl.scopeId === -1 && crossFile.uri === params.textDocument.uri;
+  if (crossFile && !isFileObject) return crossFileHover(crossFile, ctx, params.position);
 
   // Every tier below reads the tree after an `await`, so the hover needs a
   // handle the parser cache cannot free out from under it.

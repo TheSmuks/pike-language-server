@@ -20,7 +20,7 @@ import {
   getReferencesTo,
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
-import { resolveAccessDefinition, modulePathAtPosition } from "./accessResolver";
+import { resolveAccessDefinition } from "./accessResolver";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolveType, type TypeResolutionContext } from "./typeResolver";

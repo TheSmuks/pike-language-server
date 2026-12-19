@@ -130,6 +130,15 @@ Go-to-definition, references, implementation, document highlights, call hierarch
 - `navigationAdvanced.ts` — call hierarchy
 - `navigationInclude.ts` — include/import navigation
 
+Definition follows Pike's own binding order (ADR 0041). A name never resolves because something elsewhere is spelled the same: when its owner is unknown, the answer is nothing.
+
+- `crossFileDefinition.ts` — a name this file does not declare: headers, inherits, imports, globals, modules
+- `accessTarget.ts` — the member in `expr->name` and `Module.name`
+- `expressionType.ts` — what an expression can be, read from the source
+- `nameBinding.ts` — one name in one place: scopes → headers → imports → globals → module path
+- `globalNames.ts`, `roxenLoaderGlobals.ts` — `add_constant()` names of Pike's master and of Roxen's loader
+- `liveSymbolTable.ts` — the only way these read another file's table: it indexes the file when the index has none, so the first click needs no scan
+
 ### Symbol Table Pipeline
 
 High-performance symbol table construction with O(R log S) scope lookup.

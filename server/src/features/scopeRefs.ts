@@ -117,8 +117,9 @@ function resolveSurroundingClass(
       const parent = state.scopeMap.get(scope.parentId);
       const owner = parent?.declarations
         .map(id => state.declMap.get(id))
-        .find(d => d?.kind === 'class' && d.name === className);
-      if (owner) return findDeclInScope(name, scopeId, state);
+        .find(d => d?.kind === 'class' && d.name === className && scopeIsBodyOf(scope, d));
+      // `Outer::this` is the object the surrounding class was cloned into.
+      if (owner) return name === 'this' ? owner.id : findDeclInScope(name, scopeId, state);
     }
     scopeId = scope.parentId;
   }

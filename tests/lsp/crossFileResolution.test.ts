@@ -22,6 +22,7 @@ import { wireInheritance } from "../../server/src/features/scopeBuilder";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModificationSource } from "../../server/src/features/workspaceIndex";
+import { writeProject } from "../helpers/definitionClicks";
 
 const CORPUS_DIR = join(import.meta.dir, "../../corpus/files");
 
@@ -93,6 +94,28 @@ describe("cross-file inherited/imported member resolution (KL-029)", () => {
     expect(hasInheritedDecl).toBe(true);
     // Sanity: at least one inherited name is one of A's top-level symbols.
     expect(inheritedNames.length).toBeGreaterThan(0);
+  });
+
+  test("a member inherited through two files keeps the file that declares it", async () => {
+    const files = {
+      "first.pike": "class First { int member; }\n",
+      "second.pike": 'inherit "first.pike";\nclass Second { inherit First; }\n',
+      "third.pike": 'inherit "second.pike";\nclass Third { inherit Second; int get() { return member; } }\n',
+    };
+    const root = writeProject(files);
+    const index = new WorkspaceIndex({ workspaceRoot: root });
+    for (const [name, text] of Object.entries(files)) {
+      await index.upsertFile(`file://${root}/${name}`, 1, parse(text), text, ModificationSource.DidOpen);
+    }
+    const inherited = index.getSymbolTable(`file://${root}/third.pike`)
+      ?.declarations.find(d => d.name === "member");
+    expect(inherited?.sourceUri).toBe(`file://${root}/first.pike`);
+
+    // A request that read the table before it was wired asks this next, when
+    // the reference is already bound to the inherited declaration.
+    const character = files["third.pike"].split("\n")[1].indexOf("member");
+    const target = await index.resolveCrossFileDefinition(`file://${root}/third.pike`, 1, character);
+    expect(target?.uri).toBe(`file://${root}/first.pike`);
   });
 
   test("imported names are used without prefix and not flagged as unused", async () => {

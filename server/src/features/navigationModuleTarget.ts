@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import type { NavigationContext } from "./navigationHandler";
 import { type SymbolTable } from "./symbolTable";
 import { isWrittenInFile } from "./query";
-import { modulePathAtPosition } from "./accessResolver";
+import { modulePathAtPosition } from "./modulePathText";
 import { refineRuntimeTarget } from "./runtimeTargetRefine";
 import { declToLspLocation } from "./navigationLocation";
 

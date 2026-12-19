@@ -1,0 +1,88 @@
+/**
+ * Reading a declared type as text: `array(Foo|Bar)`, `function(int:Foo)`.
+ *
+ * Symbol tables keep a declaration's type as the source wrote it. These are
+ * pure functions over that text; names in it are bound by `nameBinding.ts`.
+ */
+
+/** Split at a separator that is not inside parentheses. */
+function splitTopLevel(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === separator && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** True when the parenthesis opening the text closes at its very end. */
+function isWrapped(text: string): boolean {
+  if (!text.startsWith("(") || !text.endsWith(")")) return false;
+  let depth = 0;
+  for (let i = 0; i < text.length - 1; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    if (depth === 0) return false;
+  }
+  return true;
+}
+
+/** The alternatives of a type: `Foo|(Bar|void)` → Foo, Bar, void. */
+export function typeAlternatives(text: string): string[] {
+  const alternatives: string[] = [];
+  const pending = [text];
+  // Bounded: every step strips a wrapper or splits, so each pushed text is
+  // strictly shorter than the one it came from.
+  for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+    const current = next.trim();
+    if (current === "") continue;
+    if (isWrapped(current)) { pending.unshift(current.slice(1, -1)); continue; }
+    const parts = splitTopLevel(current, "|").flatMap(part => splitTopLevel(part, "&"));
+    if (parts.length > 1) pending.unshift(...parts);
+    else alternatives.push(current);
+  }
+  return alternatives;
+}
+
+/** The inside of `name( … )`, or null when the text is not that constructor. */
+function argumentOf(text: string, constructor: string): string | null {
+  const match = new RegExp(String.raw`^${constructor}\s*(\(.*\))$`, "s").exec(text);
+  return match && isWrapped(match[1]) ? match[1].slice(1, -1).trim() : null;
+}
+
+/** The dotted program name a single alternative names, or null. */
+export function programName(alternative: string): string | null {
+  const inner = argumentOf(alternative, "object") ?? alternative;
+  return /^\.?[A-Za-z_]\w*(\s*\.\s*[A-Za-z_]\w*)*$/.test(inner) ? inner.replace(/\s+/g, "") : null;
+}
+
+/** What `array(T)` holds; `->` on an array maps over it. */
+export function arrayElement(alternative: string): string | null {
+  return argumentOf(alternative, "array");
+}
+
+/** The type of `value[key]` for one alternative of the value's type. */
+export function indexedType(alternative: string): string | null {
+  const element = arrayElement(alternative);
+  if (element !== null) return element;
+  const mapping = argumentOf(alternative, "mapping");
+  if (mapping === null) return null;
+  const parts = splitTopLevel(mapping, ":");
+  return parts.length === 2 ? parts[1].trim() : null;
+}
+
+/** The type a call of one alternative returns: `function(int:Foo)` → Foo. */
+export function returnedType(alternative: string): string | null {
+  const signature = argumentOf(alternative, "function");
+  if (signature === null) return null;
+  const parts = splitTopLevel(signature, ":");
+  return parts.length === 2 ? parts[1].trim() : null;
+}

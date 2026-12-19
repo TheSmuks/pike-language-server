@@ -1,0 +1,208 @@
+/**
+ * The first Ctrl+click in a project, on names that live in other files.
+ *
+ * Each case starts a server, opens one file and clicks at once. Every fixture
+ * was compiled, and where it prints something run, with Pike 8.0.1116; what a
+ * click must not find is an error there (`Undefined identifier …`).
+ */
+
+import { describe, test, expect, beforeAll } from "bun:test";
+import { coldClick, writeProject } from "../helpers/definitionClicks";
+
+describe("typed receivers", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "lib.pike": [
+        "class Conf { string host() { return \"h\"; } }",
+        "class Request { Conf conf = Conf(); string url; array(Conf) all; Request next() { return this; } }",
+        "typedef Request Req;",
+        "Request make() { return Request(); }",
+      ].join("\n"),
+      "Mod.pmod/module.pmod": "class Type { int size() { return 1; } }\nprotected program Own;\n",
+      "Mod.pmod/Own.pike": "int own() { return 2; }\n",
+      "use.pike": [
+        'inherit "lib.pike";',
+        "int host;",
+        "#define CURRENT make()",
+        "void f(Request id, mapping m, object o, Mod.Type t, Req r) {",
+        "  id->conf->host(); // chain",
+        "  id->next()->url; // call",
+        "  id->all[0]->host(); // index",
+        "  ([object(Conf)]o)->host(); // cast",
+        "  mixed made = make(); made->url; // initializer",
+        "  (id || r)->url; // either",
+        "  t->size(); // module type",
+        "  r->url; // typedef",
+        "  CURRENT->url; // macro",
+        "  Mod.Own()->own(); // file beside module.pmod",
+        "  foreach (({ id }), Request each) each->url; // loop",
+        "  foreach (id->next()->all, mixed found) found->host(); // loop over a member",
+        "  id->next()->all[0]->host(); // index of a member",
+        "  mixed some = id->all[0]; some->host(); // initialized by index",
+        "  m->host; // mapping",
+        "  o->host(); // untyped",
+        "}",
+      ].join("\n"),
+    });
+  });
+
+  const conf = 'lib.pike: class Conf { string host() { return "h"; } }';
+  const request =
+    "lib.pike: class Request { Conf conf = Conf(); string url; array(Conf) all; Request next() { return this; } }";
+  test.each([
+    ["// chain", "conf", request], ["// chain", "host", conf], ["// call", "url", request],
+    ["// index", "host", conf], ["// cast", "host", conf], ["// initializer", "url", request],
+    ["// either", "url", request], ["// module type", "size", "Mod.pmod/module.pmod: class Type { int size() { return 1; } }"],
+    ["// typedef", "url", request], ["// macro", "url", request], ["// loop", "url", request],
+    ["// loop over", "host", conf], ["// index of", "host", conf], ["// initialized by", "host", conf],
+    ["// file beside", "Own", "Mod.pmod/Own.pike"], ["// file beside", "own", "Mod.pmod/Own.pike: int own() { return 2; }"],
+    ["void f(", "Type", "Mod.pmod/module.pmod: class Type { int size() { return 1; } }"],
+  ])("%s %s", async (marker, name, expected) => {
+    expect(await coldClick(root, "use.pike", marker, name)).toBe(expected);
+  });
+
+  // `int host` in the same file has the name and is not what either means.
+  test.each(["// mapping", "// untyped"])("%s answers nothing", async (marker) => {
+    expect(await coldClick(root, "use.pike", marker, "host")).toBeNull();
+  });
+});
+
+describe("headers and inherited files", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "inner.h": "#define INNER 1\nconstant FROM_HEADER = 2;\n",
+      "outer.h": '#include "inner.h"\n#define OUTER 3\n',
+      "base.pike": '#include "outer.h"\nint own = OUTER;\n',
+      "direct.pike": '#include "outer.h"\nint a = INNER + OUTER;\n',
+      "kid.pike": 'inherit "base.pike";\nint c = FROM_HEADER;\nint d = OUTER;\n',
+    });
+  });
+
+  test("a macro of a header included by the header", async () => {
+    expect(await coldClick(root, "direct.pike", "int a", "INNER")).toBe("inner.h: #define INNER 1");
+  });
+  test("a constant the inherited file has from a header", async () => {
+    expect(await coldClick(root, "kid.pike", "int c", "FROM_HEADER")).toBe("inner.h: constant FROM_HEADER = 2;");
+  });
+  // Pike: `Undefined identifier OUTER.`
+  test("a macro of the inherited file's header is not inherited", async () => {
+    expect(await coldClick(root, "kid.pike", "int d", "OUTER")).toBeNull();
+  });
+});
+
+describe("names declared inside an expression or a class head", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "inline.pike": [
+        "class Where(string column) { string q() { return column; } }",
+        "int main() {",
+        '  sscanf("7", "%d", int got);',
+        "  got;",
+        '  [string text, int number] = ({ "a", 1 });',
+        "  number;",
+        '  if (sscanf("7", "%d", int inner) == 1)',
+        "    inner;",
+        "  catch (map(({ 1 }), lambda(int arg) { return arg; }));",
+        "  return 0;",
+        "}",
+        "int after() { return 1; }",
+      ].join("\n"),
+    });
+  });
+
+  test.each([
+    ["class Where", "column", 1, "class Where(string column) { string q() { return column; } }"],
+    ["  got;", "got", 0, 'sscanf("7", "%d", int got);'],
+    ["  number;", "number", 0, '[string text, int number] = ({ "a", 1 });'],
+    ["    inner;", "inner", 0, 'if (sscanf("7", "%d", int inner) == 1)'],
+    ["lambda(int arg)", "arg", 1, "catch (map(({ 1 }), lambda(int arg) { return arg; }));"],
+  ])("%s", async (marker, name, occurrence, expected) => {
+    expect(await coldClick(root, "inline.pike", marker, name, occurrence)).toBe(`inline.pike: ${expected}`);
+  });
+});
+
+describe("macro bodies", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "Mod.pmod/module.pmod": "class Type { int size() { return 1; } }\n",
+      "macros.pike": [
+        "class Type { }",
+        "int size;",
+        "#define MAKE() Mod.Type()",
+        "#define SIZE(x) x->size()",
+        "#define FIELD(m, key) m->key",
+        "#define OWN() this_object()->size",
+        "int main() { return SIZE(MAKE()) + OWN() + FIELD(([]), x); }",
+      ].join("\n"),
+    });
+  });
+
+  test("a module's class, not this file's", async () => {
+    expect(await coldClick(root, "macros.pike", "MAKE() Mod", "Type"))
+      .toBe("Mod.pmod/module.pmod: class Type { int size() { return 1; } }");
+  });
+  test.each([
+    ["define FIELD", "key", 1, "#define FIELD(m, key) m->key"], ["define OWN", "size", 0, "int size;"],
+  ])("%s", async (marker, name, occurrence, expected) => {
+    expect(await coldClick(root, "macros.pike", marker, name, occurrence)).toBe(`macros.pike: ${expected}`);
+  });
+  test("a member of a macro argument is not this file's variable", async () => {
+    expect(await coldClick(root, "macros.pike", "define SIZE", "size")).toBeNull();
+  });
+});
+
+describe("the file itself, Pike's master and the module path", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "plain.pike": [
+        "import Standards.PKCS;",
+        'string a = "x";',
+        "private Thread.Fifo queue;", // Parsed as `Thread` and `.Fifo`.
+        "void put() { queue->write(1); }",
+        "private mapping(string:int) counts = ([]);",
+        "object self() { return this_object(); }",
+        "class Inner { object self() { return this; } }",
+        "class Outer { int val;",
+        "  class Within { int val; object up() { return Outer::this; } object all() { return global::this; } }",
+        "}",
+        'void fail() { error("no"); }',
+        "void paths() { master()->add_module_path(\".\"); }",
+        "program key() { return RSA.parse_private_key; }",
+        "void c_code() { destruct(this); map(({}), 0); }",
+      ].join("\n"),
+      "boss.pike": 'inherit "/master";\nstring where() { return trim_file_name("x"); }\n',
+      "other.pike": "void destruct() { }\nint map;\n",
+    });
+  });
+
+  test("this_object() outside every class is the whole file", async () => {
+    expect(await coldClick(root, "plain.pike", "this_object", "this_object")).toBe("plain.pike");
+  });
+  test("this in a class is that class", async () => {
+    expect(await coldClick(root, "plain.pike", "class Inner", "this"))
+      .toBe("plain.pike: class Inner { object self() { return this; } }");
+  });
+  test("Outer::this is the surrounding class, global::this the file", async () => {
+    expect(await coldClick(root, "plain.pike", "class Within", "this")).toBe("plain.pike: class Outer { int val;");
+    expect(await coldClick(root, "plain.pike", "class Within", "this", 1)).toBe("plain.pike");
+  });
+  test.each([
+    ["error(", "error", "/lib/master.pike: "], ["master()", "add_module_path", "/lib/master.pike: "],
+    ["RSA", "RSA", "/PKCS.pmod/RSA.pmod"], ["queue", "Fifo", "/Thread.pmod: "],
+    ["queue->write", "write", "/Thread.pmod: "], ["private Thread", "Thread", "/Thread.pmod"],
+  ])("%s", async (marker, name, expected) => {
+    expect(await coldClick(root, "plain.pike", marker, name)).toContain(expected);
+  });
+  test("a member of the master a file inherits", async () => {
+    expect(await coldClick(root, "boss.pike", "where", "trim_file_name")).toContain("/lib/master.pike: ");
+  });
+  // Both are C code; other.pike's namesakes have nothing to do with them.
+  test.each(["destruct", "map"])("%s answers nothing", async (name) => {
+    expect(await coldClick(root, "plain.pike", "c_code", name)).toBeNull();
+  });
+});

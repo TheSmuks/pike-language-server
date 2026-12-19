@@ -82,7 +82,11 @@ export interface Reference {
   kind: RefKind;
   resolvesTo: number | null; // Declaration.id, null if unresolved
   confidence: 'high' | 'medium' | 'low';
-  /** For arrow/dot access: the LHS identifier name (e.g., 'd' in d->bark). */
+  /**
+   * For arrow/dot access: the LHS identifier name (e.g., 'd' in d->bark).
+   * For a member in a macro body, where every name is an `identifier`: the
+   * module path before it, or "" when the receiver is anything else.
+   */
   lhsName?: string;
   /**
    * For scope access: the text before the `::`.

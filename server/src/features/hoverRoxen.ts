@@ -6,7 +6,7 @@
 
 import type { Hover } from "vscode-languageserver/node";
 import { formatHover } from "./hoverContent";
-import { modulePathAtPosition } from "./accessResolver";
+import { modulePathAtPosition } from "./modulePathText";
 import { lookupRoxenIdentifier, lookupRoxenSymbol } from "./roxenIndex";
 import type { HoverContext } from "./hoverHandler";
 import type { SymbolTable } from "./symbolTable";

@@ -17,6 +17,7 @@
  * (.so skipped — not parseable by tree-sitter)
  */
 
+import { existsSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import {
@@ -83,6 +84,8 @@ export class ModuleResolver {
 
   /** Pike include paths (-I), from `pike --show-paths`. */
   get includePaths(): string[] { return this.pikePaths.includePaths; }
+  /** The Pike installation's root, the directory above `lib/master.pike`. */
+  get pikeHome(): string { return this.pikePaths.pikeHome; }
 
   /** Clear the resolution cache. */
   clearCache(): void {
@@ -309,6 +312,12 @@ export class ModuleResolver {
     if (isRoxenScheme(rawPath)) {
       const uri = await resolveRoxenInherit(this.roxenModuleDirs, rawPath);
       return uri ? { uri, source: "roxen_module" } : null;
+    }
+
+    // master.pike registers itself as `programs["/master"]`.
+    if (rawPath === "/master") {
+      const master = join(this.pikeHome, "lib", "master.pike");
+      return existsSync(master) ? { uri: pathToFileURL(master).href, source: "system_module" } : null;
     }
 
     if (rawPath.startsWith("/")) {

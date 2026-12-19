@@ -309,7 +309,8 @@ function cloneDeclarationList(
       scopeId: syntheticScopeId,
       declaredType: remoteDecl.declaredType,
       alias: remoteDecl.alias,
-      sourceUri: targetUri,
+      // The inherited class may itself have it from a third file.
+      sourceUri: remoteDecl.sourceUri ?? targetUri,
     };
     table.declarations.push(d);
     table.declById.set(nextId, d);

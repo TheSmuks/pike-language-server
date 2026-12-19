@@ -16,6 +16,7 @@
 import type { Declaration, SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 import { isWrittenInFile } from "./query";
+import { liveSymbolTable } from "./liveSymbolTable";
 import { normalizeUri } from "../util/uri";
 
 export type Target = { uri: string; decl: Declaration };
@@ -85,7 +86,7 @@ async function collectDependencies(
     if (!headerUri) continue;
     if (visited.has(normalizeUri(headerUri))) continue;
     visited.add(normalizeUri(headerUri));
-    const header = await symbolTableOf(ctx, headerUri);
+    const header = await liveSymbolTable(ctx, headerUri);
     if (header) await collectDependencies(ctx, header, headerUri, visited, out, depth + 1);
   }
 }
@@ -100,7 +101,7 @@ async function resolveThroughDependency(
   const isString = path.startsWith('"') && path.endsWith('"');
   const dependencyUri = await ctx.resolveInherit(path, isString, dependency.baseUri);
   if (!dependencyUri) return null;
-  const dependencyTable = await symbolTableOf(ctx, dependencyUri);
+  const dependencyTable = await liveSymbolTable(ctx, dependencyUri);
   const target = dependencyTable?.declarations.find(
     candidate => candidate.kind === "class" && candidate.name === name,
   );
@@ -110,14 +111,6 @@ async function resolveThroughDependency(
   // directory module (DirLib.pmod/Base.pike), not a class inside it.
   const submoduleUri = await resolveImportedSubmodule(ctx, path, dependencyUri, name, dependency.baseUri);
   return submoduleUri ? synthesizeFileClassDecl(name, submoduleUri) : null;
-}
-
-/** An indexed file's symbol table, indexing it on demand when allowed. */
-async function symbolTableOf(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
-  const entry = ctx.files.get(normalizeUri(uri));
-  if (entry?.symbolTable) return entry.symbolTable;
-  if (!ctx.onDemandIndex) return null;
-  return (await ctx.onDemandIndex(uri))?.symbolTable ?? null;
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   collectSimpleDecl,
   collectModifiers,
 } from './declarationBlockCollectors';
+import { collectClassParameters } from './classParameters';
 import { collectPreprocDefine, collectPreprocInclude } from './preprocMacros';
 import {
   recoverAbsorbedStatements,
@@ -314,6 +315,7 @@ function collectClassDecl(node: Node, state: BuildState): void {
 
   // Enter class scope
   pushScope(state, 'class', toRange(node));
+  collectClassParameters(node, state);
 
   const body = node.childForFieldName('body');
   if (body) {

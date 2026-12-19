@@ -8,7 +8,7 @@
 
 import type { Hover } from "vscode-languageserver/node";
 import { formatHover } from "./hoverContent";
-import { modulePathAtPosition, headOfDottedPath } from "./accessResolver";
+import { modulePathAtPosition, headOfDottedPath } from "./modulePathText";
 import type { HoverContext } from "./hoverHandler";
 
 /**

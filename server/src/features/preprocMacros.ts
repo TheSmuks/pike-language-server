@@ -106,3 +106,19 @@ export function collectPreprocInclude(node: Node, state: BuildState): void {
     scopeId: currentScopeId(state),
   });
 }
+
+/** `this::name` and `this->name` name this class's own member, which scopes find. */
+export function namesOwnMember(before: string): boolean {
+  return /(?:::|\bthis(?:_object\(\))?\s*->)\s*$/.test(before);
+}
+
+/**
+ * What a name in a macro body is a member of, from the text before it: the
+ * module path in `RXML.Type`, "" for any other receiver (`f(x)->name`), null
+ * when it is no member. The body's tokens carry no operators to read it from.
+ */
+export function macroReceiver(before: string): string | null {
+  if (!/(?:->|\.|::)\s*$/.test(before) || /\.\.\s*$/.test(before)) return null;
+  const path = /(?:^|[^\w.>:)\]])((?:[A-Za-z_]\w*\.)+)$/.exec(before);
+  return path ? path[1].slice(0, -1) : '';
+}
