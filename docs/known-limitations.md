@@ -9,6 +9,7 @@ fix.
 - Compiler messages that name no symbol are placed on the first token of the line: [#230](https://github.com/TheSmuks/pike-language-server/issues/230)
 - Go to Definition can open a bodyless prototype instead of the inherited function: [#231](https://github.com/TheSmuks/pike-language-server/issues/231)
 - A keystroke reparses the whole file (~130 ms at 14,000 lines): [tree-sitter-pike#25](https://github.com/TheSmuks/tree-sitter-pike/issues/25)
+- The first outgoing calls or workspace symbol request indexes the whole workspace (about 5 s on Roxen): [#246](https://github.com/TheSmuks/pike-language-server/issues/246)
 - Runtime type inference always answers `mixed`: [#233](https://github.com/TheSmuks/pike-language-server/issues/233)
 - `inherit "/master"` resolves to nothing: [#234](https://github.com/TheSmuks/pike-language-server/issues/234)
 - Hover and completion answer nothing for members of an untyped receiver: [#235](https://github.com/TheSmuks/pike-language-server/issues/235)
