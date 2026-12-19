@@ -135,6 +135,18 @@ describe("a class inside a class", () => {
   });
 });
 
+// Pike 8.0.1116 compiles this and prints 1: `Var` is the module, whatever the
+// inherited class inherits under that name.
+test("the name of an inherit inside an inherited class is not a member", async () => {
+  const root = writeProject({
+    "Var.pmod/module.pmod": "class Var { int v = 1; }\nclass Choice { inherit Var; }\n",
+    "use.pike": "class Inner {\n  inherit Var.Choice;\n  int get(Var.Var arg) { return arg->v; }\n}\n"
+      + 'int main() { write("%d\\n", Inner()->get(Var.Var())); }\n',
+  });
+  const clicks = await clicksWhileIndexing(root, "use.pike", "int get", "Var");
+  expect(clicks).toEqual(["Var.pmod/module.pmod"]);
+});
+
 describe("names declared inside an expression or a class head", () => {
   let root: string;
   beforeAll(() => {

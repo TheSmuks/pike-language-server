@@ -287,13 +287,18 @@ export function findEnclosingClassDecl(node: Node, state: BuildState): number | 
 
 /**
  * Find a declaration by name in a specific scope (and its inherited scopes).
+ * The name of an inherit or import in it is no member: after `inherit M.Choice;`,
+ * where Choice itself says `inherit Var;`, Pike 8.0.1116 still reads `Var` as
+ * the module of that name.
  */
 export function findDeclInScope(name: string, scopeId: number, state: BuildState): number | null {
   const scope = state.scopeMap.get(scopeId);
   if (!scope) return null;
-  const own = declarationsNamed(scope, name, state);
-  if (own.length > 0) return own[0];
-  return findInheritedDecl(name, scope.inheritedScopes, state);
+  const own = declarationsNamed(scope, name, state).find(id => {
+    const kind = state.declMap.get(id)?.kind;
+    return kind !== 'inherit' && kind !== 'import';
+  });
+  return own ?? findInheritedDecl(name, scope.inheritedScopes, state);
 }
 
 /**
