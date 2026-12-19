@@ -289,6 +289,9 @@ describe("inherits that share a name with something else", () => {
       "real.pike": 'mixed query() { return "real"; }\n',
       "proto.pike": "mixed query();\n",
       "both.pike": 'inherit "real";\ninherit "proto";\n',
+      "protos.h": "mixed query();\n",
+      "header.pike": '#include "protos.h"\n',
+      "mixed.pike": 'inherit "real";\ninherit "header";\nint main() { write("%s\\n", query()); }\n', // Prints `real`.
       "outer.pike": 'inherit "real";\nclass Inner { inherit "proto"; mixed ask() { return query(); } }\n',
       "use.pike": [
         'inherit "real";',
@@ -318,6 +321,10 @@ describe("inherits that share a name with something else", () => {
   });
   test("a member call goes to the definition, not a later prototype", async () => {
     expect(await coldClick(root, "member.pike", "both->query", "query"))
+      .toBe('real.pike: mixed query() { return "real"; }');
+  });
+  test("a prototype from an included header gives way too", async () => {
+    expect(await coldClick(root, "mixed.pike", "int main", "query"))
       .toBe('real.pike: mixed query() { return "real"; }');
   });
   // Pike 8.0.1116 stops with `Calling undefined function.`
