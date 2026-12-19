@@ -9,11 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Removed
-
-- **Resolved and outdated entries in `docs/known-limitations.md`.** Each entry was checked against the current build. The file is now one line per limitation that is still true, with its issue.
-- **The `template-guide` agent skill and its audit script.** It described files this repository deleted in May. `scripts/bump-version.sh` no longer updates them, so a release now changes four files instead of six.
-- **The `setup` agent skill.** It set up new projects from the template and pointed to files this repository no longer has. `CONTRIBUTING.md` now lists only the skills that exist.
+## [0.10.0] — 2026-12-20
 
 ### Changed
 
@@ -38,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tools/perf/session-probe.mjs`** replays the session above and prints CPU, memory and latencies, so the numbers can be read again.
 - **An unused symbol is a Warning only where `pike -w` warns about it.** Every unused parameter, and every unused variable Pike is silent about (`int v = f();`, foreach, `sscanf` and destructured variables), is now a Hint: the editor fades the name and the Problems list stays clean. Parameters of prototypes, members of a class that are not `private`, variables used in another branch of an `#ifdef` and names used in a `#define` of the file are not reported at all. On Roxen 6.1, the problems shown over all 442 files went from 2,672 in 303 files to 44 in 26. See ADR 0043.
 - **A syntax error under an `#ifdef` whose macro the file does not define is a Warning that names the macro**, and one under `#if 0` is not reported. Pike compiles such files.
+
+### Removed
+
+- **Resolved and outdated entries in `docs/known-limitations.md`.** Each entry was checked against the current build. The file is now one line per limitation that is still true, with its issue.
+- **The `template-guide` agent skill and its audit script.** It described files this repository deleted in May. `scripts/bump-version.sh` no longer updates them, so a release now changes four files instead of six.
+- **The `setup` agent skill.** It set up new projects from the template and pointed to files this repository no longer has. `CONTRIBUTING.md` now lists only the skills that exist.
 
 ### Fixed
 
