@@ -57,6 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Completion after `::` follows inherits the way Go to Definition does.** `inherit User;` (a class Roxen makes global), `inherit "cgi.pike" : cgi; inherit cgi::Script;` and the qualifier itself now offer their members. `this_program::` works too, and so does an argument after a space in `Module.f( x )->g()`.
 - **Variables declared inside an expression exist.** Hover, completion, references and highlight now work for `sscanf(s, "%d", int c)` and `[string a, int b] = pair();`, and for anything declared in a lambda or `catch` block in a condition. Two `case` blocks that declare the same name no longer share one scope.
 - **Asking for a type no longer runs the user's program.** The Pike worker created an instance of the open file to read `typeof()`, which ran its `create()`. The index cache format is bumped (7), so the first start after updating rebuilds it.
+- **Go to Definition works on the first click, by Pike's own binding rules.** Every name in Roxen 6.1 (185,817 clicks, one file open, default settings) was clicked before and after. Clicks that land on the declaration went from 126,545 to 139,708 and clicks that answer nothing from 49,225 to 33,920; 177 clicks answered nothing the first time and something the second, now none do. Hover uses the same answer.
+  - Roxen's globals (`RequestID`, `Configuration`, `report_debug`, `roxen`, `LocaleString`, …) open their declaration in `base_server/`, from any file.
+  - A member opens the class its receiver has: through calls, indexing, casts, `foreach`, `this`, `master()` and the arguments a file passes to a macro. `id->conf->query()` no longer opens an unrelated `query` in a file that happens to be inherited.
+  - `this`, `this_object()`, `Outer::this` and `global::this` open the class or file they are an object of.
+  - `alias::name` is the inherit called `alias` in that class, also when a parameter has the same name, and a prototype no longer hides the function another inherit defines (`roxen->query()`).
+  - A class inside a class sees what it inherits before what surrounds it.
+  - `Protocols.HTTP.Session.URL` opens its typedef, and `Standards.PEM.Message` its class instead of the top of the file.
+  - Of what still answers nothing, most is C code (13,696) or a key of a mapping (8,269). `tools/lsp-audit/cold-click-classify.ts` lists the reason for each.
+- **Names from an `#include`d header no longer disappear.** When background indexing read a file before the headers it includes, the file was left without their names until it was edited: `RXML_CONTEXT` answered nothing on 108 of 206 clicks, and completion did not offer it. A file's table is now built after its headers'. The index cache format is bumped (8), so the first start after updating rebuilds it.
 - **The `pmp-guide` agent skill says how the Pike tests run.** `bun run test:pike` and CI call `pike` directly, not `pmp run`. Its broken header is also repaired.
 
 ## [0.9.3] — 2026-12-15
