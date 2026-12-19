@@ -139,6 +139,19 @@ describe("macro bodies", () => {
         "#define OWN() this_object()->size",
         "int main() { return SIZE(MAKE()) + OWN() + FIELD(([]), x); }",
       ].join("\n"),
+      "receivers.pike": [
+        "class Type { }",
+        "int size;",
+        "#define INNER(x) x->size()",
+        "#define OUTER(text, y) (sizeof(text) + INNER(y))",
+        "#define KEY(m) m->size",
+        "int use(Mod.Type known) {",
+        "#define LOCAL() do { if (known) known->size(); } while (0)",
+        "  LOCAL();",
+        "  return OUTER(\"a,b\", known) + KEY(([ \"size\": 1 ]));",
+        "}",
+        "int main() { write(\"%d\\n\", use(Mod.Type())); return 0; }",
+      ].join("\n"),
     });
   });
 
@@ -150,6 +163,14 @@ describe("macro bodies", () => {
     ["define FIELD", "key", 1, "#define FIELD(m, key) m->key"], ["define OWN", "size", 0, "int size;"],
   ])("%s", async (marker, name, occurrence, expected) => {
     expect(await coldClick(root, "macros.pike", marker, name, occurrence)).toBe(`macros.pike: ${expected}`);
+  });
+  // The calls say what a parameter is, through other macros too.
+  test.each(["define INNER", "define LOCAL"])("a member in %s, by the receiver's type", async (marker) => {
+    expect(await coldClick(root, "receivers.pike", marker, "size"))
+      .toBe("Mod.pmod/module.pmod: class Type { int size() { return 1; } }");
+  });
+  test("a key of a mapping passed to a macro answers nothing", async () => {
+    expect(await coldClick(root, "receivers.pike", "define KEY", "size")).toBeNull();
   });
   test("a member of a macro argument is not this file's variable", async () => {
     expect(await coldClick(root, "macros.pike", "define SIZE", "size")).toBeNull();

@@ -122,3 +122,13 @@ export function macroReceiver(before: string): string | null {
   const path = /(?:^|[^\w.>:)\]])((?:[A-Za-z_]\w*\.)+)$/.exec(before);
   return path ? path[1].slice(0, -1) : '';
 }
+
+/**
+ * The receiver written before a member in a macro body: `ctx->id` for
+ * `misc` in `f(ctx->id->misc)`. Null when it is more than a chain of names.
+ */
+export function macroReceiverExpression(before: string): string | null {
+  const text = before.replace(/\\\r?\n/g, " ");
+  const chain = /(?<!\w|(?:->|\.|::)\s*)([A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*(?:->|\.)\s*$/.exec(text);
+  return chain ? chain[1] : null;
+}

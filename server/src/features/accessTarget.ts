@@ -8,6 +8,7 @@ import type { Reference, SymbolTable } from "./symbolTable";
 import type { AccessResult } from "./accessResolver";
 import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator, type ReadText } from "./expressionType";
+import { macroReceiverExpression } from "./preprocMacros";
 import { detachedTypeHead } from "./scope-helpers";
 import { bindPath, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
 
@@ -35,6 +36,10 @@ async function accessedEntity(
   ctx: ResolutionContext, typer: ExpressionTyper, node: Node, place: Place,
 ): Promise<Entity | null> {
   const parent = node.parent;
+  if (parent?.type === "preproc_body") {
+    const receiver = macroReceiverExpression(parent.text.slice(0, node.startIndex - parent.startIndex));
+    return receiver === null ? null : await typer.member(await typer.written(receiver, place), node.text);
+  }
   if (parent?.type === "id_type") return await bindPath(ctx, place, typePathUpTo(parent, node));
   if (parent?.type !== "postfix_expr" || !isAccessOperator(node.previousSibling)) return null;
   const receiver = node.previousSibling?.previousSibling;

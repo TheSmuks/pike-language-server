@@ -67,7 +67,7 @@ export async function resolveAccessCore(
   character: number,
   tree?: Tree,
 ): Promise<AccessResult | null> {
-  const ref = accessReferenceAt(table, line, character);
+  const ref = accessReferenceAt(table, line, character) ?? macroMemberAt(table, line, character);
   if (!ref) return null;
   const target = await resolveAccessTarget(
     ctx.index.resolutionCtx(), table, uri, ref, file => readDocument(ctx, file));
@@ -109,6 +109,14 @@ function accessReferenceAt(table: SymbolTable, line: number, character: number):
       character >= r.loc.character &&
       character < r.loc.character + r.name.length &&
       (r.kind === 'arrow_access' || r.kind === 'dot_access'),
+  ) ?? null;
+}
+
+/** A member in a macro's text, which no expression rule collects: `ctx->id`. */
+function macroMemberAt(table: SymbolTable, line: number, character: number): Reference | null {
+  return table.references.find(
+    r => r.inMacro === true && r.lhsName !== undefined && r.loc.line === line &&
+      character >= r.loc.character && character < r.loc.character + r.name.length,
   ) ?? null;
 }
 

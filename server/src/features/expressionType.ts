@@ -16,6 +16,7 @@ import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, programName, returnedType, typeAlternatives } from "./typeText";
 import { bindName, bindPath, memberOf, placeOf, scopeAt, type Entity, type Place } from "./nameBinding";
 import { masterProgramUris } from "./globalNames";
+import { macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 
 /** A value an expression can have. */
@@ -143,6 +144,7 @@ export class ExpressionTyper {
     if (entity.kind === "file") return [{ kind: entity.isObject ? "object" : "entity", entity }];
     const { decl } = entity;
     if (decl.kind === "macro") return await this.expanded(entity, depth);
+    if (decl.kind === "macro_parameter") return await this.passed(entity, depth);
     if (decl.kind === "constant" && !decl.declaredType) return await this.initialized(entity, depth);
     if (decl.kind !== "variable" && decl.kind !== "parameter" && decl.kind !== "constant") {
       return [{ kind: "entity", entity }];
@@ -177,12 +179,27 @@ export class ExpressionTyper {
     const { line, character } = macro.decl.nameRange.start;
     const name = tree?.rootNode.descendantForPosition({ row: line, column: character });
     const body = name?.parent?.childForFieldName("body")?.text.replace(/\\\r?\n/g, " ").trim();
-    if (!body) return [];
-    const key = `macro:${macro.uri}#${macro.decl.name}`;
-    const expansion = this.trees.get(key) ?? parse(`mixed value = ${body};`).copy();
+    return body ? await this.written(body, placeOf(macro), depth) : [];
+  }
+
+  /** The values this file passes for a macro's parameter. */
+  private async passed(parameter: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
+    const { table, uri, decl } = parameter;
+    const source = await this.readText(uri);
+    const values: Value[] = [];
+    for (const { text, at } of source === null ? [] : macroArguments(table, source, decl)) {
+      values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
+    }
+    return values;
+  }
+
+  /** The values of an expression given as text, read as if it stood at `place`. */
+  async written(text: string, place: Place, depth = 0): Promise<Value[]> {
+    const key = `text:${text}`;
+    const expansion = this.trees.get(key) ?? parse(`mixed value = ${text};`).copy();
     this.trees.set(key, expansion);
     const value = expansion.rootNode.descendantsOfType("=")[0]?.nextSibling;
-    return value ? await this.values(value, placeOf(macro), depth + 1) : [];
+    return value ? await this.values(value, place, depth + 1) : [];
   }
 
   /** The file's tree, kept until `dispose`. */
