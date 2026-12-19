@@ -5,6 +5,7 @@
  * Re-exported by diagnosticManager.ts so existing imports continue to work.
  */
 
+import { createHash } from "node:crypto";
 import {
   Diagnostic,
   DiagnosticSeverity,
@@ -225,14 +226,11 @@ function buildPikeDiagnostic(
 // computeContentHash
 // ---------------------------------------------------------------------------
 
-/** Compute FNV-1a 64-bit content hash (fast, non-cryptographic). */
+/** Hash that tells one version of a document from another. Not for security. */
 export function computeContentHash(source: string): string {
-  let hash = 14695981039346656037n;
-  for (let i = 0; i < source.length; i++) {
-    hash ^= BigInt(source.charCodeAt(i));
-    hash = (hash * 1099511628211n) & 0xffffffffffffffffn;
-  }
-  return hash.toString(36);
+  // Native on purpose: hashing in BigInt arithmetic took ~50 ms per keystroke
+  // on a 500 KB file.
+  return createHash("sha1").update(source).digest("base64url");
 }
 
 // ---------------------------------------------------------------------------

@@ -32,6 +32,8 @@ import {
   recoverAbsorbedStatements,
   setAbsorbedStatementCollector,
 } from './absorbedStatements';
+import { firstIndexAtOrAfter } from '../util/sortedSearch';
+import { typedDescendants, type TypedNode } from './typedDescendants';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -69,7 +71,7 @@ export const DECL_KIND_MAP: Record<string, DeclKind> = {
  * loses its subtree; a dispatched type missing here is never dispatched
  * during generic descent.
  */
-const DISPATCHED_DECL_TYPES = new Set<string>([
+export const DISPATCHED_DECL_TYPES = new Set<string>([
   'block',
   ...Object.keys(DECL_KIND_MAP),
   'preproc_include',
@@ -90,6 +92,21 @@ const DISPATCHED_DECL_TYPES = new Set<string>([
   'typed_lvalue',
   'array_destructure',
 ]);
+
+/**
+ * Collect every declaration of a whole tree.
+ *
+ * `nodes` are the tree's dispatched nodes in document order. Where they start
+ * tells the descent below which subtrees hold none and can be stepped over:
+ * expressions are most of a Pike file's nodes and almost never declare
+ * anything.
+ */
+export function collectTreeDeclarations(root: Node, nodes: TypedNode[], state: BuildState): void {
+  state.declarationStarts = nodes
+    .filter(({ type }) => DISPATCHED_DECL_TYPES.has(type))
+    .map(({ node }) => node.startIndex);
+  collectDeclarations(root, state);
+}
 
 /**
  * Collect declarations by walking the tree and creating scopes as needed.
@@ -138,16 +155,13 @@ function descendForDeclarations(node: Node, state: BuildState): void {
   // or retreats toward `node`, and the walk ends when depth returns to 0.
   for (;;) {
     let enterChildren = false;
-    // Missing nodes are zero-width recovery leaves — nothing to collect or
-    // descend into (mirrors the isMissing guard in collectDeclarations).
-    if (!cursor.nodeIsMissing) {
-      if (DISPATCHED_DECL_TYPES.has(cursor.nodeType)) {
-        // The dispatch handler manages its own subtree (scopes + descent),
-        // so the walk must not enter this node's children again.
-        dispatchCollectDeclarations(cursor.currentNode, state);
-      } else {
-        enterChildren = true;
-      }
+    if (DISPATCHED_DECL_TYPES.has(cursor.nodeType)) {
+      // The dispatch handler manages its own subtree (scopes + descent), so
+      // the walk must not enter this node's children again. Missing nodes are
+      // zero-width recovery leaves (mirrors collectDeclarations).
+      if (!cursor.nodeIsMissing) dispatchCollectDeclarations(cursor.currentNode, state);
+    } else {
+      enterChildren = hasDispatchedStartWithin(state, cursor.startIndex, cursor.endIndex);
     }
 
     if (enterChildren && cursor.gotoFirstChild()) {
@@ -164,6 +178,13 @@ function descendForDeclarations(node: Node, state: BuildState): void {
       }
     }
   }
+}
+
+/** True when a dispatched node starts in the range, its end included. */
+function hasDispatchedStartWithin(state: BuildState, start: number, end: number): boolean {
+  const starts = state.declarationStarts;
+  const first = firstIndexAtOrAfter(starts, start);
+  return first < starts.length && starts[first] <= end;
 }
 
 /** Handle block-scoped statements — returns true if node was handled. */
@@ -424,4 +445,5 @@ function collectParameters(paramsNode: Node, state: BuildState): void {
 
 // Break the import cycle: this module calls into absorbedStatements, and the
 // recovery there needs to run this collector over the re-parsed slice.
-setAbsorbedStatementCollector(collectDeclarations);
+setAbsorbedStatementCollector((root, state) =>
+  collectTreeDeclarations(root, typedDescendants(root, DISPATCHED_DECL_TYPES), state));

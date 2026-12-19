@@ -7,13 +7,9 @@
 import type { Node } from 'web-tree-sitter';
 import type { BuildState } from './symbolTable';
 import { toLoc } from './scope-helpers';
-import {
-  resolveName,
-  findScopeForNode,
-  findEnclosingClassScopeId,
-  findEnclosingClassDecl,
-  findDeclInScope,
-} from './scope-helpers';
+import { resolveName, findEnclosingClassDecl } from './scope-helpers';
+import { firstIndexAtOrAfter } from '../util/sortedSearch';
+import type { TypedNode } from './typedDescendants';
 import { collectPostfixRef } from './postfixRefs';
 import { resolveScoped, collectScopeQualifierRef } from './scopeRefs';
 import { scopeQualifierText } from './scopeQualifier';
@@ -23,19 +19,14 @@ import { PIKE_KEYWORDS } from './pikeKeywords';
 // Reference collection and resolution
 // ---------------------------------------------------------------------------
 
-/**
- * Node types `collectReferences` treats specially — either dispatched to a
- * handler or skipped entirely (inherit/import). The cursor descent below
- * materializes a JS node object ONLY for these types; all other nodes are
- * passed through inside the WASM cursor. Keep in sync with the switch in
- * `collectReferences`.
- */
-const DISPATCHED_REF_TYPES = new Set<string>([
+/** Node types that hold references. Keep in sync with `dispatchReferences`. */
+export const REFERENCE_NODE_TYPES: ReadonlySet<string> = new Set([
   'identifier_expr',
   'scope_expr',
   'this_expr',
   'postfix_expr',
   'type',
+  'id_type',
   'function_decl',
   'inherit_decl',
   'import_decl',
@@ -45,41 +36,46 @@ const DISPATCHED_REF_TYPES = new Set<string>([
 ]);
 
 /**
- * Collect references by walking the tree.
+ * Collect every reference among `nodes`, the tree's reference nodes in
+ * document order (other nodes are ignored).
+ *
+ * ERROR nodes need no special case: what tree-sitter recovered inside them is
+ * in the list like everything else, so a half-typed statement does not clear
+ * the references of the whole file.
  */
-export function collectReferences(node: Node, state: BuildState): void {
-  // MISSING nodes are zero-width recovery tokens with no source to reference.
-  if (node.isMissing) return;
+export function collectReferences(nodes: TypedNode[], state: BuildState): void {
+  const callees = new Set<number>();
+  const idTypeStarts = nodes
+    .filter(({ type }) => type === 'id_type')
+    .map(({ node }) => node.startIndex);
 
-  // Descend into ERROR nodes to collect references tree-sitter recovered inside
-  // them (same rationale as collectDeclarations): partial-parse states during
-  // editing must still produce reference tokens rather than clearing the file.
-  if (node.isError) {
-    descendForReferences(node, state, false);
-    return;
+  let skipUntil = 0;
+  for (const { node, type } of nodes) {
+    if (!REFERENCE_NODE_TYPES.has(type)) continue;
+    if (node.startIndex < skipUntil) continue;
+    // The inherit or import declaration itself represents the relationship;
+    // the names in its path are not references of their own.
+    if (type === 'inherit_decl' || type === 'import_decl') {
+      skipUntil = node.endIndex;
+      continue;
+    }
+    // Most types are built-in (`int`, `string`) and name nothing.
+    if (type === 'type' && !hasStartWithin(idTypeStarts, node)) continue;
+    dispatchReferences(type, node, state, callees);
   }
-
-  // Skip reference collection inside inherit_decl — the inherit declaration
-  // itself represents the relationship; the path identifier should not be
-  // collected as a separate reference.
-  if (node.type === 'inherit_decl' || node.type === 'import_decl') {
-    return;
-  }
-
-  dispatchCollectReferences(node, state);
-
-  // Recurse into children, but skip return_type on function_decl — it's
-  // already handled by collectFunctionReturnTypeRefs above. This prevents
-  // the generic type walker from collecting duplicate type_refs for the
-  // return type identifier.
-  descendForReferences(node, state, node.type === 'function_decl');
 }
 
-/** Route `node` to the handler for its type. Keep in sync with DISPATCHED_REF_TYPES. */
-function dispatchCollectReferences(node: Node, state: BuildState): void {
-  switch (node.type) {
+/** True when a sorted start offset lies inside `node`, a zero-width recovery token at its end included. */
+function hasStartWithin(starts: number[], node: Node): boolean {
+  const first = firstIndexAtOrAfter(starts, node.startIndex);
+  return first < starts.length && starts[first] <= node.endIndex;
+}
+
+/** Route `node` to the handler for its type. Keep in sync with REFERENCE_NODE_TYPES. */
+function dispatchReferences(type: string, node: Node, state: BuildState, callees: Set<number>): void {
+  switch (type) {
     case 'identifier_expr':
-      collectIdentifierRef(node, state);
+      collectIdentifierRef(node, state, callees.has(node.id));
       break;
     case 'scope_expr':
       collectScopeRef(node, state);
@@ -88,10 +84,11 @@ function dispatchCollectReferences(node: Node, state: BuildState): void {
       collectThisRef(node, state);
       break;
     case 'postfix_expr':
+      recordCallee(node, callees);
       collectPostfixRef(node, state);
       break;
     case 'type':
-      collectTypeRef(node, state);
+      collectTypeRefsRecursive(node, state);
       break;
     case 'function_decl':
       // Collect return type references for rename-through-return-types.
@@ -110,66 +107,6 @@ function dispatchCollectReferences(node: Node, state: BuildState): void {
   }
 }
 
-/**
- * Generic descent through `node`'s subtree using a tree-sitter cursor.
- *
- * `for (const child of node.children)` materializes a JS wrapper (plus a
- * children array) for every node visited. Reference-free subtrees dominate
- * data-heavy files — a 216KB stdlib table file parses to 378k nodes, ~95% of
- * them literal/precedence-cascade nodes — and the wrapper churn cost ~70MB
- * of allocator high-water per walk. The cursor walks inside WASM; only nodes
- * whose type the reference switch dispatches get materialized, and those
- * re-enter `collectReferences`, which owns their subtree.
- *
- * @param skipReturnType Skip direct `return_type` children of `node`
- *   (function_decl return types are collected by
- *   `collectFunctionReturnTypeRefs`, not the generic walk).
- */
-function descendForReferences(node: Node, state: BuildState, skipReturnType: boolean): void {
-  const cursor = node.walk();
-  if (!cursor.gotoFirstChild()) {
-    cursor.delete();
-    return;
-  }
-
-  // depth = how far the cursor is below `node`; the walk never escapes the
-  // subtree because we stop when depth returns to 0.
-  let depth = 1;
-  // Bounded: a finite tree — every iteration descends, advances to a sibling,
-  // or retreats toward `node`, and the walk ends when depth returns to 0.
-  for (;;) {
-    let enterChildren = false;
-    // Missing nodes are zero-width recovery leaves — nothing to reference.
-    if (!cursor.nodeIsMissing) {
-      const type = cursor.nodeType;
-      const skipped = skipReturnType && depth === 1 && type === 'return_type';
-      if (!skipped) {
-        if (DISPATCHED_REF_TYPES.has(type)) {
-          // collectReferences dispatches this node and descends its subtree
-          // itself, so the walk must not enter its children again.
-          collectReferences(cursor.currentNode, state);
-        } else {
-          enterChildren = true;
-        }
-      }
-    }
-
-    if (enterChildren && cursor.gotoFirstChild()) {
-      depth++;
-      continue;
-    }
-    // Bounded: retreats one level per iteration, at most `depth` levels.
-    for (;;) {
-      if (cursor.gotoNextSibling()) break;
-      depth--;
-      if (depth === 0 || !cursor.gotoParent()) {
-        cursor.delete();
-        return;
-      }
-    }
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Function return type references
 // ---------------------------------------------------------------------------
@@ -184,7 +121,7 @@ function collectFunctionReturnTypeRefs(node: Node, state: BuildState): void {
   if (!returnType) return;
 
   // Walk the return_type subtree to find id_type > identifier
-  collectReturnTypeIdRecursive(returnType, state);
+  collectTypeRefsRecursive(returnType, state);
 }
 
 /**
@@ -223,25 +160,6 @@ function collectIdTypeRefs(idType: Node, state: BuildState): void {
       confidence: 'low',
       lhsName: identifiers[i - 1].text,
     });
-  }
-}
-
-function collectReturnTypeIdRecursive(node: Node, state: BuildState): void {
-  for (const child of node.children) {
-    if (child.type === 'id_type') {
-      collectIdTypeRefs(child, state);
-    } else if (
-      child.type === 'type' ||
-      child.type === 'union_type' ||
-      child.type === 'intersection_type' ||
-      child.type === 'generic_type' ||
-      child.type === 'function_type' ||
-      child.type === 'array_type' ||
-      child.type === 'mapping_type' ||
-      child.type === 'multiset_type'
-    ) {
-      collectReturnTypeIdRecursive(child, state);
-    }
   }
 }
 
@@ -339,57 +257,55 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
 // Identifier, scope, this, and postfix references
 // ---------------------------------------------------------------------------
 
-function collectIdentifierRef(node: Node, state: BuildState): void {
+function collectIdentifierRef(node: Node, state: BuildState, isCallee: boolean): void {
   const nameNode = node.childForFieldName('name');
   if (!nameNode) return;
 
   const name = nameNode.text;
   const declId = resolveName(name, node, state);
-  const kind = isCallTargetIdentifier(node) ? 'call' : 'identifier';
 
   state.references.push({
     name,
     loc: toLoc(nameNode.startPosition),
-    kind,
+    kind: isCallee ? 'call' : 'identifier',
     resolvesTo: declId,
     confidence: declId !== null ? 'high' : 'low',
   });
 }
 
 /**
- * Return true when an identifier_expr is the callee in `name(...)`.
+ * Record the identifier_expr that `call` calls, when it is `name(...)`.
  *
- * tree-sitter-pike represents calls as a postfix_expr with the callee in the
- * first child and an argument_list later in the same postfix_expr. Checking the
- * first-child spine keeps ordinary arguments (`write(arglist)`) as identifiers
- * while classifying the unresolved callee (`write`) as a function-shaped token.
+ * tree-sitter-pike represents a call as a postfix_expr with the callee in the
+ * first child and an argument_list later in the same postfix_expr. Following
+ * the first-child spine keeps ordinary arguments (`write(arglist)`) as
+ * identifiers while classifying the unresolved callee (`write`) as a
+ * function-shaped token.
+ *
+ * Going down from each call, not up from each identifier: tree-sitter finds a
+ * node's parent by descending from the root, so asking every identifier for
+ * its ancestors cost its depth in the tree several times over. The call comes
+ * before its callee in document order, so the answer is ready in time.
  */
-// Every Node accessor here is a WASM round trip that marshals a node, and this
-// runs for every identifier in the file — compare by id and scan children by
-// index rather than materialising `.children` and four positions per level.
-function isCallTargetIdentifier(node: Node): boolean {
-  let callee: Node = node;
-  let parent = callee.parent;
-  while (parent && isTransparentCalleeWrapper(parent, callee)) {
-    callee = parent;
-    parent = callee.parent;
-  }
-
-  if (!parent || parent.type !== 'postfix_expr') return false;
-  if (parent.child(0)?.id !== callee.id) return false;
-  return hasArgumentList(parent);
+function recordCallee(call: Node, callees: Set<number>): void {
+  if (!hasArgumentList(call)) return;
+  let callee = call.children[0];
+  // Bounded: every step descends one level of a finite tree.
+  while (callee && isTransparentCalleeWrapper(callee)) callee = callee.children[0];
+  if (callee?.type === 'identifier_expr') callees.add(callee.id);
 }
 
-function isTransparentCalleeWrapper(parent: Node, child: Node): boolean {
-  if (parent.type !== 'primary_expr' && parent.type !== 'postfix_expr') return false;
-  if (parent.type === 'postfix_expr' && parent.childCount !== 1) return false;
-  if (parent.child(0)?.id !== child.id) return false;
-  return !hasArgumentList(parent);
+function isTransparentCalleeWrapper(node: Node): boolean {
+  const type = node.type;
+  if (type !== 'primary_expr' && type !== 'postfix_expr') return false;
+  if (type === 'postfix_expr' && node.children.length !== 1) return false;
+  return !hasArgumentList(node);
 }
 
 function hasArgumentList(node: Node): boolean {
-  for (let i = 0; i < node.childCount; i++) {
-    if (node.child(i)?.type === 'argument_list') return true;
+  // The first child is the callee, so a lone child is never an argument list.
+  for (let i = 1; i < node.children.length; i++) {
+    if (node.children[i].type === 'argument_list') return true;
   }
   return false;
 }
@@ -437,11 +353,6 @@ function collectThisRef(node: Node, state: BuildState): void {
 // Type references
 // ---------------------------------------------------------------------------
 
-function collectTypeRef(node: Node, state: BuildState): void {
-  // Walk for id_type children which contain user-defined type references
-  collectTypeRefsRecursive(node, state);
-}
-
 function collectTypeRefsRecursive(node: Node, state: BuildState): void {
   for (const child of node.children) {
     if (child.type === 'id_type') {
@@ -461,13 +372,3 @@ function collectTypeRefsRecursive(node: Node, state: BuildState): void {
     }
   }
 }
-
-// ---------------------------------------------------------------------------
-// Resolution
-// ---------------------------------------------------------------------------
-
-
-
-
-
-

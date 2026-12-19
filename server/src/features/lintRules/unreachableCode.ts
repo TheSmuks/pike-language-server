@@ -81,16 +81,13 @@ export function detectUnreachableCode(tree: Tree, uri: string): Diagnostic[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Recursively walk the tree, finding block nodes and checking for
- * unreachable statements after terminators.
+ * Check every block in the tree, in document order.
+ *
+ * The native search returns only the blocks; visiting every node from JS
+ * costs several WASM round trips each, and fewer than 1% of them are blocks.
  */
-function walkBlocks(node: import("web-tree-sitter").Node, diagnostics: Diagnostic[], uri: string): void {
-  if (node.type === "block") checkBlock(node, diagnostics, uri);
-
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (child) walkBlocks(child, diagnostics, uri);
-  }
+function walkBlocks(root: import("web-tree-sitter").Node, diagnostics: Diagnostic[], uri: string): void {
+  for (const block of root.descendantsOfType("block")) checkBlock(block, diagnostics, uri);
 }
 
 /**

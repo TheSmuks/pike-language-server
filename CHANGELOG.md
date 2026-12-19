@@ -17,11 +17,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Opening and editing large files uses about a fifth of the CPU.** A scripted session on Roxen 6.1 (open eight files, ask for what an editor asks for, type one character in each) takes 7.8 and 7.4 s of server CPU instead of 38.7 and 32.9 s, and peak memory is 440 MB instead of 573–673 MB. Memory after 30 s idle is about 80 MB higher (269–277 MB instead of 190–199 MB). Slowest of the eight files, over two alternating runs:
+
+  | Request | Before | After |
+  |---|---|---|
+  | Outline after a keystroke | 2,691 ms | 339 ms |
+  | Outline after opening | 3,904 ms | 405 ms |
+  | Code lens | 2,135 ms | 69 ms |
+  | Completion | 2,293 ms | 240 ms |
+  | Hover | 700 ms | 112 ms |
+  | Semantic tokens | 981 ms | 351 ms |
+  | Folding | 2,192 ms | 138 ms |
+
+  With the server idle between keystrokes, the outline takes 54–202 ms instead of 249–1,197 ms in the five largest of those files. The first Go to Definition in a file just opened takes at most 188 ms in 90% of 141 files (1,025 ms before).
+
+  - A symbol table is rebuilt only when something it was built from has changed (ADR 0041). Before, every indexed file emptied the tables of all its dependents, and a file was built up to 14 times per session. Typing inside a function body now rebuilds one table.
+  - Building a table, the lint rules and the reference walk no longer get slower with declarations × references; one build is about three times faster.
+  - Requests are answered before background indexing continues.
+- **The first implementations, subtypes or incoming-calls request no longer indexes the whole workspace** (#236). It prepares only files that spell the name, as references and rename do. Implementations asked for on something that is not a class went from 11.7 s to 0.05 s on Roxen 6.1 with an empty cache; on one of its classes, at most 2.7 s instead of 12 s. Outgoing calls and workspace symbol still need every file.
+- **`tools/perf/session-probe.mjs`** replays the session above and prints CPU, memory and latencies, so the numbers can be read again.
 - **An unused symbol is a Warning only where `pike -w` warns about it.** Every unused parameter, and every unused variable Pike is silent about (`int v = f();`, foreach, `sscanf` and destructured variables), is now a Hint: the editor fades the name and the Problems list stays clean. Parameters of prototypes, members of a class that are not `private`, variables used in another branch of an `#ifdef` and names used in a `#define` of the file are not reported at all. On Roxen 6.1, the problems shown over all 442 files went from 2,672 in 303 files to 44 in 26. See ADR 0043.
 - **A syntax error under an `#ifdef` whose macro the file does not define is a Warning that names the macro**, and one under `#if 0` is not reported. Pike compiles such files.
 
 ### Fixed
 
+- **An edited file parses like a freshly opened one.** Incremental parsing returned a wrong tree in 35 of 1,199 Pike files after inserting a blank line, and it stayed wrong until the file was closed. A changed file is now parsed from scratch (ADR 0042, [tree-sitter-pike#25](https://github.com/TheSmuks/tree-sitter-pike/issues/25)).
+- **Go to Definition on a macro from an included header answers right after opening the file.** Headers are now indexed before the file that includes them.
+- **References and incoming calls keep their results after a whole-workspace query.** On Roxen 6.1, references to `Variable` fell from 39 to 9 once another query had indexed the workspace.
+- **`::name()` resolves inside a class whose parent is in another file,** whichever file was indexed first.
+- **`Module.Class` resolves to the module** when the file also inherits something of that name through another file (`Variable.StringChoice`).
 - **The problem limit no longer hides errors behind lint.** The first 100 diagnostics won, whatever their severity. They are now sorted by severity first, and Hints are counted apart.
 - **Unreachable code and missing return are no longer reported across preprocessor branches**, after a macro that returns, or for functions inherited or included from another file. On Roxen 6.1, unreachable code went from 69 reports to 8, all real, and missing returns from 688 to 119.
 - **Syntax errors name the token in the file** (`unexpected 'return'`) instead of a grammar node (`unexpected 'identifier'`).
@@ -29,7 +53,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Completion after `::` follows inherits the way Go to Definition does.** `inherit User;` (a class Roxen makes global), `inherit "cgi.pike" : cgi; inherit cgi::Script;` and the qualifier itself now offer their members. `this_program::` works too, and so does an argument after a space in `Module.f( x )->g()`.
 - **Variables declared inside an expression exist.** Hover, completion, references and highlight now work for `sscanf(s, "%d", int c)` and `[string a, int b] = pair();`, and for anything declared in a lambda or `catch` block in a condition. Two `case` blocks that declare the same name no longer share one scope.
 - **Asking for a type no longer runs the user's program.** The Pike worker created an instance of the open file to read `typeof()`, which ran its `create()`. The index cache format is bumped (7), so the first start after updating rebuilds it.
-
 - **The `pmp-guide` agent skill says how the Pike tests run.** `bun run test:pike` and CI call `pike` directly, not `pmp run`. Its broken header is also repaired.
 
 ## [0.9.3] — 2026-12-15

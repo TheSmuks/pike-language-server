@@ -12,13 +12,14 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { BuildState, Declaration } from './symbolTable';
+import type { BuildState, Declaration, Scope } from './symbolTable';
 import { PRIMITIVE_TYPES } from './symbolTable';
 import { toLoc, resolveTypeName } from './scope-helpers';
 import { elementTypeOf } from './typeResolver';
 import {
   resolveName,
   findDeclInScope,
+  declarationsNamed,
 } from './scope-helpers';
 
 /**
@@ -77,11 +78,14 @@ function describeReceiver(lhsNode: Node | undefined): { name?: string; indexed: 
 export function collectPostfixRef(node: Node, state: BuildState): void {
   const children = node.children;
 
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i];
+  // `a->b` is [receiver, operator, member]: anything shorter accesses nothing.
+  if (children.length < 3) return;
 
-    const isArrowOp = child.type === '->' || child.type === '->?' || child.type === '?->';
-    const isDotOp = child.type === '.';
+  for (let i = 0; i < children.length; i++) {
+    const operator = children[i].type;
+
+    const isArrowOp = operator === '->' || operator === '->?' || operator === '?->';
+    const isDotOp = operator === '.';
     if (!isArrowOp && !isDotOp) continue;
 
     const memberNode = children[i + 1];
@@ -134,12 +138,42 @@ function resolvePostfixMember(
   const typeName = indexed ? elementTypeOf(declaredTypeName) : declaredTypeName;
   if (!typeName || PRIMITIVE_TYPES.has(typeName)) return { resolvesTo: null, confidence: 'low' };
 
-  const typeClassDecl = state.declarations.find(
-    d => d.kind === 'class' && d.name === typeName,
-  );
+  const typeClassDecl = classesOf(state).declByName.get(typeName);
   if (!typeClassDecl) return { resolvesTo: null, confidence: 'low' };
 
   return findMemberInClassScope(memberName, typeClassDecl, state);
+}
+
+/** The file's classes, looked up once per member access. */
+interface ClassIndex {
+  /** First declared class of each name. */
+  declByName: Map<string, Declaration>;
+  /** Class scopes by the scope they are declared in, in declaration order. */
+  scopesByParent: Map<number | null, Scope[]>;
+}
+
+const classIndexes = new WeakMap<BuildState, ClassIndex>();
+
+/**
+ * Index the classes the first time the reference pass asks. Declarations and
+ * scopes are final by then: inheritance and include wiring run before it.
+ */
+function classesOf(state: BuildState): ClassIndex {
+  let index = classIndexes.get(state);
+  if (index) return index;
+  index = { declByName: new Map(), scopesByParent: new Map() };
+  for (const decl of state.declarations) {
+    if (decl.kind !== 'class') continue;
+    if (!index.declByName.has(decl.name)) index.declByName.set(decl.name, decl);
+  }
+  for (const scope of state.scopes) {
+    if (scope.kind !== 'class') continue;
+    const siblings = index.scopesByParent.get(scope.parentId);
+    if (siblings) siblings.push(scope);
+    else index.scopesByParent.set(scope.parentId, [scope]);
+  }
+  classIndexes.set(state, index);
+  return index;
 }
 
 /**
@@ -158,19 +192,11 @@ function findMemberInClassScope(
   // The class scope is a child of the scope containing the class declaration
   // (typically file scope), and its range is contained within the declaration
   // range.
-  for (const scope of state.scopes) {
-    if (scope.kind !== 'class') continue;
-    // The class body scope's parentId should be the class declaration's scopeId,
-    // and the scope's range should overlap with the class declaration's range.
-    if (scope.parentId === typeClassDecl.scopeId &&
-        scope.range.start.line >= typeClassDecl.range.start.line &&
+  for (const scope of classesOf(state).scopesByParent.get(typeClassDecl.scopeId) ?? []) {
+    if (scope.range.start.line >= typeClassDecl.range.start.line &&
         scope.range.start.line <= typeClassDecl.range.end.line) {
-      for (const memberDeclId of scope.declarations) {
-        const memberDecl = state.declMap.get(memberDeclId);
-        if (memberDecl && memberDecl.name === memberName) {
-          return { resolvesTo: memberDeclId, confidence: 'high' };
-        }
-      }
+      const own = declarationsNamed(scope, memberName, state);
+      if (own.length > 0) return { resolvesTo: own[0], confidence: 'high' };
       // Also check inherited scopes for the member.
       for (const inheritedId of scope.inheritedScopes) {
         const match = findDeclInScope(memberName, inheritedId, state);

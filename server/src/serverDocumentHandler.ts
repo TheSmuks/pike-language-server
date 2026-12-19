@@ -9,13 +9,16 @@ import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Connection } from "vscode-languageserver/node";
 import { fileURLToPath } from "node:url";
-import { initParser, isParserReady, parse, deleteTree } from "./parser";
+import type { Tree } from "web-tree-sitter";
+import { initParser, isParserReady, parse, deleteTree, withBorrowedTree } from "./parser";
 import { ModificationSource } from "./features/workspaceIndex";
-import { hydrateFromCache } from "./features/cacheHydrate";
-import { logError, logInfo, ErrorCategory, logUnsupportedCharset } from "./util/errorLog.js";
-import { readSource } from "./util/sourceDecoder.js";
+import { keepIdentityIfEquivalent } from "./features/buildInputs";
+import { hashContent } from "./features/cacheHash";
+import { indexDependencyClosure, indexIncludedFiles } from "./features/dependencyClosure";
+import { logError, logInfo, ErrorCategory } from "./util/errorLog.js";
 import type { ServerContext } from "./serverContext";
 import { isRoxenFile } from "./features/roxenActivation";
+import { letRequestsGoFirst, yieldToRequests } from "./features/requestPriority";
 import { scheduleIndexRepair } from "./features/openDocumentRepair";
 
 // ---------------------------------------------------------------------------
@@ -27,14 +30,12 @@ export function registerDocumentHandlers(
   documents: TextDocuments<TextDocument>,
   ctx: ServerContext,
 ): void {
-  documents.onDidOpen(async (event) => {
+  documents.onDidOpen((event) => {
     ctx.hibernationManager.onDocumentOpen();
-    // Recorded before the first await: TextDocuments emits didChangeContent
-    // for this same open immediately after this listener yields, and the
-    // content handler needs to know that event is the open, not an edit.
+    // TextDocuments emits didChangeContent for this same open right after this
+    // listener, and that handler does the indexing. It needs to know the event
+    // is the open, not an edit.
     ctx.justOpenedDocuments.add(event.document.uri);
-    await refreshRoxenActivation(ctx, event.document);
-    await handleDidOpen(ctx, event.document);
   });
 
   documents.onDidChangeContent(async (event) => {
@@ -94,20 +95,40 @@ function validateDocumentContent(
 
 /**
  * Parse a document and upsert it into the workspace index.
- * Returns the invalidated file count on success, or -1 on parse failure.
+ * Returns how many files it invalidated, itself included: 0 when the index
+ * already held the table this text produces.
+ *
+ * `prepare` runs before the table is built, for what the build has to find in
+ * the index. It is part of the update: whoever needs the table waits for it.
  */
 async function parseAndIndexDocument(
   ctx: ServerContext,
   doc: TextDocument,
   content: string,
   source: ModificationSource,
+  prepare?: (tree: Tree) => Promise<void>,
 ): Promise<number> {
   const promise = (async () => {
+    // Stored in the tree cache. Requests that need only the syntax (outline,
+    // folding) get their turn here instead of waiting for the table, which
+    // takes ten times as long. Requests that need the table wait for this
+    // promise: `getSymbolTable` never serves one of another version.
+    parse(content, doc.uri);
+    await yieldToRequests();
+    // Typing faster than the index builds: the edit that replaced this text has
+    // its own event and indexes the newer one.
+    if (doc.getText() !== content) return 0;
+    if (prepare) await withBorrowedTree(parse(content, doc.uri), prepare);
     const tree = parse(content, doc.uri);
-    const invalidated = ctx.index.invalidateWithDependents(doc.uri);
-    await ctx.index.upsertFile(doc.uri, doc.version, tree, content, source);
-    const reWired = ctx.index.rewireDependents(doc.uri);
-    return invalidated.length + reWired.length;
+    const before = ctx.index.getFile(doc.uri);
+    const previousTable = before?.symbolTable ?? null;
+    // A table built from other text must not be served while the new one is on
+    // its way. Dependents are judged afterwards, against the new table.
+    if (before && before.contentHash !== hashContent(content)) ctx.index.invalidate(doc.uri);
+    const entry = await ctx.index.upsertFile(doc.uri, doc.version, tree, content, source);
+    if (entry.symbolTable === previousTable) return 0;
+    if (entry.symbolTable) keepIdentityIfEquivalent(previousTable, entry.symbolTable);
+    return 1 + ctx.index.invalidateChangedDependents(doc.uri).length;
   })();
 
   ctx.upsertInFlight.set(doc.uri, promise);
@@ -158,9 +179,16 @@ async function handleOpenedOrChangedContent(
   const content = validateDocumentContent(ctx.connection, doc);
   if (content === null) return;
 
+  let included: ReadonlySet<string> = new Set();
+  const prepareOpened = async (tree: Tree): Promise<void> => {
+    included = await indexIncludedFiles(ctx, doc.uri, tree, content);
+  };
+
   let invalidatedCount: number;
   try {
-    invalidatedCount = await parseAndIndexDocument(ctx, doc, content, source);
+    invalidatedCount = await parseAndIndexDocument(
+      ctx, doc, content, source, isOpenEvent ? prepareOpened : undefined,
+    );
   } catch (err) {
     logError(ctx.connection, ErrorCategory.Parse, `onDidChangeContent(${doc.uri})`, err);
     return;
@@ -170,103 +198,21 @@ async function handleOpenedOrChangedContent(
     logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (change in ${doc.uri})`);
   }
 
-  // This upsert rewired the dependents of the document, dropping the symbol
-  // table of any open document that inherits or includes it. On open that has
-  // to be repaired; on a keystroke it must not be, because rebuilding every
-  // open dependent on every edit is exactly what the stale-mark plus
-  // lazy-rebuild design exists to avoid. Not awaited: diagnostics for the
-  // document the user just opened must not queue behind repairing the others.
+  // Both this upsert and the closure walk can drop the symbol table of an open
+  // document that depends on what they indexed, so one repair follows the two.
+  // On open only: on a keystroke it would rebuild every open dependent per
+  // edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
+  // awaited: diagnostics for the document the user just opened must not queue
+  // behind its dependencies.
   if (isOpenEvent) {
-    void requestIndexRepair(ctx).catch((err) => {
-      logError(ctx.connection, ErrorCategory.Index, `indexRepair(${doc.uri})`, err);
-    });
+    void indexDependencyClosure(ctx, doc.uri, included)
+      .then(() => requestIndexRepair(ctx))
+      .catch((err) => {
+        logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${doc.uri})`, err);
+      });
   }
 
   triggerDiagnostics(ctx, doc.uri);
-}
-
-async function indexOpenedDocumentFast(
-  ctx: ServerContext,
-  doc: TextDocument,
-): Promise<number> {
-  const content = validateDocumentContent(ctx.connection, doc);
-  if (content === null) return 0;
-
-  const tree = parse(content, doc.uri);
-  const invalidated = ctx.index.invalidateWithDependents(doc.uri);
-  ctx.index.upsertBackgroundFile(doc.uri, doc.version, tree, content);
-  const reWired = ctx.index.rewireDependents(doc.uri);
-  return invalidated.length + reWired.length;
-}
-
-// ---------------------------------------------------------------------------
-// Dependency-closure indexing (T053)
-// ---------------------------------------------------------------------------
-
-/**
- * Proactively index the transitive dependency closure of an opened file.
- *
- * When a document is opened in openFiles mode, only that file is indexed.
- * Cross-file features (go-to-def, references) need the file's dependencies
- * too. This function walks the dependency graph breadth-first, reading
- * and indexing each dependency from disk, bounded by depth and count caps.
- *
- * Already-indexed files are skipped — only missing dependencies are read.
- * Fire-and-forget: callers must not await this for didOpen responsiveness.
- *
- * Returns the number of newly indexed files.
- */
-export async function indexDependencyClosure(
-  ctx: ServerContext,
-  rootUri: string,
-): Promise<number> {
-  const depthMax = ctx.resourceConfig.indexing.dependencyClosureDepth;
-  const countMax = ctx.resourceConfig.indexing.dependencyClosureCount;
-  if (depthMax <= 0 || countMax <= 0) return 0;
-
-  const index = ctx.index;
-  const visited = new Set<string>([rootUri]);
-  let indexedCount = 0;
-  let frontier: string[] = [rootUri];
-
-  for (let depth = 0; depth < depthMax && frontier.length > 0; depth++) {
-    const nextFrontier: string[] = [];
-
-    for (const uri of frontier) {
-      // Resolve this file's dependencies if not already done.
-      await index.ensureDependenciesResolved(uri);
-      const entry = index.getFile(uri);
-      if (!entry) continue;
-
-      for (const depUri of entry.dependencies) {
-        if (visited.has(depUri)) continue;
-        visited.add(depUri);
-
-        // Already fully indexed (full symbol table). Stubs fall through to be
-        // hydrated from cache below rather than skipped.
-        if (index.getFile(depUri)?.symbolTable) continue;
-        if (indexedCount >= countMax) return indexedCount;
-
-        // Hydrate from cache when possible, else read + parse from disk.
-        const indexed = await indexDependencyFromDisk(ctx, depUri);
-        if (indexed) {
-          indexedCount++;
-          nextFrontier.push(depUri);
-          // Invalidate dependents now that the target table exists, so the
-          // synchronous build-time wiring (wireInheritance / wireIncludes)
-          // re-runs and merges the newly-available symbols on the next query.
-          // The background scan does this via onFileIndexed; the on-demand
-          // closure must do it too, or `#include` symbols from out-of-workspace
-          // headers never appear until an unrelated edit.
-          ctx.index.rewireDependents(depUri);
-        }
-      }
-    }
-
-    frontier = nextFrontier;
-  }
-
-  return indexedCount;
 }
 
 /**
@@ -292,6 +238,9 @@ async function repairDocument(
   doc: TextDocument,
   rewireDependents: boolean,
 ): Promise<void> {
+  await letRequestsGoFirst(ctx);
+  // One of them may have rebuilt it.
+  if (!ctx.index.isStale(doc.uri)) return;
   const content = validateDocumentContent(ctx.connection, doc);
   if (content === null) return;
   try {
@@ -309,89 +258,6 @@ async function repairDocument(
       `repairOpenDocument(${doc.uri})`, err,
     );
   }
-}
-
-/**
- * Read a single file from disk, parse it, and insert as a background entry.
- * Returns true if the file was successfully indexed, false on any error.
- */
-async function indexDependencyFromDisk(
-  ctx: ServerContext,
-  uri: string,
-): Promise<boolean> {
-  let filePath: string;
-  try {
-    filePath = fileURLToPath(uri);
-  } catch {
-    // Not a file:// URI — can't read from disk.
-    return false;
-  }
-
-  let content: string;
-  try {
-    content = await readSource(filePath, (declared) =>
-      logUnsupportedCharset(ctx.connection, `indexDependencyFromDisk(${filePath})`, declared),
-    );
-  } catch {
-    // File may not exist on disk (resolved import that's a built-in module).
-    return false;
-  }
-
-  // Fast path: hydrate a stub's symbol table from cache when the source is
-  // unchanged — avoids a parse + full cross-file resolution.
-  if (await hydrateFromCache(ctx.index, ctx.index.workspaceRoot, uri, content)) return true;
-
-  try {
-    const tree = parse(content, uri);
-    if (!tree) return false;
-    ctx.index.upsertBackgroundFile(uri, 1, tree, content);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function handleDidOpen(
-  ctx: ServerContext,
-  doc: TextDocument,
-): Promise<void> {
-  if (!isParserReady()) {
-    queuePendingDocument(ctx, doc);
-    return;
-  }
-
-  try {
-    const invalidatedCount = await indexOpenedDocumentFast(ctx, doc);
-    if (invalidatedCount > 1) {
-      logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (open ${doc.uri})`);
-    }
-  } catch (err) {
-    logError(ctx.connection, ErrorCategory.Parse, `onDidOpen(${doc.uri})`, err);
-    return;
-  }
-
-  // The onDidChangeContent event (fired by TextDocuments on initial open)
-  // triggers a full upsert via parseAndIndexDocument. That full upsert
-  // invalidates the entry (nulls symbolTable) then asynchronously rebuilds
-  // it. We must wait for that upsert to complete before indexing the
-  // dependency closure — otherwise ensureDependenciesResolved sees a null
-  // symbolTable and returns false.
-  const inFlight = ctx.upsertInFlight.get(doc.uri);
-  if (inFlight) {
-    await inFlight.catch(() => {});
-  }
-
-  // Proactively index the dependency closure of the opened file.
-  // Bounded by dependencyClosureDepth and dependencyClosureCount from config.
-  // Fire-and-forget: didOpen must not block on closure indexing.
-  // The closure invalidates the dependents of everything it indexes — the
-  // opened document among them. Repair the open documents afterwards, or the
-  // index entry for the file on screen stays empty for the whole session.
-  void indexDependencyClosure(ctx, doc.uri)
-    .then(() => requestIndexRepair(ctx))
-    .catch((err) => {
-      logError(ctx.connection, ErrorCategory.System, `indexDependencyClosure(${doc.uri})`, err);
-    });
 }
 
 async function handleDidChangeContent(

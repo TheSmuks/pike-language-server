@@ -24,9 +24,13 @@ import type { Diagnostic } from "vscode-languageserver-types";
 import { DiagnosticSeverity } from "vscode-languageserver-types";
 import type { SymbolTable, Declaration } from "../symbolTable";
 import { isWrittenInFile } from "../query";
+import { firstIndexAtOrAfter } from "../../util/sortedSearch";
 
 /** Diagnostic code for missing return. */
 export const CODE_MISSING_RETURN = "P3004";
+
+/** `return` as a statement, or as a macro argument the expansion completes. */
+const RETURN_TYPES = ["return_statement", "macro_argument_tail_stmt"];
 
 /** Return types that don't require an explicit return. */
 const IMPLICIT_VOID_TYPES = new Set(["void", "mixed"]);
@@ -48,6 +52,9 @@ export function detectMissingReturn(
   source: string,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  const returnStarts = tree.rootNode
+    .descendantsOfType(RETURN_TYPES)
+    .map((node) => node.startIndex);
 
   // Walk all function declarations with a declared return type
   for (const decl of table.declarations) {
@@ -72,7 +79,7 @@ export function detectMissingReturn(
     if (!funcDef.children.some((child) => child?.type === "block")) continue;
 
     // Check if the function body contains any return_statement
-    if (hasReturnStatement(funcDef)) continue;
+    if (hasReturnStatement(funcDef, returnStarts)) continue;
 
     // Flag it
     diagnostics.push({
@@ -114,38 +121,12 @@ function findFunctionDefinition(node: Node, decl: Declaration): Node | null {
 }
 
 /**
- * Check whether a function node contains any return_statement children.
+ * Check whether a function node contains any return_statement.
+ *
+ * Ranges are enough: nodes nest, so a return that starts inside the function
+ * belongs to it or to a function inside it.
  */
-function hasReturnStatement(funcNode: Node): boolean {
-  return findReturnStatement(funcNode) !== null;
-}
-
-/** `return` as a statement, or as a macro argument the expansion completes. */
-const RETURN_TYPES = new Set(["return_statement", "macro_argument_tail_stmt"]);
-
-/**
- * Recursively search for a return_statement node within the function body.
- */
-function findReturnStatement(node: Node): Node | null {
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
-
-    if (RETURN_TYPES.has(child.type)) {
-      return child;
-    }
-
-    // Don't descend into nested functions/lambdas — their returns are their own
-    if (
-      child.type === "function_definition" ||
-      child.type === "function_declaration" ||
-      child.type === "lambda_expression"
-    ) {
-      continue;
-    }
-
-    const found = findReturnStatement(child);
-    if (found) return found;
-  }
-  return null;
+function hasReturnStatement(funcNode: Node, returnStarts: readonly number[]): boolean {
+  const first = firstIndexAtOrAfter(returnStarts, funcNode.startIndex);
+  return first < returnStarts.length && returnStarts[first] < funcNode.endIndex;
 }

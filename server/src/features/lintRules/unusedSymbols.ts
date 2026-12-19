@@ -60,13 +60,14 @@ export function detectUnusedSymbols(
   const diagnostics: Diagnostic[] = [];
   let macroNames: Set<string> | null = null;
 
-  for (const decl of table.declarations) {
-    if (!isLintable(decl, table, checkParams)) continue;
+  // Collected once: scanning the references again for every declaration made
+  // this rule O(declarations × references).
+  const referencedIds = new Set(table.references.map((ref) => ref.resolvesTo));
 
-    // Count references that resolve to this declaration.
-    const refCount = countReferencesTo(table, decl.id);
-    if (refCount > 0) continue;
-    if (hasUsedTwin(table, decl)) continue;
+  for (const decl of table.declarations) {
+    if (referencedIds.has(decl.id)) continue;
+    if (!isLintable(decl, table, checkParams)) continue;
+    if (hasUsedTwin(table, decl, referencedIds)) continue;
     macroNames ??= namesInMacroBodies(source);
     if (macroNames.has(decl.name)) continue;
 
@@ -201,24 +202,13 @@ function isHeaderFragment(uri: string): boolean {
  * `#ifdef A` / `mf o;` / `#else` / `Stdio.File o;` / `#endif` declares one
  * variable per configuration. Both are in the tree and uses resolve to one.
  */
-function hasUsedTwin(table: SymbolTable, decl: Declaration): boolean {
+function hasUsedTwin(table: SymbolTable, decl: Declaration, referencedIds: ReadonlySet<number | null>): boolean {
   const ids = table.scopeById.get(decl.scopeId)?.declarations ?? [];
   return ids.some((id) => {
     if (id === decl.id) return false;
     if (table.declById.get(id)?.name !== decl.name) return false;
-    return countReferencesTo(table, id) > 0;
+    return referencedIds.has(id);
   });
-}
-
-/** Count references that resolve to a given declaration ID. */
-function countReferencesTo(table: SymbolTable, declId: number): number {
-  let count = 0;
-  for (const ref of table.references) {
-    if (ref.resolvesTo === declId) {
-      count++;
-    }
-  }
-  return count;
 }
 
 /** Extract the name range from a declaration as an LSP Range. */

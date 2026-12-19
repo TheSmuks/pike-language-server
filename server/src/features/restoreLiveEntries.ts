@@ -46,7 +46,7 @@ async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean
  * and dependency edges but drops its symbol table, and is not stale. The
  * workspace scan skips it because it has an entry, so it must be restored here
  * or its references silently drop out of the answer (#205). The caller holds
- * demotion (`withDemotionHeld`) across this and the sweep, or the
+ * demotion (`withSweepableIndex`) across this and the sweep, or the
  * governor's next tick empties what was just restored.
  *
  * Restoring the emptied entries before such a sweep is bounded by how many were
@@ -74,12 +74,20 @@ export async function restoreEmptyLiveEntries(
 }
 
 /**
- * Run a query that sweeps the index with demotion held, so what it restores
- * stays resident until it has read it (#205).
+ * Run a query that sweeps every index entry, on an index it can trust.
+ *
+ * Demotion is held, so what the query restores stays resident until it has read
+ * it (#205). Documents being indexed right now are waited for: a sweep reads
+ * entries directly, and one just opened or edited has no entry for its current
+ * text yet.
  */
-export async function withDemotionHeld<T>(index: WorkspaceIndex, run: () => Promise<T>): Promise<T> {
-  const release = index.demotionHold.take();
+export async function withSweepableIndex<T>(
+  ctx: { index: WorkspaceIndex; upsertInFlight: ReadonlyMap<string, Promise<unknown>> },
+  run: () => Promise<T>,
+): Promise<T> {
+  const release = ctx.index.demotionHold.take();
   try {
+    await Promise.allSettled(ctx.upsertInFlight.values());
     return await run();
   } finally {
     release();

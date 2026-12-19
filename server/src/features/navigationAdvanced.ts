@@ -22,7 +22,7 @@ import type {
   TypeHierarchyItem,
 } from "vscode-languageserver-protocol";
 import type { NavigationContext } from "./navigationHandler";
-import { restoreEmptyLiveEntries, withDemotionHeld } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, withSweepableIndex } from "./restoreLiveEntries";
 import { parse, withBorrowedTree } from "../parser";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
 import {
@@ -38,6 +38,7 @@ import {
 import { produceCodeLenses, resolveCodeLens } from "./codeLens";
 import { registerDocumentLinkHandler } from "./documentLink";
 import { prepareGlobalQuery } from "./workspaceResolution";
+import { prepareNameQuery } from "./globalQueryPrep";
 import { computeContentHash } from "./diagnosticManager";
 import { uriToPath } from "../util/uri";
 import { logError, logWarn, ErrorCategory } from "../util/errorLog.js";
@@ -80,17 +81,10 @@ async function handlePrepareCallHierarchy(
 async function handleIncomingCalls(
   params: CallHierarchyIncomingCallsParams,
   token: CancellationToken,
-  connection: Connection,
   ctx: NavigationContext,
 ): Promise<CallHierarchyIncomingCall[]> {
   if (token.isCancellationRequested) return [];
-  await restoreEmptyLiveEntries(ctx.index);
-  if (!ctx.index) return [];
-  await prepareGlobalQuery({
-    connection, index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot, cancellationToken: token,
-  });
-  if (token.isCancellationRequested) return [];
+  if (!await prepareNameQuery(ctx, params.item.name, token)) return [];
   return getIncomingCalls(params.item, ctx.index);
 }
 
@@ -143,36 +137,27 @@ async function handlePrepareTypeHierarchy(
 async function handleSupertypes(
   params: TypeHierarchySupertypesParams,
   token: CancellationToken,
-  connection: Connection,
   ctx: NavigationContext,
 ): Promise<TypeHierarchyItem[]> {
   if (token.isCancellationRequested) return [];
-  await restoreEmptyLiveEntries(ctx.index);
-  if (!ctx.index) return [];
   const table = await ctx.getSymbolTable(params.item.uri);
   if (!table) return [];
-  await prepareGlobalQuery({
-    connection, index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot, cancellationToken: token,
-  });
-  if (token.isCancellationRequested) return [];
+  // A supertype is in this file or in one it depends on.
+  await ctx.index.ensureDependenciesResolved(params.item.uri);
+  for (const dependency of ctx.index.getFile(params.item.uri)?.dependencies ?? []) {
+    await ctx.index.getOrIndexSymbolTable(dependency);
+    if (token.isCancellationRequested) return [];
+  }
   return getSupertypes(ctx.index, table, params.item.uri, params.item);
 }
 
 async function handleSubtypes(
   params: TypeHierarchySubtypesParams,
   token: CancellationToken,
-  connection: Connection,
   ctx: NavigationContext,
 ): Promise<TypeHierarchyItem[]> {
   if (token.isCancellationRequested) return [];
-  await restoreEmptyLiveEntries(ctx.index);
-  if (!ctx.index) return [];
-  await prepareGlobalQuery({
-    connection, index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot, cancellationToken: token,
-  });
-  if (token.isCancellationRequested) return [];
+  if (!await prepareNameQuery(ctx, params.item.name, token)) return [];
   return getSubtypes(ctx.index, params.item.uri, params.item);
 }
 
@@ -187,12 +172,12 @@ function registerCallHierarchyHandlers(
   );
   connection.onRequest(
     "callHierarchy/incomingCalls",
-    // Sweeping queries hold demotion: see withDemotionHeld (#205).
-    (params, token) => withDemotionHeld(ctx.index, () => handleIncomingCalls(params, token, connection, ctx)),
+    // Sweeping queries hold demotion: see withSweepableIndex (#205).
+    (params, token) => withSweepableIndex(ctx, () => handleIncomingCalls(params, token, ctx)),
   );
   connection.onRequest(
     "callHierarchy/outgoingCalls",
-    (params, token) => withDemotionHeld(ctx.index, () => handleOutgoingCalls(params, token, connection, ctx)),
+    (params, token) => withSweepableIndex(ctx, () => handleOutgoingCalls(params, token, connection, ctx)),
   );
 }
 
@@ -207,12 +192,12 @@ function registerTypeHierarchyHandlers(
   );
   connection.onRequest(
     "typeHierarchy/supertypes",
-    // Sweeping queries hold demotion: see withDemotionHeld (#205).
-    (params, token) => withDemotionHeld(ctx.index, () => handleSupertypes(params, token, connection, ctx)),
+    // Sweeping queries hold demotion: see withSweepableIndex (#205).
+    (params, token) => withSweepableIndex(ctx, () => handleSupertypes(params, token, ctx)),
   );
   connection.onRequest(
     "typeHierarchy/subtypes",
-    (params, token) => withDemotionHeld(ctx.index, () => handleSubtypes(params, token, connection, ctx)),
+    (params, token) => withSweepableIndex(ctx, () => handleSubtypes(params, token, ctx)),
   );
 }
 

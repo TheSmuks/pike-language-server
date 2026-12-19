@@ -15,9 +15,8 @@ describe("semantic tokens for opened files", () => {
     const source = readFileSync("server/src/serverDocumentHandler.ts", "utf8");
 
     expect(source).toContain("documents.onDidOpen");
-    expect(source).toContain("handleDidOpen");
-    expect(source).toContain("indexOpenedDocumentFast");
-    expect(source).toContain("upsertBackgroundFile");
+    expect(source).toContain("parseAndIndexDocument");
+    expect(source).toContain("indexDependencyClosure");
     expect(source).not.toContain("scheduleSemanticTokensRefresh");
   });
 

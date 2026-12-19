@@ -21,6 +21,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { registerHoverHandler } from "./features/hoverHandler";
 import { registerFormattingHandler } from "./features/formattingHandler";
 import { registerNavigationHandlers } from "./features/navigationHandler";
+import { trackRequests } from "./features/requestPriority";
 import { handleInitialized, handleConfigurationChange } from "./serverLifecycle";
 
 import {
@@ -168,9 +169,10 @@ function registerFeatureHandlers(
     beforeRequest,
   };
 
-  registerHoverHandler(connection, handlerContext);
-  registerNavigationHandlers(connection, handlerContext);
-  registerFormattingHandler(connection, {
+  const tracked = trackRequests(connection, ctx.requestsRunning);
+  registerHoverHandler(tracked, handlerContext);
+  registerNavigationHandlers(tracked, handlerContext);
+  registerFormattingHandler(tracked, {
     documents: ctx.documents,
     formattingConfig: ctx.formattingConfig,
     beforeRequest,

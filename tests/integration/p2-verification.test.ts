@@ -587,6 +587,10 @@ describe("S3: Cross-File Propagation Correctness", () => {
 
       const [bResult, cResult] = await Promise.all([bPromise, cPromise]);
       const totalMs = performance.now() - editStart;
+      // Opening B and C scheduled a re-check of their own, due at about the same
+      // moment as A's. When it publishes first, A's call is still to come.
+      const callsDeadline = Date.now() + 5000;
+      while (ctx.diagnoseCallCount < 3 && Date.now() < callsDeadline) await Bun.sleep(20);
 
       console.log("");
       console.log(`S3 CORPUS PROPAGATION RESULT:`);

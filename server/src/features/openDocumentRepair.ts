@@ -1,7 +1,7 @@
 /**
  * Repair of open documents whose workspace-index entry was left empty.
  *
- * Indexing a file invalidates its dependents (`rewireDependents`) so the
+ * Indexing a file invalidates its dependents (`invalidateChangedDependents`) so the
  * synchronous inheritance/include wiring re-runs against the now-available
  * target. For a file the server only reads lazily that is enough: the next
  * query routed through `getOrIndexSymbolTable` rebuilds it from disk. An
@@ -78,10 +78,21 @@ export function orderByDependenciesFirst(
   docs: TextDocument[],
 ): TextDocument[] {
   const byUri = new Map(docs.map((d) => [d.uri, d]));
-  const ordered: TextDocument[] = [];
+  return orderDependenciesFirst(
+    byUri.keys(),
+    (uri) => ctx.index.getFile(uri)?.dependencies ?? [],
+  ).flatMap((uri) => byUri.get(uri) ?? []);
+}
+
+/** Every URI reachable from `uris`, dependencies before their dependents. */
+export function orderDependenciesFirst(
+  uris: Iterable<string>,
+  dependenciesOf: (uri: string) => Iterable<string>,
+): string[] {
+  const ordered: string[] = [];
   const done = new Set<string>();
   const onPath = new Set<string>();
-  const stack = docs.map((d) => ({ uri: d.uri, expanded: false }));
+  const stack = [...uris].map((uri) => ({ uri, expanded: false }));
 
   // Bounded: a URI is expanded at most once (guarded by `done`/`onPath`), and
   // each expansion pushes one frame per forward edge, so the loop runs at most
@@ -94,32 +105,21 @@ export function orderByDependenciesFirst(
     if (frame.expanded) {
       done.add(frame.uri);
       onPath.delete(frame.uri);
-      const doc = byUri.get(frame.uri);
-      if (doc) ordered.push(doc);
+      ordered.push(frame.uri);
       continue;
     }
 
     if (onPath.has(frame.uri)) continue;
     onPath.add(frame.uri);
     stack.push({ uri: frame.uri, expanded: true });
-    pushUnvisitedDependencies(ctx, frame.uri, done, onPath, stack);
+    for (const dependency of dependenciesOf(frame.uri)) {
+      if (done.has(dependency)) continue;
+      if (onPath.has(dependency)) continue; // back edge — a dependency cycle
+      stack.push({ uri: dependency, expanded: false });
+    }
   }
 
   return ordered;
-}
-
-function pushUnvisitedDependencies(
-  ctx: ServerContext,
-  uri: string,
-  done: Set<string>,
-  onPath: Set<string>,
-  stack: Array<{ uri: string; expanded: boolean }>,
-): void {
-  for (const dep of ctx.index.getFile(uri)?.dependencies ?? []) {
-    if (done.has(dep)) continue;
-    if (onPath.has(dep)) continue; // back edge — a dependency cycle
-    stack.push({ uri: dep, expanded: false });
-  }
 }
 
 // ---------------------------------------------------------------------------

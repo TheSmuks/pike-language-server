@@ -79,6 +79,8 @@ export interface FileEntry {
   lastModSource: ModificationSource;
   /** Content hash for fast cache validity check. */
   contentHash: string;
+  /** What the build of `symbolTable` read from other files, if known. */
+  buildInputs?: import("./buildInputs").BuildInputs;
   /** True when a dependency changed and this entry's symbol table may be stale. */
   stale: boolean;
   /**

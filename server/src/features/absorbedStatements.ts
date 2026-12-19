@@ -152,6 +152,7 @@ function declarationsOf(slice: string, recoveryDepth: number): Declaration[] {
       declMap: new Map(),
       scopeStack: [],
       sortedScopes: [],
+      declarationStarts: [],
       sourceText: slice,
       recoveryDepth,
     };

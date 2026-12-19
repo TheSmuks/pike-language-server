@@ -10,8 +10,11 @@ import type { InitializeParams } from "vscode-languageserver/node";
 import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
 import { uriToPath } from "./util/uri";
-import { parse } from "./parser";
+import type { Tree } from "web-tree-sitter";
+import { parse, withBorrowedTree } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
+import type { FileEntry } from "./features/workspaceTypes";
+import { findWalkedFile, indexIncludedFiles } from "./features/dependencyClosure";
 import { hydrateFromCache } from "./features/cacheHydrate";
 import { logInfo, logWarn, logError, ErrorCategory, setLogPathRedactionEnabled, logUnsupportedCharset } from "./util/errorLog.js";
 import { readSource } from "./util/sourceDecoder.js";
@@ -218,7 +221,7 @@ async function logRoxenDetection(
 async function onDemandIndex(
   ctx: ServerContext,
   targetUri: string,
-): Promise<import("./features/workspaceTypes").FileEntry | null> {
+): Promise<FileEntry | null> {
   // An open document is authoritative: its buffer may differ from the disk
   // copy, and its didOpen/didChange upsert may still be in flight. Indexing it
   // from disk here would answer from stale text and could overwrite the
@@ -227,7 +230,36 @@ async function onDemandIndex(
     await getSymbolTable(ctx, targetUri);
     return ctx.index.getFile(targetUri) ?? null;
   }
+  // Registered, so that concurrent requests share the work and a dependency
+  // walk in the background waits for it.
+  const inFlight = ctx.upsertInFlight.get(targetUri);
+  if (inFlight) {
+    // Whoever started it reports its failure; here it means "no entry".
+    await Promise.allSettled([inFlight]);
+    return ctx.index.getFile(targetUri) ?? null;
+  }
+  const promise = indexFromDisk(ctx, targetUri);
+  ctx.upsertInFlight.set(targetUri, promise);
   try {
+    return await promise;
+  } finally {
+    if (ctx.upsertInFlight.get(targetUri) === promise) ctx.upsertInFlight.delete(targetUri);
+  }
+}
+
+async function indexFromDisk(ctx: ServerContext, targetUri: string): Promise<FileEntry | null> {
+  // Includes first, as when a document is opened: the request waiting for this
+  // file may be after a macro that one of them defines.
+  const index = async (tree: Tree, content: string): Promise<FileEntry> => {
+    await indexIncludedFiles(ctx, targetUri, tree, content);
+    ctx.indexedOnDemand.add(targetUri);
+    return ctx.index.upsertFile(targetUri, 0, tree, content, ModificationSource.BackgroundIndex);
+  };
+
+  try {
+    const walked = findWalkedFile(ctx, targetUri);
+    if (walked) return await withBorrowedTree(walked.tree, (tree) => index(tree, walked.content));
+
     const filePath = uriToPath(targetUri);
     const content = await readSource(filePath, (declared) =>
       logUnsupportedCharset(ctx.connection, `onDemandIndex(${filePath})`, declared),
@@ -236,10 +268,14 @@ async function onDemandIndex(
     if (await hydrateFromCache(ctx.index, ctx.index.workspaceRoot, targetUri, content)) {
       return ctx.index.getFile(targetUri) ?? null;
     }
-    const tree = parse(content, targetUri);
-    return await ctx.index.upsertFile(
-      targetUri, 0, tree, content, ModificationSource.BackgroundIndex,
-    );
+    // Parsed without a URI: the tree cache is for documents being edited, and
+    // indexing other files must not push them out of it.
+    const tree = parse(content);
+    try {
+      return await index(tree, content);
+    } finally {
+      tree.delete();
+    }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "EACCES" || code === "EPERM" || code === "ENOENT") {

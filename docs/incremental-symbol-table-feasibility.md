@@ -3,6 +3,8 @@
 **Date:** 2026-05-16
 **Scope:** Audit item 3.3 — Can the Pike LSP incrementally rebuild its symbol table instead of full rebuilds on every change?
 
+> **Update 2026-12-19:** the server no longer parses incrementally (ADR 0042). Tables are still built whole, but only when the text or what they read from other files changed (ADR 0041).
+
 ---
 
 ## 1. Current Pipeline

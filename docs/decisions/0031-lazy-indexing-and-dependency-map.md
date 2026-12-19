@@ -142,3 +142,27 @@ Result on the same benchmark: first references 10.4 s → 2.1 s, later ones
 0.98 s → 0.08 s. The other global features (workspace symbol, hierarchies,
 implementation) still use the full scan.
 
+## Amendment 2026-12-19: the same for implementations, subtypes and incoming calls
+
+These three also match by name only: an implementation or a subtype inherits
+the class by its name, and an incoming call is a reference. On Roxen 6.1 with
+an empty cache the first of them took 11.7 s, even with the cursor on something
+that is not a class (#236). Now (`prepareNameQuery`, shared with references and
+rename):
+
+- implementation asks nothing of the workspace unless the cursor is on a class;
+- implementations, subtypes and incoming calls prepare the files that spell the
+  name, and resolve the dependencies of files that *inherit* it as well as of
+  those that reference it;
+- supertypes prepare only the file's own dependencies;
+- the dependencies of a name's users are resolved after a full scan too. Before,
+  a full scan marked preparation done with those edges unresolved, so references
+  asked for after any whole-workspace query lost results.
+
+Checked on 220 queries over 81 symbols in 6 Roxen files: nothing lost, and the
+references equal those the previous build gives when they are asked for first.
+
+Outgoing calls and workspace symbol still scan everything. Outgoing calls fall
+back to any function with the callee's name, and workspace symbol matches
+substrings.
+

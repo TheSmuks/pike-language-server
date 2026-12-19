@@ -66,60 +66,41 @@ function binarySearchLastCandidate(
 }
 
 /**
- * Walk backward from the rightmost candidate to find the innermost containing scope.
- * Scopes are sorted by start position, so later scopes with same-or-later start
- * positions are more deeply nested (smaller range).
+ * The innermost scope containing a position range, starting from the last
+ * scope that starts at or before it.
+ *
+ * Scopes nest like the syntax tree does, so every scope that contains the
+ * range is either that candidate or one of its ancestors. Climbing `parentId`
+ * visits only those; scanning every earlier scope, as this once did, made the
+ * reference pass O(references × scopes).
  */
-function findInnermostScope(
-  sorted: Scope[],
-  lastCandidateIdx: number,
-  nodeStartRow: number,
-  nodeStartChar: number,
+function climbToContainingScope(
+  candidate: Scope,
+  state: BuildState,
   nodeEndRow: number,
   nodeEndChar: number,
 ): number | null {
-  let bestScopeId: number | null = null;
-  let bestSize = Infinity;
-  for (let i = lastCandidateIdx; i >= 0; i--) {
-    const scope = sorted[i]!;
-    if (scope.range.start.line > nodeStartRow ||
-        (scope.range.start.line === nodeStartRow &&
-         scope.range.start.character > nodeStartChar)) {
-      break;
-    }
-    if (scopeEndsAfterOrAt(scope, nodeEndRow, nodeEndChar)) {
-      const size = rangeSize(scope.range);
-      if (size < bestSize || (size === bestSize && scope.id > bestScopeId!)) {
-        bestSize = size;
-        bestScopeId = scope.id;
-      }
-    }
+  let scope: Scope | undefined = candidate;
+  // Bounded: each iteration moves to the parent in a finite scope tree.
+  while (scope) {
+    if (scopeEndsAfterOrAt(scope, nodeEndRow, nodeEndChar)) return scope.id;
+    if (scope.parentId === null) return null;
+    scope = state.scopeMap.get(scope.parentId);
   }
-  return bestScopeId;
+  return null;
 }
 
 /**
- * Find the scope ID that contains a given node.
+ * Find the innermost scope that contains a given node.
  *
- * Uses binary search on sortedScopes (sorted by start position) to find
- * candidate scopes in O(log S) instead of O(S).
- *
- * Overall complexity: O(R × log S) for the reference pass instead of O(R × S).
+ * Binary search over `sortedScopes` finds the last scope that starts at or
+ * before the node, then the climb visits its ancestors: O(log S + depth).
  */
 export function findScopeForNode(node: Node, state: BuildState): number | null {
-  const nodeStartRow = node.startPosition.row;
-  const nodeStartChar = node.startPosition.column;
-  const nodeEndRow = node.endPosition.row;
-  const nodeEndChar = node.endPosition.column;
-
   const sorted = state.sortedScopes;
-  if (sorted.length === 0) return null;
-
-  // Binary search: find the rightmost scope whose start is ≤ the node's start.
-  // sorted is sorted by (startLine, startChar) ascending.
-  let lastCandidateIdx = binarySearchLastCandidate(sorted, nodeStartRow, nodeStartChar);
-  if (lastCandidateIdx === -1) return null;
-
-  // Walk backward from the rightmost candidate to find the innermost containing scope.
-  return findInnermostScope(sorted, lastCandidateIdx, nodeStartRow, nodeStartChar, nodeEndRow, nodeEndChar);
+  const start = node.startPosition;
+  const candidateIndex = binarySearchLastCandidate(sorted, start.row, start.column);
+  if (candidateIndex === -1) return null;
+  const end = node.endPosition;
+  return climbToContainingScope(sorted[candidateIndex]!, state, end.row, end.column);
 }
