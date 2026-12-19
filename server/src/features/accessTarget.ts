@@ -9,7 +9,6 @@ import type { AccessResult } from "./accessResolver";
 import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator, type ReadText } from "./expressionType";
 import { macroReceiverExpression } from "./preprocMacros";
-import { detachedTypeHead } from "./scope-helpers";
 import { bindPath, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
 
 export async function resolveAccessTarget(
@@ -49,7 +48,7 @@ async function accessedEntity(
 
 /** `RXML.Type` for a click on `Type`, with the dot of a relative path kept. */
 function typePathUpTo(idType: Node, last: Node): string {
-  let path = detachedTypeHead(idType)?.text ?? "";
+  let path = "";
   for (const child of idType.children) {
     path += child.text;
     if (child.id === last.id) break;

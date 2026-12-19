@@ -156,7 +156,7 @@ describe("members of a file's object", () => {
       "lib.pike": [
         "int a;",
         "#define joined other",
-        "Mod.Tag built() { return Mod.Tag(); }", // Parsed as `Mod` and `.Tag`.
+        "Mod.Tag built() { return Mod.Tag(); }", // tree-sitter-pike before 1.5.1 read `Mod` and `.Tag`.
         '#include "part.pike"',
         "",
       ].join("\n"),
@@ -270,7 +270,7 @@ describe("the file itself, Pike's master and the module path", () => {
       "plain.pike": [
         "import Standards.PKCS;",
         'string a = "x";',
-        "private Thread.Fifo queue;", // Parsed as `Thread` and `.Fifo`.
+        "private Thread.Fifo queue;", // tree-sitter-pike before 1.5.1 read `Thread` and `.Fifo`.
         "void put() { queue->write(1); }",
         "private mapping(string:int) counts = ([]);",
         "object self() { return this_object(); }",

@@ -70,26 +70,8 @@ export function getNameNodes(node: Node): Node[] {
 /** Extract the declared type text from a variable_decl or parameter node. */
 export function extractTypeText(node: Node): string | undefined {
   if (node.type === 'constant_decl') return undefined;
-  return typeText(node.childForFieldName('type'));
-}
-
-/** The text of a type, with the head the grammar may have split off. */
-export function typeText(typeNode: Node | null): string | undefined {
-  return typeNode ? `${detachedTypeHead(typeNode)?.text ?? ''}${typeNode.text}` : undefined;
-}
-
-/**
- * The `Thread` of `private Thread.Mutex m;` when the grammar split it off.
- *
- * It then parses as a declaration of its own, leaving the type `.Mutex`, which
- * in Pike names something else: a module beside the file. An identifier that
- * touches the dot tells the two apart.
- * Workaround for https://github.com/TheSmuks/tree-sitter-pike/issues/25
- */
-export function detachedTypeHead(typeNode: Node): Node | null {
-  if (typeNode.startIndex === 0 || !typeNode.text.startsWith('.')) return null;
-  const before = typeNode.tree.rootNode.descendantForIndex(typeNode.startIndex - 1);
-  return before?.type === 'identifier' && before.endIndex === typeNode.startIndex ? before : null;
+  const typeNode = node.childForFieldName('type');
+  return typeNode?.text;
 }
 
 /**

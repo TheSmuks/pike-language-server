@@ -12,7 +12,6 @@ import {
   popScope,
   addDeclaration,
   extractTypeText,
-  typeText,
   currentScopeId,
 } from './scopeBuilder';
 import {
@@ -399,7 +398,7 @@ function collectFunctionDecl(node: Node, state: BuildState): void {
       // except for the setter, whose `void` says nothing about the property.
       declaredType: property && returnType?.text === 'void'
         ? firstParameterType(node)
-        : typeText(returnType),
+        : returnType?.text,
       modifiers: collectModifiers(node),
       ...(node.childForFieldName('body') ? {} : { isPrototype: true }),
     });

@@ -6,7 +6,7 @@
  */
 import type { Node } from 'web-tree-sitter';
 import type { BuildState } from './symbolTable';
-import { detachedTypeHead, toLoc } from './scope-helpers';
+import { toLoc } from './scope-helpers';
 import { resolveName, findEnclosingClassDecl } from './scope-helpers';
 import { firstIndexAtOrAfter } from '../util/sortedSearch';
 import type { TypedNode } from './typedDescendants';
@@ -151,8 +151,7 @@ function collectFunctionReturnTypeRefs(node: Node, state: BuildState): void {
  * would happily point `File` at any local class of that name.
  */
 function collectIdTypeRefs(idType: Node, state: BuildState): void {
-  const head = detachedTypeHead(idType);
-  const identifiers = [...(head ? [head] : []), ...idType.children.filter(c => c.type === 'identifier')];
+  const identifiers = idType.children.filter(c => c.type === 'identifier');
   for (let i = 0; i < identifiers.length; i++) {
     const ident = identifiers[i];
     if (i === 0) {

@@ -23,7 +23,6 @@ export {
   getNameText,
   getNameNodes,
   extractTypeText,
-  typeText,
   PRIMITIVE_TYPES,
   resolveTypeName,
   extractInitializerType,
