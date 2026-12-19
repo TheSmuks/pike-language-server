@@ -17,19 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Opening and editing large files uses about a fifth of the CPU.** A scripted session on Roxen 6.1 (open eight files, ask for what an editor asks for, type one character in each) takes 7.8 and 7.4 s of server CPU instead of 38.7 and 32.9 s, and peak memory is 440 MB instead of 573–673 MB. Memory after 30 s idle is about 80 MB higher (269–277 MB instead of 190–199 MB). Slowest of the eight files, over two alternating runs:
+- **Opening and editing large files uses about a fifth of the CPU.** A scripted session on Roxen 6.1 (open eight files, ask for what an editor asks for, type one character in each) takes 7.8–9.1 s of server CPU instead of 35.8–39.7 s, and peak memory is 425–448 MB instead of 561–648 MB. Memory after 30 s idle is about 90 MB higher (276–279 MB instead of 183–194 MB). Slowest of the eight files, over three alternating runs:
 
   | Request | Before | After |
   |---|---|---|
-  | Outline after a keystroke | 2,691 ms | 339 ms |
-  | Outline after opening | 3,904 ms | 405 ms |
-  | Code lens | 2,135 ms | 69 ms |
-  | Completion | 2,293 ms | 240 ms |
-  | Hover | 700 ms | 112 ms |
-  | Semantic tokens | 981 ms | 351 ms |
-  | Folding | 2,192 ms | 138 ms |
+  | Outline after a keystroke | 3,137 ms | 370 ms |
+  | Outline after opening | 4,742 ms | 388 ms |
+  | Code lens | 2,884 ms | 207 ms |
+  | Completion | 2,607 ms | 319 ms |
+  | Hover | 805 ms | 79 ms |
+  | Semantic tokens | 1,170 ms | 431 ms |
+  | Folding | 2,268 ms | 179 ms |
 
-  With the server idle between keystrokes, the outline takes 54–202 ms instead of 249–1,197 ms in the five largest of those files. The first Go to Definition in a file just opened takes at most 188 ms in 90% of 141 files (1,025 ms before).
+  With the server idle between keystrokes, the outline takes 35–179 ms instead of 123–1,583 ms in five of those files, and hover in another open file right behind the keystroke 67–318 ms instead of 131–1,156 ms. The first Go to Definition in a file just opened takes at most 188 ms in 90% of 141 files (1,025 ms before).
 
   - A symbol table is rebuilt only when something it was built from has changed (ADR 0041). Before, every indexed file emptied the tables of all its dependents, and a file was built up to 14 times per session. Typing inside a function body now rebuilds one table.
   - Building a table, the lint rules and the reference walk no longer get slower with declarations × references; one build is about three times faster.
@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A request sent right behind an edit or a file event sees it.** Opening a header with unsaved text, or creating a header just after the `#include` for it was typed, could leave Go to Definition without an answer: the request or the event was handled before the edit was indexed. They now wait for the edits sent before them; outline, folding and formatting do not need to.
 - **An edited file parses like a freshly opened one.** Incremental parsing returned a wrong tree in 35 of 1,199 Pike files after inserting a blank line, and it stayed wrong until the file was closed. A changed file is now parsed from scratch (ADR 0042, [tree-sitter-pike#25](https://github.com/TheSmuks/tree-sitter-pike/issues/25)).
 - **Go to Definition on a macro from an included header answers right after opening the file.** Headers are now indexed before the file that includes them.
 - **References and incoming calls keep their results after a whole-workspace query.** On Roxen 6.1, references to `Variable` fell from 39 to 9 once another query had indexed the workspace.

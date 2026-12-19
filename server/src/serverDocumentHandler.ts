@@ -38,10 +38,9 @@ export function registerDocumentHandlers(
     ctx.justOpenedDocuments.add(event.document.uri);
   });
 
-  documents.onDidChangeContent(async (event) => {
+  documents.onDidChangeContent((event) => {
     ctx.hibernationManager.recordActivity();
-    await refreshRoxenActivation(ctx, event.document);
-    await handleDidChangeContent(ctx, event.document);
+    void trackEdit(ctx, event.document);
   });
 
   documents.onDidClose((event) => {
@@ -54,6 +53,32 @@ export function registerDocumentHandlers(
   }).catch((err) => {
     logError(ctx.connection, ErrorCategory.Parse, "initParser.flushPending", err);
   });
+}
+
+/**
+ * Index an edit, recorded in `editsInFlight` from the moment it arrives: a
+ * request or file event right behind it must find the record, so nothing may
+ * be awaited before it is made.
+ */
+async function trackEdit(ctx: ServerContext, doc: TextDocument): Promise<void> {
+  const edit = indexEdit(ctx, doc);
+  ctx.editsInFlight.set(doc.uri, edit);
+  try {
+    await edit;
+  } finally {
+    if (ctx.editsInFlight.get(doc.uri) === edit) ctx.editsInFlight.delete(doc.uri);
+  }
+}
+
+async function indexEdit(ctx: ServerContext, doc: TextDocument): Promise<void> {
+  const { version } = doc;
+  await refreshRoxenActivation(ctx, doc);
+  await handleDidChangeContent(ctx, doc);
+  if (doc.version === version) return;
+  if ((ctx.index.getFile(doc.uri)?.version ?? -1) >= version) return;
+  // Left to the newer edit that replaced this one, which has its own record by
+  // now: this edit is in the index when that one is.
+  await ctx.editsInFlight.get(doc.uri);
 }
 
 // ---------------------------------------------------------------------------
@@ -118,6 +143,8 @@ async function parseAndIndexDocument(
     // Typing faster than the index builds: the edit that replaced this text has
     // its own event and indexes the newer one.
     if (doc.getText() !== content) return 0;
+    // Closed meanwhile: the index is back to the file on disk.
+    if (ctx.documents.get(doc.uri) !== doc) return 0;
     if (prepare) await withBorrowedTree(parse(content, doc.uri), prepare);
     const tree = parse(content, doc.uri);
     const before = ctx.index.getFile(doc.uri);

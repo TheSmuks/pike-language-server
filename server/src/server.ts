@@ -169,7 +169,7 @@ function registerFeatureHandlers(
     beforeRequest,
   };
 
-  const tracked = trackRequests(connection, ctx.requestsRunning);
+  const tracked = trackRequests(connection, ctx);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);
   registerFormattingHandler(tracked, {

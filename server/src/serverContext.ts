@@ -72,6 +72,8 @@ export interface ServerContext {
   index: WorkspaceIndex;
   diagnosticManager: DiagnosticManager;
   upsertInFlight: Map<string, Promise<any>>;
+  /** Per document, its newest open or edit while the index does not hold it yet. */
+  editsInFlight: Map<string, Promise<void>>;
   /** Feature requests whose answer is not ready yet. */
   requestsRunning: Set<Promise<unknown>>;
   /** Dependency walks under way, each with the files it parsed but has not built. */
@@ -374,6 +376,7 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
   return {
     lifecycleState: "uninitialized" as LifecycleState,
     upsertInFlight: new Map<string, Promise<any>>(),
+    editsInFlight: new Map<string, Promise<void>>(),
     requestsRunning: new Set<Promise<unknown>>(),
     dependencyWalks: new Set<Map<string, FoundFile>>(),
     indexedOnDemand: new Set<string>(),

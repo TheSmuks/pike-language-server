@@ -25,6 +25,7 @@ Answers also depended on timing: a file built before its include was indexed cou
 4. **Included headers before the file itself.** Includes are merged into the table at build time, and they are small. Inherited and imported modules still follow in the background.
    A request can index a file before the walk reaches it, and then that file was wired against dependencies that were not there. The walk follows such files too (`indexedOnDemand`) and builds them again if what they read has changed. Skipping them left the opened file with unresolved inherits until it was closed.
 5. **Requests before background work.** Between two files, a walk or a repair lets the running requests finish (`requestPriority.ts`). Requests that arrive later do not hold it up, and a hung one holds it for at most a second, because some answers need what the walk indexes. Queries that sweep the whole index wait for documents being indexed (`withSweepableIndex`).
+   An edit gives way too, but only to requests the syntax answers (outline, folding, selection, formatting). Every other request, and every file event, first waits until the index holds the edits that arrived before it, whichever document they were in (`editsInFlight`, `waitForEdits`). Without that wait, a request right behind an edit of a header was answered from the header's previous text. The wait is for all edited documents, not only those the asked file depends on: the edit itself may change what it depends on, and the build holds the thread anyway.
 
 ## Alternatives considered
 

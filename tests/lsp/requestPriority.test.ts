@@ -22,7 +22,7 @@ test("a handler counts as running until its answer is ready", async () => {
   const running = new Set<Promise<unknown>>();
   const { connection, handlers } = fakeConnection();
   let answer: (value: string) => void = () => {};
-  trackRequests(connection, running).onRequest("custom/slow", () => new Promise<string>((done) => { answer = done; }));
+  trackRequests(connection, { requestsRunning: running, editsInFlight: new Map() }).onRequest("custom/slow", () => new Promise<string>((done) => { answer = done; }));
 
   const result = handlers.get("custom/slow")!();
   expect(running.size).toBe(1);
@@ -34,15 +34,34 @@ test("a handler counts as running until its answer is ready", async () => {
 test("a handler that fails is forgotten and still reports its error", async () => {
   const running = new Set<Promise<unknown>>();
   const { connection, handlers } = fakeConnection();
-  trackRequests(connection, running).onHover(async () => { throw new Error("broken"); });
+  trackRequests(connection, { requestsRunning: running, editsInFlight: new Map() }).onHover(async () => { throw new Error("broken"); });
 
   await expect(handlers.get("hover")!() as Promise<unknown>).rejects.toThrow("broken");
   expect(running.size).toBe(0);
 });
 
+test("a request starts behind the edits sent before it, unless the syntax answers it", async () => {
+  const { connection, handlers } = fakeConnection();
+  let finishEdit = (): void => {};
+  const editsInFlight = new Map([["file:///a", new Promise<void>((done) => { finishEdit = done; })]]);
+  const tracked = trackRequests(connection, { requestsRunning: new Set(), editsInFlight });
+  const order: string[] = [];
+  tracked.onHover(() => { order.push("hover"); return null; });
+  tracked.onRequest("textDocument/foldingRange", () => { order.push("folding"); return null; });
+
+  const hover = handlers.get("hover")!();
+  await handlers.get("textDocument/foldingRange")!();
+  editsInFlight.set("file:///b", new Promise(() => {})); // Came later: not waited for.
+  order.push("edit");
+  finishEdit();
+  await hover;
+
+  expect(order).toEqual(["folding", "edit", "hover"]);
+});
+
 test("everything else on the connection passes through", () => {
   const { connection } = fakeConnection();
-  const tracked = trackRequests(connection, new Set());
+  const tracked = trackRequests(connection, { requestsRunning: new Set(), editsInFlight: new Map() });
   expect(tracked.sendDiagnostics({ uri: "file:///a", diagnostics: [] }) as unknown).toBe("sent");
 });
 

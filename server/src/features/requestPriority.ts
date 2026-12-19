@@ -4,6 +4,10 @@
  * Indexing runs on the same thread as the request handlers, and one large file
  * takes ~150 ms to build. A dependency walk or a repair indexes many, so
  * between two of them it lets the running requests finish.
+ *
+ * The other direction: an edit gives way to the requests that need only the
+ * syntax, so it is indexed a little after it arrived. A request that reads the
+ * index waits for the edits sent before it, whichever document they were in.
  */
 
 import type { Connection } from "vscode-languageserver/node";
@@ -58,15 +62,39 @@ export async function letRequestsGoFirst(
   clearTimeout(timer);
 }
 
+/**
+ * Wait until the index holds every edit that has arrived by now. Not for later
+ * ones, so typing cannot hold a request up for good. Never called by an edit
+ * or by anything an edit waits for.
+ */
+export async function waitForEdits(ctx: Pick<ServerContext, "editsInFlight">): Promise<void> {
+  await Promise.allSettled(ctx.editsInFlight.values());
+}
+
 type Handler = (...args: unknown[]) => unknown;
 
 /**
- * The same connection, except that every handler registered through it is in
- * `running` from its call until its answer is ready.
+ * Registrations whose answer is a function of the document's text alone. These
+ * are what an edit gives way to, so they must not wait for it.
  */
-export function trackRequests(connection: Connection, running: Set<Promise<unknown>>): Connection {
-  const tracked = (handler: Handler): Handler => (...args) => {
-    const answer = Promise.resolve(handler(...args));
+const SYNTAX_ONLY: ReadonlySet<unknown> = new Set([
+  "onDocumentSymbol", "textDocument/foldingRange", "textDocument/selectionRange",
+  "onDocumentFormatting", "onDocumentRangeFormatting", "onDocumentOnTypeFormatting",
+]);
+
+/**
+ * The same connection, except that every handler registered through it is in
+ * `requestsRunning` from its call until its answer is ready, and starts only
+ * when the index holds the edits sent before the request.
+ */
+export function trackRequests(
+  connection: Connection,
+  ctx: Pick<ServerContext, "requestsRunning" | "editsInFlight">,
+): Connection {
+  const running = ctx.requestsRunning;
+  const tracked = (handler: Handler, isSyntaxOnly: boolean): Handler => (...args) => {
+    const waits = !isSyntaxOnly && ctx.editsInFlight.size > 0;
+    const answer = Promise.resolve(waits ? waitForEdits(ctx).then(() => handler(...args)) : handler(...args));
     running.add(answer);
     const forget = (): void => { running.delete(answer); };
     answer.then(forget, forget);
@@ -81,7 +109,9 @@ export function trackRequests(connection: Connection, running: Set<Promise<unkno
       // `onRequest(type, handler)`.
       return (...args: unknown[]) => {
         const handler = args.pop();
-        return member.call(target, ...args, typeof handler === "function" ? tracked(handler as Handler) : handler);
+        if (typeof handler !== "function") return member.call(target, ...args, handler);
+        const isSyntaxOnly = SYNTAX_ONLY.has(args[0] ?? property);
+        return member.call(target, ...args, tracked(handler as Handler, isSyntaxOnly));
       };
     },
   });
