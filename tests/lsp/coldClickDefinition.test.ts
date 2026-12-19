@@ -147,6 +147,38 @@ test("the name of an inherit inside an inherited class is not a member", async (
   expect(clicks).toEqual(["Var.pmod/module.pmod"]);
 });
 
+// Pike 8.0.1116 compiles this and prints TT.
+describe("members of a file's object", () => {
+  let root: string;
+  beforeAll(() => {
+    root = writeProject({
+      "part.pike": 'class Tag { string name() { return "T"; } }\nTag shared = Tag();\n',
+      "lib.pike": [
+        "int a;",
+        "#define joined other",
+        "Mod.Tag built() { return Mod.Tag(); }", // Parsed as `Mod` and `.Tag`.
+        '#include "part.pike"',
+        "",
+      ].join("\n"),
+      "Mod.pmod/module.pmod": 'class Tag { string name() { return "T"; } }\n',
+      "use.pike": [
+        "int main() {",
+        "  .lib typed = .lib();",
+        "  string first = typed->shared->name();",
+        '  write("%s\\n", first + typed->built()->name());',
+        "}",
+      ].join("\n"),
+    });
+  });
+  test("an included file's variable is a member of the file that includes it", async () => {
+    expect(await coldClick(root, "use.pike", "typed->shared", "shared")).toBe("part.pike: Tag shared = Tag();");
+  });
+  test("a function's qualified return type keeps its module", async () => {
+    expect(await coldClick(root, "use.pike", "typed->built", "name"))
+      .toBe('Mod.pmod/module.pmod: class Tag { string name() { return "T"; } }');
+  });
+});
+
 describe("names declared inside an expression or a class head", () => {
   let root: string;
   beforeAll(() => {

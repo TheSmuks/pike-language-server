@@ -11,6 +11,7 @@
  * 4. Stdlib type via prefix index
  */
 
+import { liveSymbolTable } from "./liveSymbolTable";
 import { PRIMITIVE_TYPES, resolveTypeName } from "./symbolTable";
 import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 import { containsRange } from "./scopeBuilder";
@@ -239,7 +240,7 @@ async function resolveQualifiedType(
   if (!moduleUri) {
     return resolveQualifiedStdlibType(typeName, segments, context);
   }
-  const moduleTable = context.index.getSymbolTable(moduleUri);
+  const moduleTable = await liveSymbolTable(context.index.resolutionCtx(), moduleUri);
   if (moduleTable) {
     const result = resolveQualifiedModuleType(moduleUri, moduleTable, segments);
     if (result) return result;
@@ -322,7 +323,7 @@ async function resolveCrossFileType(
     }
     if (!targetUri) continue;
 
-    const targetTable = await context.index.getOrIndexSymbolTable(targetUri);
+    const targetTable = await liveSymbolTable(context.index.resolutionCtx(), targetUri);
     if (!targetTable) continue;
 
     // Look for the class in the target file

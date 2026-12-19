@@ -25,6 +25,7 @@ export function registerFileWatchHandlers(
   connection.onDidChangeWatchedFiles((params) => {
     forgetRealUris();
     ctx.worker.forgetFailures();
+    ctx.outlines.forget();
     handleWatchedFilesChange(ctx, params.changes);
   });
 
@@ -35,6 +36,7 @@ export function registerFileWatchHandlers(
   connection.workspace.onDidRenameFiles(async (params) => {
     forgetRealUris();
     ctx.worker.forgetFailures();
+    ctx.outlines.forget();
     await waitForEdits(ctx);
     await handleFileRenames(ctx, params.files);
   });

@@ -5,6 +5,7 @@
  * TigerStyle function limit.
  */
 
+import { FileOutlines } from "./features/fileOutline";
 import type { FoundFile } from "./features/dependencyClosure";
 import type { Connection } from "vscode-languageserver/node";
 import { TextDocuments } from "vscode-languageserver/node";
@@ -80,6 +81,8 @@ export interface ServerContext {
   dependencyWalks: Set<Map<string, FoundFile>>;
   /** Files a request indexed, whose own dependencies no walk has followed yet. */
   indexedOnDemand: Set<string>;
+  /** Declarations of files outside the index, read when a name leads there. */
+  outlines: FileOutlines;
   formattingConfig: FormattingConfig;
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
@@ -380,6 +383,7 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
     requestsRunning: new Set<Promise<unknown>>(),
     dependencyWalks: new Set<Map<string, FoundFile>>(),
     indexedOnDemand: new Set<string>(),
+    outlines: new FileOutlines(),
     formattingConfig: { insertFinalNewline: true, operatorSpacing: false },
     backgroundIndexEnabled: true,
     backgroundIndexBatchSize: 8,

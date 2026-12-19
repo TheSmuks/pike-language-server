@@ -155,6 +155,7 @@ function declarationsOf(slice: string, recoveryDepth: number): Declaration[] {
       declarationStarts: [],
       sourceText: slice,
       recoveryDepth,
+      declarationsOnly: false,
     };
     pushScope(subState, "file", toRange(subRoot));
     const fileScopeId = currentScopeId(subState);

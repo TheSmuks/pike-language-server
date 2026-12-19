@@ -70,9 +70,12 @@ export function getNameNodes(node: Node): Node[] {
 /** Extract the declared type text from a variable_decl or parameter node. */
 export function extractTypeText(node: Node): string | undefined {
   if (node.type === 'constant_decl') return undefined;
-  const typeNode = node.childForFieldName('type');
-  if (!typeNode) return undefined;
-  return `${detachedTypeHead(typeNode)?.text ?? ''}${typeNode.text}`;
+  return typeText(node.childForFieldName('type'));
+}
+
+/** The text of a type, with the head the grammar may have split off. */
+export function typeText(typeNode: Node | null): string | undefined {
+  return typeNode ? `${detachedTypeHead(typeNode)?.text ?? ''}${typeNode.text}` : undefined;
 }
 
 /**

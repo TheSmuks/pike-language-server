@@ -2,9 +2,8 @@
  * What a click must not do again, or at all.
  *
  * Roxen's files do not compile on their own, so every `args->name` in one cost
- * a compilation that failed like the last. And a builtin such as `sprintf` had
- * Roxen's 4,000-line prototypes.pike indexed before it answered nothing. Counts
- * are asserted, not times.
+ * a compilation that failed like the last. And a name that led into another file
+ * had all of it indexed, function bodies included. Counts are asserted, not times.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -12,13 +11,15 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PikeWorker } from "../../server/src/features/pikeWorker";
-import { mentionsAtTop } from "../../server/src/features/textMention";
+import { FileOutlines } from "../../server/src/features/fileOutline";
+import { outlineText } from "../../server/src/features/outlineText";
+import { buildSymbolTable } from "../../server/src/features/symbolTable";
 import { forgetRealUris, normalizeUri, pathToUri } from "../../server/src/util/uri";
 import { initParser, parse } from "../../server/src/parser";
-import { getRoxenPaths } from "../../server/src/features/roxenDetection";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import { ModificationSource } from "../../server/src/features/workspaceTypes";
-import { writeProject } from "../helpers/definitionClicks";
+import { click, writeProject } from "../helpers/definitionClicks";
+import { createTestServer } from "./helpers";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 
 describe.skipIf(!pikeAvailable)("what the Pike worker could not answer", () => {
@@ -53,71 +54,118 @@ describe.skipIf(!pikeAvailable)("what the Pike worker could not answer", () => {
   });
 });
 
-describe("names a text can declare at its top level", () => {
+describe("the outline of a file", () => {
   const text = [
-    '//! Like `commented`, as in "said".',
-    "#define MACRO 1",
-    "class Outer { int member; }",
-    'string text = "quoted { " + \'{\';',
-    "void call() { sprintf(\"%d\", member); }",
+    '//! Like `commented` { in "text".',
+    "#define MACRO(X) { X; }",
+    "class Outer (int given) { int member; int read() { return 1; } }",
+    'string quoted = "{ ) {" + \'{\';',
+    "Stdio.File call(int argument)",
+    "{",
+    "  int local;",
+    "#define INSIDE 1",
+    "  class Local { }",
+    "}  int after;",
+    "enum Kind { ONE, TWO }",
+    "void `half=(float f) { }",
   ].join("\n");
-  test.each([
-    ["MACRO", true], ["Outer", true], ["text", true], ["call", true],
-    ["member", false], ["sprintf", false], ["commented", false], ["quoted", false], ["Out", false],
-  ])("%s: %p", (name, expected) => {
-    expect(mentionsAtTop(text, name)).toBe(expected);
+  beforeAll(() => initParser());
+
+  /** What other files can see: where, what and of which type. */
+  function visible(source: string): string[] {
+    const table = buildSymbolTable(parse(source), "file:///x.pike", 1, { declarationsOnly: true }, source);
+    const programs = table.scopes.filter(s => s.kind !== "function" && s.kind !== "block");
+    return programs.flatMap(s => s.declarations.map(id => table.declById.get(id))).map(d =>
+      `${d?.kind} ${d?.declaredType ?? ""} ${d?.name} ${d?.nameRange.start.line}:${d?.nameRange.start.character}`);
+  }
+
+  test("declares what the file does, at the same places", () => {
+    const full = visible(text).filter(d => !/ (Local|INSIDE) /.test(d));
+    expect(visible(outlineText(text))).toEqual(full);
+    for (const name of ["MACRO", "Outer", "given", "member", "read", "quoted", "call", "after", "ONE", "half"]) {
+      expect(full.some(d => d.includes(` ${name} `))).toBe(true);
+    }
   });
-  test("every name, when braces do not balance", () => {
-    expect(mentionsAtTop("#if A\nvoid f() {\n#else\nvoid f(int a) {\n#endif\n}\nint late;\n", "late")).toBe(true);
-    expect(mentionsAtTop("}\nint late;\n", "absent")).toBe(true);
+  test("leaves out bodies and comments", () => {
+    expect(outlineText(text)).not.toMatch(/local|return|commented|INSIDE/);
   });
-  test("an operator", () => {
-    expect(mentionsAtTop("int `+(int other) { return 1; }\n", "`+")).toBe(true);
+  test("is the text itself when braces do not balance", () => {
+    const branches = "#if A\nvoid f() {\n#else\nvoid f(int a) {\n#endif\n}\nint late;\n";
+    expect(outlineText(branches)).toBe(branches);
+    expect(outlineText("}\nint late;\n")).toBe("}\nint late;\n");
+  });
+  test("is not built for a name the file only holds as part of another", async () => {
+    const root = writeProject({ "proto.pike": "enum Flag { LOW }\nstring _sprintf() { return sprintf(\"\"); }\n" });
+    const uri = pathToUri(join(root, "proto.pike"));
+    const outlines = new FileOutlines();
+    expect(await outlines.table(uri, "sprintf")).toBeNull();
+    expect((await outlines.table(uri, "LOW"))?.declarations.map(d => d.name)).toContain("LOW");
+  });
+  test("is read again after a change on disk", async () => {
+    const root = writeProject({ "lib.pike": "int before;\n" });
+    const uri = pathToUri(join(root, "lib.pike"));
+    const outlines = new FileOutlines();
+    const names = async (): Promise<string[] | undefined> => (await outlines.table(uri))?.declarations.map(d => d.name);
+    expect(await names()).toEqual(["before"]);
+    writeFileSync(join(root, "lib.pike"), "int later;\n");
+    outlines.forget();
+    expect(await names()).toEqual(["later"]);
   });
 });
 
-describe("the files indexed for a click", () => {
-  /** Click `name` in main.pike on an index that reads files when asked for them. */
-  async function indexedFor(files: Record<string, string>, name: string, roxen = false): Promise<string[]> {
-    await initParser();
-    const root = realpathSync(writeProject(files));
-    const roxenPaths = roxen ? (await getRoxenPaths(root)).paths : null;
-    const index = new WorkspaceIndex({ workspaceRoot: root, ...(roxenPaths ? { roxenPaths } : {}) });
-    const indexed: string[] = [];
-    const add = async (uri: string) => {
-      const text = readFileSync(new URL(uri), "utf8");
-      indexed.push(uri.split("/").at(-1) ?? "");
-      return await index.upsertFile(uri, 1, parse(text, uri), text, ModificationSource.BackgroundIndex);
-    };
-    index.setOnDemandIndexFn(add);
-    const uri = pathToUri(join(root, roxen ? "server/main.pike" : "main.pike"));
-    await add(uri);
-    const lines = Object.entries(files).find(([file]) => file.endsWith("main.pike"))?.[1].split("\n") ?? [];
-    const line = lines.findIndex(l => l.includes(name));
-    expect(await index.resolveCrossFileDefinition(uri, line, lines[line].indexOf(name) + 1)).toBeNull();
-    return indexed;
-  }
-
-  test("leave out Roxen's prototypes when they do not declare the name", async () => {
-    const files = {
-      "server/etc/include/module.h": "",
-      "server/base_server/roxen.pike": "int start_time;\n",
-      "server/base_server/roxenloader.pike": "void create() { }\n",
-      "server/base_server/prototypes.pike": 'class RequestID { string f() { return sprintf("x"); } }\n',
-      "server/main.pike": 'int main() { sprintf("x"); return 0; }\n',
-    };
-    expect(await indexedFor(files, "sprintf", true)).toEqual(["main.pike"]);
-  });
-
+describe("a click into a file nobody opened", () => {
   // Pike: `Undefined identifier nowhere.` What class Inner inherits gives the
   // file's own `inherit Missing;` no class to mean.
-  test("leave out what an unrelated class of an inherited file inherits", async () => {
-    expect(await indexedFor({
+  test("does not read what an unrelated class of an inherited file inherits", async () => {
+    await initParser();
+    const root = realpathSync(writeProject({
       "main.pike": 'inherit "lib.pike";\nint main() { return nowhere; }\n',
       "lib.pike": 'inherit Missing;\nclass Inner { inherit "big.pike"; }\n',
       "big.pike": "int unrelated;\n",
-    }, "nowhere")).toEqual(["main.pike", "lib.pike"]);
+    }));
+    const index = new WorkspaceIndex({ workspaceRoot: root });
+    const outlines = new FileOutlines();
+    const read: string[] = [];
+    index.setOnDemandIndexFn(async () => null, async (uri) => {
+      read.push(uri.split("/").at(-1) ?? "");
+      return await outlines.table(uri);
+    });
+    const uri = pathToUri(join(root, "main.pike"));
+    const text = readFileSync(join(root, "main.pike"), "utf8");
+    await index.upsertFile(uri, 1, parse(text, uri), text, ModificationSource.DidOpen);
+    expect(await index.resolveCrossFileDefinition(uri, 1, text.split("\n")[1].indexOf("nowhere"))).toBeNull();
+    expect([...new Set(read)]).toEqual(["lib.pike"]);
   });
+
+  // References need the bodies an outline leaves out.
+  test("leaves the index without a partial table", async () => {
+    const root = writeProject({
+      "main.pike": 'inherit "lib.pike";\nint main() { return shared(); }\n',
+      "lib.pike": "int shared() { return 1; }\nint other() { return shared(); }\n",
+    });
+    const server = await createTestServer({ rootUri: pathToUri(root) });
+    expect(await click(server, root, "main.pike", "int main", "shared", 0)).toBe("lib.pike: int shared() { return 1; }");
+    const table = await server.server.index.getOrIndexSymbolTable(pathToUri(join(root, "lib.pike")));
+    expect(table?.references.map(r => r.name)).toContain("shared");
+    await server.teardown();
+  });
+});
+
+// The file stays out of the index: the open document does not depend on it.
+test("a click sees a file nobody opened as it is now", async () => {
+  const root = writeProject({
+    "main.pike": "int main() { .lib lib = .lib(); return lib->shared(); }\n",
+    "lib.pike": "int shared() { return 1; }\n",
+  });
+  const server = await createTestServer({ rootUri: pathToUri(root) });
+  const clickShared = (): Promise<string | null> => click(server, root, "main.pike", "int main", "shared", 0);
+  expect(await clickShared()).toBe("lib.pike: int shared() { return 1; }");
+  writeFileSync(join(root, "lib.pike"), "\n\nint shared() { return 2; }\n");
+  server.client.sendNotification("workspace/didChangeWatchedFiles", {
+    changes: [{ uri: pathToUri(join(root, "lib.pike")), type: 2 }],
+  });
+  expect(await clickShared()).toBe("lib.pike: int shared() { return 2; }");
+  await server.teardown();
 });
 
 describe("the real URI of a path", () => {

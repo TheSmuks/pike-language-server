@@ -9,6 +9,7 @@
  * program's.
  */
 
+import { outlineText } from "./outlineText";
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
 import type { ResolutionContext } from "./workspaceResolution";
@@ -158,7 +159,7 @@ export class ExpressionTyper {
   /** The values of the expression a variable or constant is declared with. */
   private async initialized(entity: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
     if (entity.returns) return [{ kind: "entity", entity }];
-    const tree = await this.treeOf(entity.uri);
+    const tree = await this.treeOf(entity.uri, outlineText);
     const { line, character } = entity.decl.nameRange.start;
     const name = tree?.rootNode.descendantForPosition({ row: line, column: character });
     if (!name) return [];
@@ -203,14 +204,18 @@ export class ExpressionTyper {
     return value ? await this.values(value, place, depth + 1) : [];
   }
 
-  /** The file's tree, kept until `dispose`. */
-  async treeOf(uri: string): Promise<Tree | null> {
+  /**
+   * The file's tree, kept until `dispose`. The file of the click is read whole
+   * first; of any other, `reduce` can leave out what is not needed.
+   */
+  async treeOf(uri: string, reduce?: (text: string) => string): Promise<Tree | null> {
     const known = this.trees.get(uri);
     if (known) return known;
     const text = await this.readText(uri);
     if (text === null) return null;
-    // A copy: the parser's cache frees its tree when another parse evicts it.
-    const tree = parse(text, uri).copy();
+    // The parser caches documents being edited, and frees the tree it evicts:
+    // take a copy of those, and keep other files out of it.
+    const tree = reduce ? parse(reduce(text)) : parse(text, uri).copy();
     this.trees.set(uri, tree);
     return tree;
   }

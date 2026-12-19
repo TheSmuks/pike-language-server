@@ -13,7 +13,9 @@
  */
 
 import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
-import { resolveUnresolvedReference, inheritedProgramScope, type ResolutionContext } from "./workspaceResolution";
+import {
+  findInheritableInclude, inheritedProgramScope, resolveUnresolvedReference, type ResolutionContext,
+} from "./workspaceResolution";
 import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
@@ -197,6 +199,8 @@ export async function memberOf(ctx: ResolutionContext, entity: Entity, name: str
     const isHidden = own?.modifiers?.some(m => m === "protected" || m === "private") ?? false;
     if (own && !isHidden) return await entityOf(ctx, uri, own);
     hidden = own;
+    const included = own ? null : await findInheritableInclude(ctx, table, scope, uri, name);
+    if (included) return await entityOf(ctx, included.uri, included.decl);
     const inherited = own ? null : await inheritedMember(ctx, table, uri, scope, name);
     if (inherited) return inherited;
   }

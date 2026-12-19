@@ -9,6 +9,8 @@
  * recursively unwrapping nested postfix_expr nodes.
  */
 
+import { outlineUriOf } from "./fileOutline";
+import { liveSymbolTable } from "./liveSymbolTable";
 import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location as LspLocation } from "vscode-languageserver/node";
@@ -289,9 +291,7 @@ async function resolveModuleMemberAccess(
 
   const moduleUri = await ctx.index.resolveModule(lhsText, uri);
   if (!moduleUri) return null;
-  // The module file may not have been opened or reached by the background
-  // index yet — index it on demand so navigation works immediately.
-  const moduleTable = await ctx.index.getOrIndexSymbolTable(moduleUri);
+  const moduleTable = await liveSymbolTable(ctx.index.resolutionCtx(), moduleUri);
   if (!moduleTable) return null;
 
   const fileScope = moduleTable.scopes.find(s => s.kind === 'file');
@@ -436,6 +436,8 @@ function findDeclUri(
   // there. The resolver hands back the very object it found, so `includes`
   // answers the question that was actually being asked.
   if (localTable.declarations.includes(targetDecl)) return localUri;
+  const outlined = outlineUriOf(targetDecl);
+  if (outlined) return outlined;
   for (const uri of ctx.index.getAllUris()) {
     if (uri === localUri) continue;
     const t = ctx.index.getSymbolTable(uri);

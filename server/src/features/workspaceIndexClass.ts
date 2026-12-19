@@ -32,7 +32,7 @@ import {
   DemotionHold,
 } from "./workspaceLifecycle";
 import { ModificationSource, type FileEntry, type WorkspaceIndexOptions,
-  type OnDemandIndexFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
+  type OnDemandIndexFn, type OutlineFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
 
 // ---------------------------------------------------------------------------
 // WorkspaceIndex
@@ -54,6 +54,7 @@ export class WorkspaceIndex {
   /** Resident outline-symbol index for cheap workspace/symbol (set at startup). */
   symbolIndex: import("./symbolIndex").SymbolIndex | null = null;
   private onDemandIndex: OnDemandIndexFn | null = null;
+  private outline: OutlineFn | null = null;
   /** True after a global scan has completed (full mode or on-demand prep). */
   private globalPrepDone = false;
   /** Taken by queries that sweep the index; demotion waits while held (#205). */
@@ -69,8 +70,9 @@ export class WorkspaceIndex {
     this.scopedResolvers = built.scopedResolvers;
   }
 
-  setOnDemandIndexFn(fn: OnDemandIndexFn): void {
+  setOnDemandIndexFn(fn: OnDemandIndexFn, outline: OutlineFn | null = null): void {
     this.onDemandIndex = fn;
+    this.outline = outline;
   }
 
   /** Build an index, detecting Pike and (unless Roxen mode is `off`) Roxen. */
@@ -93,7 +95,7 @@ export class WorkspaceIndex {
       getDependents: (u) => this.getDependents(u),
       resolveInherit: (p, s, f) => this.resolveInherit(p, s, f),
       resolveInclude: (p, s, f) => this.resolveInclude(p, s, f),
-      onDemandIndex: this.onDemandIndex,
+      onDemandIndex: this.onDemandIndex, outline: this.outline,
       resolver: this.resolver, roxenHome: this.roxenPaths?.roxenHome ?? null,
     };
   }

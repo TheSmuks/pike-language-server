@@ -57,7 +57,8 @@ export async function clicksWhileIndexing(
   return [...answers];
 }
 
-async function click(
+/** The same click on a server of the caller's. */
+export async function click(
   server: TestServer, root: string, file: string, marker: string, name: string, occurrence: number,
 ): Promise<string | null> {
   const uri = pathToFileURL(join(root, file)).href;

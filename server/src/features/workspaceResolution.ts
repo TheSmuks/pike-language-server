@@ -9,13 +9,14 @@ import { type ModuleResolver } from "./moduleResolver";
 import { type SymbolTable, type Declaration, type Reference, type Scope } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import type { FileEntry } from "./workspaceIndex";
+import type { OutlineFn } from "./workspaceTypes";
 import { normalizeUri } from "../util/uri";
 import { inheritsReachableBy } from "./scopeQualifier";
 import {
   findVisibleClass, resolveInheritedClassTarget, synthesizeFileClassDecl, type Target,
 } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
-import { indexOnDemand, liveSymbolTable } from "./liveSymbolTable";
+import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { scopeDeclarationsNamed } from "./tableLookup";
 
@@ -34,6 +35,8 @@ export interface ResolutionContext {
   readonly resolveInherit: (pathText: string, isStringLiteral: boolean, fromUri: string) => Promise<string | null>;
   readonly resolveInclude: (pathText: string, isSystem: boolean, fromUri: string) => Promise<string | null>;
   readonly onDemandIndex: ((uri: string) => Promise<FileEntry | null>) | null;
+  /** Null when there is only `onDemandIndex` to ask. */
+  readonly outline: OutlineFn | null;
   readonly resolver: ModuleResolver;
   /** The detected Roxen installation's root, or null. */
   readonly roxenHome: string | null;
@@ -77,13 +80,10 @@ function locate(uri: string, decl: Declaration): { uri: string; decl: Declaratio
  */
 function findTargetDeclInFile(
   decl: Declaration,
-  targetEntry: FileEntry,
+  table: SymbolTable,
   targetUri: string,
   isStringLit: boolean,
 ): { uri: string; decl: Declaration } | null {
-  const table = targetEntry.symbolTable;
-  if (!table) return null;
-
   // For directory modules (.pmod/), the target brings all top-level symbols into scope.
   // Return the first class declaration as a representative target.
   if (targetUri.endsWith(".pmod")) {
@@ -254,18 +254,8 @@ async function resolveInheritTarget(
   const targetUri = await ctx.resolveInherit(decl.name, isStringLit, fromUri);
   if (!targetUri) return null;
 
-  let targetEntry = getFile(ctx, targetUri);
-
-  // On-demand indexing: if the target file is not yet indexed and an
-  // on-demand callback is registered, trigger indexing so we can resolve
-  // into it.
-  if (!targetEntry?.symbolTable && ctx.onDemandIndex) {
-    targetEntry = await indexOnDemand(ctx, targetUri);
-  }
-
-  if (!targetEntry?.symbolTable) return null;
-
-  return findTargetDeclInFile(decl, targetEntry, targetUri, isStringLit);
+  const table = await liveSymbolTable(ctx, targetUri);
+  return table && findTargetDeclInFile(decl, table, targetUri, isStringLit);
 }
 
 /**
@@ -355,7 +345,7 @@ function findInheritableDeclaration(
  * A member the inherited file gets from a header that is not merged into its
  * table yet: `constant MODULE_TAG` reaches every Roxen module this way.
  */
-async function findInheritableInclude(
+export async function findInheritableInclude(
   ctx: ResolutionContext, table: SymbolTable, scope: Scope, uri: string, name: string,
 ): Promise<{ uri: string; decl: Declaration } | null> {
   if (scope.kind !== "file") return null;

@@ -1,5 +1,5 @@
 /**
- * A file's symbol table, indexing the file on demand when the index has none.
+ * A file's symbol table, read on demand when the index has none.
  *
  * Indexing a file that another one depends on empties the other's entry until
  * something rebuilds it, and a first click lands before any of the opened
@@ -9,23 +9,28 @@
  */
 
 import type { SymbolTable } from "./symbolTable";
-import type { FileEntry } from "./workspaceTypes";
 import type { ResolutionContext } from "./workspaceResolution";
 import { normalizeUri } from "../util/uri";
 
-export async function liveSymbolTable(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
-  const entry = ctx.files.get(normalizeUri(uri));
-  if (entry?.symbolTable) return entry.symbolTable;
-  return (await indexOnDemand(ctx, uri))?.symbolTable ?? null;
+/**
+ * The declarations of a file a name leads into. From an outline when the index
+ * has no table: then it holds nothing from inside a function, and no name of
+ * another file. Null too when a file that is not indexed cannot declare `name`.
+ */
+export async function liveSymbolTable(ctx: ResolutionContext, uri: string, name?: string): Promise<SymbolTable | null> {
+  const indexed = ctx.files.get(normalizeUri(uri))?.symbolTable;
+  if (indexed) return indexed;
+  return ctx.outline ? await ctx.outline(uri, name) : await indexedSymbolTable(ctx, uri);
 }
 
-/** Index a file now. Undefined when there is no indexer or it failed. */
-export async function indexOnDemand(ctx: ResolutionContext, uri: string): Promise<FileEntry | undefined> {
-  if (!ctx.onDemandIndex) return undefined;
+/** The whole table, references included: for the file a name is written in. */
+export async function indexedSymbolTable(ctx: ResolutionContext, uri: string): Promise<SymbolTable | null> {
+  const indexed = ctx.files.get(normalizeUri(uri))?.symbolTable;
+  if (indexed || !ctx.onDemandIndex) return indexed ?? null;
   try {
-    return (await ctx.onDemandIndex(uri)) ?? undefined;
+    return (await ctx.onDemandIndex(uri))?.symbolTable ?? null;
   } catch (err) {
     console.debug(`[liveSymbolTable] on-demand indexing failed for ${uri}:`, err);
-    return undefined;
+    return null;
   }
 }

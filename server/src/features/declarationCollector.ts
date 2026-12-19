@@ -12,6 +12,7 @@ import {
   popScope,
   addDeclaration,
   extractTypeText,
+  typeText,
   currentScopeId,
 } from './scopeBuilder';
 import {
@@ -357,6 +358,7 @@ function declaredInScope(state: BuildState, name: string, scopeId: number): bool
 
 /** Enter the function's own scope and collect its parameters and body. */
 function collectFunctionBody(node: Node, state: BuildState): void {
+  if (state.declarationsOnly) return;
   pushScope(state, 'function', toRange(node));
   const params = node.childForFieldName('parameters');
   if (params) collectParameters(params, state);
@@ -397,7 +399,7 @@ function collectFunctionDecl(node: Node, state: BuildState): void {
       // except for the setter, whose `void` says nothing about the property.
       declaredType: property && returnType?.text === 'void'
         ? firstParameterType(node)
-        : returnType?.text,
+        : typeText(returnType),
       modifiers: collectModifiers(node),
       ...(node.childForFieldName('body') ? {} : { isPrototype: true }),
     });

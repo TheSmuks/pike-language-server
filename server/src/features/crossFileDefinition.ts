@@ -10,7 +10,7 @@ import {
 } from "./workspaceResolution";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
-import { liveSymbolTable } from "./liveSymbolTable";
+import { indexedSymbolTable } from "./liveSymbolTable";
 import { declarationsOnLine, referencesAt } from "./tableLookup";
 import { findInIncludes } from "./includedName";
 import { bindImported, bindInScopes, bindPath, scopeAt, targetOf, type Place } from "./nameBinding";
@@ -30,7 +30,7 @@ export async function resolveCrossFileDefinition(
   uri: string; decl: Declaration;
 } | null> {
   const snapshotGen = ctx.getGeneration();
-  const table = await liveSymbolTable(ctx, uri);
+  const table = await indexedSymbolTable(ctx, uri);
   if (!table) return null;
 
   const inheritDecl = inheritOrImportAt(table, line, character);

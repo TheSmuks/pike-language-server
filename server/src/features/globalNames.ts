@@ -21,7 +21,6 @@ import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import {
   exportsRoxenPrototype, roxenLoaderGlobal, roxenPrototypesUri, seesRoxenGlobals, type RoxenGlobal,
 } from "./roxenLoaderGlobals";
-import { mayDeclareAtTop } from "./textMention";
 import { readSource } from "../util/sourceDecoder";
 
 /** Where a global name leads, and how its value behaves. */
@@ -112,8 +111,7 @@ async function topLevelDeclaration(
   uri: string,
   name: string,
 ): Promise<{ uri: string; decl: Declaration } | null> {
-  if (!await mayDeclareAtTop(ctx, uri, name)) return null;
-  const table = await liveSymbolTable(ctx, uri);
+  const table = await liveSymbolTable(ctx, uri, name);
   const scope = table?.scopes.find(s => s.kind === "file");
   if (!table || !scope) return null;
   // A forward declaration or an #if branch can repeat a name; the first wins,

@@ -1,0 +1,64 @@
+/**
+ * The text of a file without its function bodies and comments.
+ *
+ * Another file sees a program's declarations, never what its functions do. In
+ * Roxen the bodies are four fifths of the text, and reading roxen.pike in full
+ * made the click that followed a name into it wait for 300 ms.
+ */
+
+/** What can hold a brace that is no brace, then words and the marks between statements. */
+const TOKEN = new RegExp([
+  String.raw`^[ \t]*#(?!")(?:[^\\\n]|\\[^])*`, // A directive, with its continuation lines.
+  String.raw`//[^\n]*`, String.raw`/\*[^]*?\*/`,
+  String.raw`"(?:[^"\\]|\\[^])*"`, String.raw`'(?:[^'\\\n]|\\.)+'`,
+  String.raw`\bclass\b`, String.raw`[{}();]`,
+].join("|"), "gm");
+
+/**
+ * `text` without comments, and with every `{…}` that follows a `)` outside a
+ * class head emptied. What stays keeps its line and column. Returns `text`
+ * itself when its braces do not balance, as with one `#if` branch opening what
+ * another closes: then they say nothing about where a body ends.
+ */
+export function outlineText(text: string): string {
+  const kept: string[] = [];
+  let keptUntil = 0;
+  let depth = 0;
+  let bodyDepth: number | null = null;
+  let isClassHead = false;
+  let previous = "";
+  const keepUntil = (end: number) => { kept.push(text.slice(keptUntil, end)); keptUntil = end; };
+  const blankUntil = (end: number) => { kept.push(blank(text.slice(keptUntil, end))); keptUntil = end; };
+  for (const match of text.matchAll(TOKEN)) {
+    const [token] = match;
+    if (token.startsWith("/")) {
+      if (bodyDepth !== null) continue;
+      keepUntil(match.index);
+      blankUntil(match.index + token.length);
+      continue;
+    }
+    if (token.trimStart().startsWith("#")) continue;
+    if (token === "{") {
+      if (bodyDepth === null && previous === ")" && !isClassHead) {
+        bodyDepth = depth;
+        keepUntil(match.index + 1);
+      }
+      depth++;
+    } else if (token === "}") {
+      depth--;
+      if (depth < 0) return text;
+      if (depth === bodyDepth) { blankUntil(match.index); bodyDepth = null; }
+    }
+    if (token === "class") isClassHead = true;
+    else if (token === "{" || token === "}" || token === ";") isClassHead = false;
+    previous = token;
+  }
+  return depth === 0 ? kept.join("") + text.slice(keptUntil) : text;
+}
+
+/** Only the line breaks, and on the last line the columns before what follows. */
+function blank(text: string): string {
+  if (text.startsWith("//")) return ""; // Nothing follows it on its line.
+  const lines = text.split("\n");
+  return "\n".repeat(lines.length - 1) + " ".repeat(lines[lines.length - 1].length);
+}

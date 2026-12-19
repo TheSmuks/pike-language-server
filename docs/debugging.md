@@ -210,6 +210,11 @@ bun tools/lsp-audit/cold-click-diff.ts before.tsv after.tsv       # lost, moved 
 bun tools/lsp-audit/cold-click-classify.ts /path/to/roxen/server after.tsv  # why the rest is empty
 ```
 
+To time two builds, run `--jobs 1` on a quiet machine, alternate them, and name each
+with `--server`. A second checkout needs `server/dist`, `server/pike` and `modules/`:
+without `modules/` the Pike worker cannot answer `resolve`, about 250 clicks turn
+empty and the times mean nothing.
+
 Use `--match base_server/` or `--every 10` while iterating. Verdicts:
 
 | Verdict | Meaning |
