@@ -7,7 +7,7 @@
 
 import { type ModuleResolver } from "./moduleResolver";
 import type { SymbolTable } from "./symbolTable";
-import { uriToPath as uriToPathUtil } from "../util/uri";
+import { normalizeUri, uriToPath as uriToPathUtil } from "../util/uri";
 import type { Node, Tree } from "web-tree-sitter";
 import { typedDescendants, type TypedNode } from "./typedDescendants";
 
@@ -120,6 +120,11 @@ export async function resolveTreeDependencies(
   const directoryModule = await ctx.resolver.findDirectoryModulePmod(uri);
   if (directoryModule && directoryModule !== uri) all.add(directoryModule);
   return { all, includes };
+}
+
+/** The resolved `#include` targets in a map from warmResolverCache. */
+export function includedUris(warmCache: Map<string, string | null>): string[] {
+  return [...warmCache].flatMap(([key, uri]) => key.startsWith("inc:") && uri !== null ? [normalizeUri(uri)] : []);
 }
 
 /**

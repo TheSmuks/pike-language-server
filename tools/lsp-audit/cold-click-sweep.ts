@@ -7,10 +7,11 @@
  * once. Then it asks every empty one again: an answer that only comes the
  * second time is a cold-start race, reported as `empty-then-answered`.
  *
- * Build first; the server under test is server/dist/server.mjs.
+ * Build first; the server under test is server/dist/server.mjs, or the one
+ * named by --server, to measure two builds the same way.
  *
  * Usage: bun tools/lsp-audit/cold-click-sweep.ts <root> <out.tsv>
- *          [--every N] [--match substring] [--jobs N]
+ *          [--every N] [--match substring] [--jobs N] [--server server.mjs]
  *
  * Columns: file, line, column, name, reference kind, verdict, target, ms,
  * source line. Read them with cold-click-classify.ts and cold-click-diff.ts.
@@ -26,7 +27,6 @@ import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { initParser, parse } from "../../server/src/parser";
 import { buildSymbolTable, type Reference } from "../../server/src/features/symbolTable";
 
-const SERVER = resolve(import.meta.dir, "../../server/dist/server.mjs");
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Source text kept per row, enough to read the click in context. */
 const SOURCE_CHARACTERS_MAX = 100;
@@ -38,6 +38,8 @@ function flag(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 ? process.argv[at + 1] ?? fallback : fallback;
 }
+
+const SERVER = resolve(flag("server", resolve(import.meta.dir, "../../server/dist/server.mjs")));
 
 /** The references of a file, one per position. */
 function referencesOf(uri: string, text: string): Reference[] {

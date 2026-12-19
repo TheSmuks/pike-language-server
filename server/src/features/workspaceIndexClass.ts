@@ -10,12 +10,11 @@ import { listSymbolTableNodes } from "./symbolTableNodes";
 import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
 import { uriToPath as uriToPathUtil } from "../util/uri";
-import {
-  type ResolutionContext,
-} from "./workspaceResolution";
+import { type ResolutionContext } from "./workspaceResolution";
 import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { IncludePreparation } from "./includePreparation";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
 import {
@@ -59,6 +58,7 @@ export class WorkspaceIndex {
   private globalPrepDone = false;
   /** Taken by queries that sweep the index; demotion waits while held (#205). */
   readonly demotionHold = new DemotionHold();
+  private readonly includes = new IncludePreparation((uri) => this.getOrIndexSymbolTable(uri));
 
   constructor(options: WorkspaceIndexOptions) {
     this.workspaceRoot = options.workspaceRoot;
@@ -132,6 +132,7 @@ export class WorkspaceIndex {
       const warmCacheResult = await measureAsync("warmResolverCache", () =>
         warmResolverCache(this.depCtx(), nodes, normalizedUri));
 
+      await this.includes.prepare(normalizedUri, includedUris(warmCacheResult));
       const contentHash = hashContent(content);
       const adapter = createSyncIndexAdapter(this);
       // Read again after the await: a concurrent upsert may have stored a table.
@@ -490,7 +491,6 @@ export class WorkspaceIndex {
     return getCrossFileReferencesFn(this.resolutionCtx(), normUri(uri), line, character);
   }
 
-  // Internal helpers.
   /** Create a resolver scoped to the file's #pike version, or the default resolver. */
   private scopedResolver(entry: FileEntry | undefined): ModuleResolver {
     return this.scopedResolvers.get(entry);

@@ -222,5 +222,9 @@ Use `--match base_server/` or `--every 10` while iterating. Verdicts:
 | `empty-then-answered` | nothing at first, an answer when asked again; must be 0 |
 | `wrong:…` | the target line does not hold the name; must be 0 |
 
+To compare two builds, run both at the same time, with `--server` naming the
+other build's `server.mjs`: a result that depends on the machine's load then
+shows up as a difference between two runs of the same build.
+
 A Roxen sweep takes about ten minutes with four jobs. Latencies (column `ms`)
 are only comparable between runs with the same `--jobs`.

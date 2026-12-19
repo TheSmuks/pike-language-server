@@ -141,6 +141,8 @@ Definition follows Pike's own binding order (ADR 0041). A name never resolves be
 
 ### Symbol Table Pipeline
 
+Headers come first: `includePreparation.ts` indexes what a file `#include`s before the file's own table is built, because `includeWiring.ts` copies their names into it and skips a header without a table.
+
 High-performance symbol table construction with O(R log S) scope lookup.
 
 - `symbolTable.ts` — symbol table builder: declarations, scopes, references

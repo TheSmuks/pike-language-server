@@ -8,6 +8,7 @@
 
 import { describe, test, expect, beforeAll } from "bun:test";
 import { coldClick, writeProject } from "../helpers/definitionClicks";
+import { pikeAvailable } from "../helpers/pikeAvailable";
 
 describe("typed receivers", () => {
   let root: string;
@@ -191,18 +192,44 @@ describe("the file itself, Pike's master and the module path", () => {
     expect(await coldClick(root, "plain.pike", "class Within", "this")).toBe("plain.pike: class Outer { int val;");
     expect(await coldClick(root, "plain.pike", "class Within", "this", 1)).toBe("plain.pike");
   });
-  test.each([
+  test.skipIf(!pikeAvailable).each([
     ["error(", "error", "/lib/master.pike: "], ["master()", "add_module_path", "/lib/master.pike: "],
     ["RSA", "RSA", "/PKCS.pmod/RSA.pmod"], ["queue", "Fifo", "/Thread.pmod: "],
     ["queue->write", "write", "/Thread.pmod: "], ["private Thread", "Thread", "/Thread.pmod"],
   ])("%s", async (marker, name, expected) => {
     expect(await coldClick(root, "plain.pike", marker, name)).toContain(expected);
   });
-  test("a member of the master a file inherits", async () => {
+  test.skipIf(!pikeAvailable)("a member of the master a file inherits", async () => {
     expect(await coldClick(root, "boss.pike", "where", "trim_file_name")).toContain("/lib/master.pike: ");
   });
   // Both are C code; other.pike's namesakes have nothing to do with them.
   test.each(["destruct", "map"])("%s answers nothing", async (name) => {
     expect(await coldClick(root, "plain.pike", "c_code", name)).toBeNull();
+  });
+});
+
+describe("a typedef of a module file", () => {
+  // Protocols.HTTP.Session.URL in Roxen's HTTPClient.pmod. 0.9.3 opened a use
+  // of the name inside Session.pike, and a later build the file of the class
+  // the typedef names first.
+  const files = {
+    "Web.pmod/module.pmod": "class Address { string host; }\n",
+    "Web.pmod/Session.pike": [
+      "typedef string|Web.Address|SessionAddress URL;",
+      "class SessionAddress { inherit Web.Address; URL referer; }",
+      "int get(URL url) { return stringp(url); }",
+    ].join("\n"),
+    "use.pike": 'int f(Web.Session.URL url) { return 1; }\nint main() { write("%d\\n", f("x")); return 0; }\n',
+  };
+
+  test("opens the typedef, not a use of it or the class it names", async () => {
+    expect(await coldClick(writeProject(files), "use.pike", "int f(", "URL"))
+      .toBe("Web.pmod/Session.pike: typedef string|Web.Address|SessionAddress URL;");
+  });
+
+  test.skipIf(!pikeAvailable)("opens the typedef of Pike's own Protocols.HTTP.Session", async () => {
+    const root = writeProject({ "use.pike": "void f(Protocols.HTTP.Session.URL url) {}\n" });
+    expect(await coldClick(root, "use.pike", "void f(", "URL"))
+      .toEndWith("/Protocols.pmod/HTTP.pmod/Session.pike: typedef string|Standards.URI|SessionURL URL;");
   });
 });
