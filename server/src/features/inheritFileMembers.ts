@@ -1,5 +1,5 @@
 /**
- * Members a file-valued inherit contributes, following the chain.
+ * Members an inherit contributes, following the chain.
  *
  * `inherit "global_variables";` names a whole FILE, and in Pike that file is
  * itself a program: everything it declares at top level becomes a member, and
@@ -7,14 +7,17 @@
  * `::remove_configuration(name)` whose declaration sits two files up, in
  * `read_config.pike`, reached through `global_variables.pike`.
  *
- * The single-file lookup this replaced stopped at the first hop, so a member
- * of any grandparent read as "does not exist".
+ * `inherit User;` names a CLASS, which may live in another file too: in a
+ * Roxen user database it is the one roxenloader makes global. Each inherit is
+ * resolved the way Go to Definition resolves it, so `::` offers the members of
+ * the program that following the inherit opens.
  */
 
 import type { CompletionItem } from "vscode-languageserver/node";
-import type { SymbolTable, Declaration } from "./symbolTable";
+import type { SymbolTable, Declaration, Scope } from "./symbolTable";
 import { getDeclarationsInScope } from "./symbolTable";
 import { declToCompletionItem } from "./completion-items";
+import { findClassScope } from "./typeResolver";
 
 /**
  * How far the inherit chain is followed.
@@ -26,9 +29,12 @@ import { declToCompletionItem } from "./completion-items";
 const MAX_INHERIT_DEPTH = 8;
 
 /** The index surface this module needs — a subset of WorkspaceIndex. */
-export interface InheritFileIndex {
+export interface InheritIndex {
   getOrIndexSymbolTable(uri: string): Promise<SymbolTable | null>;
   resolveInherit(path: string, isString: boolean, from: string): Promise<string | null>;
+  resolveCrossFileDefinition(
+    uri: string, line: number, character: number,
+  ): Promise<{ uri: string; decl: Declaration } | null>;
 }
 
 /** True when an inherit path is a string literal, quotes included. */
@@ -36,84 +42,86 @@ export function isStringLiteralInherit(name: string): boolean {
   return name.length >= 2 && name.startsWith('"') && name.endsWith('"');
 }
 
-/**
- * Resolve an inherit path to a workspace file.
- *
- * String-literal paths must be resolved AS string literals: the resolver
- * treats `"global_variables"` and `global_variables` differently, and passing
- * a quoted path through the identifier route matched nothing at all.
- */
-export async function resolveInheritTargetUri(
-  index: InheritFileIndex,
-  inheritPath: string,
+/** A program an inherit names: the scope holding its members, and its file. */
+interface InheritedProgram { uri: string; table: SymbolTable; scope: Scope }
+
+async function resolveInheritedProgram(
+  index: InheritIndex,
+  inherit: Declaration,
   fromUri: string,
-): Promise<string | null> {
-  const asString = isStringLiteralInherit(inheritPath);
-  const direct = await index.resolveInherit(inheritPath, asString, fromUri);
-  if (direct) return direct;
+): Promise<InheritedProgram | null> {
+  const { line, character } = inherit.nameRange.start;
+  // An inherit written in an `#include`d header carries the header's positions.
+  const writtenIn = inherit.sourceUri ?? fromUri;
+  const target = await index.resolveCrossFileDefinition(writtenIn, line, character);
+  if (target) {
+    const table = await index.getOrIndexSymbolTable(target.uri);
+    const scope = table && programScopeOf(table, target.decl);
+    if (table && scope) return { uri: target.uri, table, scope };
+  }
+  if (isStringLiteralInherit(inherit.name)) return null;
   // A bare identifier can name a sibling FILE, not only a module: Pike
   // 8.0.1116 accepts `inherit base;` against a sibling `base.pike` and
   // resolves `::describe_base()` through it. The identifier route misses that
   // spelling on some layouts, so the same path is retried as a file name.
-  return asString ? null : index.resolveInherit(`"${inheritPath}"`, true, fromUri);
+  const uri = await index.resolveInherit(`"${inherit.name}"`, true, fromUri);
+  const table = uri ? await index.getOrIndexSymbolTable(uri) : null;
+  const scope = table?.scopes.find(s => s.kind === "file");
+  return uri && table && scope ? { uri, table, scope } : null;
 }
 
 /**
- * Completion items for every member a target FILE contributes, following that
- * file's own file-level inherits.
+ * The class scope of `decl`, or the file scope when the target is a whole file
+ * (the resolver marks that with a declaration that has no id).
+ */
+function programScopeOf(table: SymbolTable, decl: Declaration): Scope | null {
+  if (decl.id < 0) return table.scopes.find(s => s.kind === "file") ?? null;
+  return findClassScope(table, decl);
+}
+
+/**
+ * Completion items for every member the program an inherit names contributes,
+ * following that program's own inherits.
  *
  * Names already in `seenNames` are skipped, so a member declared closer to the
  * caller keeps its own entry — Pike resolves `::name` to the nearest
  * definition on the chain, and so does this.
  */
-export async function collectFileInheritMembers(
-  index: InheritFileIndex,
-  targetUri: string,
+export async function collectInheritedMembers(
+  index: InheritIndex,
+  inherit: Declaration,
+  fromUri: string,
   seenNames: Set<string>,
 ): Promise<CompletionItem[]> {
   const items: CompletionItem[] = [];
-  const visited = new Set<string>();
-  await collectInto(index, targetUri, seenNames, items, visited, 0);
+  await collectInto(index, inherit, fromUri, seenNames, items, new Set(), 0);
   return items;
 }
 
 async function collectInto(
-  index: InheritFileIndex,
-  targetUri: string,
+  index: InheritIndex,
+  inherit: Declaration,
+  fromUri: string,
   seenNames: Set<string>,
   items: CompletionItem[],
   visited: Set<string>,
   depth: number,
 ): Promise<void> {
-  if (depth > MAX_INHERIT_DEPTH || visited.has(targetUri)) return;
-  visited.add(targetUri);
+  if (depth > MAX_INHERIT_DEPTH) return;
+  const program = await resolveInheritedProgram(index, inherit, fromUri);
+  if (!program) return;
+  const key = `${program.uri}#${program.scope.id}`;
+  if (visited.has(key)) return;
+  visited.add(key);
 
-  const table = await index.getOrIndexSymbolTable(targetUri);
-  if (!table) return;
-  const fileScope = table.scopes.find(s => s.kind === "file");
-  if (!fileScope) return;
-
-  for (const decl of getDeclarationsInScope(table, fileScope.id)) {
+  for (const decl of getDeclarationsInScope(program.table, program.scope.id)) {
     if (seenNames.has(decl.name)) continue;
     seenNames.add(decl.name);
-    items.push(declToCompletionItem(decl, 0, table));
+    items.push(declToCompletionItem(decl, 0, program.table));
   }
-
-  for (const next of fileLevelInheritPaths(table, fileScope.id)) {
-    const nextUri = await resolveInheritTargetUri(index, next, targetUri);
-    if (!nextUri) continue;
-    await collectInto(index, nextUri, seenNames, items, visited, depth + 1);
+  for (const declId of program.scope.declarations) {
+    const next = program.table.declById.get(declId);
+    if (next?.kind !== "inherit") continue;
+    await collectInto(index, next, program.uri, seenNames, items, visited, depth + 1);
   }
-}
-
-/** The inherit paths declared directly in a file's own top-level scope. */
-export function fileLevelInheritPaths(table: SymbolTable, fileScopeId: number): string[] {
-  const scope = table.scopeById.get(fileScopeId);
-  if (!scope) return [];
-  const paths: string[] = [];
-  for (const declId of scope.declarations) {
-    const decl: Declaration | undefined = table.declById.get(declId);
-    if (decl?.kind === "inherit") paths.push(decl.name);
-  }
-  return paths;
 }

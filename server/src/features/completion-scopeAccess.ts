@@ -6,11 +6,11 @@
 
 import { Node } from "web-tree-sitter";
 import { CompletionItem, CompletionItemKind } from "vscode-languageserver/node";
-import type { SymbolTable } from "./symbolTable";
+import type { Declaration, SymbolTable } from "./symbolTable";
 import { getDeclarationsInScope, findProgramScopeAt } from "./symbolTable";
 import { declToCompletionItem, cleanPredefSignature, padSortKey } from "./completion-items";
 import { addStdlibMembersByType, addResolvedMembers } from "./completion-stdlib-members";
-import { collectFileInheritMembers, resolveInheritTargetUri } from "./inheritFileMembers";
+import { collectInheritedMembers } from "./inheritFileMembers";
 import { roxenInjectedGlobals } from "./roxenIndex";
 import type { CompletionContext } from "./completionTrigger";
 
@@ -137,15 +137,14 @@ async function completeBareScope(
   // Every inherit is consulted, not only the first: bare `::` in Pike searches
   // the whole inherit list, and `roxen.pike` inherits nine sibling files whose
   // members it reaches through exactly this syntax.
-  const inheritNames = programInheritNames(table, classScope);
-  for (const inheritName of inheritNames) {
-    items.push(...await completeFromInheritDecl(inheritName, table, classScopeId, seenNames, ctx));
+  for (const inherit of programInherits(table, classScope)) {
+    items.push(...await completeFromInheritDecl(inherit, table, classScopeId, seenNames, ctx));
   }
   return items;
 }
 
 /**
- * The inherit paths declared directly by a program scope.
+ * The inherits declared directly by a program scope.
  *
  * Capped because the last tier of each lookup is a Pike worker round-trip, and
  * a completion request must not turn into an unbounded fan-out of them. Roxen's
@@ -153,17 +152,17 @@ async function completeBareScope(
  */
 const MAX_INHERITS_CONSULTED = 16;
 
-function programInheritNames(
+function programInherits(
   table: SymbolTable,
   scope: { declarations: number[] },
-): string[] {
-  const names: string[] = [];
+): Declaration[] {
+  const inherits: Declaration[] = [];
   for (const declId of scope.declarations) {
-    if (names.length >= MAX_INHERITS_CONSULTED) break;
+    if (inherits.length >= MAX_INHERITS_CONSULTED) break;
     const decl = table.declById.get(declId);
-    if (decl?.kind === "inherit") names.push(decl.name);
+    if (decl?.kind === "inherit") inherits.push(decl);
   }
-  return names;
+  return inherits;
 }
 
 /** Collect declarations from same-file inheritance chain. */
@@ -199,7 +198,11 @@ function collectFromSameFileInheritance(
   return items;
 }
 
-/** Handle Identifier:: — resolve to inherit/import and gather declarations. */
+/**
+ * Handle Identifier:: — the inherit with that name or alias, in the program at
+ * the cursor or one enclosing it: `inherit "imagedir" : id;` at file level is
+ * what a class body means by `inherit id::myFont;`.
+ */
 async function completeIdentifierScope(
   inheritName: string,
   table: SymbolTable,
@@ -208,53 +211,46 @@ async function completeIdentifierScope(
   seenNames: Set<string>,
   ctx: CompletionContext,
 ): Promise<CompletionItem[]> {
-  const items: CompletionItem[] = [];
-  const classScopeId = findProgramScopeAt(table, line, character);
-  if (classScopeId === null) return items;
-
-  const classScope = table.scopeById.get(classScopeId);
-  if (!classScope) return items;
-
-  for (const declId of classScope.declarations) {
-    const decl = table.declById.get(declId);
-    if (!decl || (decl.kind !== "inherit" && decl.kind !== "import")) continue;
-    if (decl.name !== inheritName && decl.alias !== inheritName) continue;
-    return completeFromInheritDecl(decl.name, table, classScopeId, seenNames, ctx);
+  let scopeId = findProgramScopeAt(table, line, character);
+  for (let depth = 0; scopeId !== null && depth < table.scopes.length; depth++) {
+    const scope = table.scopeById.get(scopeId);
+    if (!scope) return [];
+    for (const declId of scope.declarations) {
+      const decl = table.declById.get(declId);
+      if (!decl || (decl.kind !== "inherit" && decl.kind !== "import")) continue;
+      if (decl.name !== inheritName && decl.alias !== inheritName) continue;
+      return completeFromInheritDecl(decl, table, scopeId, seenNames, ctx);
+    }
+    scopeId = scope.parentId;
   }
-
-  return items;
+  return [];
 }
 
 /**
  * Members of whatever an inherit names, wherever it lives.
  *
- * Four tiers, most specific first: a workspace file the index resolves, a
- * class declared in this file, the static stdlib index, and finally the Pike
+ * Four tiers, most specific first: the program the index resolves the inherit
+ * to, a class declared in this file, the static stdlib index, and finally the Pike
  * worker's runtime resolve for types the static index does not carry
  * (`SNMP.SimpleMIB`, `Image.Image`). Only the first two existed, so an inherit
  * of anything outside the workspace completed to nothing.
  *
- * The file tier follows the target's OWN file-level inherits: a file is a
- * program, so what it inherits is part of what it contributes.
+ * The first tier follows the target's OWN inherits: what a program inherits is
+ * part of what it contributes.
  */
 async function completeFromInheritDecl(
-  inheritName: string,
+  inherit: Declaration,
   table: SymbolTable,
   classScopeId: number,
   seenNames: Set<string>,
   ctx: CompletionContext,
 ): Promise<CompletionItem[]> {
-  const items: CompletionItem[] = [];
+  const items = await collectInheritedMembers(ctx.index, inherit, ctx.uri, seenNames);
 
-  const targetUri = await resolveInheritTargetUri(ctx.index, inheritName, ctx.uri);
-  if (targetUri) {
-    items.push(...await collectFileInheritMembers(ctx.index, targetUri, seenNames));
-  }
-
-  items.push(...collectFromSameFileInheritance(classScopeId, inheritName, table, seenNames));
+  items.push(...collectFromSameFileInheritance(classScopeId, inherit.name, table, seenNames));
   if (items.length > 0) return items;
 
-  const typeName = stdlibTypeNameFor(inheritName, table, classScopeId);
+  const typeName = stdlibTypeNameFor(inherit.name, table, classScopeId);
   addStdlibMembersByType(typeName, ctx, items, seenNames);
   if (items.length > 0) return items;
 
@@ -324,7 +320,8 @@ export async function completeScopeAccess(
   const seenNames = new Set<string>();
   const scopeText = qualifierName(scopeNode);
 
-  if (scopeText === "local") {
+  // `this_program::` is the program the code is in, the same as `local::`.
+  if (scopeText === "local" || scopeText === "this_program") {
     return completeLocalScope(table, line, character, seenNames);
   }
 
