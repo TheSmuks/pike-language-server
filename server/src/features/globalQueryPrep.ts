@@ -12,8 +12,11 @@
 
 import type { Connection } from "vscode-languageserver/node";
 import type { CancellationToken } from "vscode-jsonrpc";
+import type { SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
+import type { NavigationContext } from "./navigationHandler";
 import { indexWorkspaceFiles } from "./backgroundIndex";
+import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -31,7 +34,8 @@ export interface GlobalQueryPrepOptions {
   maxFileSizeBytes?: number;
   fullScanFileLimit?: number;
   /**
-   * The name a name-based query (references, rename) matches on. Such a query
+   * The name a name-based query matches on (references, rename, incoming
+   * calls, subtypes, implementations). Such a query
    * only needs the files that spell the name (see BackgroundIndexOptions.
    * contentMustInclude), so only those are indexed — on Roxen's 448 files the
    * first references query went from ~10 s to well under one. The scan is
@@ -71,8 +75,12 @@ export async function prepareGlobalQuery(
 ): Promise<number> {
   const { connection, index, workspaceRoot } = options;
 
-  // Idempotency: skip if a full scan has already completed.
-  if (index.isGlobalPrepDone()) return index.size;
+  // Idempotency: skip if a full scan has already completed. It leaves edges
+  // unresolved, so the name's users still need theirs.
+  if (index.isGlobalPrepDone()) {
+    if (options.identifier !== undefined) await resolveDependenciesOfUsers(index, options.identifier);
+    return index.size;
+  }
 
   if (!workspaceRoot) {
     index.markGlobalPrepDone();
@@ -110,8 +118,37 @@ export async function prepareGlobalQuery(
 }
 
 /**
- * Resolve the dependency edges of every indexed file that uses `name` without
- * resolving it locally. Cross-file references travel only along those edges
+ * Prepare the index for a query that matches entries by `name` only: index,
+ * resolve and restore the files that spell it. Without a name, every file.
+ *
+ * Returns false when the request was cancelled meanwhile.
+ */
+export async function prepareNameQuery(
+  ctx: NavigationContext,
+  name: string | undefined,
+  token: CancellationToken,
+): Promise<boolean> {
+  await prepareGlobalQuery({
+    connection: ctx.connection,
+    index: ctx.index,
+    workspaceRoot: ctx.index.workspaceRoot,
+    cancellationToken: token,
+    identifier: name,
+  });
+  if (token.isCancellationRequested) return false;
+  // An entry the sweep finds empty is a reference missing from a rename, not a
+  // slower answer. Restored after preparing, because preparing re-indexes files
+  // and that empties their dependents again.
+  const filter: RestoreNameFilter | undefined = name === undefined
+    ? undefined
+    : { name, openText: (uri) => ctx.documents.get(uri)?.getText() };
+  await restoreEmptyLiveEntries(ctx.index, filter);
+  return !token.isCancellationRequested;
+}
+
+/**
+ * Resolve the dependency edges of every indexed file that inherits `name` or
+ * uses it without resolving it locally. Cross-file references travel only along those edges
  * (getDependents), and a scanned file is inserted with them unresolved (ADR
  * 0023), so a reference in a file the user had not opened was never found,
  * however long the scan ran. Stubs restored from the persistent cache carry
@@ -121,8 +158,12 @@ export async function prepareGlobalQuery(
 async function resolveDependenciesOfUsers(index: WorkspaceIndex, name: string): Promise<void> {
   for (const entry of index.getAllEntries()) {
     if (entry.depsResolved === true) continue;
-    if (!entry.symbolTable) continue;
-    if (!entry.symbolTable.references.some((ref) => ref.name === name && ref.resolvesTo === null)) continue;
+    if (!entry.symbolTable || !usesName(entry.symbolTable, name)) continue;
     await index.ensureDependenciesResolved(entry.uri);
   }
+}
+
+function usesName(table: SymbolTable, name: string): boolean {
+  return table.references.some((ref) => ref.name === name && ref.resolvesTo === null) ||
+    table.declarations.some((decl) => decl.kind === "inherit" && decl.name === name);
 }

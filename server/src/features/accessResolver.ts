@@ -13,6 +13,7 @@ import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location as LspLocation } from "vscode-languageserver/node";
 import type { SymbolTable, Declaration } from "./symbolTable";
+import { isWrittenInFile } from "./query";
 import type { TypeResolutionContext } from "./typeResolver";
 import { resolveMemberAccess, resolveLhsTypeName, elementTypeOf } from "./typeResolver";
 import type { WorkspaceIndex } from "./workspaceIndex";
@@ -432,7 +433,11 @@ function resolveIdentifierDecl(
   if (ref && ref.resolvesTo !== null) {
     return table.declById.get(ref.resolvesTo) ?? null;
   }
-  return table.declarations.find(d => d.name === name) ?? null;
+  // An `inherit Variable;` copied in with a class of another file names nothing
+  // here: the `Variable` of `Variable.StringChoice()` is still the module.
+  return table.declarations.find(
+    d => d.name === name && (d.kind !== 'inherit' || isWrittenInFile(table, d)),
+  ) ?? null;
 }
 
 /** Find the URI of a declaration by searching the workspace index.

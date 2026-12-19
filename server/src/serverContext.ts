@@ -5,6 +5,7 @@
  * TigerStyle function limit.
  */
 
+import type { FoundFile } from "./features/dependencyClosure";
 import type { Connection } from "vscode-languageserver/node";
 import { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -71,6 +72,14 @@ export interface ServerContext {
   index: WorkspaceIndex;
   diagnosticManager: DiagnosticManager;
   upsertInFlight: Map<string, Promise<any>>;
+  /** Per document, its newest open or edit while the index does not hold it yet. */
+  editsInFlight: Map<string, Promise<void>>;
+  /** Feature requests whose answer is not ready yet. */
+  requestsRunning: Set<Promise<unknown>>;
+  /** Dependency walks under way, each with the files it parsed but has not built. */
+  dependencyWalks: Set<Map<string, FoundFile>>;
+  /** Files a request indexed, whose own dependencies no walk has followed yet. */
+  indexedOnDemand: Set<string>;
   formattingConfig: FormattingConfig;
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
@@ -367,6 +376,10 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
   return {
     lifecycleState: "uninitialized" as LifecycleState,
     upsertInFlight: new Map<string, Promise<any>>(),
+    editsInFlight: new Map<string, Promise<void>>(),
+    requestsRunning: new Set<Promise<unknown>>(),
+    dependencyWalks: new Set<Map<string, FoundFile>>(),
+    indexedOnDemand: new Set<string>(),
     formattingConfig: { insertFinalNewline: true, operatorSpacing: false },
     backgroundIndexEnabled: true,
     backgroundIndexBatchSize: 8,

@@ -28,7 +28,7 @@ The governor compares process RSS with the budget. RSS was ~420–460 MB against
 ## Decision
 
 1. Global queries never answer from a partially demoted index. `restoreEmptyLiveEntries` rebuilds demoted entries along with entries emptied by a rewire, and references and rename still restore only the files that spell the name.
-2. A global query holds demotion (`withDemotionHeld`, `WorkspaceIndex.demotionHold`) from the start of the request until its answer is built. While a hold is taken, `demoteNonEssentialEntries` and `demoteEntry` do nothing. The governor's next tick after release demotes as before.
+2. A global query holds demotion (`withSweepableIndex`, `WorkspaceIndex.demotionHold`) from the start of the request until its answer is built. While a hold is taken, `demoteNonEssentialEntries` and `demoteEntry` do nothing. The governor's next tick after release demotes as before.
 3. The unenforced "unavailable while degraded" rule, the `isDegraded` option and `DegradedGlobalUnavailableError` are removed.
 
 ## Alternatives considered

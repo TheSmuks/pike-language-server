@@ -19,7 +19,7 @@
 
 ## Why
 
-Pike is a powerful language with a sparse tooling story. This extension brings a modern editing experience to `.pike`, `.pmod`, and `.mmod` files by using **`pike` itself as the semantic oracle** — diagnostics, types, and symbol resolution come from the real compiler, not heuristics — with [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) providing fast, incremental syntax parsing.
+Pike is a powerful language with a sparse tooling story. This extension brings a modern editing experience to `.pike`, `.pmod`, and `.mmod` files by using **`pike` itself as the semantic oracle** — diagnostics, types, and symbol resolution come from the real compiler, not heuristics — with [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) providing fast syntax parsing.
 
 It also understands **[Roxen WebServer](https://www.roxen.com/)** source out of the box, with a bundled Roxen 6.1 index so its constants and APIs resolve even on a machine with no Roxen installed.
 

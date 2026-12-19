@@ -10,6 +10,7 @@ import { FileChangeType } from "vscode-languageserver/node";
 import { parse, deleteTree } from "./parser";
 import { ModificationSource } from "./features/workspaceIndex";
 import type { ServerContext } from "./serverContext";
+import { waitForEdits } from "./features/requestPriority";
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -29,6 +30,7 @@ export function registerFileWatchHandlers(
   // vscode-languageserver mixes file-operation handlers into
   // connection.workspace, not onto connection itself.
   connection.workspace.onDidRenameFiles(async (params) => {
+    await waitForEdits(ctx);
     await handleFileRenames(ctx, params.files);
   });
 }
@@ -49,6 +51,9 @@ async function handleWatchedFilesChange(
   // Watched-file events do NOT reset the idle timer when no documents are open.
   // They only count as activity if documents ARE open (the editor is in use).
   ctx.hibernationManager.onWatchedFileEvent();
+  // What depends on these files is read from the index, so it has to hold the
+  // edits sent before the event.
+  await waitForEdits(ctx);
 
   for (const event of changes) {
     const uri = event.uri;

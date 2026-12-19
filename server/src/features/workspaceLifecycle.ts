@@ -61,6 +61,39 @@ export function invalidateWithDependentsImpl(
   return invalidated;
 }
 
+/**
+ * Invalidate the dependents of `sourceUri` whose symbol table would come out
+ * different if it were rebuilt now.
+ *
+ * Direct dependents drop their table, so the next query re-runs the wiring.
+ * Files further out are only stale-marked: rebuilding them before their own
+ * dependency has a table again would wire them against nothing.
+ * `sourceUri` must already be normalized. Bounded: each file is visited once.
+ */
+export function invalidateChangedDependentsImpl(
+  files: Map<string, FileEntry>,
+  dependents: Map<string, Set<string>>,
+  sourceUri: string,
+  isUpToDate: (entry: FileEntry) => boolean,
+): string[] {
+  const invalidated: string[] = [];
+  const direct = dependents.get(sourceUri) ?? new Set<string>();
+  const visited = new Set<string>([sourceUri]);
+  const queue = [...direct];
+  for (let next = 0; next < queue.length; next++) {
+    const uri = queue[next];
+    if (visited.has(uri)) continue;
+    visited.add(uri);
+    const entry = files.get(uri);
+    if (!entry || isUpToDate(entry)) continue;
+    if (direct.has(uri)) entry.symbolTable = null;
+    entry.stale = true;
+    invalidated.push(uri);
+    queue.push(...(dependents.get(uri) ?? []));
+  }
+  return invalidated;
+}
+
 // ---------------------------------------------------------------------------
 // Demotion (memory pressure)
 // ---------------------------------------------------------------------------

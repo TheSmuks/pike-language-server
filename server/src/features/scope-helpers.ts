@@ -276,10 +276,8 @@ export function findEnclosingClassDecl(node: Node, state: BuildState): number | 
 export function findDeclInScope(name: string, scopeId: number, state: BuildState): number | null {
   const scope = state.scopeMap.get(scopeId);
   if (!scope) return null;
-  for (const declId of scope.declarations) {
-    const decl = state.declMap.get(declId);
-    if (decl && decl.name === name) return declId;
-  }
+  const own = declarationsNamed(scope, name, state);
+  if (own.length > 0) return own[0];
   return findInheritedDecl(name, scope.inheritedScopes, state);
 }
 
@@ -337,7 +335,7 @@ const NO_DECLARATIONS: number[] = [];
  * scope for each one was O(references × declarations) — a measurable share of
  * each keystroke on a large file. Rebuilt when the scope gains declarations.
  */
-function declarationsNamed(scope: { declarations: number[] }, name: string, state: BuildState): number[] {
+export function declarationsNamed(scope: { declarations: number[] }, name: string, state: BuildState): number[] {
   let index = scopeNameIndex.get(scope);
   if (!index || index.size !== scope.declarations.length) {
     const byName = new Map<string, number[]>();

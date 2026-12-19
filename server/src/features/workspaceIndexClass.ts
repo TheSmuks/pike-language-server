@@ -5,7 +5,8 @@
 
 import type { ModuleResolver, PikePaths, PikePathOverrides, ResolveResult } from "./moduleResolver";
 import { rewireDependents as rewireDependentsFn } from "./dependentsInvalidator";
-import { buildSymbolTable, type SymbolTable, type Declaration, type Reference } from "./symbolTable";
+import type { SymbolTable, Declaration, Reference } from "./symbolTable";
+import { listSymbolTableNodes } from "./symbolTableNodes";
 import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
 import { uriToPath as uriToPathUtil } from "../util/uri";
@@ -14,19 +15,19 @@ import {
   type ResolutionContext,
 } from "./workspaceResolution";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, extractDependencies, type DependencyContext } from "./workspaceDependencies";
+import { warmResolverCache, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
 import {
   normUri, createSyncIndexAdapter, registerReverseDeps, removeDependencies,
   parsePikeVersion, buildFullFileEntry, buildBackgroundFileEntry,
-  buildCachedFileEntry, buildResolvers, detectIndexPaths, type SyncIndexAdapter,
+  buildCachedFileEntry, buildResolvers, buildTrackedTable, reuseTrackedTable, isEntryUpToDate, detectIndexPaths, type SyncIndexAdapter,
 } from "./workspaceIndexImpl";
 import type { ScopedResolverCache } from "./versionResolverCache";
 import type { RoxenMode } from "./roxenActivation";
 import type { RoxenPaths } from "./roxenDetection";
 import {
-  invalidateWithDependentsImpl, demoteNonEssentialEntriesImpl,
+  invalidateWithDependentsImpl, invalidateChangedDependentsImpl, demoteNonEssentialEntriesImpl,
   restoreDependenciesImpl, restoreStubImpl, hydrateStubImpl, rehydrateEntryImpl,
   ensureDependenciesResolvedImpl, buildDependencyForwardEdges, indexOnDemand,
   DemotionHold,
@@ -127,18 +128,22 @@ export class WorkspaceIndex {
 
       // Pre-warm the ModuleResolver cache so buildSymbolTable can do sync cross-file wiring
       bump("depResolutionCalls");
+      const nodes = listSymbolTableNodes(tree);
       const warmCacheResult = await measureAsync("warmResolverCache", () =>
-        warmResolverCache(this.depCtx(), tree, normalizedUri),
-      );
+        warmResolverCache(this.depCtx(), nodes, normalizedUri));
 
-      const symbolTable = buildSymbolTable(tree, normalizedUri, version, { index: createSyncIndexAdapter(this, normalizedUri) }, content);
-      const pikeVersion = parsePikeVersion(tree, content, this.pikePaths.pikeHome);
       const contentHash = hashContent(content);
+      const adapter = createSyncIndexAdapter(this);
+      // Read again after the await: a concurrent upsert may have stored a table.
+      const { symbolTable, buildInputs } =
+        reuseTrackedTable(this.files.get(normalizedUri), adapter, version, contentHash)
+        ?? buildTrackedTable(adapter, tree, normalizedUri, version, content, nodes);
+      const pikeVersion = parsePikeVersion(tree, content, this.pikePaths.pikeHome);
       const dependencies = await measureAsync("extractDependencies", () =>
         extractDependencies(this.depCtx(), symbolTable, normalizedUri, warmCacheResult),
       );
 
-      const entry = buildFullFileEntry(normalizedUri, version, symbolTable, pikeVersion, dependencies, modSource, contentHash);
+      const entry = buildFullFileEntry(normalizedUri, version, symbolTable, pikeVersion, dependencies, modSource, contentHash, buildInputs);
 
       this.files.set(normalizedUri, entry);
       this.generation++;
@@ -166,15 +171,15 @@ export class WorkspaceIndex {
     const existing = this.files.get(normalizedUri);
     if (existing) removeDependencies(this.dependents, existing, normUri);
 
-    // Build symbol table without cross-file wiring -- the resolver cache is cold,
-    // so sync resolution returns null for imports/inherits. Acceptable: local
-    // declarations and references are complete; cross-file resolution happens
-    // at query time via resolveCrossFileDefinition / getCrossFileReferences.
-    const symbolTable = buildSymbolTable(tree, normalizedUri, version, { index: createSyncIndexAdapter(this, normalizedUri) }, content);
+    // No cross-file wiring: the resolver cache is cold, so sync resolution
+    // returns null. Local declarations and references are complete, and
+    // cross-file resolution happens at query time.
+    const { symbolTable, buildInputs } =
+      buildTrackedTable(createSyncIndexAdapter(this), tree, normalizedUri, version, content);
     const pikeVersion = parsePikeVersion(tree, content, this.pikePaths.pikeHome);
     const contentHash = hashContent(content);
 
-    const entry = buildBackgroundFileEntry(normalizedUri, version, symbolTable, pikeVersion, contentHash);
+    const entry = buildBackgroundFileEntry(normalizedUri, version, symbolTable, pikeVersion, contentHash, buildInputs);
 
     this.files.set(normalizedUri, entry);
     this.generation++;
@@ -187,16 +192,9 @@ export class WorkspaceIndex {
   }
 
   /**
-   * Ensure a file's dependency links are populated.
-   *
-   * Background-indexed and cache-restored files skip dependency resolution for
-   * speed. This method upgrades them to full resolution asynchronously -- the
-   * caller can proceed immediately with the local symbol table, and cross-file
-   * features (go-to-def in dependents, reference counts) will work once this
-   * resolves.
-   *
-   * Returns true if dependencies were resolved, false if already resolved or
-   * the file doesn't exist.
+   * Populate a file's dependency links, which background-indexed and
+   * cache-restored files skip for speed. Returns true if they were resolved
+   * now, false if they already were or the file doesn't exist.
    */
   async ensureDependenciesResolved(uri: string): Promise<boolean> {
     bump("lazyDepResolutionCalls");
@@ -288,14 +286,8 @@ export class WorkspaceIndex {
   }
 
   /**
-   * Return a snapshot of the unified dependency graph.
-   *
-   * Forward edges are derived from each entry's `dependencies` field; reverse
-   * edges from the internal `dependents` map. The generation counter reflects
-   * the current mutation count, letting callers detect stale snapshots.
-   *
-   * The returned maps are live references — callers must not mutate them.
-   * Call `getDependencyMap()` fresh each time you need a consistent snapshot.
+   * Snapshot of the dependency graph; `generation` lets callers detect a stale
+   * one. The maps are live references — callers must not mutate them.
    */
   getDependencyMap(): DependencyMap {
     return {
@@ -352,13 +344,7 @@ export class WorkspaceIndex {
     return demoteNonEssentialEntriesImpl(this.files, essential, maxToDemote);
   }
 
-  /**
-   * Rehydrate a demoted entry by re-indexing it via the on-demand indexer.
-   *
-   * Returns true if the entry was rehydrated (symbol table restored), false
-   * if the entry doesn't exist, is not in the "demoted" state, or no on-demand
-   * indexer is registered. Never returns true with a null symbol table.
-   */
+  /** Re-index a demoted entry; see rehydrateEntryImpl for the result. */
   async rehydrateEntry(uri: string): Promise<boolean> {
     return rehydrateEntryImpl(this.files, normUri(uri), this.onDemandIndex);
   }
@@ -406,8 +392,23 @@ export class WorkspaceIndex {
     return rewireDependentsFn(this, normUri(uri));
   }
 
-  hasFile(uri: string): boolean { return this.files.has(uri); }
+  /**
+   * Invalidate only the dependents whose table would differ if rebuilt now.
+   * Call after `uri` has its new table. Returns the URIs invalidated.
+   */
+  invalidateChangedDependents(uri: string): string[] {
+    const adapter = createSyncIndexAdapter(this);
+    return invalidateChangedDependentsImpl(this.files, this.dependents, normUri(uri), (entry) => isEntryUpToDate(entry, adapter));
+  }
 
+  isUpToDate(uri: string): boolean { return isEntryUpToDate(this.files.get(normUri(uri)), createSyncIndexAdapter(this)); }
+
+  /** The files a tree names in inherit/import/include, resolver cache warmed. */
+  async resolveTreeDependencies(tree: Tree, uri: string): Promise<TreeDependencies> {
+    return resolveTreeDependencies(this.depCtx(), tree, normUri(uri));
+  }
+
+  hasFile(uri: string): boolean { return this.files.has(uri); }
   clear(): void {
     this.files.clear();
     this.dependents.clear();
@@ -472,8 +473,7 @@ export class WorkspaceIndex {
   async resolveCrossFileDefinition(uri: string, line: number, character: number): Promise<{
     uri: string; decl: Declaration;
   } | null> {
-    // Ensure the source file's dependencies are resolved so cross-file
-    // queries can follow import/inherit edges. Lazy per ADR 0023.
+    // Cross-file queries follow import/inherit edges. Lazy per ADR 0023.
     await this.ensureDependenciesResolved(uri);
     return resolveCrossFileDefinitionFn(this.resolutionCtx(), normUri(uri), line, character);
   }

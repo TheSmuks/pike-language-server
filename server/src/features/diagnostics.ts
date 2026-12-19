@@ -21,17 +21,18 @@ function toPosition(point: Point): Position {
   return Position.create(point.row, point.column);
 }
 
+/**
+ * The outermost ERROR nodes under `node`, in document order.
+ *
+ * tree-sitter marks every subtree that contains an error, so the search enters
+ * only those: a clean file costs one check instead of a walk over every node,
+ * on every keystroke.
+ */
 function findErrorNodes(node: Node): Node[] {
-  const errors: Node[] = [];
-  if (node.type === 'ERROR' || node.isError) {
-    errors.push(node);
-    // Don't recurse into ERROR nodes — the children are recovery artifacts.
-    return errors;
-  }
-  for (const child of node.children) {
-    errors.push(...findErrorNodes(child));
-  }
-  return errors;
+  if (!node.hasError) return [];
+  // Don't recurse into ERROR nodes — the children are recovery artifacts.
+  if (node.isError) return [node];
+  return node.children.flatMap(findErrorNodes);
 }
 
 /**

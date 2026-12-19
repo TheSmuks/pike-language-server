@@ -1,7 +1,7 @@
 # 0018 — Incremental Parsing and IPC Security
 
 **Date:** 2026-04-28
-**Status:** Accepted
+**Status:** Accepted; §1's incremental parsing is superseded by `docs/decisions/0042`
 **Supersedes:** Partially amends 0011 (PikeWorker), 0013 (DiagnosticManager)
 
 ## Context

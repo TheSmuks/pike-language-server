@@ -11,8 +11,8 @@ import {
   ResponseError,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { referenceQueryName, nameFilter } from "./navigationGoTo";
-import { restoreEmptyLiveEntries, withDemotionHeld } from "./restoreLiveEntries";
+import { referenceQueryName } from "./navigationGoTo";
+import { withSweepableIndex } from "./restoreLiveEntries";
 import {
   getRenameLocations,
   buildWorkspaceEdit,
@@ -23,7 +23,7 @@ import { produceCodeActions } from "./codeAction";
 import { produceAutodocTemplateActions } from "./autodocTemplate";
 import { produceGetterSetterActions } from "./getterSetter";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
-import { prepareGlobalQuery } from "./workspaceResolution";
+import { prepareNameQuery } from "./globalQueryPrep";
 import stdlibAutodocIndexRaw from "../data/stdlib-autodoc.json";
 import predefBuiltinIndexRaw from "../data/predef-builtin-index.json";
 import {
@@ -128,8 +128,8 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
 function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationContext): void {
   connection.onRequest("workspace/symbol", async (params, token: CancellationToken) => {
     if (token.isCancellationRequested) return [];
-    // Sweeps the index: hold demotion, see withDemotionHeld (#205).
-    return withDemotionHeld(ctx.index, () => searchWorkspaceSymbolsLazy(
+    // Sweeps the index: hold demotion, see withSweepableIndex (#205).
+    return withSweepableIndex(ctx, () => searchWorkspaceSymbolsLazy(
       params.query ?? "", ctx.index, ctx.connection, token, params.workDoneToken,
     ));
   });
@@ -148,8 +148,8 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     };
   });
 
-  // Demotion is held for the whole rename: see withDemotionHeld (#205).
-  connection.onRenameRequest((params, token: CancellationToken) => withDemotionHeld(ctx.index, async () => {
+  // Demotion is held for the whole rename: see withSweepableIndex (#205).
+  connection.onRenameRequest((params, token: CancellationToken) => withSweepableIndex(ctx, async () => {
     if (token.isCancellationRequested) return null;
     const table = await ctx.getSymbolTable(params.textDocument.uri);
     if (!table) return null;
@@ -160,17 +160,7 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     // Renames that miss a reference are destructive. Rename edits only
     // occurrences named like the target, so indexing every file that spells
     // the name is complete; files that do not are skipped.
-    await prepareGlobalQuery({
-      connection: ctx.connection,
-      index: ctx.index,
-      workspaceRoot: ctx.index.workspaceRoot,
-      cancellationToken: token,
-      identifier: name,
-    });
-    if (token.isCancellationRequested) return null;
-    // As for references: an entry emptied by a rewire would drop its edits
-    // from the rename, and a rename that misses an occurrence breaks the code.
-    await restoreEmptyLiveEntries(ctx.index, nameFilter(ctx, name));
+    if (!await prepareNameQuery(ctx, name, token)) return null;
 
     const renameResult = await getRenameLocations(table, params.textDocument.uri, params.position.line, params.position.character, ctx.index, protectedNames);
     if (!renameResult) return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");

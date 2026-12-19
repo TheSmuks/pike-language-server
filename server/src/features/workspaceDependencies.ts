@@ -8,7 +8,8 @@
 import { type ModuleResolver } from "./moduleResolver";
 import type { SymbolTable } from "./symbolTable";
 import { uriToPath as uriToPathUtil } from "../util/uri";
-import { Query, type Language, type Node, type Tree } from "web-tree-sitter";
+import type { Node, Tree } from "web-tree-sitter";
+import { typedDescendants, type TypedNode } from "./typedDescendants";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -49,36 +50,28 @@ function collectWarmPromises(node: Node, ctx: DependencyContext, fromPath: strin
   }
 }
 
-/**
- * The nodes that name another file. A native Query finds them in one call;
- * the recursive `node.child(i)` walk it replaces paid a WASM round trip per
- * node and was ~1 s of every first references query on Roxen.
- */
-let cachedDependencyQuery: { language: Language; query: Query } | null = null;
-function dependencyQuery(language: Language): Query {
-  if (cachedDependencyQuery?.language !== language) {
-    cachedDependencyQuery = {
-      language,
-      query: new Query(language, "[(inherit_decl) (import_decl) (preproc_include)] @dependency"),
-    };
-  }
-  return cachedDependencyQuery.query;
-}
+/** The nodes that name another file. */
+const DEPENDENCY_NODE_TYPES: ReadonlySet<string> = new Set([
+  "inherit_decl", "import_decl", "preproc_include",
+]);
 
 /**
  * Pre-warm the ModuleResolver cache by resolving all inherit/import/include
  * declarations. Returns a map from resolution key to resolved URI for
  * extractDependencies.
+ *
+ * `nodes` is any list that holds the tree's dependency nodes; an upsert passes
+ * the one it builds the table from, so the tree is walked once.
  */
 export async function warmResolverCache(
   ctx: DependencyContext,
-  tree: Tree,
+  nodes: TypedNode[],
   uri: string,
 ): Promise<Map<string, string | null>> {
   const fromPath = uriToPathUtil(uri);
   const promises: WarmPromise[] = [];
-  for (const { node } of dependencyQuery(tree.language).captures(tree.rootNode)) {
-    collectWarmPromises(node, ctx, fromPath, promises);
+  for (const { node, type } of nodes) {
+    if (DEPENDENCY_NODE_TYPES.has(type)) collectWarmPromises(node, ctx, fromPath, promises);
   }
 
   // Bounded by function execution scope (evict-eligible on GC after return).
@@ -89,6 +82,44 @@ export async function warmResolverCache(
     resolved.set(promises[i].key, uri);
   }
   return resolved;
+}
+
+/** The files a tree names, as resolved URIs. */
+export interface TreeDependencies {
+  /** Every inherited, imported and included file. */
+  all: Set<string>;
+  /** The included ones. */
+  includes: Set<string>;
+}
+
+/**
+ * The files a tree depends on, resolved from the syntax alone.
+ *
+ * Lets a caller order a set of files before any of them has a symbol table.
+ * Leaves the resolver cache warm, so the build that follows resolves the same
+ * names synchronously.
+ */
+export async function resolveTreeDependencies(
+  ctx: DependencyContext,
+  tree: Tree,
+  uri: string,
+): Promise<TreeDependencies> {
+  const nodes = typedDescendants(tree.rootNode, DEPENDENCY_NODE_TYPES);
+  const resolved = await warmResolverCache(ctx, nodes, uri);
+  const all = new Set<string>();
+  const includes = new Set<string>();
+  for (const [key, target] of resolved) {
+    if (!target || target === uri) continue;
+    // A bare name is an import first and an inherit only when that fails,
+    // as in extractDependencies.
+    const bareInherit = /^inh:(.*):false$/.exec(key);
+    if (bareInherit && resolved.get(`imp:${bareInherit[1]}`)) continue;
+    all.add(target);
+    if (key.startsWith("inc:")) includes.add(target);
+  }
+  const directoryModule = await ctx.resolver.findDirectoryModulePmod(uri);
+  if (directoryModule && directoryModule !== uri) all.add(directoryModule);
+  return { all, includes };
 }
 
 /**

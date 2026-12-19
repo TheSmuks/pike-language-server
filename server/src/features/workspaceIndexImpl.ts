@@ -10,7 +10,9 @@ import type { Tree } from "web-tree-sitter";
 import type { PikeVersionDirective } from "./workspaceTypes";
 import type { FileEntry } from "./workspaceTypes";
 import { ModificationSource } from "./workspaceTypes";
-import type { SymbolTable } from "./symbolTable";
+import { buildSymbolTable, type SymbolTable } from "./symbolTable";
+import { buildInputsUnchanged, recordBuildInputs, type BuildInputs } from "./buildInputs";
+import type { TypedNode } from "./typedDescendants";
 import { hashContent } from "./cacheHash";
 import { uriToPath as uriToPathUtil, normalizeUri, pathToUri } from "../util/uri";
 import { ModuleResolver, type PikePaths } from "./moduleResolver";
@@ -70,7 +72,6 @@ export function createSyncIndexAdapter(
     resolveInheritSync(pathText: string, isStringLiteral: boolean, fromUri: string): string | null;
     resolveIncludeSync(pathText: string, isSystem: boolean, fromUri: string): string | null;
   },
-  _fromUri: string,
 ): SyncIndexAdapter {
   return {
     getSymbolTable(uri: string) { return self.getSymbolTable(uri); },
@@ -78,6 +79,45 @@ export function createSyncIndexAdapter(
     resolveInherit(path: string, isString: boolean, from: string) { return self.resolveInheritSync(path, isString, from); },
     resolveInclude(path: string, isSystem: boolean, from: string) { return self.resolveIncludeSync(path, isSystem, from); },
   };
+}
+
+/** Build a table, recording what the build read from other files. */
+export function buildTrackedTable(
+  adapter: SyncIndexAdapter,
+  tree: Tree,
+  uri: string,
+  version: number,
+  content: string,
+  nodes?: TypedNode[],
+): { symbolTable: SymbolTable; buildInputs: BuildInputs } {
+  const { index, inputs } = recordBuildInputs(adapter);
+  const symbolTable = buildSymbolTable(tree, uri, version, { index, nodes }, content);
+  return { symbolTable, buildInputs: inputs };
+}
+
+/**
+ * The table `entry` already holds, when a rebuild from this text would produce
+ * the same one; null when it has to be built. A stale mark alone does not force
+ * a build: it says a dependency moved, the recorded inputs say whether it
+ * mattered.
+ */
+export function reuseTrackedTable(
+  entry: FileEntry | undefined,
+  adapter: SyncIndexAdapter,
+  version: number,
+  contentHash: string,
+): { symbolTable: SymbolTable; buildInputs: BuildInputs } | null {
+  if (!entry?.symbolTable || !entry.buildInputs) return null;
+  if (entry.contentHash !== contentHash) return null;
+  if (!buildInputsUnchanged(entry.buildInputs, adapter)) return null;
+  entry.symbolTable.version = version;
+  return { symbolTable: entry.symbolTable, buildInputs: entry.buildInputs };
+}
+
+/** True when a rebuild from the same text would give the table `entry` holds. */
+export function isEntryUpToDate(entry: FileEntry | undefined, adapter: SyncIndexAdapter): boolean {
+  if (!entry?.symbolTable || entry.stale) return false;
+  return buildInputsUnchanged(entry.buildInputs, adapter);
 }
 
 // ---------------------------------------------------------------------------
@@ -177,9 +217,10 @@ export function buildFullFileEntry(
   dependencies: Set<string>,
   modSource: ModificationSource,
   contentHash: string,
+  buildInputs: BuildInputs,
 ): FileEntry {
   return {
-    uri, version, symbolTable, pikeVersion, dependencies,
+    uri, version, symbolTable, pikeVersion, dependencies, buildInputs,
     lastModSource: modSource, contentHash, stale: false,
     depsResolved: true, lifecycle: "full",
   };
@@ -197,9 +238,10 @@ export function buildBackgroundFileEntry(
   symbolTable: SymbolTable,
   pikeVersion: PikeVersionDirective | null,
   contentHash: string,
+  buildInputs: BuildInputs,
 ): FileEntry {
   return {
-    uri, version, symbolTable, pikeVersion,
+    uri, version, symbolTable, pikeVersion, buildInputs,
     dependencies: new Set(),
     lastModSource: ModificationSource.BackgroundIndex,
     contentHash, stale: false, lifecycle: "full",

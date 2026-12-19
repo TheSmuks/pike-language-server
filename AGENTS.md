@@ -61,9 +61,10 @@ thing you trust before pushing.
   demotes non-open files once heapUsed passes ~410 MB. A Roxen session (heap 70–190 MB, RSS ~400 MB)
   no longer triggers it; when it compared RSS it demoted mid-bench (#205). Benches should still check
   the `pike/log` notifications for "demoted", and global queries hold demotion while they run (ADR 0039).
-- **Perf bench recipe**: a stdio client that opens `base_server/roxen.pike` in `/tank/projects/roxen-6.1/server`
-  and times `textDocument/references`, plus a `--cpu-prof` profile of the server. Server logs arrive as
-  `pike/log` notifications, not `window/logMessage`.
+- **Perf bench recipe**: `bun run build`, then `node tools/perf/session-probe.mjs . /tank/projects/roxen-6.1/server <scratch>`
+  replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
+  `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
+  wall time follows machine load. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
 
 ## Code Style
 

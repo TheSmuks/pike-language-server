@@ -10,7 +10,7 @@ import {
   type Location as LspLocation,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { restoreEmptyLiveEntries, withDemotionHeld, type RestoreNameFilter } from "./restoreLiveEntries";
+import { withSweepableIndex } from "./restoreLiveEntries";
 import type { ResolutionContext } from "./accessResolver";
 import { parse, withBorrowedTree } from "../parser";
 import {
@@ -26,7 +26,7 @@ import { pathToFileURL } from "node:url";
 import { resolveType, type TypeResolutionContext } from "./typeResolver";
 import { findImplementations } from "./implementation";
 import { resolveIncludeTarget } from "./navigationInclude";
-import { prepareGlobalQuery } from "./workspaceResolution";
+import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
 import { logInfo } from "../util/errorLog.js";
@@ -59,12 +59,12 @@ export function registerGoToHandlers(
   connection.onTypeDefinition((params, token) =>
     handleTypeDefinition(ctx, makeTypeInferrer, params, token));
 
-  // Queries that sweep the index hold demotion: see withDemotionHeld (#205).
+  // Queries that sweep the index hold demotion: see withSweepableIndex (#205).
   connection.onReferences((params, token) =>
-    withDemotionHeld(ctx.index, () => handleReferences(ctx, params, token)));
+    withSweepableIndex(ctx, () => handleReferences(ctx, params, token)));
 
   connection.onRequest("textDocument/implementation", (params, token) =>
-    withDemotionHeld(ctx.index, () => handleImplementation(connection, ctx, params, token)));
+    withSweepableIndex(ctx, () => handleImplementation(ctx, params, token)));
 }
 
 /**
@@ -264,22 +264,9 @@ async function handleReferences(
   if (!table) return [];
   const name = referenceQueryName(ctx, table, params);
 
-  // Ensure every file that can hold a reference is indexed. In openFiles mode
-  // this scans the workspace with progress and cancellation support
-  // (contracts/lsp-resource-state.md), indexing only files that spell the name.
-  await prepareGlobalQuery({
-    connection: ctx.connection,
-    index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot,
-    cancellationToken: token,
-    identifier: name,
-  });
-  if (token.isCancellationRequested) return [];
-  // A reference the sweep skips because its entry is momentarily empty is a
-  // reference missing from a rename, not merely a slower answer. Restored
-  // after preparing, because preparing re-indexes files and that empties
-  // their dependents again.
-  await restoreEmptyLiveEntries(ctx.index, nameFilter(ctx, name));
+  // In openFiles mode this scans the workspace with progress and cancellation
+  // support (contracts/lsp-resource-state.md).
+  if (!await prepareNameQuery(ctx, name, token)) return [];
 
   const includeDeclaration = params.context?.includeDeclaration === true;
 
@@ -426,28 +413,20 @@ export function referenceQueryName(
   return undefined;
 }
 
-/** The restore filter for a name-based sweep, or none when there is no name. */
-export function nameFilter(ctx: NavigationContext, name: string | undefined): RestoreNameFilter | undefined {
-  if (name === undefined) return undefined;
-  return { name, openText: (uri) => ctx.documents.get(uri)?.getText() };
-}
-
 /** Handle textDocument/implementation requests. */
 async function handleImplementation(
-  connection: Connection,
   ctx: NavigationContext,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
   token: CancellationToken,
 ): Promise<Array<{ uri: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } }>> {
   if (token.isCancellationRequested) return [];
 
-  // Implementations span the whole workspace — ensure complete results.
-  await restoreEmptyLiveEntries(ctx.index);
-  await prepareGlobalQuery({
-    connection, index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot, cancellationToken: token,
-  });
-  if (token.isCancellationRequested) return [];
+  // Only a class has implementations, and only a file that spells its name can
+  // hold one.
+  const table = await ctx.getSymbolTable(params.textDocument.uri);
+  const target = table && getDefinitionAt(table, params.position.line, params.position.character);
+  if (target?.kind !== "class") return [];
+  if (!await prepareNameQuery(ctx, target.name, token)) return [];
 
   return findImplementations(ctx.index, params.textDocument.uri, params.position.line, params.position.character)
     .map(impl => ({ uri: impl.uri, range: impl.range }));

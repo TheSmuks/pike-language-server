@@ -1,4 +1,4 @@
-import { Tree } from 'web-tree-sitter';
+import { Tree, type Node } from 'web-tree-sitter';
 
 // ---------------------------------------------------------------------------
 // Types — mirrors decision 0009
@@ -172,6 +172,8 @@ export interface BuildState {
   scopeStack: number[]; // stack of scope IDs (innermost last)
   /** Scopes sorted by (startLine, startChar) after declaration pass, for binary search. */
   sortedScopes: Scope[];
+  /** Start offsets of the nodes the declaration pass dispatches, ascending. */
+  declarationStarts: number[];
   /**
    * The file's text, for recovering statements the parser folded into their
    * predecessor when a `;` was missing. See recoverAbsorbedStatements.
@@ -206,8 +208,10 @@ import { toRange, resolveTypeName } from './scope-helpers';
 import { pushScope, popScope } from './scope-helpers-state';
 import { wireInheritance } from './scopeBuilder';
 import { wireIncludes } from './includeWiring';
-import { collectDeclarations } from './declarationCollector';
+import { collectTreeDeclarations } from './declarationCollector';
 import { collectReferences } from './referenceCollector';
+import { listSymbolTableNodes } from './symbolTableNodes';
+import type { TypedNode } from './typedDescendants';
 import { startSpan, stopSpan, bump, measureSync } from './profiler';
 
 // ---------------------------------------------------------------------------
@@ -228,6 +232,8 @@ export interface BuildIndex {
 export interface BuildOptions {
   /** WorkspaceIndex for cross-file inheritance/include resolution. */
   index?: BuildIndex;
+  /** `listSymbolTableNodes` of this tree, when the caller already has it. */
+  nodes?: TypedNode[];
 }
 
 /**
@@ -253,9 +259,10 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
     bump("symbolTablesBuilt");
     assertSourceCoversTree(sourceText, root, uri);
     const state = initBuildState(sourceText);
+    const nodes = options?.nodes ?? listSymbolTableNodes(tree);
 
     startSpan("declarationPass");
-    runDeclarationPass(root, state);
+    runDeclarationPass(root, nodes, state);
     stopSpan("declarationPass");
 
     startSpan("buildTable");
@@ -283,7 +290,7 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
     stopSpan("wireIncludes");
 
     startSpan("referencePass");
-    runReferencePass(tree.rootNode, state, table);
+    runReferencePass(nodes, state, table);
     stopSpan("referencePass");
 
     return table;
@@ -343,6 +350,7 @@ function initBuildState(sourceText: string, recoveryDepth = 0): BuildState {
     declMap: new Map(),
     scopeStack: [],
     sortedScopes: [],
+    declarationStarts: [],
     sourceText,
     recoveryDepth,
   };
@@ -350,9 +358,9 @@ function initBuildState(sourceText: string, recoveryDepth = 0): BuildState {
 
 
 /** Pass 1: collect declarations and build scope tree. */
-function runDeclarationPass(root: any, state: BuildState): void {
+function runDeclarationPass(root: Node, nodes: TypedNode[], state: BuildState): void {
   pushScope(state, 'file', toRange(root));
-  collectDeclarations(root, state);
+  collectTreeDeclarations(root, nodes, state);
   popScope(state);
 
   // Sort scopes by start position for binary search in findScopeForNode.
@@ -407,9 +415,9 @@ function propagateAssignedTypes(table: SymbolTable): void {
 }
 
 /** Pass 4: collect and resolve references. */
-function runReferencePass(rootNode: any, state: BuildState, table: SymbolTable): void {
+function runReferencePass(nodes: TypedNode[], state: BuildState, table: SymbolTable): void {
   state.references = table.references;
-  collectReferences(rootNode, state);
+  collectReferences(nodes, state);
   table.references = state.references;
 }
 
