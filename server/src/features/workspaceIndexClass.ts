@@ -9,11 +9,11 @@ import type { SymbolTable, Declaration, Reference } from "./symbolTable";
 import { listSymbolTableNodes } from "./symbolTableNodes";
 import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
-import { uriToPath as uriToPathUtil } from "../util/uri";
+import { forgetRealUris, uriToPath } from "../util/uri";
 import { type ResolutionContext } from "./workspaceResolution";
 import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
 import { IncludePreparation } from "./includePreparation";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
@@ -404,10 +404,9 @@ export class WorkspaceIndex {
 
   isUpToDate(uri: string): boolean { return isEntryUpToDate(this.files.get(normUri(uri)), createSyncIndexAdapter(this)); }
 
-  /** The files a tree names in inherit/import/include, resolver cache warmed. */
-  async resolveTreeDependencies(tree: Tree, uri: string): Promise<TreeDependencies> {
-    return resolveTreeDependencies(this.depCtx(), tree, normUri(uri));
-  }
+  /** The files a tree names in inherit/import/include, or includes; resolver cache warmed. */
+  resolveTreeDependencies(tree: Tree, uri: string): Promise<TreeDependencies> { return resolveTreeDependencies(this.depCtx(), tree, normUri(uri)); }
+  resolveTreeIncludes(tree: Tree, content: string, uri: string): Promise<Set<string>> { return resolveTreeIncludes(this.depCtx(), tree, content, normUri(uri)); }
 
   hasFile(uri: string): boolean { return this.files.has(uri); }
   clear(): void {
@@ -418,6 +417,7 @@ export class WorkspaceIndex {
     this.globalPrepDone = false;
     this.generation++;
     this.resolver.clearCache();
+    forgetRealUris();
   }
 
   // ---------------------------------------------------------------------------
@@ -426,7 +426,7 @@ export class WorkspaceIndex {
 
   /** Path of the version-scoped resolver for a file (respects its #pike directive). */
   private fromPath(fromUri: string): string {
-    return this.uriToPath(normUri(fromUri));
+    return uriToPath(normUri(fromUri));
   }
 
   async resolveModule(modulePath: string, fromUri: string): Promise<string | null> {
@@ -495,6 +495,4 @@ export class WorkspaceIndex {
   private scopedResolver(entry: FileEntry | undefined): ModuleResolver {
     return this.scopedResolvers.get(entry);
   }
-
-  private uriToPath(uri: string): string { return uriToPathUtil(uri); }
 }

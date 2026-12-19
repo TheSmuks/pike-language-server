@@ -8,6 +8,7 @@ import type { Location as LspLocation } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Node as TsNode } from "web-tree-sitter";
 import { parse } from "../parser";
+import { lineText } from "./modulePathText";
 
 /** Resolves an include path to a target file URI (via ModuleResolver). */
 export type IncludeResolver = (pathText: string, isSystem: boolean) => Promise<string | null>;
@@ -27,6 +28,8 @@ export async function resolveIncludeTarget(
   character: number,
   resolveInclude: IncludeResolver,
 ): Promise<LspLocation | null> {
+  // A directive is one line; every other click skips the walk over the tree.
+  if (!/#\s*include\b/.test(lineText(doc, line))) return null;
   const tree = parse(doc.getText(), uri);
   if (!tree?.rootNode) return null;
 

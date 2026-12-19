@@ -12,6 +12,7 @@
 
 import type { Node } from 'web-tree-sitter';
 import type { Declaration, Reference, SymbolTable } from './symbolTable';
+import { pathDeclarations } from './tableLookup';
 
 /**
  * Pike's scope keywords, as the grammar emits them.
@@ -133,9 +134,7 @@ export function inheritsReachableBy(
   table: SymbolTable,
   depth: number,
 ): Declaration[] {
-  const all = byPrecedence(table, table.declarations.filter(
-    d => d.kind === "inherit" || d.kind === "import",
-  ));
+  const all = inheritsByPrecedence(table);
   if (depth > 0) return all;
 
   // A bare name reaches only the inherits of the programs that enclose it:
@@ -156,7 +155,10 @@ export function inheritsReachableBy(
  * B's. Inherits merged from an `#include`d header come after the file's own:
  * their positions are the header's, and headers are included at the top.
  */
-function byPrecedence(table: SymbolTable, candidates: Declaration[]): Declaration[] {
+function inheritsByPrecedence(table: SymbolTable): Declaration[] {
+  const known = inheritOrders.get(table);
+  if (known) return known;
+  const candidates = pathDeclarations(table).filter(d => d.kind !== "include");
   const ranked = candidates.map((decl, index) => ({
     decl,
     depth: scopeDepth(table, decl.scopeId),
@@ -164,8 +166,12 @@ function byPrecedence(table: SymbolTable, candidates: Declaration[]): Declaratio
     order: decl.sourceUri === undefined || decl.sourceUri === table.uri ? index : index - candidates.length,
   }));
   ranked.sort((a, b) => b.depth - a.depth || a.isImport - b.isImport || b.order - a.order);
-  return ranked.map(entry => entry.decl);
+  const ordered = ranked.map(entry => entry.decl);
+  inheritOrders.set(table, ordered);
+  return ordered;
 }
+
+const inheritOrders = new WeakMap<SymbolTable, Declaration[]>();
 
 function scopeDepth(table: SymbolTable, scopeId: number): number {
   let depth = 0;

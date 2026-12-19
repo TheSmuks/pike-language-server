@@ -14,6 +14,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location as LspLocation } from "vscode-languageserver/node";
 import type { SymbolTable, Declaration, Reference } from "./symbolTable";
 import { isWrittenInFile } from "./query";
+import { declarationsNamed, referencesAt } from "./tableLookup";
 import type { TypeResolutionContext } from "./typeResolver";
 import { resolveMemberAccess, resolveLhsTypeName, elementTypeOf } from "./typeResolver";
 import type { WorkspaceIndex } from "./workspaceIndex";
@@ -104,20 +105,14 @@ export async function resolveAccessCore(
  * cursor may sit anywhere inside the identifier (`f->op|en`).
  */
 function accessReferenceAt(table: SymbolTable, line: number, character: number): Reference | null {
-  return table.references.find(
-    r => r.loc.line === line &&
-      character >= r.loc.character &&
-      character < r.loc.character + r.name.length &&
-      (r.kind === 'arrow_access' || r.kind === 'dot_access'),
-  ) ?? null;
+  return referencesAt(table, line, character)
+    .find(r => r.kind === 'arrow_access' || r.kind === 'dot_access') ?? null;
 }
 
 /** A member in a macro's text, which no expression rule collects: `ctx->id`. */
 function macroMemberAt(table: SymbolTable, line: number, character: number): Reference | null {
-  return table.references.find(
-    r => r.inMacro === true && r.lhsName !== undefined && r.loc.line === line &&
-      character >= r.loc.character && character < r.loc.character + r.name.length,
-  ) ?? null;
+  return referencesAt(table, line, character)
+    .find(r => r.inMacro === true && r.lhsName !== undefined) ?? null;
 }
 
 /** A file's text as the editor shows it, else from disk; null when unreadable. */
@@ -405,20 +400,17 @@ function resolveIdentifierDecl(
   table: SymbolTable,
 ): Declaration | null {
   const name = node.text;
-  const nodeRow = node.startPosition.row;
   // Tree-sitter columns and LSP characters are both UTF-16 code units.
-  const ref = table.references.find(
-    r => r.name === name && r.resolvesTo !== null &&
-      r.loc.line === nodeRow &&
-      r.loc.character === node.startPosition.column,
-  );
+  const { row, column } = node.startPosition;
+  const ref = referencesAt(table, row, column)
+    .find(r => r.name === name && r.resolvesTo !== null && r.loc.character === column);
   if (ref && ref.resolvesTo !== null) {
     return table.declById.get(ref.resolvesTo) ?? null;
   }
   // An `inherit Variable;` copied in with a class of another file names nothing
   // here: the `Variable` of `Variable.StringChoice()` is still the module.
-  return table.declarations.find(
-    d => d.name === name && (d.kind !== 'inherit' || isWrittenInFile(table, d)),
+  return declarationsNamed(table, name).find(
+    d => (d.kind !== 'inherit' || isWrittenInFile(table, d)),
   ) ?? null;
 }
 

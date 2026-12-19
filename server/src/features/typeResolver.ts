@@ -14,6 +14,7 @@
 import { PRIMITIVE_TYPES, resolveTypeName } from "./symbolTable";
 import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 import { containsRange } from "./scopeBuilder";
+import { declarationsNamed, pathDeclarations } from "./tableLookup";
 import type { WorkspaceIndex } from "./workspaceIndex";
 
 /**
@@ -85,9 +86,7 @@ export async function resolveType(
   if (!typeName) return null;
 
   // 1. Same-file class
-  const localClass = context.table.declarations.find(
-    d => d.kind === "class" && d.name === typeName,
-  );
+  const localClass = declarationsNamed(context.table, typeName).find(d => d.kind === "class");
   if (localClass) {
     const result = { decl: localClass, uri: context.uri, table: context.table };
     context.cache?.set(typeName, result);
@@ -192,9 +191,7 @@ export async function resolveLhsTypeName(
 
   // Function return type fallback
   if (!typeName && lhsName) {
-    const fnDecl = context.table.declarations.find(
-      d => d.name === lhsName && d.kind === 'function',
-    );
+    const fnDecl = declarationsNamed(context.table, lhsName).find(d => d.kind === 'function');
     if (fnDecl?.declaredType && !PRIMITIVE_TYPES.has(fnDecl.declaredType)) {
       typeName = fnDecl.declaredType;
     }
@@ -307,8 +304,8 @@ async function resolveCrossFileType(
   typeName: string,
   context: TypeResolutionContext,
 ): Promise<TypeResolutionResult | null> {
-  for (const decl of context.table.declarations) {
-    if (decl.kind !== "inherit" && decl.kind !== "import") continue;
+  for (const decl of pathDeclarations(context.table)) {
+    if (decl.kind === "include") continue;
 
     // Check if this is a string-literal inherit like inherit "foo.pike"
     const isStringLit = decl.name.startsWith('"') && decl.name.endsWith('"');
@@ -329,9 +326,7 @@ async function resolveCrossFileType(
     if (!targetTable) continue;
 
     // Look for the class in the target file
-    const classDecl = targetTable.declarations.find(
-      d => d.kind === "class" && d.name === typeName,
-    );
+    const classDecl = declarationsNamed(targetTable, typeName).find(d => d.kind === "class");
     if (classDecl) {
       return { decl: classDecl, uri: targetUri, table: targetTable };
     }

@@ -9,6 +9,7 @@
 import type { Declaration, SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { pathDeclarations, scopeDeclarationsNamed } from "./tableLookup";
 
 /** Nested `#include` depth followed when looking for a name. */
 const INCLUDE_DEPTH_MAX = 8;
@@ -25,7 +26,7 @@ export async function findInIncludes(
   for (let depth = 0; depth < INCLUDE_DEPTH_MAX && frontier.length > 0; depth++) {
     const next: typeof frontier = [];
     for (const file of frontier) {
-      for (const include of file.table.declarations) {
+      for (const include of pathDeclarations(file.table)) {
         if (include.kind !== "include" || include.sourceUri !== undefined) continue;
         const headerUri = await ctx.resolveInclude(include.name, include.name.startsWith("<"), file.uri);
         if (!headerUri || visited.has(headerUri)) continue;
@@ -43,10 +44,7 @@ export async function findInIncludes(
 }
 
 function topLevelName(table: SymbolTable, name: string): Declaration | null {
-  const ids = table.scopes.find(s => s.kind === "file")?.declarations ?? [];
-  for (const id of ids) {
-    const decl = table.declById.get(id);
-    if (decl?.name === name && !PATH_KINDS.has(decl.kind)) return decl;
-  }
-  return null;
+  const scope = table.scopes.find(s => s.kind === "file");
+  if (!scope) return null;
+  return scopeDeclarationsNamed(table, scope, name).find(d => !PATH_KINDS.has(d.kind)) ?? null;
 }

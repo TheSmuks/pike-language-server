@@ -5,13 +5,15 @@
  */
 
 import type { Location as LspLocation } from "vscode-languageserver/node";
+import type { TextDocument } from "vscode-languageserver-textdocument";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { NavigationContext } from "./navigationHandler";
 import type { Declaration, Location, SymbolTable } from "./symbolTable";
 import { scopeAt } from "./nameBinding";
 import { isWrittenInFile } from "./query";
-import { modulePathAtPosition } from "./modulePathText";
+import { pathDeclarations } from "./tableLookup";
+import { lineText, modulePathAtPosition } from "./modulePathText";
 import { refineRuntimeTarget } from "./runtimeTargetRefine";
 import { declToLspLocation } from "./navigationLocation";
 
@@ -26,12 +28,11 @@ import { declToLspLocation } from "./navigationLocation";
 export async function resolveModulePathTarget(
   ctx: NavigationContext,
   table: SymbolTable,
-  doc: { getText(): string } | undefined,
+  doc: Pick<TextDocument, "getText"> | undefined,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): Promise<LspLocation | null> {
   if (!doc) return null;
-  const lines = doc.getText().split('\n');
-  const path = modulePathAtPosition(lines, params.position.line, params.position.character);
+  const path = modulePathAtPosition(lineText(doc, params.position.line), params.position.character);
   if (!path) return null;
 
   // Inherit alias: jump to the inherit declaration that binds it.
@@ -94,7 +95,7 @@ export async function resolveModulePathTarget(
  * class in Roxen's SNMP.pmod has its own `inherit Documentation : doc;`.
  */
 function renamedInherit(table: SymbolTable, alias: string, at: Location): Declaration | undefined {
-  const named = table.declarations.filter(d =>
+  const named = pathDeclarations(table).filter(d =>
     d.kind === "inherit" && d.alias === alias && isWrittenInFile(table, d));
   let scope = table.scopeById.get(scopeAt(table, at) ?? -1);
   // Bounded: each step moves to the parent in a finite scope tree.

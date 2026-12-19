@@ -4,9 +4,10 @@
  * Split out of hoverHandler.ts, which was at the file-size limit.
  */
 
+import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Hover } from "vscode-languageserver/node";
 import { formatHover } from "./hoverContent";
-import { modulePathAtPosition } from "./modulePathText";
+import { lineText, modulePathAtPosition } from "./modulePathText";
 import { lookupRoxenIdentifier, lookupRoxenSymbol } from "./roxenIndex";
 import type { HoverContext } from "./hoverHandler";
 import type { SymbolTable } from "./symbolTable";
@@ -48,13 +49,12 @@ export function roxenHover(
  */
 export function roxenPathHover(
   ctx: HoverContext,
-  doc: { getText(): string },
+  doc: Pick<TextDocument, "getText">,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): Hover | null {
   if (!ctx.roxenActive.get(params.textDocument.uri)) return null;
 
-  const lines = doc.getText().split("\n");
-  const path = modulePathAtPosition(lines, params.position.line, params.position.character);
+  const path = modulePathAtPosition(lineText(doc, params.position.line), params.position.character);
   if (!path) return null;
 
   const entry = lookupRoxenSymbol(ctx.roxenIndex, path);

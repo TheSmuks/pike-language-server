@@ -17,6 +17,7 @@ import {
 import { resolveGlobalName } from "./globalNames";
 import { indexOnDemand, liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
+import { scopeDeclarationsNamed } from "./tableLookup";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -346,13 +347,8 @@ function findInheritableDeclaration(
   uri: string,
   name: string,
 ): { uri: string; decl: Declaration } | null {
-  for (const id of scope.declarations) {
-    const decl = table.declById.get(id);
-    if (!decl || decl.name !== name) continue;
-    if (!isInheritable(decl)) continue;
-    return locate(uri, decl);
-  }
-  return null;
+  const decl = scopeDeclarationsNamed(table, scope, name).find(isInheritable);
+  return decl ? locate(uri, decl) : null;
 }
 
 /**

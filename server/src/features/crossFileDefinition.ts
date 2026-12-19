@@ -11,6 +11,7 @@ import {
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { declarationsOnLine, referencesAt } from "./tableLookup";
 import { findInIncludes } from "./includedName";
 import { bindImported, bindInScopes, bindPath, scopeAt, targetOf, type Place } from "./nameBinding";
 
@@ -53,10 +54,8 @@ export async function resolveCrossFileDefinition(
   // This might be a cross-file reference through inheritance or import.
   // Use range-based matching: the hover position may be anywhere within
   // the identifier (ref.loc is the start, name.length gives the extent).
-  for (const ref of table.references) {
-    if (ref.resolvesTo === null && ref.loc.line === line &&
-        character >= ref.loc.character &&
-        character < ref.loc.character + ref.name.length) {
+  for (const ref of referencesAt(table, line, character)) {
+    if (ref.resolvesTo === null) {
       // `alias::` names an inherit of this file, never another file's symbol.
       if (ref.kind === "inherit_ref" || receiverNamesNoMember(ref, table)) return null;
       const result = await resolveReference(ctx, ref, table, uri);
@@ -91,8 +90,7 @@ export async function ownDefinitionAt(
 async function inheritedBeforeOuter(
   ctx: ResolutionContext, table: SymbolTable, uri: string, line: number, character: number,
 ): Promise<{ uri: string; decl: Declaration } | null> {
-  const ref = table.references.find(r => r.resolvesTo !== null && r.loc.line === line &&
-    character >= r.loc.character && character < r.loc.character + r.name.length);
+  const ref = referencesAt(table, line, character).find(r => r.resolvesTo !== null);
   const decl = ref && ref.resolvesTo !== null ? table.declById.get(ref.resolvesTo) : undefined;
   if (!ref || !decl || !BARE_KINDS.has(ref.kind) || ref.lhsName !== undefined) return null;
   // A macro is replaced before any scope is looked at.
@@ -127,8 +125,7 @@ function crossesInheritingClass(table: SymbolTable, from: number | null, to: num
 function boundElsewhere(
   table: SymbolTable, line: number, character: number,
 ): { uri: string; decl: Declaration } | null {
-  const ref = table.references.find(r => r.resolvesTo !== null && r.loc.line === line &&
-    character >= r.loc.character && character < r.loc.character + r.name.length);
+  const ref = referencesAt(table, line, character).find(r => r.resolvesTo !== null);
   const decl = ref && ref.resolvesTo !== null ? table.declById.get(ref.resolvesTo) : undefined;
   if (!decl || isWrittenInFile(table, decl) || decl.sourceUri === undefined) return null;
   return { uri: decl.sourceUri, decl };
@@ -136,11 +133,9 @@ function boundElsewhere(
 
 /** The inherit or import written in this file whose name covers the position. */
 function inheritOrImportAt(table: SymbolTable, line: number, character: number): Declaration | null {
-  for (const decl of table.declarations) {
-    // A clone merged from another file carries that file's coordinates, so it
-    // cannot answer a position query about this one — and resolving its path
-    // relative to this file would resolve it against the wrong base.
-    if (!isWrittenInFile(table, decl)) continue;
+  // A clone merged from another file is not among these: it carries that file's
+  // coordinates, and its path is relative to that file.
+  for (const decl of declarationsOnLine(table, line)) {
     if (decl.kind !== "inherit" && decl.kind !== "import") continue;
     const nr = decl.nameRange;
     if (nr.start.line === line && nr.end.line === line &&

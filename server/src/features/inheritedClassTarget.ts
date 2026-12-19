@@ -35,13 +35,25 @@ export async function resolveInheritedClassTarget(
   uri: string,
 ): Promise<Target | null> {
   const dependencies: Dependency[] = [];
+  const visible = enclosingScopes(table, decl.scopeId);
   await collectDependencies(ctx, table, uri, new Set([normalizeUri(uri)]), dependencies, 0);
   for (const dependency of dependencies) {
-    if (dependency.decl.id === decl.id && dependency.baseUri === uri) continue;
+    // What another class of the file inherits gives this one no names.
+    if (dependency.baseUri === uri && (dependency.decl.id === decl.id || !visible.has(dependency.decl.scopeId))) continue;
     const target = await resolveThroughDependency(ctx, dependency, decl.name);
     if (target) return target;
   }
   return null;
+}
+
+/** A scope and the ones around it. */
+function enclosingScopes(table: SymbolTable, from: number): Set<number> {
+  const scopes = new Set<number>();
+  // Bounded: a scope is added once, and the walk ends at one already added.
+  for (let id: number | null = from; id !== null && !scopes.has(id); id = table.scopeById.get(id)?.parentId ?? null) {
+    scopes.add(id);
+  }
+  return scopes;
 }
 
 /**

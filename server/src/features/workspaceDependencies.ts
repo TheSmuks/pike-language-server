@@ -84,6 +84,29 @@ export async function warmResolverCache(
   return resolved;
 }
 
+/**
+ * The files a tree includes, as resolved URIs.
+ *
+ * The text says where the directives can be and the tree whether they are.
+ * Walking the whole tree for them took 30 ms on a large file, and indexing the
+ * file walks it once more.
+ */
+export async function resolveTreeIncludes(
+  ctx: DependencyContext,
+  tree: Tree,
+  content: string,
+  uri: string,
+): Promise<Set<string>> {
+  const nodes = [...content.matchAll(/#\s*include\b/g)].flatMap(({ index }): TypedNode[] => {
+    let node = tree.rootNode.descendantForIndex(index);
+    // Bounded by the depth of the tree.
+    while (node && node.type !== "preproc_include") node = node.parent;
+    return node ? [{ node, type: node.type }] : [];
+  });
+  const targets = [...(await warmResolverCache(ctx, nodes, uri)).values()];
+  return new Set(targets.filter((target): target is string => target !== null && target !== uri));
+}
+
 /** The files a tree names, as resolved URIs. */
 export interface TreeDependencies {
   /** Every inherited, imported and included file. */

@@ -18,6 +18,7 @@ import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
+import { declarationsNamed, pathDeclarations, scopeDeclarationsNamed } from "./tableLookup";
 import { resolveSubModule } from "./moduleResolverInternal";
 import { uriToPath } from "../util/uri";
 
@@ -103,9 +104,8 @@ export async function bindInScopes(ctx: ResolutionContext, place: Place, name: s
 /** A name declared directly in a scope and, in a block, above the place. */
 function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Location): Declaration | null {
   const isProgram = scope.kind === "class" || scope.kind === "file";
-  for (const id of scope.declarations) {
-    const decl = table.declById.get(id);
-    if (!decl || decl.name !== name || PATH_KINDS.has(decl.kind)) continue;
+  for (const decl of scopeDeclarationsNamed(table, scope, name)) {
+    if (PATH_KINDS.has(decl.kind)) continue;
     if (isProgram || decl.kind === "parameter") return decl;
     const start = decl.range.start;
     if (start.line < at.line || (start.line === at.line && start.character <= at.character)) return decl;
@@ -131,8 +131,8 @@ export async function entityOf(ctx: ResolutionContext, uri: string, decl: Declar
   const table = await liveSymbolTable(ctx, home);
   if (!table) return null;
   const { start } = decl.nameRange;
-  const written = table.declarations.find(d =>
-    d.name === decl.name && d.sourceUri === undefined &&
+  const written = declarationsNamed(table, decl.name).find(d =>
+    d.sourceUri === undefined &&
     d.nameRange.start.line === start.line && d.nameRange.start.character === start.character);
   return written ? { kind: "declaration", table, uri: home, decl: written } : null;
 }
@@ -145,7 +145,7 @@ async function bindIncluded(ctx: ResolutionContext, place: Place, name: string):
 /** A module beside the ones an import names: `import Standards.PKCS;` gives RSA. */
 export async function bindImported(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   // Last import first, as with inherits.
-  for (const decl of [...place.table.declarations].reverse()) {
+  for (const decl of [...pathDeclarations(place.table)].reverse()) {
     if (decl.kind !== "import" || decl.sourceUri !== undefined || decl.name.startsWith('"')) continue;
     const module = await ctx.resolver.resolveModule(decl.name, uriToPath(place.uri));
     const submodule = module && await resolveSubModule(module.uri, name);
@@ -210,9 +210,7 @@ export async function memberOf(ctx: ResolutionContext, entity: Entity, name: str
 
 /** A macro or header name is text in the file, not a member of its program. */
 function memberDeclaration(table: SymbolTable, scope: Scope, name: string): Declaration | null {
-  for (const id of scope.declarations) {
-    const decl = table.declById.get(id);
-    if (!decl || decl.name !== name) continue;
+  for (const decl of scopeDeclarationsNamed(table, scope, name)) {
     if (PATH_KINDS.has(decl.kind) || decl.kind === "macro") continue;
     return decl;
   }

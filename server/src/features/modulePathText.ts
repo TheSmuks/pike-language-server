@@ -3,6 +3,14 @@
  * and whether a name heads one. No tree, no symbol table.
  */
 
+import type { TextDocument } from "vscode-languageserver-textdocument";
+
+/** One line of a document. Splitting a whole file for it costs milliseconds. */
+export function lineText(doc: Pick<TextDocument, "getText">, line: number): string {
+  const text = doc.getText({ start: { line, character: 0 }, end: { line: line + 1, character: 0 } });
+  return text.replace(/\r?\n$/, "");
+}
+
 /**
  * A module path as it appears on the LHS of a dot access: an optional
  * leading dot (relative module) followed by dot-separated identifiers.
@@ -20,12 +28,9 @@ const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
  * Returns null when the cursor is not on an identifier.
  */
 export function modulePathAtPosition(
-  lines: string[],
-  line: number,
+  text: string,
   character: number,
 ): string | null {
-  const text = lines[line];
-  if (text === undefined) return null;
 
   // Identifier bounds around the cursor.
   let start = character;
@@ -66,8 +71,7 @@ export function modulePathAtPosition(
  * `Image.so`, a compiled C module with no `.pmod` on disk, so nothing else
  * could tell it from a local.
  */
-export function headOfDottedPath(lines: string[], line: number, path: string): boolean {
-  const text = lines[line] ?? "";
+export function headOfDottedPath(text: string, path: string): boolean {
   let from = 0;
   // Bounded by the line length: every iteration advances `from` by at least 1.
   for (;;) {

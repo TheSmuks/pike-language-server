@@ -15,10 +15,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Declaration, SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { PATH_KINDS } from "./includedName";
+import { scopeDeclarationsNamed } from "./tableLookup";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import {
   exportsRoxenPrototype, roxenLoaderGlobal, roxenPrototypesUri, seesRoxenGlobals, type RoxenGlobal,
 } from "./roxenLoaderGlobals";
+import { mayDeclareAtTop } from "./textMention";
 import { readSource } from "../util/sourceDecoder";
 
 /** Where a global name leads, and how its value behaves. */
@@ -53,7 +56,9 @@ export async function resolveGlobalName(
   if (ctx.roxenHome !== null && seesRoxenGlobals(ctx.roxenHome, table, uri)) {
     const global = roxenLoaderGlobal(ctx.roxenHome, name, uri);
     if (global) return await locateRoxenGlobal(ctx, global, uri);
-    const prototype = await topLevelDeclaration(ctx, roxenPrototypesUri(ctx.roxenHome), name);
+    // `Roxen` is never exported, so it does not need prototypes.pike indexed.
+    const prototype = exportsRoxenPrototype(name, undefined)
+      ? await topLevelDeclaration(ctx, roxenPrototypesUri(ctx.roxenHome), name) : null;
     if (prototype && exportsRoxenPrototype(name, prototype.decl.modifiers)) return prototype;
   }
   if (!MASTER_FUNCTIONS.has(name)) return null;
@@ -107,16 +112,15 @@ async function topLevelDeclaration(
   uri: string,
   name: string,
 ): Promise<{ uri: string; decl: Declaration } | null> {
+  if (!await mayDeclareAtTop(ctx, uri, name)) return null;
   const table = await liveSymbolTable(ctx, uri);
   const scope = table?.scopes.find(s => s.kind === "file");
   if (!table || !scope) return null;
-  const candidates = scope.declarations
-    .map(id => table.declById.get(id))
-    .filter((d): d is Declaration => d !== undefined && d.name === name && d.sourceUri === undefined)
-    .filter(d => d.kind !== "inherit" && d.kind !== "import" && d.kind !== "include");
   // A forward declaration or an #if branch can repeat a name; the first wins,
   // as it does everywhere else in the resolver.
-  return candidates.length > 0 ? { uri, decl: candidates[0] } : null;
+  const decl = scopeDeclarationsNamed(table, scope, name)
+    .find(d => d.sourceUri === undefined && !PATH_KINDS.has(d.kind));
+  return decl ? { uri, decl } : null;
 }
 
 async function moduleMember(ctx: ResolutionContext, path: string, fromUri: string): Promise<GlobalTarget | null> {

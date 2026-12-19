@@ -1,0 +1,94 @@
+/**
+ * Answers about a finished symbol table, indexed the first time they are asked.
+ *
+ * One click asks a table for the reference at a position, a declaration by
+ * name and the file's inherits several times over, and once more for every file
+ * on the way to the answer. The large Roxen files have 10,000 of each, so
+ * reading the lists from the top cost more than everything else a click does.
+ *
+ * Tables do not change once built, so an index lives as long as its table. Code
+ * that runs while a table is being built must not use this.
+ */
+
+import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
+
+interface TableIndex {
+  referencesByLine: Map<number, Reference[]>;
+  declarationsByLine: Map<number, Declaration[]>;
+  declarationsByName: Map<string, Declaration[]>;
+  /** Inherits, imports and includes: the declarations that name a file. */
+  paths: Declaration[];
+}
+
+const tableIndexes = new WeakMap<SymbolTable, TableIndex>();
+const scopeIndexes = new WeakMap<Scope, Map<string, Declaration[]>>();
+
+const NONE: readonly never[] = [];
+
+function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+function indexOf(table: SymbolTable): TableIndex {
+  const known = tableIndexes.get(table);
+  if (known) return known;
+  const index: TableIndex = {
+    referencesByLine: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [],
+  };
+  for (const ref of table.references) push(index.referencesByLine, ref.loc.line, ref);
+  for (const decl of table.declarations) {
+    push(index.declarationsByName, decl.name, decl);
+    if (decl.kind === "inherit" || decl.kind === "import" || decl.kind === "include") index.paths.push(decl);
+    if (decl.sourceUri !== undefined && decl.sourceUri !== table.uri) continue;
+    const lines = new Set([decl.range.start.line, decl.nameRange.start.line]);
+    if (decl.aliasRange) lines.add(decl.aliasRange.start.line);
+    for (const line of lines) push(index.declarationsByLine, line, decl);
+  }
+  tableIndexes.set(table, index);
+  return index;
+}
+
+/** The references whose name starts on a line, in table order. */
+export function referencesOnLine(table: SymbolTable, line: number): readonly Reference[] {
+  return indexOf(table).referencesByLine.get(line) ?? NONE;
+}
+
+/** The references whose name covers a position, in table order. */
+export function referencesAt(table: SymbolTable, line: number, character: number): Reference[] {
+  return referencesOnLine(table, line).filter(({ loc, name }) =>
+    character >= loc.character && character < loc.character + name.length);
+}
+
+/**
+ * The declarations written in this file that start, or have their name or
+ * alias, on a line. In table order.
+ */
+export function declarationsOnLine(table: SymbolTable, line: number): readonly Declaration[] {
+  return indexOf(table).declarationsByLine.get(line) ?? NONE;
+}
+
+/** Every declaration called `name`, merged ones included, in table order. */
+export function declarationsNamed(table: SymbolTable, name: string): readonly Declaration[] {
+  return indexOf(table).declarationsByName.get(name) ?? NONE;
+}
+
+/** The inherits, imports and includes, merged ones included, in table order. */
+export function pathDeclarations(table: SymbolTable): readonly Declaration[] {
+  return indexOf(table).paths;
+}
+
+/** The declarations of one scope called `name`, in scope order. */
+export function scopeDeclarationsNamed(table: SymbolTable, scope: Scope, name: string): readonly Declaration[] {
+  let byName = scopeIndexes.get(scope);
+  if (!byName) {
+    byName = new Map();
+    for (const id of scope.declarations) {
+      const decl = table.declById.get(id);
+      if (decl) push(byName, decl.name, decl);
+    }
+    scopeIndexes.set(scope, byName);
+  }
+  return byName.get(name) ?? NONE;
+}

@@ -9,6 +9,7 @@
 
 import type { Reference, SymbolTable, Declaration, Scope } from "./symbolTable";
 import { findClassScope } from "./typeResolver";
+import { declarationsNamed } from "./tableLookup";
 
 /**
  * Receiver types for which `receiver->member` names no declaration at all.
@@ -41,9 +42,8 @@ export function receiverNamesNoMember(ref: Reference, table: SymbolTable): boole
   if (ref.kind !== "arrow_access" && ref.kind !== "dot_access") return false;
   if (!ref.lhsName) return false;
 
-  const lhsDecl = table.declarations.find(
-    d => d.name === ref.lhsName && (d.kind === "variable" || d.kind === "parameter"),
-  );
+  const lhsDecl = declarationsNamed(table, ref.lhsName)
+    .find(d => d.kind === "variable" || d.kind === "parameter");
 
   // A `.` whose left side is not a variable is a MODULE PATH, and the member
   // belongs to that module or to nothing. `Image.JPEG.encode` and
