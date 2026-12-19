@@ -349,6 +349,7 @@ function createSyntheticScope(
     parentId: scope.id,
     declarations: syntheticDeclIds,
     inheritedScopes: nestedScopeIds,
+    sourceUri: targetUri,
   };
   table.scopes.push(syntheticScope);
   table.scopeById.set(syntheticScopeId, syntheticScope);
