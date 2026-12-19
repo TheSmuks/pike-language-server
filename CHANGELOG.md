@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **References and incoming calls keep their results after a whole-workspace query.** On Roxen 6.1, references to `Variable` fell from 39 to 9 once another query had indexed the workspace.
 - **`::name()` resolves inside a class whose parent is in another file,** whichever file was indexed first.
 - **`Module.Class` resolves to the module** when the file also inherits something of that name through another file (`Variable.StringChoice`).
+- **Go to Definition, hover and references work on the name of a macro call** whose arguments only a macro can take, such as `COND_PROF_ENTER(mixed id=context->id, varref, "entity")`.
+- **A declaration with a dotted type below a comment keeps its type.** `// The queue.` followed by `ADT.Queue q;` was read as a macro call and a declaration of type `.Queue`. This hit 703 declarations in Roxen 6.1 and Pike's own library.
+- **Five preprocessor forms Roxen uses parse without an error**, for example `for (; i; i-- DO_IF_DEBUG(, n++))` and an `if` header and body on opposite sides of an `#ifdef`. Files with a syntax error went from 4 to 2 of 442; the two left are typos Pike rejects too. The problems shown over all files go from 44 to 30.
 - **The problem limit no longer hides errors behind lint.** The first 100 diagnostics won, whatever their severity. They are now sorted by severity first, and Hints are counted apart.
 - **Unreachable code and missing return are no longer reported across preprocessor branches**, after a macro that returns, or for functions inherited or included from another file. On Roxen 6.1, unreachable code went from 69 reports to 8, all real, and missing returns from 688 to 119.
 - **Syntax errors name the token in the file** (`unexpected 'return'`) instead of a grammar node (`unexpected 'identifier'`).
