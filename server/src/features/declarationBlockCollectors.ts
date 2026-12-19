@@ -43,6 +43,15 @@ export function collectForStatement(node: Node, state: BuildState): void {
         scopeId,
       });
     }
+    // Initial values may hold a lambda or a sscanf with variables of its own.
+    const values = initializer.type === 'for_init_decl'
+      ? initializer.childrenForFieldName('value')
+      : [initializer];
+    for (const value of values) collectDeclarations(value, state);
+  }
+  for (const field of ['condition', 'update']) {
+    const expression = node.childForFieldName(field);
+    if (expression) collectDeclarations(expression, state);
   }
 
   const body = node.childForFieldName('body');
@@ -68,9 +77,10 @@ export function collectForeachStatement(node: Node, state: BuildState): void {
       break;
     }
   }
-  if (lvals) {
-    collectForeachLvalues(lvals, state);
-  }
+  if (lvals) collectDeclarations(lvals, state);
+
+  const iterator = node.childForFieldName('iterator');
+  if (iterator) collectDeclarations(iterator, state);
 
   const body = node.childForFieldName('body');
   if (body) {
@@ -80,199 +90,107 @@ export function collectForeachStatement(node: Node, state: BuildState): void {
   popScope(state);
 }
 
+/** Nodes that declare a name in the middle of an expression. */
+const CONDITION_DECLARATION_TYPES = ['cond_decl', 'typed_lvalue', 'array_destructure'];
+/** Nodes in an expression with a body, where anything can be declared. */
+const CONDITION_BODY_TYPES = ['lambda_expr', 'catch_expr', 'anon_class', 'block'];
+const CONDITION_COLLECTED_TYPES = [...CONDITION_DECLARATION_TYPES, ...CONDITION_BODY_TYPES];
+
 /**
- * Add a parameter declaration from an identifier node.
- */
-/**
- * Declare a foreach loop variable.
+ * Collect what a condition declares, inside a scope that also covers the body.
  *
- * kind is 'variable', not 'parameter': `foreach(nums; int i; int val)` declares
- * locals scoped to the loop, not arguments to a call. Modelling them as
- * parameters made the linter say "Parameter 'i' is unused" and file it under
- * the unused-*parameter* rule — so turning off unused-parameter warnings (which
- * people do, since a signature can force an unused argument) silently also
- * turned off unused-loop-variable warnings, which are a different and
- * avoidable problem: Pike lets you omit the index entirely.
+ * Three forms declare there: `if (int ts = m[k])`, `if (sscanf(s, "%d", int c))`
+ * and `if ([int a, int b] = pair())`. Pike keeps the name for the body and the
+ * `else`, and drops it after the statement. A lambda or catch block in the
+ * condition opens its own scope. Returns whether the caller must pop.
  */
-function addLoopVarDecl(
+function collectCondition(
+  condition: Node | null,
+  statement: Node,
+  kind: 'if_cond' | 'while' | 'switch',
   state: BuildState,
-  idNode: Node,
-  scopeId: number,
-  declaredType?: string,
-): void {
-  addDeclaration(state, {
-    name: idNode.text,
-    kind: 'variable',
-    nameRange: toRange(idNode),
-    range: toRange(idNode),
-    scopeId,
-    ...(declaredType ? { declaredType } : {}),
-  });
+): boolean {
+  if (!condition) return false;
+  // Most conditions hold none of these, and this runs for every `if`.
+  const found = condition.descendantsOfType(CONDITION_COLLECTED_TYPES);
+  if (found.length === 0) return false;
+  const declares = found.some((n) => n !== null && CONDITION_DECLARATION_TYPES.includes(n.type));
+  if (declares) pushScope(state, kind, toRange(statement));
+  collectDeclarations(condition, state);
+  return declares;
 }
 
-/**
- * Recursively collect identifier nodes from a container node
- * (comma_expr or array_destructure) and add them as loop-variable declarations.
- */
-function collectIdsFromContainer(node: Node, state: BuildState, scopeId: number): void {
-  for (const child of node.children) {
-    if (child.type === 'identifier') {
-      addLoopVarDecl(state, child, scopeId);
-    }
-  }
-}
-
-function collectForeachLvalues(node: Node, state: BuildState): void {
-  const scopeId = currentScopeId(state);
-
-  /**
-   * Extract identifiers from a 'key' or 'value' field and add them as
-   * loop-variable declarations. Handles typed form [type, identifier],
-   * expression form [comma_expr], and array_destructure form.
-   */
-  const extractIdentifiersFromField = (fieldName: string): void => {
-    const nodes = node.childrenForFieldName(fieldName);
-    if (nodes.length === 0) return;
-
-    // First pass: direct identifier children.
-    for (const n of nodes) {
-      if (n.type === 'identifier') addLoopVarDecl(state, n, scopeId);
-    }
-
-    // Second pass: compound expressions.
-    //
-    // `typed_lvalue` is the typed form — `foreach(items; int idx; string val)`.
-    // The grammar wraps `type` + `name` in a typed_lvalue node, so the field
-    // yields typed_lvalue, never a bare identifier. Omitting it here meant the
-    // typed form declared nothing at all: no completion, hover, goto, or rename
-    // for the loop variables. The bare form (`foreach(items; k; v)`) yields
-    // comma_expr and worked, which is why this went unnoticed.
-    if (!nodes.some(n => n.type === 'identifier')) {
-      for (const n of nodes) {
-        if (n.type === 'typed_lvalue') {
-          // Carry the annotation through, so `foreach(dogs; int i; Dog d)`
-          // can resolve `d->` to Dog's members. Without declaredType the
-          // variable exists but has no type to resolve against.
-          const nameNode = n.childForFieldName('name');
-          const typeNode = n.childForFieldName('type');
-          if (nameNode) addLoopVarDecl(state, nameNode, scopeId, typeNode?.text);
-        } else if (n.type === 'comma_expr' || n.type === 'array_destructure') {
-          collectIdsFromContainer(n, state, scopeId);
-        }
-      }
-    }
-  };
-
-  extractIdentifiersFromField('key');
-  extractIdentifiersFromField('value');
-}
-
-/**
- * The `cond_decl` a condition declares, or null.
- *
- * The grammar binds the `condition`/`value` field DIRECTLY to the cond_decl
- * (`condition: choice($._expr, $.cond_decl)`), so the node in hand already is
- * the declaration. Scanning its children for one — as this used to — looks one
- * level too deep and never matched, which left the scope these collectors open
- * permanently empty: `if (int last_ts = m[k])` declared nothing, so `last_ts`
- * resolved to nothing from the body and from its own name. The child scan is
- * kept as a fallback in case a future grammar wraps the condition.
- */
-function condDeclOf(condition: Node | null): Node | null {
-  if (!condition) return null;
-  if (condition.type === 'cond_decl') return condition;
-  for (const child of condition.children) {
-    if (child.type === 'cond_decl') return child;
-  }
-  return null;
+/** Collect a branch or loop body in a block scope of its own. */
+function collectBody(body: Node | null, state: BuildState): void {
+  if (!body) return;
+  pushScope(state, 'block', toRange(body));
+  collectDeclarations(body, state);
+  popScope(state);
 }
 
 export function collectIfStatement(node: Node, state: BuildState): void {
-  // cond_decl (declaration in condition) creates a scope for consequence + alternative
-  const ifCondDecl = condDeclOf(node.childForFieldName('condition'));
-  let pushedCondScope = false;
-  if (ifCondDecl) {
-    pushScope(state, 'if_cond', toRange(node));
-    collectDeclarations(ifCondDecl, state);
-    pushedCondScope = true;
-  }
-
-  // Consequence gets its own block scope
-  const consequence = node.childForFieldName('consequence');
-  if (consequence) {
-    pushScope(state, 'block', toRange(consequence));
-    collectDeclarations(consequence, state);
-    popScope(state);
-  }
-
-  // Alternative gets its own block scope
-  const alternative = node.childForFieldName('alternative');
-  if (alternative) {
-    pushScope(state, 'block', toRange(alternative));
-    collectDeclarations(alternative, state);
-    popScope(state);
-  }
-
-  if (pushedCondScope) {
-    popScope(state);
-  }
+  const hasScope = collectCondition(node.childForFieldName('condition'), node, 'if_cond', state);
+  collectBody(node.childForFieldName('consequence'), state);
+  collectBody(node.childForFieldName('alternative'), state);
+  if (hasScope) popScope(state);
 }
 
 export function collectWhileStatement(node: Node, state: BuildState): void {
-  // cond_decl in condition creates a scope wrapping body
-  const whileCondDecl = condDeclOf(node.childForFieldName('condition'));
-  let pushedCondScope = false;
-  if (whileCondDecl) {
-    pushScope(state, 'while', toRange(node));
-    collectDeclarations(whileCondDecl, state);
-    pushedCondScope = true;
-  }
-
-  // Body gets its own block scope
-  const body = node.childForFieldName('body');
-  if (body) {
-    pushScope(state, 'block', toRange(body));
-    collectDeclarations(body, state);
-    popScope(state);
-  }
-
-  if (pushedCondScope) {
-    popScope(state);
-  }
+  const hasScope = collectCondition(node.childForFieldName('condition'), node, 'while', state);
+  collectBody(node.childForFieldName('body'), state);
+  if (hasScope) popScope(state);
 }
 
 export function collectDoWhileStatement(node: Node, state: BuildState): void {
-  // No cond_decl possible in do-while condition
   const body = node.childForFieldName('body');
   if (body) {
     pushScope(state, 'do_while', toRange(body));
     collectDeclarations(body, state);
     popScope(state);
   }
+  const condition = node.childForFieldName('condition');
+  if (condition) collectDeclarations(condition, state);
 }
 
 export function collectSwitchStatement(node: Node, state: BuildState): void {
-  // cond_decl in value creates a scope wrapping body
-  const switchCondDecl = condDeclOf(node.childForFieldName('value'));
-  let pushedCondScope = false;
-  if (switchCondDecl) {
-    pushScope(state, 'switch', toRange(node));
-    collectDeclarations(switchCondDecl, state);
-    pushedCondScope = true;
-  }
+  const hasScope = collectCondition(node.childForFieldName('value'), node, 'switch', state);
+  collectBody(node.childForFieldName('body'), state);
+  if (hasScope) popScope(state);
+}
 
-  // switch_statement has 'body' and 'value' fields (tree-sitter-pike v1.1.1+)
-  const body = node.childForFieldName('body');
-  if (body) {
-    pushScope(state, 'block', toRange(body));
-    collectDeclarations(body, state);
-    popScope(state);
-  }
+/**
+ * `type name` as an assignment target: a foreach variable, `sscanf(s, f, int c)`.
+ *
+ * kind is 'variable', not 'parameter': these are locals, not arguments to a
+ * call. As parameters, a loop variable was reported by the unused-parameter rule
+ * and silenced with it. The untyped form (`foreach(items; k; v)`) assigns to
+ * variables that already exist and declares nothing.
+ */
+export function collectTypedLvalue(node: Node, state: BuildState): void {
+  addTypedName(node.childForFieldName('name'), node.childForFieldName('type'), state);
+}
 
-
-  if (pushedCondScope) {
-    popScope(state);
+/** `[string file, int mtime] = cv;` — each `type name` pair declares a local. */
+export function collectArrayDestructure(node: Node, state: BuildState): void {
+  let type: Node | null = null;
+  for (const child of node.namedChildren) {
+    if (!child) continue;
+    if (child.type === 'identifier' && type) addTypedName(child, type, state);
+    if (child.type === 'array_destructure') collectArrayDestructure(child, state);
+    type = child.type === 'type' ? child : null;
   }
+}
+
+function addTypedName(name: Node | null, type: Node | null, state: BuildState): void {
+  if (!name) return;
+  addDeclaration(state, {
+    name: name.text,
+    kind: 'variable',
+    nameRange: toRange(name),
+    range: toRange(name),
+    scopeId: currentScopeId(state),
+    ...(type ? { declaredType: type.text } : {}),
+  });
 }
 
 /**

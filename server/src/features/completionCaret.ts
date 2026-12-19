@@ -34,6 +34,9 @@ export function resolveTriggerAtCaret(
 ): { node: Node; context: TriggerContext } {
   const context = detectTriggerContext(node, line, character, tree, lineText);
   if (isQualifiedTrigger(context) || character === 0) return { node, context };
+  // `Charset.encoder( |path )`: the column back is the space inside the call,
+  // whose node is the whole call, and the `.` in that is not the caret's.
+  if (/[(,]\s+$/.test(lineText.slice(0, character))) return { node, context };
 
   const prevNode = root.descendantForPosition({ row: line, column: character - 1 });
   if (!prevNode) return { node, context };

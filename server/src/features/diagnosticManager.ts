@@ -32,7 +32,7 @@ import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
 import { uriToPath } from "../util/uri";
 import { isConnectionClosed } from "../util/connectionClosed";
 import {
-  computeContentHash, mergeDiagnostics, buildTruncationNotice,
+  computeContentHash, mergeDiagnostics, capDiagnostics,
   buildStaleDiagnostic, buildTimeoutDiagnostic,
 } from "./diagnosticUtils";
 import { type FileDiagnosticState } from "./diagnosticTypes";
@@ -149,7 +149,7 @@ export class DiagnosticManager {
         const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri));
         this.connection.sendDiagnostics({
           uri,
-          diagnostics: merged,
+          diagnostics: capDiagnostics(merged, this.maxProblems),
         });
       }
     } catch (err) {
@@ -431,13 +431,7 @@ export class DiagnosticManager {
       }
     }
 
-    let truncated = diagnostics;
-    if (diagnostics.length > this.maxProblems) {
-      // Keep room for the notice so the total stays within maxProblems, and
-      // tell the user results were capped instead of silently dropping them.
-      truncated = diagnostics.slice(0, Math.max(0, this.maxProblems - 1));
-      truncated.push(buildTruncationNotice(diagnostics.length, this.maxProblems));
-    }
+    const truncated = capDiagnostics(diagnostics, this.maxProblems);
     const state = this.fileStates.get(uri);
     if (state) {
       state.lastDiagnostics = truncated;

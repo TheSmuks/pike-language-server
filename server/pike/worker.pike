@@ -231,18 +231,16 @@ mapping handle_typeof(mapping params) {
     }
   }
 
-  // Compile a wrapper that evaluates typeof(expr) in the context of
-  // the original source. typeof() is evaluated at compile time and
-  // returns a type string — the expression can only produce a type,
-  // not execute arbitrary runtime code beyond what the compiler
-  // already does during compilation.
+  // typeof() is evaluated at compile time, so a constant holds the answer and
+  // the program is never instantiated: that would run the user's create() and
+  // variable initializers for a hover.
   //
   // Security relies on the character whitelist and dangerous-identifier
   // checks above, not on typeof() itself being safe.
   string typeof_wrapper =
     "#pragma strict_types\n"
     + source + "\n"
-    + "mixed _typeof_get() { return typeof(" + expr + "); }\n";
+    + "constant _typeof_result = typeof(" + expr + ");\n";
 
   object handler = make_handler();
   program prog;
@@ -254,21 +252,9 @@ mapping handle_typeof(mapping params) {
     return ([ "type": "mixed", "error": "Compilation failed for typeof query" ]);
   }
 
-  object inst;
-  mixed inst_err = catch { inst = prog(); };
-  if (inst_err || !inst) {
-    return ([ "type": "mixed", "error": "Instantiation failed for typeof query" ]);
-  }
-
-  string type_str;
-  mixed type_err = catch {
-    mixed val = inst["_typeof_get"]();
-    if (stringp(val)) {
-      type_str = val;
-    } else {
-      type_str = "mixed";
-    }
-  };
+  // FIXME(#233): typeof() gives a type value, never a string, so this answers "mixed".
+  mixed result = prog->_typeof_result;
+  string type_str = stringp(result) && result;
 
   return ([ "type": type_str || "mixed" ]);
 }

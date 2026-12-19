@@ -58,7 +58,7 @@ export function runLintRules(
   const diagnostics: Diagnostic[] = [];
 
   if (options?.unusedSymbols !== false) {
-    diagnostics.push(...detectUnusedSymbols(table, options));
+    diagnostics.push(...detectUnusedSymbols(tree, table, source, options));
   }
 
   if (options?.unreachableCode !== false) {

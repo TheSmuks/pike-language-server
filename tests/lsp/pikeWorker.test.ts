@@ -11,6 +11,10 @@
  */
 
 import { describe, test, expect } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pikeAvailable } from "../helpers/pikeAvailable";
 import { PikeWorker } from "../../server/src/features/pikeWorker";
 
 describe("US1: Pike worker timeout force-kill (Phase 3)", () => {
@@ -134,6 +138,21 @@ describe("Interactive-query caching", () => {
       expect(second).toBe(first); // same reference == served from cache
     } finally {
       worker.stop();
+    }
+  });
+
+  test("typeof_ does not run the user's program", async () => {
+    const worker = new PikeWorker();
+    const directory = mkdtempSync(join(tmpdir(), "pike-typeof-"));
+    const marker = join(directory, "ran");
+    try {
+      const source = `int n = 1;\nvoid create() { Stdio.write_file(${JSON.stringify(marker)}, "x"); }\n`;
+      const result = await worker.typeof_(source, "n");
+      if (pikeAvailable) expect(result.error).toBeUndefined();
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      worker.stop();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

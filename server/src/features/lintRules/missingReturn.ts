@@ -14,12 +14,16 @@
  * - Functions with `mixed` return type (may or may not return)
  * - Functions with no declared return type (untyped)
  * - Constructors (`create` method) — Pike constructors return void implicitly
+ * - Prototypes (`int f(int x);`) — there is no body to return from
+ * - Functions merged in from an inherited or included file — their ranges are
+ *   that file's coordinates
  */
 
 import type { Tree, Node } from "web-tree-sitter";
 import type { Diagnostic } from "vscode-languageserver-types";
 import { DiagnosticSeverity } from "vscode-languageserver-types";
 import type { SymbolTable, Declaration } from "../symbolTable";
+import { isWrittenInFile } from "../query";
 
 /** Diagnostic code for missing return. */
 export const CODE_MISSING_RETURN = "P3004";
@@ -50,6 +54,7 @@ export function detectMissingReturn(
     if (decl.kind !== "function") continue;
     if (!decl.declaredType) continue;
     if (IMPLICIT_VOID_TYPES.has(decl.declaredType)) continue;
+    if (!isWrittenInFile(table, decl)) continue;
 
     // Skip constructors
     if (decl.name === "create") continue;
@@ -64,6 +69,7 @@ export function detectMissingReturn(
     // Walk up to the actual function_definition or function_declaration
     const funcDef = findFunctionDefinition(funcNode, decl);
     if (!funcDef) continue;
+    if (!funcDef.children.some((child) => child?.type === "block")) continue;
 
     // Check if the function body contains any return_statement
     if (hasReturnStatement(funcDef)) continue;
@@ -114,6 +120,9 @@ function hasReturnStatement(funcNode: Node): boolean {
   return findReturnStatement(funcNode) !== null;
 }
 
+/** `return` as a statement, or as a macro argument the expansion completes. */
+const RETURN_TYPES = new Set(["return_statement", "macro_argument_tail_stmt"]);
+
 /**
  * Recursively search for a return_statement node within the function body.
  */
@@ -122,7 +131,7 @@ function findReturnStatement(node: Node): Node | null {
     const child = node.child(i);
     if (!child) continue;
 
-    if (child.type === "return_statement") {
+    if (RETURN_TYPES.has(child.type)) {
       return child;
     }
 

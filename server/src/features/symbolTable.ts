@@ -121,6 +121,11 @@ export interface Scope {
   parentId: number | null;
   declarations: number[]; // Declaration IDs
   inheritedScopes: number[]; // Scope IDs (class inheritance)
+  /**
+   * The file a scope copied from another file came from. Its range is a position
+   * in that file, so a lookup by position must skip it.
+   */
+  sourceUri?: string;
 }
 
 export type ScopeKind =

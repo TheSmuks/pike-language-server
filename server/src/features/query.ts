@@ -176,6 +176,7 @@ export function findDeclInScopeAt(
   let bestScopeId: number | null = null;
   let bestDepth = -1;
   for (const scope of table.scopes) {
+    if (scope.sourceUri !== undefined) continue;
     if (line >= scope.range.start.line && line <= scope.range.end.line) {
       let depth = 0;
       let parentId = scope.parentId;

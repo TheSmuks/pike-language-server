@@ -73,7 +73,7 @@ Pike source files exercising the language features the LSP must handle: cross-mo
 
 ### Fast Lint Layer (`server/src/features/lintRules/`)
 
-Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables/parameters (P3001/P3002), unreachable code (P3003), missing return statements (P3004), unused imports (P3005). Lint diagnostics are suppressed on lines where the Pike compiler provides diagnostics — Pike is always authoritative.
+Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables/parameters (P3001/P3002), unreachable code (P3003), missing return statements (P3004), unused imports (P3005). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). Lint diagnostics are suppressed on lines where the Pike compiler provides diagnostics — Pike is always authoritative.
 
 ### Completion Engine (`completion*.ts`, 9 modules)
 

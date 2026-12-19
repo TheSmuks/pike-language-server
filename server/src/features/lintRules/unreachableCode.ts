@@ -42,11 +42,20 @@ const COMMENT_TYPES = new Set([
 // analysed.
 const PREPROCESSOR_BOUNDARY_TYPES = new Set([
   "preproc_if",
-  "preproc_ifdef",
   "preproc_branch",
-  "preproc_else",
   "preproc_endif",
 ]);
+
+// Directives that do not execute and do not switch source streams.
+const PREPROCESSOR_INERT_TYPES = new Set([
+  "preproc_define",
+  "preproc_undef",
+  "preproc_include",
+  "preprocessor_directive",
+]);
+
+// A case or default label is its own control-flow entry point.
+const CASE_ENTRY_TYPES = new Set(["case_clause", "default_clause"]);
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -76,18 +85,7 @@ export function detectUnreachableCode(tree: Tree, uri: string): Diagnostic[] {
  * unreachable statements after terminators.
  */
 function walkBlocks(node: import("web-tree-sitter").Node, diagnostics: Diagnostic[], uri: string): void {
-  if (node.type === "block") {
-    // Switch bodies contain case/default clauses as direct children in a
-    // flat block. Each case is an independent control-flow entry point, so
-    // a terminator in one case does not make subsequent cases unreachable.
-    // Use segmented checking for switch blocks.
-    const parent = node.parent;
-    if (parent && parent.type === "switch_statement") {
-      checkSwitchBlock(node, diagnostics, uri);
-      return;
-    }
-    checkBlock(node, diagnostics, uri);
-  }
+  if (node.type === "block") checkBlock(node, diagnostics, uri);
 
   for (let i = 0; i < node.childCount; i++) {
     const child = node.child(i);
@@ -98,34 +96,31 @@ function walkBlocks(node: import("web-tree-sitter").Node, diagnostics: Diagnosti
 /**
  * Check a single block for unreachable code.
  *
- * Scans named children in order. After finding a terminator (return/break/
- * continue), all subsequent named children are flagged as unreachable.
+ * Scans named children in order. After a terminator (return/break/continue),
+ * every statement is flagged until control can enter again: at a case label, or
+ * where a preprocessor conditional switches to another source stream.
  */
 function checkBlock(
   block: import("web-tree-sitter").Node,
   diagnostics: Diagnostic[],
   uri: string,
 ): void {
-  const children = namedChildren(block);
-
-  // Scan forward. Once we see a terminator, flag everything after it and point
-  // related information back at the terminator that made it unreachable.
+  const isSwitchBody = block.parent?.type === "switch_statement";
   let terminator: import("web-tree-sitter").Node | null = null;
 
-  for (const child of children) {
-    // Comments are not executable code — never flag them.
+  for (const child of namedChildren(block)) {
     if (COMMENT_TYPES.has(child.type)) continue;
-    if (PREPROCESSOR_BOUNDARY_TYPES.has(child.type)) {
+    if (PREPROCESSOR_INERT_TYPES.has(child.type)) continue;
+    if (PREPROCESSOR_BOUNDARY_TYPES.has(child.type) || CASE_ENTRY_TYPES.has(child.type)) {
       terminator = null;
       continue;
     }
 
     if (terminator) {
+      // `return x; break;` is a common defensive pattern in a switch.
+      if (isSwitchBody && child.type === "break_statement") continue;
       diagnostics.push(makeUnreachableDiagnostic(child, terminator, uri));
-      continue;
-    }
-
-    if (TERMINATOR_TYPES.has(child.type)) {
+    } else if (TERMINATOR_TYPES.has(child.type)) {
       terminator = child;
     }
   }
@@ -185,60 +180,4 @@ function namedChildren(node: import("web-tree-sitter").Node): import("web-tree-s
     }
   }
   return result;
-}
-
-// Node types that start a new case segment in a switch block.
-const CASE_ENTRY_TYPES = new Set(["case_clause", "default_clause"]);
-
-/**
- * Check a switch body block for unreachable code.
- *
- * The switch body is a flat block where case/default clauses and their
- * statements are siblings. Each case/default starts a new control-flow
- * segment. We check reachability only within a segment (between two
- * case/default entries), not across segments.
- */
-function checkSwitchBlock(
-  block: import("web-tree-sitter").Node,
-  diagnostics: Diagnostic[],
-  uri: string,
-): void {
-  const children = namedChildren(block);
-
-  // Build segments: each segment starts at a case/default clause (or the
-  // beginning of the block for statements before the first case).
-  let currentSegment: import("web-tree-sitter").Node[] = [];
-  const segments: import("web-tree-sitter").Node[][] = [currentSegment];
-
-  for (const child of children) {
-    if (CASE_ENTRY_TYPES.has(child.type)) {
-      currentSegment = [];
-      segments.push(currentSegment);
-    }
-    currentSegment.push(child);
-  }
-
-  // Check each segment independently.
-  for (const segment of segments) {
-    let terminator: import("web-tree-sitter").Node | null = null;
-    for (const child of segment) {
-      // Comments are not executable code — never flag them.
-      if (COMMENT_TYPES.has(child.type)) continue;
-
-      if (terminator) {
-        // Still flag unreachable code within a single case segment.
-        // E.g.: `case 1: return 1; foo();` — foo() is unreachable.
-        // But skip case/default entries and break statements — break after
-        // return/continue is a common defensive pattern in switch cases.
-        if (!CASE_ENTRY_TYPES.has(child.type) && child.type !== "break_statement") {
-          diagnostics.push(makeUnreachableDiagnostic(child, terminator, uri));
-        }
-        continue;
-      }
-
-      if (TERMINATOR_TYPES.has(child.type)) {
-        terminator = child;
-      }
-    }
-  }
 }

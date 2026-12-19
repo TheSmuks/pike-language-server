@@ -196,6 +196,7 @@ function enclosingInherits(
   const visible = new Set<number>();
   for (const scope of table.scopes) {
     if (scope.kind !== "class" && scope.kind !== "file") continue;
+    if (scope.sourceUri !== undefined) continue;
     if (!scopeCovers(scope, ref.loc.line)) continue;
     for (const declId of scope.declarations) visible.add(declId);
   }

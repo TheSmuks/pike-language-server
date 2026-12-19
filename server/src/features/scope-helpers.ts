@@ -301,13 +301,14 @@ export function findInheritedDecl(name: string, inheritedScopes: number[], state
  * Find the scope ID that contains a given line/character position.
  */
 export function findScopeAtPosition(
-  table: { scopes: { id: number; range: Range }[] },
+  table: { scopes: { id: number; range: Range; sourceUri?: string }[] },
   line: number,
   character: number,
 ): number | null {
   let bestScopeId: number | null = null;
   let bestSize = Infinity;
   for (const scope of table.scopes) {
+    if (scope.sourceUri !== undefined) continue;
     const r = scope.range;
     if ((
       r.start.line < line ||

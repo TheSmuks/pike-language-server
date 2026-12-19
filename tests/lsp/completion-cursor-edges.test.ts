@@ -62,6 +62,13 @@ describe("completion at column 0", () => {
   });
 });
 
+describe("completion of an argument after a space", () => {
+  test("offers scope symbols inside a call to a module member", async () => {
+    const src = 'string path_encoding = "utf-8";\nvoid f() { string p = Charset.encoder( path_encoding )->feed("")->drain(); }';
+    expect(await completeAt(src, 1, src.split("\n")[1]!.indexOf("path_encoding"))).toContain("path_encoding");
+  });
+});
+
 describe("completion in non-code text", () => {
   test("does not offer code symbols in strings or comments", async () => {
     const src = [
@@ -167,6 +174,13 @@ describe("scope access through a parsed qualifier", () => {
 });
 
 describe("completion after a scope keyword", () => {
+  test("this_program:: offers the members of the enclosing program", async () => {
+    // Pike 8.0.1116 binds `this_program::value` here to A, as `local::` does.
+    const src = "class A {\n  int value() { return 1; }\n  int f(int value) { return this_program::value(); }\n}";
+    const column = src.split("\n")[2]!.indexOf("::value") + 2;
+    expect(await completeAt(src, 2, column)).toContain("value");
+  });
+
   test("global:: offers the file scope", async () => {
     const src = [
       "int total_size_limit = 10;",

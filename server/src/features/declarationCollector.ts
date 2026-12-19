@@ -21,6 +21,8 @@ import {
   collectWhileStatement,
   collectDoWhileStatement,
   collectSwitchStatement,
+  collectTypedLvalue,
+  collectArrayDestructure,
   collectCatchExpr,
   collectSimpleDecl,
   collectModifiers,
@@ -68,6 +70,7 @@ export const DECL_KIND_MAP: Record<string, DeclKind> = {
  * during generic descent.
  */
 const DISPATCHED_DECL_TYPES = new Set<string>([
+  'block',
   ...Object.keys(DECL_KIND_MAP),
   'preproc_include',
   'preproc_define',
@@ -84,6 +87,8 @@ const DISPATCHED_DECL_TYPES = new Set<string>([
   'do_while_statement',
   'catch_expr',
   'switch_statement',
+  'typed_lvalue',
+  'array_destructure',
 ]);
 
 /**
@@ -171,8 +176,26 @@ function dispatchBlockStatement(node: Node, state: BuildState): boolean {
     case 'do_while_statement':   collectDoWhileStatement(node, state); return true;
     case 'catch_expr':          collectCatchExpr(node, state); return true;
     case 'switch_statement':    collectSwitchStatement(node, state); return true;
+    case 'typed_lvalue':        collectTypedLvalue(node, state); return true;
+    case 'array_destructure':   collectArrayDestructure(node, state); return true;
   }
   return false;
+}
+
+/** Statement positions where a `{ … }` opens a scope nothing else has pushed. */
+const BARE_BLOCK_PARENTS = new Set(['block', 'labeled_statement', 'macro_statement', 'macro_argument_list']);
+
+/**
+ * `case 1: { string lit; … } case 2: { string lit; … }` — a block that is a
+ * statement of its own. Without a scope here both `lit`s landed in the switch
+ * body, every use resolved to the first, and the second looked unused. The body
+ * of a function, loop or `if` gets its scope from that construct's collector.
+ */
+function collectBlock(node: Node, state: BuildState): void {
+  const isBareBlock = BARE_BLOCK_PARENTS.has(node.parent?.type ?? '');
+  if (isBareBlock) pushScope(state, 'block', toRange(node));
+  descendForDeclarations(node, state);
+  if (isBareBlock) popScope(state);
 }
 
 /** Dispatch collectDeclarations to the appropriate handler based on node type. */
@@ -203,6 +226,8 @@ function dispatchCollectDeclarations(node: Node, state: BuildState): void {
   }
   if (node.type === 'lambda_expr') { collectLambda(node, state); return; }
   if (node.type === 'anon_class') { collectAnonClass(node, state); return; }
+
+  if (node.type === 'block') { collectBlock(node, state); return; }
 
   // Handle block-scoped constructs
   if (dispatchBlockStatement(node, state)) return;
