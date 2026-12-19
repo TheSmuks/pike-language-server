@@ -6,7 +6,7 @@
     {
       "range": {
         "start": {
-          "line": 17,
+          "line": 15,
           "character": 0
         },
         "end": {
@@ -17,7 +17,7 @@
       "severity": 1,
       "code": "P1000",
       "source": "pike-lsp",
-      "message": "Parse error: unexpected '}'"
+      "message": "Parse error: unexpected 'get_untyped'"
     },
     {
       "range": {
