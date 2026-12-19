@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Superseded. Declarations from `#include`d headers are merged into the including
+file's symbol table (#126, closed; `tests/lsp/includeResolution.test.ts`).
 
 ## Context
 
