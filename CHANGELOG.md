@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Resolved and outdated entries in `docs/known-limitations.md`.** Each entry was checked against the current build. The file is now one line per limitation that is still true, with its issue.
 - **The `template-guide` agent skill and its audit script.** It described files this repository deleted in May. `scripts/bump-version.sh` no longer updates them, so a release now changes four files instead of six.
 - **The `setup` agent skill.** It set up new projects from the template and pointed to files this repository no longer has. `CONTRIBUTING.md` now lists only the skills that exist.
 
