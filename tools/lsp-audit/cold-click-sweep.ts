@@ -116,7 +116,7 @@ function writeRows(out: string, file: string, path: string, rows: Row[]): void {
   const lines = decodeSource(readFileSync(path)).text.split("\n");
   for (const { ref, verdict, target, ms } of rows) {
     const source = (lines[ref.loc.line] ?? "").trim().slice(0, SOURCE_CHARACTERS_MAX);
-    const row = [file, ref.loc.line + 1, ref.loc.character, ref.name, ref.kind, verdict, target, ms.toFixed(0), source];
+    const row = [file, ref.loc.line + 1, ref.loc.character, ref.name, ref.kind, verdict, target, ms.toFixed(1), source];
     appendFileSync(out, `${row.join("\t")}\n`);
   }
 }

@@ -1,4 +1,4 @@
-# ADR 0041: Go to Definition binds names by Pike's rules, from source, on demand
+# ADR 0044: Go to Definition binds names by Pike's rules, from source, on demand
 
 **Date**: 2026-12-19
 **Status**: Accepted

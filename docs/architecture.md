@@ -130,7 +130,7 @@ Go-to-definition, references, implementation, document highlights, call hierarch
 - `navigationAdvanced.ts` — call hierarchy
 - `navigationInclude.ts` — include/import navigation
 
-Definition follows Pike's own binding order (ADR 0041). A name never resolves because something elsewhere is spelled the same: when its owner is unknown, the answer is nothing.
+Definition follows Pike's own binding order (ADR 0044). A name never resolves because something elsewhere is spelled the same: when its owner is unknown, the answer is nothing.
 
 - `crossFileDefinition.ts` — a name this file does not declare: headers, inherits, imports, globals, modules
 - `accessTarget.ts` — the member in `expr->name` and `Module.name`

@@ -5,7 +5,7 @@
  * file declares, inherits or imports: base_server/roxenloader.pike, roxen.pike,
  * fonts.pike, cache.pike and config_userdb.pike call add_constant() for it.
  * Those calls run at server start, so the mapping is written down here
- * (ADR 0041). Pike 8.0.1116 searches these names after a file's own, inherited
+ * (ADR 0044). Pike 8.0.1116 searches these names after a file's own, inherited
  * and imported ones and before the module path.
  *
  * Left out on purpose, because the name keeps its builtin meaning in a default
