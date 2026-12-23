@@ -30,10 +30,15 @@ A changed document is parsed from scratch. An unchanged one still comes from the
 - The outline after a keystroke costs a full parse: ~130 ms on rxmltags.pike, less on smaller files. This is now most of that request's time.
 - When the grammar ambiguity is fixed upstream, incremental parsing can return. The test below must then be extended to compare both parses over the corpus.
 
-**Update 2026-12-23:** tree-sitter-pike v1.5.1 fixed the ambiguity of tree-sitter-pike#25, but incremental parsing cannot return yet. Measured on 1,202 files of Roxen 6.1, the Pike 8.0 library and the corpus, comparing node types, fields and positions:
+**Update 2026-12-23:** tree-sitter-pike v1.5.1 fixed the ambiguity of tree-sitter-pike#25 and web-tree-sitter 0.27.3 fixed a reuse bug, but one case is left, so changed text is still parsed from scratch. Measured on 1,202 files of Roxen 6.1, the Pike 8.0 library and the corpus, comparing node types, fields and positions of an incremental and a fresh parse:
 
-- Inserting one newline at four places per file (4,812 edits): 133 edits in 43 files gave another tree with v1.5.0, none with v1.5.1.
-- Inserting one character that breaks the code, then deleting it: the text is the original again, but in Roxen's `modules/proxies/relay2.pike`, which parses without errors, the tree is not (insert `x` or `{` at offset 8155). Typing goes through broken text all the time, and the wrong tree would last until the document is closed.
+| Edit | Before | Now |
+|---|---|---|
+| Insert one newline (4,812 edits) | 133 differ, in 43 files (grammar v1.5.0) | 0 |
+| Insert one character (8,421 edits) | 158 differ (web-tree-sitter 0.27.2) | 0 |
+| Insert one character, then delete it again (8,421 edits) | 3 differ, in 2 files (web-tree-sitter 0.27.2) | the same 3 |
+
+One of those two files, Roxen's `modules/proxies/relay2.pike`, parses without errors: insert `x` or `{` at offset 8155 and delete it, and the tree is not the fresh one although the text is. It would last until the document is closed. Incremental parsing can return when that case is fixed.
 
 ## Evidence
 

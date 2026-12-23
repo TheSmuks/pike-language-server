@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
+
 ### Fixed
 
 - **Helix and Neovim colour `#if`, `#ifdef`, `#undef` and `#endif` again.** The shipped `queries/highlights.scm` lagged behind the grammar; it is now the query file of tree-sitter-pike v1.5.1.
