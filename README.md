@@ -6,7 +6,7 @@
 
 **Rich, IDE-grade language support for [Pike](https://pike.lysator.liu.se/)** — compiler diagnostics, completion, navigation, refactoring and formatting, in Visual Studio Code and any editor that speaks LSP.
 
-<!-- template-v0.10.0 -->
+<!-- template-v0.10.1 -->
 [![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-0066b8)](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server)
 [![Release](https://img.shields.io/github/v/release/TheSmuks/pike-language-server?label=release&color=0066b8)](https://github.com/TheSmuks/pike-language-server/releases/latest)
 [![npm](https://img.shields.io/npm/v/pike-language-server?color=0066b8)](https://www.npmjs.com/package/pike-language-server)

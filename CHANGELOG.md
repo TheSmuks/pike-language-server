@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] — 2026-12-23
+
 ### Fixed
 
 - **Go to Definition follows `import Some.Path;` and `inherit Something;` the way Pike does** (ADR 0045). 574 small programs were run with Pike 8.0.1116 and clicked in the server. Of 1,499 clicks, 1,468 land where Pike binds the name instead of 649. The other 31 are all `inherit Alias;` where `Alias` is a constant that holds a class. On 41 files of Roxen 6.1 (21,353 clicks) no answer was lost.
@@ -24,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A file no longer hides a module of the same name on the module path.** Pike does not search the directory of the file, so it is now searched last.
 - **`inherit "name";` finds the members of `name.pike` when a directory called `name` stands beside it.** The directory was taken for the program.
 - **The index cache format is bumped (9)**, so the first start after updating rebuilds it.
-- **A release that does not reach the Marketplace or npm now fails by name.** The release workflow asks both what version they offer and fails if it is not the released one. v0.9.0 and v0.9.1 never reached the Marketplace, and npm is still at 0.8.65.
+- **A release that does not reach the Marketplace or npm now fails by name.** The release workflow asks both what version they offer and fails if it is not the released one. v0.9.0 and v0.9.1 never reached the Marketplace, and npm stayed at 0.8.65 until 0.10.0 was published on 23 December.
 - **How to get automatic updates back is documented.** VS Code never auto-updates an extension that was installed from a `.vsix` file, even after an update by hand. The README says how to undo that, and `scripts/install-extension.sh` warns about it.
 - **The README is rewritten for people choosing an editor extension.** It no longer lists quick fixes and settings counts that were out of date; build commands moved to `CONTRIBUTING.md`.
 - **The README names the VS Code version the extension needs**, 1.91 instead of 1.85.
