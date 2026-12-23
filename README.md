@@ -4,150 +4,212 @@
 
 # Pike Language Server
 
-**Rich, IDE-grade language support for [Pike](https://pike.lysator.liu.se/) in Visual Studio Code** — diagnostics, completion, navigation, refactoring, and formatting, powered by the Pike compiler itself.
+**Rich, IDE-grade language support for [Pike](https://pike.lysator.liu.se/)** — compiler diagnostics, completion, navigation, refactoring and formatting, in Visual Studio Code and any editor that speaks LSP.
 
 <!-- template-v0.10.0 -->
-[![Marketplace](https://img.shields.io/github/v/release/TheSmuks/pike-language-server?label=marketplace&logo=visualstudiocode&color=0066b8)](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server)
+[![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-0066b8)](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server)
+[![Release](https://img.shields.io/github/v/release/TheSmuks/pike-language-server?label=release&color=0066b8)](https://github.com/TheSmuks/pike-language-server/releases/latest)
+[![npm](https://img.shields.io/npm/v/pike-language-server?color=0066b8)](https://www.npmjs.com/package/pike-language-server)
 [![CI](https://github.com/TheSmuks/pike-language-server/actions/workflows/ci.yml/badge.svg)](https://github.com/TheSmuks/pike-language-server/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/TheSmuks/pike-language-server/blob/main/LICENSE)
 
-[Install](#installation) · [Features](#features) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Contributing](./CONTRIBUTING.md)
+[Install](#install) · [Features](#features) · [Configuration](#configuration) · [Other editors](#other-editors) · [Troubleshooting](#troubleshooting) · [Contributing](./CONTRIBUTING.md)
 
 </div>
 
 ---
 
-## Why
+## What it gives you
 
-Pike is a powerful language with a sparse tooling story. This extension brings a modern editing experience to `.pike`, `.pmod`, and `.mmod` files by using **`pike` itself as the semantic oracle** — diagnostics, types, and symbol resolution come from the real compiler, not heuristics — with [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) providing fast syntax parsing.
+- **Pike's own errors, as you type.** Diagnostics come from the `pike` on your machine, so what the editor reports is what the compiler says.
+- **Ctrl+click that follows Pike's rules.** Definitions resolve through `inherit`, `import` and `#include`, across files you have never opened.
+- **Completion that knows the library.** Members of your classes and of Pike's modules, with signatures and documentation.
+- **Roxen support built in.** Roxen 6.1 constants and APIs are recognized even when Roxen is not installed.
+- **Nothing to set up.** Install it, open a Pike file, start working. The server ships inside the extension.
 
-It also understands **[Roxen WebServer](https://www.roxen.com/)** source out of the box, with a bundled Roxen 6.1 index so its constants and APIs resolve even on a machine with no Roxen installed.
+## Install
 
-The extension bundles and manages the language server automatically. Install it, open a Pike file, and it just works.
-
-## Installation
-
-**Prerequisites**
-
-- **Pike 8.0+** — install from [pike.lysator.liu.se](https://pike.lysator.liu.se/) and make sure `pike` is on your `PATH` (or set [`pike.languageServer.path`](#configuration)).
-- **VS Code 1.85+**
-
-**Install**
-
-Get **[Pike Language Server](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server)** from the Marketplace, or from the command line:
+Get [Pike Language Server](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server) from the VS Code Marketplace, or run:
 
 ```bash
 code --install-extension thesmuks.pike-language-server
 ```
 
-Open any `.pike`, `.pmod`, or `.mmod` file and the server starts automatically. The status bar item (bottom-right) shows its state — click it to open the output channel.
+You need **VS Code 1.91 or newer**. For compiler diagnostics you also need **[Pike](https://pike.lysator.liu.se/download/) 8.0 or newer** on your `PATH`; most other features work without it.
 
-**Other editors**
+Not using VS Code? See [Other editors](#other-editors).
 
-The server speaks plain LSP over stdio and works outside VS Code:
+## Quick start
 
-- **Helix** — step-by-step [installation guide](./docs/helix-installation.md)
-- **Neovim** and any other LSP client — see [docs/other-editors.md](./docs/other-editors.md)
+Save this as `hello.pike` and open it:
+
+```pike
+class Greeter {
+  string name = "world";
+  string greet(string greeting) { return greeting + ", " + name; }
+}
+
+int main() {
+  Greeter g = Greeter();
+  write(g->greet("Hello") + "\n");
+  return 0;
+}
+```
+
+1. Hover over `greet` to see its signature.
+2. Type `g->` on a new line to get `name` and `greet`.
+3. Ctrl+click `Greeter` to jump to the class.
+4. Misspell `write` and the compiler's error appears under it.
 
 ## Features
 
-A comprehensive LSP feature set, all backed by real compiler information:
+| | |
+|---|---|
+| **Diagnostics** | Compiler errors and warnings while you type, on save, or off. Unused names fade out, and unreachable code and missing returns are flagged. |
+| **Navigation** | Go to definition, type definition and implementations. Find references, call hierarchy, type hierarchy, file outline and workspace symbol search. |
+| **Completion** | Locals, class members, chained calls such as `getContainer()->getItem()->`, modules and built-ins, with auto-import suggestions. Typing `//!` above a function offers a documentation skeleton. |
+| **Reading code** | Hover with types and AutoDoc, signature help, parameter-name hints, reference counts above functions, and clickable `inherit`, `import` and `#include` lines. |
+| **Editing** | Rename across files (start at the declaration), formatting for a file or selection, extract to variable, organize imports, and getter and setter generation. |
+| **Roxen** | Hover and completion for Roxen 6.1, switched on per file, so plain Pike files stay free of Roxen names. |
 
-**Diagnostics**
-- Live compilation errors and warnings straight from `pike`, debounced while you type
-- Three modes: `realtime`, `saveOnly`, or `off`, with version-gated supersession and cross-file propagation
+**Built for large codebases.** In version 0.10.0, on the slowest of eight large Roxen 6.1 files, hover took 79 ms and completion 319 ms. The [changelog](./CHANGELOG.md) has the full measurements.
 
-**Navigation**
-- Go-to-definition and find-references, workspace-wide and across `inherit`/`import` chains
-- Go-to-implementation for inherited symbols
-- Document & workspace symbols, document highlights, folding ranges
-- Call hierarchy and type hierarchy
+<details>
+<summary><strong>More about Roxen support</strong></summary>
 
-**Completion**
-- Scope-aware local completions with priority ranking
-- Member completion through multi-level inheritance, for both `->` and `.` access with type inference
-- Chained-call resolution (`getContainer()->getItem()->…`)
-- **5,500+ stdlib symbols** (Stdio, Gtk2, Sql, Protocols, …) and **283 predef builtins**, with auto-import suggestions
-- Snippet completions with parameter placeholders and commit characters
+A Roxen 6.1 index ships with the server: 212 constants and 1,694 API symbols. Hover and completion use it when Roxen is not installed.
 
-**Refactoring & editing**
-- Scope-aware, cross-file, type-aware **rename**
-- **Code actions** — remove unused variable, add missing import, generate getters/setters, generate AutoDoc
-- **Signature help** with active-parameter tracking
-- **Formatting** — full-document and on-type, with optional operator spacing
-- **Code lenses** (reference counts), **document links** (`#include` paths), **inlay hints** (inferred types)
+If you have Roxen, the server also takes you to its source. It looks in this order:
 
-**Information**
-- **Hover** — types, AutoDoc, stdlib signatures, cross-file resolution
-- **Semantic tokens** for precise highlighting
-- Smart, scope-aware selection ranges
+1. the `pike.roxen.path` setting
+2. a `roxen` path in `pike.json`
+3. the folders above your workspace
+4. `/usr/local/roxen*`
 
-**Roxen WebServer**
-- Roxen source is Pike, but `#include <module.h>` and the other Roxen headers never resolve on their own. A local installation is detected automatically — explicit setting, then `pike.json`, then a workspace ancestor, then `/usr/local/roxen*` — and its module, include, and program paths are folded into Pike's.
-- A generated index of **Roxen 6.1** (212 constants, 1694 Roxen/RXML/module-prototype symbols) ships with the server, so hover and completion work with **no Roxen installed at all**. A detected installation takes precedence and additionally gives go-to-definition into real sources.
-- Roxen mode is decided **per file** — from a Roxen header include, `inherit "module"`, or `constant module_type = MODULE_*`, with directory inheritance for helper files. A plain Pike file in a mixed workspace is never offered a Roxen symbol. Override with `pike.roxen.mode`.
+A file counts as Roxen code when it includes a Roxen header, inherits `"module"` or sets `module_type` to a `MODULE_*` constant. Helper files in the same directory follow along. Set `pike.roxen.mode` to `on` or `off` to decide yourself.
+
+</details>
+
+The gaps we know about are listed in [Known limitations](./docs/known-limitations.md).
 
 ## Configuration
 
-Configure under **Settings → Extensions → Pike Language Server**, or in `settings.json`. The most common settings:
+The defaults work for most projects. These are the settings people change most, under **Settings → Extensions → Pike Language Server**:
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `pike.languageServer.path` | `"pike"` | Path to the Pike binary. Must be Pike 8.0 or newer. |
-| `pike.languageServer.pikeHome` | `""` | Pike installation root (e.g. `/usr/local/pike/8.0.1116`). Overrides auto-detection when set. |
-| `pike.languageServer.modulePaths` | `[]` | Additional module search paths (`-M`). |
-| `pike.languageServer.includePaths` | `[]` | Additional include search paths (`-I`). |
-| `pike.languageServer.diagnosticMode` | `"realtime"` | When to report diagnostics: `realtime`, `saveOnly`, or `off`. |
-| `pike.languageServer.diagnosticDebounceMs` | `500` | Debounce for realtime diagnostics, in ms (100–5000). |
-| `pike.languageServer.maxNumberOfProblems` | `100` | Max errors, warnings and infos reported per file, most severe first (1–1000). Hints are not counted. |
-| `pike.languageServer.indexing.mode` | `"openFiles"` | Startup indexing: `openFiles` (fastest start), `full` (immediate global features), or `auto`. |
-| `pike.languageServer.format.operatorSpacing` | `false` | Add spaces around operators when formatting. |
-| `pike.languageServer.memory.budgetMb` | `512` | Heap budget (MB) before the server sheds non-essential index entries. |
-| `pike.languageServer.trace.server` | `"off"` | LSP protocol tracing (`off`/`messages`/`verbose`) for debugging. |
-| `pike.roxen.mode` | `"auto"` | Roxen support: `auto` (detect per file), `on`, or `off`. |
-| `pike.roxen.path` | `""` | Roxen installation root. Overrides auto-detection when set. |
+| Setting | Default | What it does |
+|---|---|---|
+| `pike.languageServer.path` | `"pike"` | The Pike binary to use |
+| `pike.languageServer.modulePaths` | `[]` | Extra module folders, like `pike -M` |
+| `pike.languageServer.includePaths` | `[]` | Extra include folders, like `pike -I` |
+| `pike.languageServer.diagnosticMode` | `"realtime"` | `realtime`, `saveOnly` or `off` |
+| `pike.languageServer.indexing.mode` | `"openFiles"` | `openFiles` starts fastest, `full` indexes the workspace at startup, `auto` picks by project size |
+| `pike.roxen.mode` | `"auto"` | `auto`, `on` or `off` |
+| `pike.roxen.path` | `""` | Your Roxen installation, if it is not found automatically |
 
-There are 28 settings in total — including worker lifecycle, background indexing, and hibernation tuning — all discoverable in the Settings UI.
+**Using [pmp](https://github.com/TheSmuks/pmp)?** Add the full path of your project's `modules` folder to `modulePaths` so the compiler finds your packages.
+
+<details>
+<summary><strong>All other settings</strong></summary>
+
+All names below start with `pike.languageServer.`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `pikeHome` | `""` | Pike installation folder, if it is detected wrongly |
+| `programPaths` | `[]` | Extra folders for resolving `inherit "file"` |
+| `diagnosticDebounceMs` | `500` | Wait this long after a keystroke before checking (ms) |
+| `maxNumberOfProblems` | `100` | Most problems shown per file, worst first; hints are not counted |
+| `format.insertFinalNewline` | `true` | End formatted files with a newline |
+| `format.operatorSpacing` | `false` | Add spaces around operators; [can damage `#define` lines](https://github.com/TheSmuks/pike-fmt/issues/30) |
+| `indexing.ignoreGlobs` | `[]` | Files to leave out of the index |
+| `indexing.maxFileSizeBytes` | `1048576` | Skip files larger than this when indexing |
+| `backgroundIndex.enabled` | `true` | Allow background indexing at startup |
+| `backgroundIndex.batchSize` | `8` | Files indexed at the same time |
+| `memory.budgetMb` | `512` | Heap size at which the server starts dropping data it can rebuild (MB) |
+| `hibernation.idleThresholdMs` | `600000` | Idle time before the server goes to sleep (ms) |
+| `worker.requestTimeoutMs` | `5000` | Longest wait for one compiler request (ms) |
+| `worker.idleTimeoutMs` | `300000` | Idle time before the Pike process stops; `0` keeps it running (ms) |
+| `worker.maxRequestsBeforeRestart` | `100` | Restart the Pike process after this many requests; `0` never |
+| `worker.maxActiveMinutes` | `30` | Restart the Pike process after this many minutes; `0` never |
+| `worker.niceValue` | `5` | CPU priority of the Pike process on Linux, `0` to `19` |
+| `worker.ldLibraryPath` | `""` | Folder with shared libraries that Pike needs |
+| `worker.heartbeatIntervalMs` | `10000` | Time between health signals to the Pike process (ms) |
+| `worker.watchdogTimeoutMs` | `60000` | The Pike process exits after this long without a signal (ms) |
+| `log.redactPaths` | `true` | Hide file paths in the log |
+| `debug.telemetry` | `false` | Write extra detail to the local log; nothing is sent anywhere |
+| `trace.server` | `"off"` | Log protocol messages: `off`, `messages` or `verbose` |
+
+</details>
+
+## Other editors
+
+The same server runs in Neovim, Helix and any other LSP client. Install it from npm (Node.js 18 or newer):
+
+```bash
+npm install -g pike-language-server
+```
+
+No Node.js? Each [GitHub release](https://github.com/TheSmuks/pike-language-server/releases/latest) has standalone programs for Linux, macOS and Windows.
+
+**Neovim 0.10 or newer** — add to `init.lua`:
+
+```lua
+vim.filetype.add({ extension = { pike = "pike", pmod = "pike", mmod = "pike" } })
+
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "pike",
+  callback = function(args)
+    vim.lsp.start({
+      name = "pike",
+      cmd = { "pike-language-server", "--stdio" },
+      root_dir = vim.fs.root(args.buf, { "pike.json", ".git" }) or vim.fn.getcwd(),
+    })
+  end,
+})
+```
+
+**Helix** — follow the [Helix guide](./docs/helix-installation.md), which also covers syntax highlighting.
+
+**Anything else** — start `pike-language-server --stdio` for `.pike`, `.pmod` and `.mmod` files. See [Other editors](./docs/other-editors.md) for more.
 
 ## Troubleshooting
 
-**Server won't start**
-1. Click the status bar item to open **Output → Pike Language Server**.
-2. Confirm `pike --version` works in your terminal and reports 8.0 or newer.
-3. Check that `pike.languageServer.path` points to a working Pike binary.
+**No errors are shown.** Run `pike --version` in a terminal. If that fails, install Pike or set `pike.languageServer.path` to the binary. Also check that `diagnosticMode` is not `off`.
 
-**Diagnostics not appearing** — ensure `pike.languageServer.diagnosticMode` is `realtime` or `saveOnly`.
+**A module you installed is reported as undefined.** Add its folder to `pike.languageServer.modulePaths`.
 
-**Status bar shows a warning icon** — click it to inspect the error. Common causes: Pike not found, version too old, or file permissions.
+**The status bar shows a warning or error.** Click **Pike LSP** in the status bar to open the output panel and read the message.
 
-For deeper diagnosis, set `pike.languageServer.trace.server` to `verbose` and check the output channel.
-
-## Architecture
-
-A **Tier-3 LSP**: `pike` is the semantic oracle and [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) is the syntactic parser. The server is TypeScript (`vscode-languageserver-node`) split into 137 focused modules, following a strict style budget (500-line files, 50-line functions, explicit error handling, bounded caches) enforced in CI.
-
-Correctness is anchored to the compiler: the test suite derives every expected result from `pike` itself — no hand-written expectations — across **487 Pike (PUnit) tests**, **2,480+ TypeScript tests**, a **91-file language corpus**, and VS Code integration tests.
-
-Behaviour is also audited by running the server for real rather than reasoning about it. A harness fires every declared capability at every declaration and sampled reference across a workspace, gating each finding against the Pike compiler so a defect in the *source* is never reported as a defect in the server. The most recent sweep put **200,936 requests** through all 442 Pike files of Roxen 6.1 with **zero crashes and zero timeouts**, and the semantic corpus answers **every request it owes** — 7,874 requests, no empty or incorrect results. Findings and remaining gaps are written up in [docs/audits/](./docs/audits/).
-
-See **[docs/architecture.md](./docs/architecture.md)** for the full design and **[docs/decisions/](./docs/decisions/)** for the decision records.
-
-## Contributing
-
-Contributions are welcome. Quick start:
+**The extension stopped updating.** VS Code stops updating an extension that was installed from a `.vsix` file or at a fixed version. Tick **Auto Update** on the extension's page, or reinstall it:
 
 ```bash
-bun install          # install dependencies
-bun run build        # build server + client
-bun run test:all     # TypeScript + Pike test suites
-bun run typecheck    # type-check
-bun run fmt:check    # formatting check
+code --uninstall-extension thesmuks.pike-language-server
+code --install-extension thesmuks.pike-language-server
 ```
 
-See **[CONTRIBUTING.md](./CONTRIBUTING.md)** for guidelines and **[docs/ci.md](./docs/ci.md)** for the CI pipeline.
+With Remote-SSH, WSL or containers, run this in the remote window's terminal, because the extension lives there.
+
+**You use VSCodium, Cursor or another editor based on Open VSX.** The extension is not published there.
+
+Still stuck? Set `pike.languageServer.trace.server` to `verbose` and [open an issue](https://github.com/TheSmuks/pike-language-server/issues) with the output.
+
+## How it works
+
+Two parts share the work. [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) parses your files, which keeps navigation and completion quick even while the code is half-written. The Pike compiler checks them, which keeps the diagnostics right. The server only indexes the files you open and what they depend on, and prepares the rest when a feature needs it.
+
+The [architecture guide](./docs/architecture.md) has the details.
+
+## Part of the Pike tooling family
+
+| Project | What it does |
+|---|---|
+| [Pike Language Server](https://github.com/TheSmuks/pike-language-server) | Editor support for Pike in VS Code, Neovim, Helix and other LSP clients |
+| [pike-fmt](https://github.com/TheSmuks/pike-fmt) | Code formatter for the command line and CI |
+| [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) | Fast, error-tolerant Pike parser |
+| [pmp](https://github.com/TheSmuks/pmp) | Package manager for Pike modules |
+| [PUnit](https://github.com/TheSmuks/punit-tests) | Unit-test framework |
+| [pike-introspect](https://github.com/TheSmuks/pike-introspect) | Look up modules, classes and functions at runtime |
 
 ## Links
 
-- [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server)
-- [Changelog](./CHANGELOG.md) · [License (MIT)](./LICENSE)
-- [Pike language](https://pike.lysator.liu.se/) · [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike)
+[Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md) · [Known limitations](./docs/known-limitations.md) · [Report an issue](https://github.com/TheSmuks/pike-language-server/issues) · [MIT License](./LICENSE)

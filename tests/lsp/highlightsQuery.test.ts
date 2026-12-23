@@ -16,7 +16,7 @@ import { describe, test, expect, beforeAll } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Query } from "web-tree-sitter";
-import { initParser, getLanguage } from "../../server/src/parser";
+import { initParser, getLanguage, parse } from "../../server/src/parser";
 
 const QUERY_PATH = resolve(import.meta.dir, "../../queries/highlights.scm");
 
@@ -33,5 +33,18 @@ describe("shipped highlights.scm compiles against the bundled grammar", () => {
       query = new Query(language, source);
     }).not.toThrow();
     query?.delete();
+  });
+
+  // The grammar gained named nodes for the conditional directives in v1.5.0 and
+  // this file did not follow, so `DEBUG` below had no colour in Helix and Neovim.
+  test("a macro named by a conditional directive is highlighted as a macro", () => {
+    const tree = parse("#ifdef DEBUG\nint x;\n#endif\n");
+    const query = new Query(getLanguage(), readFileSync(QUERY_PATH, "utf-8"));
+    const macros = query.captures(tree.rootNode)
+      .filter((capture) => capture.name === "function.macro")
+      .map((capture) => capture.node.text);
+    query.delete();
+    tree.delete();
+    expect(macros).toEqual(["DEBUG"]);
   });
 });

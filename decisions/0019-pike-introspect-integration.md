@@ -91,6 +91,8 @@ Pike needs `-M modules/Introspect/src/` to resolve `import Introspect`.
 
 Note: `.pike-env/bin/pike` wrapper sets `PIKE_MODULE_PATH=modules/` but this doesn't work because the symlink layout doesn't match Pike's `.pmod` convention. The worker must use `-M modules/Introspect/src/` explicitly.
 
+**Update 2026-12-23:** pmp 0.6.0 links the module itself, as `modules/Introspect.pmod`, on a fresh install and from the lockfile alike. The server, the build scripts and CI use that path. pmp 0.5.0 linked the package as `modules/Introspect` or `modules/pike_introspect`, depending on whether it was in the store already, and is no longer supported.
+
 ### Program serialization
 
 `resolve_symbol()` returns `program` objects that can't be JSON-serialized. Must strip with `m_delete` before encoding response.

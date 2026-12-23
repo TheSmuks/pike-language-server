@@ -53,9 +53,8 @@ thing you trust before pushing.
 - **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
   must call `restoreEmptyLiveEntries` *after* any preparation that indexes files. Anything that follows
   a name into another file reads its table through `liveSymbolTable()`, never from the index directly.
-- **pmp layout**: the server expects `modules/pike_introspect/` (what pmp v0.5.0 links). pmp main
-  links `modules/Introspect.pmod` instead, and four Introspect-backed tests then fail locally.
-  Use `~/.pmp/bin/pmp install`; CI normalizes the path in `.github/actions/setup-pike-introspect`.
+- **pmp 0.6.0 or newer**: the server expects `modules/Introspect.pmod`. Older versions link the module
+  under another name, and Introspect-backed tests then fail locally.
 - **Run a built server from `server/dist/` in place.** A copied `server.mjs` cannot find the Pike
   worker runtime, and Pike-backed answers silently degrade.
 - **The memory governor compares the V8 heap** (ADR 0040): at the default `memoryBudgetMb` (512) it
@@ -314,8 +313,10 @@ It intentionally does **not** touch `package.json` (the extension/VSIX version
 is decoupled). Then commit as `chore: cut vX.Y.Z`, merge to `main`, and
 `gh release create vX.Y.Z --target main` (publishing the release triggers the
 VSIX build + Marketplace publish via `release.yml`). The release is done only
-when that run is green and the Marketplace and npm list the new version. Both use
+when that run is green: its last jobs, "offered to users", run `scripts/check-published.ts`
+and fail unless the Marketplace and npm offer the new version. Both use
 trusted publishing (OIDC): no stored token, but each site's policy names `release.yml`.
+A new npm policy expires unless a publish succeeds within 2 days: set it up, then publish at once.
 
 ## Template Version
 

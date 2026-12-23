@@ -27,8 +27,8 @@ integration — manifest, activation events, client-side middleware, and UI wiri
 
 ```sh
 cd tests/integration
-npm install
-npm test
+bun install
+bun run test
 ```
 
 ## When to run
