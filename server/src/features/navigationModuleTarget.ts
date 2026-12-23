@@ -16,6 +16,8 @@ import { pathDeclarations } from "./tableLookup";
 import { lineText, modulePathAtPosition } from "./modulePathText";
 import { refineRuntimeTarget } from "./runtimeTargetRefine";
 import { declToLspLocation } from "./navigationLocation";
+import { targetLocations } from "./navigationInheritTarget";
+import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 
 /**
  * Last-resort definition targets the earlier tiers cannot see:
@@ -30,7 +32,7 @@ export async function resolveModulePathTarget(
   table: SymbolTable,
   doc: Pick<TextDocument, "getText"> | undefined,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
-): Promise<LspLocation | null> {
+): Promise<LspLocation | LspLocation[] | null> {
   if (!doc) return null;
   const path = modulePathAtPosition(lineText(doc, params.position.line), params.position.character);
   if (!path) return null;
@@ -51,14 +53,8 @@ export async function resolveModulePathTarget(
   }
 
   const moduleUri = await ctx.index.resolveModule(path, params.textDocument.uri);
-  // Directory modules without a module.pmod resolve to the directory itself,
-  // which an editor cannot open — skip those.
-  if (moduleUri && !moduleUri.endsWith("/")) {
-    return {
-      uri: moduleUri,
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    };
-  }
+  // A directory module without a module.pmod answers its files.
+  if (moduleUri) return await targetLocations(synthesizeFileClassDecl(path, moduleUri));
 
   const isQualified = !path.startsWith(".") && path.includes(".");
   return isQualified && ctx.worker ? await runtimeTarget(ctx.worker, path) : null;

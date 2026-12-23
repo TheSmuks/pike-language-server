@@ -176,6 +176,7 @@ const FILES: Record<string, string> = {
   "split_inherit.pike": `inherit Nest.\n  A.\n  Y;\n${MAIN}`,
   "split_import.pike": `import Some.\n  Path;\ninherit Klass;\n${MAIN}`,
   "Outer.pmod/Middle.pmod/Deepest.pike": hello("deepest"),
+  "outer_type.pike": "Outer.Middle.Deepest val;\n",
   "outer.pike": `import Outer.Middle;\ninherit Deepest;\n${MAIN}`,
   "tree_main.pike": `int main() { write(Tree.Path.User()->hello() + "\\n"); return 0; }\n`,
 };
@@ -388,6 +389,7 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
 
   test("a directory module that only holds another lists that one's files", async () => {
     expect(await targetsOf("outer.pike", 0, "Outer")).toEqual([uri("Outer.pmod/Middle.pmod/Deepest.pike")]);
+    expect(await targetsOf("outer_type.pike", 0, "Outer")).toEqual([uri("Outer.pmod/Middle.pmod/Deepest.pike")]);
   });
 
   test("a module behind a module written in C opens where Pike has it", async () => {
