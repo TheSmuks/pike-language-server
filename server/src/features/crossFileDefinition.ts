@@ -29,14 +29,8 @@ export async function resolveCrossFileDefinition(
  * too: its URI ends in "/".
  */
 export async function crossFileTarget(
-  ctx: ResolutionContext,
-  uri: string,
-  line: number,
-  character: number,
-  maxRetries = 1,
-): Promise<{
-  uri: string; decl: Declaration;
-} | null> {
+  ctx: ResolutionContext, uri: string, line: number, character: number, maxRetries = 1,
+): Promise<{ uri: string; decl: Declaration } | null> {
   const snapshotGen = ctx.getGeneration();
   const table = await indexedSymbolTable(ctx, uri);
   if (!table) return null;

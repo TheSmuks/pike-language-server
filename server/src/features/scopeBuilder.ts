@@ -151,6 +151,14 @@ function wireLocalInheritance(
   return false;
 }
 
+/** The other paths of the file: inherits before imports, the last one written first. */
+function pathsInPikeOrder(table: SymbolTable, fileScope: Scope, except: Declaration): Declaration[] {
+  const decls = fileScope.declarations.map(id => table.declById.get(id));
+  const last = (kind: DeclKind): Declaration[] =>
+    decls.filter((d): d is Declaration => d !== undefined && d.kind === kind && d.id !== except.id).reverse();
+  return [...last('inherit'), ...last('import')];
+}
+
 /**
  * Try to wire an inherit declaration against a cross-file class.
  */
@@ -175,13 +183,10 @@ function wireCrossFileInheritance(
   const fileScope = table.scopes.find(s => s.kind === 'file');
   if (!fileScope) return null;
 
-  // Only a bare name comes from the file's inherits and imports, in Pike's
-  // order: inherits first, the last one written first. Of `Some.Klass`, the
-  // tail alone says nothing: another import may have a `Klass` too.
-  const fileDecls = inheritPath === inheritName ? fileScope.declarations.map(id => table.declById.get(id)) : [];
-  const last = (kind: DeclKind): Declaration[] =>
-    fileDecls.filter((d): d is Declaration => d !== undefined && d.kind === kind && d.id !== inheritDecl.id).reverse();
-  for (const fileDecl of [...last('inherit'), ...last('import')]) {
+  // Only a bare name comes from the file's inherits and imports. Of
+  // `Some.Klass`, the tail alone says nothing: another import may have one too.
+  const isBareName = inheritPath === inheritName;
+  for (const fileDecl of isBareName ? pathsInPikeOrder(table, fileScope, inheritDecl) : []) {
     const isStringLit = fileDecl.name.startsWith('"') && fileDecl.name.endsWith('"');
     const targetUri = isStringLit
       ? index.resolveInherit(fileDecl.name, true, fromUri)
