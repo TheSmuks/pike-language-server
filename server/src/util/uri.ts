@@ -21,8 +21,22 @@ import { realpathSync } from "node:fs";
  */
 export function uriToPath(uri: string): string {
   if (!uri.startsWith("file://")) return uri;
-  return fileURLToPath(uri);
+  let path = pathsByUri.get(uri);
+  if (path === undefined) {
+    path = fileURLToPath(uri);
+    if (pathsByUri.size >= PATHS_BY_URI_MAX) pathsByUri.clear();
+    pathsByUri.set(uri, path);
+  }
+  return path;
 }
+
+/**
+ * Paths already converted. One click resolves every header of a file, each from
+ * that file's URI, and parsing the URL took most of that time. The conversion
+ * reads no disk, so an entry never goes stale.
+ */
+const pathsByUri = new Map<string, string>();
+const PATHS_BY_URI_MAX = 20_000;
 
 /**
  * Convert a filesystem path to a file:// URI.
