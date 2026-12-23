@@ -189,4 +189,4 @@ Lint diagnostics are suppressed on lines where Pike provides diagnostics, preven
 - Node.js 22+
 - bun package manager
 - Pike 8.0+ on PATH
-- VS Code 1.85+ for extension development
+- VS Code 1.91+ for extension development

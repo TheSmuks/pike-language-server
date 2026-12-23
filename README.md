@@ -30,7 +30,7 @@ The extension bundles and manages the language server automatically. Install it,
 **Prerequisites**
 
 - **Pike 8.0+** — install from [pike.lysator.liu.se](https://pike.lysator.liu.se/) and make sure `pike` is on your `PATH` (or set [`pike.languageServer.path`](#configuration)).
-- **VS Code 1.85+**
+- **VS Code 1.91+**
 
 **Install**
 
@@ -41,6 +41,17 @@ code --install-extension thesmuks.pike-language-server
 ```
 
 Open any `.pike`, `.pmod`, or `.mmod` file and the server starts automatically. The status bar item (bottom-right) shows its state — click it to open the output channel.
+
+#### Updates
+
+VS Code updates the extension by itself, by default about 12 hours after a release. It does **not** if the extension was ever installed from a `.vsix` file or at a specific version (`@x.y.z`): VS Code then pins it, and updating by hand, even with `--force`, keeps the pin. To get automatic updates back, either tick **Auto Update** on the extension's page in the Extensions view, or reinstall it:
+
+```bash
+code --uninstall-extension thesmuks.pike-language-server
+code --install-extension thesmuks.pike-language-server
+```
+
+With Remote-SSH, WSL or containers the extension runs on the remote side, so do this there, from the integrated terminal of the remote window. The extension is not on Open VSX, so VSCodium, Cursor and other editors that use it do not receive updates.
 
 **Other editors**
 

@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Build and install the Pike Language Server extension into VSCode.
 #
+# For testing a local build only. VSCode pins an extension installed from a
+# .vsix file: it never auto-updates again, not even after an update by hand.
+#
 # Usage: bash scripts/install-extension.sh [--skip-tests] [--editor-cmd <path>]
 #
 # Options:
@@ -73,6 +76,10 @@ if "$EDITOR_CMD" --install-extension "$VSIX"; then
   echo ""
   echo "✓ Pike Language Server installed."
   echo "  Restart VSCode (or reload window) to activate."
+  echo ""
+  echo "! This build is pinned: VSCode will not auto-update it. To return to releases:"
+  echo "    $EDITOR_CMD --uninstall-extension thesmuks.pike-language-server"
+  echo "    $EDITOR_CMD --install-extension thesmuks.pike-language-server"
 else
   INSTALL_EXIT=$?
   echo ""

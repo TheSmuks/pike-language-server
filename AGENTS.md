@@ -314,7 +314,8 @@ It intentionally does **not** touch `package.json` (the extension/VSIX version
 is decoupled). Then commit as `chore: cut vX.Y.Z`, merge to `main`, and
 `gh release create vX.Y.Z --target main` (publishing the release triggers the
 VSIX build + Marketplace publish via `release.yml`). The release is done only
-when that run is green and the Marketplace and npm list the new version. Both use
+when that run is green: its last jobs, "offered to users", run `scripts/check-published.ts`
+and fail unless the Marketplace and npm offer the new version. Both use
 trusted publishing (OIDC): no stored token, but each site's policy names `release.yml`.
 
 ## Template Version
