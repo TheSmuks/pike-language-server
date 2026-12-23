@@ -28,6 +28,8 @@ import {
   resolveIncludeUncached,
   resolveRelativeInheritTarget,
   resolveDirectoryModulePmod,
+  resolveImportDirectory,
+  moduleTreeRoot,
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
@@ -87,10 +89,7 @@ export class ModuleResolver {
   /** The Pike installation's root, the directory above `lib/master.pike`. */
   get pikeHome(): string { return this.pikePaths.pikeHome; }
 
-  /** Clear the resolution cache. */
-  clearCache(): void {
-    this.cache.clear();
-  }
+  clearCache(): void { this.cache.clear(); }
 
   /**
    * Security boundary check: reject paths outside the workspace and Pike system paths.
@@ -192,12 +191,12 @@ export class ModuleResolver {
     return result;
   }
 
-  /**
-   * Resolve an import path like "Stdio" or "Stdio.File".
-   * Import brings all symbols from the module into scope.
-   */
+  /** The module `import Stdio.File;` or the directory `import "dir";` names. */
   async resolveImport(importPath: string, currentFile: string): Promise<ResolveResult | null> {
-    // Import resolution is the same as module resolution
+    if (importPath.startsWith('"')) {
+      const uri = await resolveImportDirectory(this.includeDeps(), importPath.replace(/^"|"$/g, ""), currentFile);
+      return uri ? { uri, source: "relative" } : null;
+    }
     return this.resolveModule(importPath, currentFile);
   }
 
@@ -447,8 +446,10 @@ export class ModuleResolver {
   private async getSearchPaths(currentFile: string): Promise<string[]> {
     const paths: string[] = [];
 
-    // 1. Current file's directory (for relative resolution)
+    // 1. Current file's directory, then the root of the module tree it is in
     paths.push(dirname(currentFile));
+    const treeRoot = moduleTreeRoot(currentFile);
+    if (treeRoot && !paths.includes(treeRoot)) paths.push(treeRoot);
 
     // 2. Workspace + system module paths
     for (const mp of this.pikePaths.modulePaths) {

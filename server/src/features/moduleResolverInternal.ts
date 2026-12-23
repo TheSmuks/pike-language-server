@@ -208,3 +208,37 @@ export async function resolveDirectoryModulePmod(fileUri: string): Promise<strin
   const modulePmodPath = join(dir, "module.pmod");
   return (await pathExists(modulePmodPath)) ? pathToFileURL(modulePmodPath).href : null;
 }
+
+/**
+ * The directory `import "dir";` names, as a directory-module URI.
+ *
+ * Pike resolves the string against the importing file, never the working
+ * directory: with lib/Thing.pike two levels up, `import "../../lib";` compiles
+ * from any directory under Pike 8.0.1116 and `import "lib";` does not.
+ */
+export async function resolveImportDirectory(
+  deps: IncludeDeps, rawPath: string, currentFile: string,
+): Promise<string | null> {
+  const baseDir = dirname(currentFile);
+  const resolved = resolve(baseDir, rawPath);
+  const isAllowed = resolved.startsWith(baseDir) || deps.checkRoot(resolved) !== null;
+  if (!isAllowed) return null;
+  return await isDir(resolved) ? pathToFileURL(resolved + sep).href : null;
+}
+
+/**
+ * The directory that holds the outermost `X.pmod` a file lies in, or null.
+ *
+ * A file in lib/Some.pmod/Path.pmod/ that writes `import Some.Other;` is only
+ * ever compiled with lib/ on the module path (`pike -M lib`), whatever folder
+ * the editor has open. Without this root nothing the file imports from its
+ * own module tree resolved unless the tree sat in the workspace root.
+ */
+export function moduleTreeRoot(filePath: string): string | null {
+  let root: string | null = null;
+  // Bounded: each step moves one directory up, and ends at the filesystem root.
+  for (let dir = dirname(filePath); dir !== dirname(dir); dir = dirname(dir)) {
+    if (basename(dir).endsWith(".pmod")) root = dirname(dir);
+  }
+  return root;
+}

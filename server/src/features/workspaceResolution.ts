@@ -19,6 +19,7 @@ import { resolveGlobalName } from "./globalNames";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { scopeDeclarationsNamed } from "./tableLookup";
+import { bindThroughProgram, importedFileProgram } from "./inheritPathBinding";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -186,52 +187,20 @@ async function findInheritedProgram(
   uri: string,
   programs: ResolvedPrograms,
 ): Promise<Target | null> {
-  // A class in scope wins over a module file of the same name: with Foo.pike
-  // beside it, `class Foo {…} class Kid { inherit Foo; }` inherits the class.
   if (decl.kind === "inherit") {
+    // A class in scope wins over a module file of the same name: with Foo.pike
+    // beside it, `class Foo {…} class Kid { inherit Foo; }` inherits the class.
     const visible = findVisibleClass(table, decl);
     if (visible) return locate(uri, visible);
+    // So does what the program inherits or imports: with Thing.pike on the
+    // module path, `import Some.Path; inherit Thing;` inherits
+    // Some.pmod/Path.pmod/Thing.pike under Pike 8.0.1116.
+    const bound = await bindThroughProgram(ctx, table, decl, uri, programs);
+    if (bound) return bound;
   }
-  const direct = await resolveInheritTarget(ctx, decl, uri);
-  if (direct) return direct;
-  if (decl.kind === "inherit") {
-    const inherited = await findClassThroughInherits(ctx, table, decl, uri, programs);
-    if (inherited) return inherited;
-  }
-  return await resolveInheritedClassTarget(ctx, table, decl, uri)
+  return await resolveInheritTarget(ctx, decl, uri)
+    ?? await resolveInheritedClassTarget(ctx, table, decl, uri)
     ?? await findGlobalClass(ctx, table, decl, uri);
-}
-
-/**
- * A class the inherit's own program, or one enclosing it, inherits:
- * `inherit "lib.pike"; inherit Frame;` and, with the parent named,
- * `inherit "lib.pike" : parent; class Frame { inherit parent::Frame; }`.
- */
-async function findClassThroughInherits(
-  ctx: ResolutionContext,
-  table: SymbolTable,
-  decl: Declaration,
-  uri: string,
-  programs: ResolvedPrograms,
-): Promise<Target | null> {
-  const path = /^(?:(\w*)::)?(\w+)$/.exec(decl.name);
-  if (!path) return null;
-  const [, qualifier, name] = path;
-  if (qualifier === "global") {
-    const own = table.declarations.find(d =>
-      d.kind === "class" && d.name === name && table.scopeById.get(d.scopeId)?.kind === "file");
-    if (own) return locate(uri, own);
-  }
-  const ref: Reference = {
-    name,
-    loc: decl.nameRange.start,
-    kind: qualifier === undefined ? "inherit_ref" : "scope_access",
-    resolvesTo: null,
-    confidence: "low",
-    ...(qualifier === undefined ? {} : { scopeQualifier: qualifier }),
-  };
-  const found = await resolveUnresolvedReference(ctx, ref, table, uri, programs);
-  return found?.decl.kind === "class" ? found : null;
 }
 
 /** A class added to every program's globals with add_constant(). */
@@ -281,23 +250,39 @@ async function searchInheritChainForSymbol(
     // Past the first hop, only the inherits of the inherited program count —
     // not every inherit written anywhere in its file.
     if (programScope && !programScope.declarations.includes(decl.id)) continue;
-    const target = await resolveInheritedProgram(ctx, table, decl, uri, programs);
-    if (!target) continue;
-    const targetTable = await liveSymbolTable(ctx, target.uri);
-    if (!targetTable) continue;
-    const targetScope = inheritedProgramScope(targetTable, target.decl);
-    if (!targetScope) continue;
-    const found = findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name)
-      ?? await findInheritableInclude(ctx, targetTable, targetScope, target.uri, ref.name)
-      ?? await resolveUnresolvedReference(
-        ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
-      );
+    const found = await memberThroughInherit(ctx, ref, table, uri, decl, seen, currentDepth, programs)
+      // Imports are lexical: only the file that writes one gets its files.
+      ?? (currentDepth === 0 ? await importedFileProgram(ctx, decl, uri, ref.name) : null);
     if (!found) continue;
     if (!found.decl.isPrototype) return found;
     prototype ??= found;
     prototypeScopeId ??= decl.scopeId;
   }
   return prototype;
+}
+
+/** `ref`'s name as a member of the program one inherit or import names. */
+async function memberThroughInherit(
+  ctx: ResolutionContext,
+  ref: Reference,
+  table: SymbolTable,
+  uri: string,
+  decl: Declaration,
+  seen: Set<string>,
+  currentDepth: number,
+  programs: ResolvedPrograms,
+): Promise<Target | null> {
+  const target = await resolveInheritedProgram(ctx, table, decl, uri, programs);
+  if (!target) return null;
+  const targetTable = await liveSymbolTable(ctx, target.uri);
+  if (!targetTable) return null;
+  const targetScope = inheritedProgramScope(targetTable, target.decl);
+  if (!targetScope) return null;
+  return findInheritableDeclaration(targetTable, targetScope, target.uri, ref.name)
+    ?? await findInheritableInclude(ctx, targetTable, targetScope, target.uri, ref.name)
+    ?? await resolveUnresolvedReference(
+      ctx, ref, targetTable, target.uri, programs, seen, currentDepth + 1, targetScope,
+    );
 }
 
 /**

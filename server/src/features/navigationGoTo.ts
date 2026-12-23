@@ -30,6 +30,7 @@ import { resolveIncludeTarget } from "./navigationInclude";
 import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
+import { directoryModuleLocations, followInheritName } from "./navigationInheritTarget";
 import { logInfo } from "../util/errorLog.js";
 
 /**
@@ -168,7 +169,7 @@ async function handleDefinition(
   const { uri } = params.textDocument;
   const decl = await ownDefinitionAt(
     ctx.index.resolutionCtx(), table, uri, params.position.line, params.position.character);
-  if (decl) return resolveDeclLocation(decl, table, params);
+  if (decl) return await followInheritName(ctx, table, decl, params) ?? resolveDeclLocation(decl, table, params);
 
   // The type-driven resolver runs FIRST. `resolveCrossFileDefinition` searches
   // the inherit chain by bare NAME with no knowledge of the receiver, so with
@@ -185,6 +186,9 @@ async function handleDefinition(
     if (token.isCancellationRequested) return null;
     return declToLspLocation(crossFile.uri, crossFile.decl);
   }
+
+  const moduleFiles = await directoryModuleLocations(ctx, table, params);
+  if (moduleFiles) return moduleFiles;
 
   const modulePathResult = await resolveModulePathTarget(ctx, table, includeDoc, params);
   if (modulePathResult) return modulePathResult;

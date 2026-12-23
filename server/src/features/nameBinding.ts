@@ -148,8 +148,8 @@ async function bindIncluded(ctx: ResolutionContext, place: Place, name: string):
 export async function bindImported(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   // Last import first, as with inherits.
   for (const decl of [...pathDeclarations(place.table)].reverse()) {
-    if (decl.kind !== "import" || decl.sourceUri !== undefined || decl.name.startsWith('"')) continue;
-    const module = await ctx.resolver.resolveModule(decl.name, uriToPath(place.uri));
+    if (decl.kind !== "import" || decl.sourceUri !== undefined) continue;
+    const module = await ctx.resolver.resolveImport(decl.name, uriToPath(place.uri));
     const submodule = module && await resolveSubModule(module.uri, name);
     if (submodule) return fileEntity(submodule);
   }
