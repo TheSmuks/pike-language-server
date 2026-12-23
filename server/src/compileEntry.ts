@@ -30,11 +30,11 @@ import commonPikePath from "../pike/Common.pike" with { type: "file" };
 // invisibly on the build machine, where the checkout's copy was still on disk.
 // Keys keep the `Introspect.pmod/` prefix so it materialises as a directory
 // inside the runtime dir, which is always on the worker's -M path.
-import introspectModulePath from "../../modules/pike_introspect/src/Introspect.pmod/module.pmod" with { type: "file" };
-import introspectDiscoverPath from "../../modules/pike_introspect/src/Introspect.pmod/Discover.pmod" with { type: "file" };
-import introspectDescribePath from "../../modules/pike_introspect/src/Introspect.pmod/Describe.pmod" with { type: "file" };
-import introspectJsonPath from "../../modules/pike_introspect/src/Introspect.pmod/Json.pmod" with { type: "file" };
-import introspectSearchPath from "../../modules/pike_introspect/src/Introspect.pmod/Search.pmod" with { type: "file" };
+import introspectModulePath from "../../modules/Introspect.pmod/module.pmod" with { type: "file" };
+import introspectDiscoverPath from "../../modules/Introspect.pmod/Discover.pmod" with { type: "file" };
+import introspectDescribePath from "../../modules/Introspect.pmod/Describe.pmod" with { type: "file" };
+import introspectJsonPath from "../../modules/Introspect.pmod/Json.pmod" with { type: "file" };
+import introspectSearchPath from "../../modules/Introspect.pmod/Search.pmod" with { type: "file" };
 import { setEmbeddedAssets } from "./embeddedAssets.js";
 
 const grammarWasm = new Uint8Array(await Bun.file(grammarWasmPath).arrayBuffer());

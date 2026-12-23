@@ -204,7 +204,7 @@ jobs:
       - run: bun install --frozen-lockfile
 
       # Must precede the test run: it puts pike on PATH (the server reads
-      # --show-paths from it) and installs modules/pike_introspect, without
+      # --show-paths from it) and installs modules/Introspect.pmod, without
       # which C-module symbols hover as nothing instead of failing a test.
       - name: Install Pike and pmp modules
         uses: ./.github/actions/setup-pike-introspect

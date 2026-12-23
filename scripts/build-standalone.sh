@@ -80,9 +80,9 @@ cp "$ROOT/server/pike/Common.pike" "$OUT_DIR/pike/"
 # every user who did not build from a checkout. It goes INSIDE the runtime dir
 # because the worker is always spawned with `-M <runtime dir>`, so one copy
 # serves every layout without a second module-path entry.
-INTROSPECT_SRC="$ROOT/modules/pike_introspect/src/Introspect.pmod"
+INTROSPECT_SRC="$ROOT/modules/Introspect.pmod"
 if [ ! -d "$INTROSPECT_SRC" ]; then
-  echo "modules/pike_introspect missing — run 'pmp install' first" >&2
+  echo "modules/Introspect.pmod missing — run 'pmp install' first (pmp 0.6.0 or newer)" >&2
   echo "(shipping without it silently disables resolve, hover on stdlib modules," >&2
   echo " and runtime member completion)" >&2
   exit 1

@@ -8,7 +8,7 @@
 
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync, statSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { getEmbeddedAssets } from "../embeddedAssets.js";
 
@@ -84,16 +84,12 @@ export const WORKER_SCRIPT = resolveFile(
   join(VSIX_ROOT, "server", "pike", "worker.pike"),
   join(STANDALONE_ROOT, "pike", "worker.pike"),
 );
-// pmp installs the introspect module under a package-named directory. The
-// package was historically symlinked as `modules/Introspect`, but current pmp
-// versions name it after the pike.json dependency key (`modules/pike_introspect`).
-// Try both layouts so `resolve` works regardless of the installed pmp version.
-export const INTROSPECT_PATH = resolveDir(
-  join(DEV_ROOT, "modules", "Introspect", "src"),
-  join(DEV_ROOT, "modules", "pike_introspect", "src"),
-  join(VSIX_ROOT, "modules", "Introspect", "src"),
-  join(VSIX_ROOT, "modules", "pike_introspect", "src"),
-);
+// In a checkout, pmp (0.6.0 or newer) links the introspect module as
+// `modules/Introspect.pmod`. Point Pike at the directory the link leads to, not
+// at `modules/`: that would also make PUnit importable in the user's code.
+// Distributions carry the module inside PIKE_RUNTIME_DIR and have no `modules/`.
+const INTROSPECT_MODULE = resolveDir(join(DEV_ROOT, "modules", "Introspect.pmod"));
+export const INTROSPECT_PATH = INTROSPECT_MODULE && dirname(realpathSync(INTROSPECT_MODULE));
 
 /**
  * Write the Pike sources carried inside a compiled binary to a temp directory,

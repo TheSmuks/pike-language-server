@@ -1,7 +1,7 @@
 name: Setup Pike introspection dependency
 description: >
   Build Pike, put pike and pmp on PATH, export PIKE_BINARY, and install the
-  pmp modules (pike_introspect) the server's runtime resolver needs.
+  pmp modules (Introspect, PUnit) the server's runtime resolver needs.
 
 inputs:
   pike-version:
@@ -69,16 +69,15 @@ runs:
         echo "$HOME/.pmp/bin" >> "$GITHUB_PATH"
         echo "PIKE_BINARY=$pike_bin/pike" >> "$GITHUB_ENV"
 
-    # pmp resolves `pike` from PATH. Without modules/pike_introspect the worker
+    # pmp resolves `pike` from PATH. Without modules/Introspect.pmod the worker
     # starts with no -M and every C-module symbol degrades to no answer instead
     # of failing a test.
     - name: Install pmp modules
       shell: bash
       run: |
         export PATH="$HOME/.pike/pike/${{ inputs.pike-version }}/bin:$PATH"
-        curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.5.0/install.sh | PMP_VERSION=v0.5.0 sh
+        curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.6.0/install.sh | PMP_VERSION=v0.6.0 sh
         "$HOME/.pmp/bin/pmp" install
-        if [ -d modules/Introspect/src/Introspect.pmod ] && [ ! -e modules/pike_introspect ]; then
-          ln -s Introspect modules/pike_introspect
-        fi
-        test -d modules/pike_introspect/src/Introspect.pmod
+        test -d modules/Introspect.pmod
+        # A changed lockfile means pike.json and pike.lock disagree.
+        git diff --exit-code pike.lock
