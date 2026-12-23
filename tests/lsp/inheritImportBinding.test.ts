@@ -15,7 +15,7 @@
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -113,10 +113,17 @@ const FILES: Record<string, string> = {
   "Guarded.pmod/Hidden.pike": hello("guarded-file"),
   "import_protected.pike": `import Guarded;\ninherit Hidden;\n${MAIN}`,
   "usage.pike": `import Some;\nimport Mod;\nPath.Thing thing;\nMod.Frame frame;\n`,
-  "members.pike": `class Q {\n  inherit Some.Path.Klass;\n  string q() { return ::hello(); }\n}\n`,
+  "members.pike": `class Q {\n  inherit Some.Path.Thing;\n  string q() { return ::hello(); }\n}\n`,
   "Aliases.pmod": "// A file module.\nconstant Alias = Some.Path.Klass;\nint hidden;\n",
   "Alias.pike": hello("root-alias"),
   "constant.pike": `import Aliases;\ninherit Alias;\nint use() { return hidden; }\n`,
+  "full_path.pike": `inherit Some.Path.Thing;\n${MAIN}`,
+  // Names Pike rejects: they must not lead to the import that has them.
+  "Offers.pmod": "// A file module.\nclass Low { int q; }\nint offered() { return 1; }\n",
+  "below.pike": "inherit Low;\nimport Offers;\n",
+  "offers_importer.pike": "import Offers;\n",
+  "leak.pike": `inherit "offers_importer.pike";\nint z() { return offered(); }\n`,
+  "scoped.pike": "import Offers;\nint z() { return ::offered(); }\n",
   "tree_main.pike": `int main() { write(Tree.Path.User()->hello() + "\\n"); return 0; }\n`,
 };
 
@@ -198,7 +205,7 @@ const CASES: Case[] = [
   { title: "a path may have spaces around its dots", file: "spaces.pike", line: 1, name: "Klass" },
   { title: "a file module has no files beside it as members", file: "file_module.pike", line: 1, name: "Thing" },
   { title: "the module path comes before the file's directory", file: "nested/beside.pike", line: 0, name: "Thing" },
-  { title: "a string inherit names a file, not a directory", file: "directory_and_file.pike", line: 0, name: "both" },
+  { title: "a string inherit names a file, not a directory", file: "directory_and_file.pike", line: 1, name: "hello" },
   { title: "an import does not give a protected class", file: "import_protected.pike", line: 1, name: "Hidden" },
 ];
 
@@ -266,9 +273,22 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
     ]);
   });
 
-  test("a name inside an inherit path is that module, not the class at the end", async () => {
-    expect(await targetsOf("dotted_class.pike", 1, "Path")).toEqual([uri("Some.pmod/Path.pmod/module.pmod")]);
+  test("a name inside an inherit path is that module, not the program at the end", async () => {
+    expect(await targetsOf("full_path.pike", 0, "Path")).toEqual([uri("Some.pmod/Path.pmod/module.pmod")]);
   });
+
+  const REJECTED = [
+    { title: "an import below the inherit", file: "below.pike", line: 0, name: "Low" },
+    { title: "an import of an inherited file", file: "leak.pike", line: 1, name: "offered" },
+    { title: "an import, for a name after ::", file: "scoped.pike", line: 1, name: "offered" },
+  ];
+  for (const { title, file, line, name } of REJECTED) {
+    test(`a name Pike rejects is not found through ${title}`, async () => {
+      const compiled = spawnSync(PIKE_BINARY, ["-M", root, join(root, file)], { encoding: "utf8", timeout: 30_000 });
+      expect(compiled.stderr).toContain(`${file}:${line + 1}:Undefined identifier`);
+      expect(await targetsOf(file, line, name)).not.toContain(uri("Offers.pmod"));
+    });
+  }
 
   test("a module named after its import is the module, not the import line", async () => {
     expect(await targetsOf("usage.pike", 3, "Mod")).toEqual([uri("Mod.pmod")]);
@@ -280,13 +300,20 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
   });
 
   test("completion after :: offers what a dotted inherit brings in", async () => {
-    const file = "members.pike";
-    server.openDoc(uri(file), FILES[file]);
-    const character = FILES[file].split("\n")[2].indexOf("::") + 2;
-    const result = await server.client.sendRequest("textDocument/completion", {
-      textDocument: { uri: uri(file) }, position: { line: 2, character },
-    }) as { items: { label: string }[] } | { label: string }[];
-    const items = Array.isArray(result) ? result : result.items;
-    expect(items.map(item => item.label)).toContain("hello");
+    // Its own server: once another test has indexed Thing.pike, the symbol
+    // table has the members already and the path is not resolved here.
+    const cold = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      const file = "members.pike";
+      cold.openDoc(uri(file), FILES[file]);
+      const character = FILES[file].split("\n")[2].indexOf("::") + 2;
+      const result = await cold.client.sendRequest("textDocument/completion", {
+        textDocument: { uri: uri(file) }, position: { line: 2, character },
+      }) as { items: { label: string }[] } | { label: string }[];
+      const items = Array.isArray(result) ? result : result.items;
+      expect(items.map(item => item.label)).toContain("hello");
+    } finally {
+      await cold.teardown();
+    }
   });
 });
