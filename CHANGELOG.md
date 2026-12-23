@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.10.1] — 2026-12-23
 
+### Changed
+
+- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
+
 ### Fixed
 
 - **Go to Definition follows `import Some.Path;` and `inherit Something;` the way Pike does** (ADR 0045). 574 small programs were run with Pike 8.0.1116 and clicked in the server. Of 1,499 clicks, 1,468 land where Pike binds the name instead of 649. The other 31 are all `inherit Alias;` where `Alias` is a constant that holds a class. On 41 files of Roxen 6.1 (21,353 clicks) no answer was lost.
@@ -31,10 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The README is rewritten for people choosing an editor extension.** It no longer lists quick fixes and settings counts that were out of date; build commands moved to `CONTRIBUTING.md`.
 - **The README names the VS Code version the extension needs**, 1.91 instead of 1.85.
 - **Helix and Neovim colour `#if`, `#ifdef`, `#undef` and `#endif` again.** The shipped `queries/highlights.scm` lagged behind the grammar; it is now the query file of tree-sitter-pike v1.5.1.
-
-### Changed
-
-- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
 
 ## [0.10.0] — 2026-12-20
 
