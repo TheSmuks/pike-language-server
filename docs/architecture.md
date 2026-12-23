@@ -129,12 +129,15 @@ Go-to-definition, references, implementation, document highlights, call hierarch
 - `navigationAdvanced.ts` — call hierarchy
 - `navigationInclude.ts` — include/import navigation
 
-Definition follows Pike's own binding order (ADR 0044). A name never resolves because something elsewhere is spelled the same: when its owner is unknown, the answer is nothing.
+Definition follows Pike's own binding order (ADR 0044, ADR 0045). A name never resolves because something elsewhere is spelled the same: when its owner is unknown, the answer is nothing.
 
 - `crossFileDefinition.ts` — a name this file does not declare: headers, inherits, imports, globals, modules
 - `accessTarget.ts` — the member in `expr->name` and `Module.name`
 - `expressionType.ts` — what an expression can be, read from the source; `macroArguments.ts` reads what a macro's parameter is from its calls
-- `nameBinding.ts` — one name in one place: scopes → headers → imports → globals → module path
+- `nameBinding.ts` — one name in one place: each scope from the inside out (its own names and its headers', inherits, imports) → globals → module path
+- `programPaths.ts` — the inherits and imports of a file in textual order, with its headers expanded; every search goes through this list
+- `inheritPathBinding.ts` — the program an `inherit` path names: its first name bound through that list, the rest as members
+- `workspaceResolution.ts` — the search itself, and the members that come through an inherit
 - `globalNames.ts`, `roxenLoaderGlobals.ts` — `add_constant()` names of Pike's master and of Roxen's loader
 - `liveSymbolTable.ts` — the only way these read another file's table: an outline when the index has none, so the first click needs no scan
 - `fileOutline.ts`, `outlineText.ts` — the declarations of a file the index does not hold, read without function bodies. An outline never enters the index: references and call hierarchy need the bodies

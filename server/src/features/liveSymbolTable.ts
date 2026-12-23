@@ -18,6 +18,8 @@ import { normalizeUri } from "../util/uri";
  * another file. Null too when a file that is not indexed cannot declare `name`.
  */
 export async function liveSymbolTable(ctx: ResolutionContext, uri: string, name?: string): Promise<SymbolTable | null> {
+  // A directory module without a module.pmod: a place, with no text to read.
+  if (uri.endsWith("/")) return null;
   const indexed = ctx.files.get(normalizeUri(uri))?.symbolTable;
   if (indexed) return indexed;
   return ctx.outline ? await ctx.outline(uri, name) : await indexedSymbolTable(ctx, uri);

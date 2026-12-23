@@ -50,10 +50,11 @@ async function resolveInheritedProgram(
   inherit: Declaration,
   fromUri: string,
 ): Promise<InheritedProgram | null> {
-  const { line, character } = inherit.nameRange.start;
+  // The last name of the path: the ones before it name the modules around it.
+  const { line, character } = inherit.nameRange.end;
   // An inherit written in an `#include`d header carries the header's positions.
   const writtenIn = inherit.sourceUri ?? fromUri;
-  const target = await index.resolveCrossFileDefinition(writtenIn, line, character);
+  const target = await index.resolveCrossFileDefinition(writtenIn, line, character - 1);
   if (target) {
     const table = await index.getOrIndexSymbolTable(target.uri);
     const scope = table && programScopeOf(table, target.decl);

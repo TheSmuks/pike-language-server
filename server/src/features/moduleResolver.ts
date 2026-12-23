@@ -22,12 +22,15 @@ import { join, dirname, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import {
   pathExists,
+  isFile,
   findWithExtension,
   findModuleInPath,
   resolveSubModule,
   resolveIncludeUncached,
   resolveRelativeInheritTarget,
   resolveDirectoryModulePmod,
+  resolveImportDirectory,
+  moduleTreeRoot,
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
@@ -87,10 +90,7 @@ export class ModuleResolver {
   /** The Pike installation's root, the directory above `lib/master.pike`. */
   get pikeHome(): string { return this.pikePaths.pikeHome; }
 
-  /** Clear the resolution cache. */
-  clearCache(): void {
-    this.cache.clear();
-  }
+  clearCache(): void { this.cache.clear(); }
 
   /**
    * Security boundary check: reject paths outside the workspace and Pike system paths.
@@ -192,12 +192,12 @@ export class ModuleResolver {
     return result;
   }
 
-  /**
-   * Resolve an import path like "Stdio" or "Stdio.File".
-   * Import brings all symbols from the module into scope.
-   */
+  /** The module `import Stdio.File;` or the directory `import "dir";` names. */
   async resolveImport(importPath: string, currentFile: string): Promise<ResolveResult | null> {
-    // Import resolution is the same as module resolution
+    if (importPath.startsWith('"')) {
+      const uri = await resolveImportDirectory(this.includeDeps(), importPath.replace(/^"|"$/g, ""), currentFile);
+      return uri ? { uri, source: "relative" } : null;
+    }
     return this.resolveModule(importPath, currentFile);
   }
 
@@ -350,7 +350,7 @@ export class ModuleResolver {
 
   private async tryInheritCandidate(candidate: string | null): Promise<ResolveResult | null> {
     if (!candidate) return null;
-    if (await pathExists(candidate)) {
+    if (await isFile(candidate)) {
       return { uri: pathToFileURL(candidate).href, source: "relative" };
     }
     const withExt = await findWithExtension(candidate);
@@ -363,24 +363,16 @@ export class ModuleResolver {
   private async searchInheritProgramPaths(rawPath: string, currentDir: string): Promise<ResolveResult | null> {
     // Search current dir first. The importing file's own directory is a valid
     // resolution root even outside the workspace, so pass it as baseDir.
-    const relativeToDir = resolve(currentDir, rawPath);
-    const checkedRelative = this.normalizeAndCheck(relativeToDir, currentDir);
-    if (checkedRelative) {
-      if (await pathExists(checkedRelative)) {
-        return { uri: pathToFileURL(checkedRelative).href, source: "relative" };
-      }
-      const withExtDir = await findWithExtension(checkedRelative);
-      if (withExtDir) {
-        return { uri: pathToFileURL(withExtDir).href, source: "relative" };
-      }
-    }
+    const besideFile = await this.tryInheritCandidate(
+      this.normalizeAndCheck(resolve(currentDir, rawPath), currentDir));
+    if (besideFile) return besideFile;
 
     // Then search program paths
     for (const progPath of this.pikePaths.programPaths) {
       const full = resolve(progPath, rawPath);
       const checked = this.normalizeAndCheck(full);
       if (!checked) continue;
-      if (await pathExists(checked)) {
+      if (await isFile(checked)) {
         return { uri: pathToFileURL(checked).href, source: "workspace_program" };
       }
     }
@@ -447,8 +439,9 @@ export class ModuleResolver {
   private async getSearchPaths(currentFile: string): Promise<string[]> {
     const paths: string[] = [];
 
-    // 1. Current file's directory (for relative resolution)
-    paths.push(dirname(currentFile));
+    // 1. The root of the module tree the file is in
+    const treeRoot = moduleTreeRoot(currentFile);
+    if (treeRoot) paths.push(treeRoot);
 
     // 2. Workspace + system module paths
     for (const mp of this.pikePaths.modulePaths) {
@@ -467,6 +460,10 @@ export class ModuleResolver {
         paths.push(versionPath);
       }
     }
+
+    // 4. The file's directory, last: Pike never looks there for a bare name,
+    // but a file opened on its own has no other hint of its module path.
+    if (!paths.includes(dirname(currentFile))) paths.push(dirname(currentFile));
 
     return paths;
   }

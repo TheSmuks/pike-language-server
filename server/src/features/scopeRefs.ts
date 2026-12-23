@@ -215,7 +215,9 @@ export function resolveInheritedScopeMember(
  * void create(string doc) { doc::create(doc); } }` Pike calls Doc's create,
  * although the parameter hides everything else called `doc`. The reference
  * stays unresolved: the inherit's declaration is named `Doc`, and renaming or
- * finding references to that must not reach `doc`.
+ * finding references to that must not reach `doc`. The same holds for
+ * `Klass::` after `inherit Path.Klass;`: a `Klass` on the module path is
+ * another class.
  *
  * Bare `::` has no identifier child and is skipped: there is no qualifier to
  * point at.
@@ -225,25 +227,25 @@ export function collectScopeQualifierRef(scopeNode: Node, state: BuildState): vo
   const qualifier = scopeNode.children.find(c => c.type === 'identifier');
   if (!qualifier) return;
 
-  const isRenamed = namesRenamedInherit(qualifier.text, qualifier, state);
-  const declId = isRenamed ? null : resolveName(qualifier.text, qualifier, state);
+  const isInherit = namesInheritPath(qualifier.text, qualifier, state);
+  const declId = isInherit ? null : resolveName(qualifier.text, qualifier, state);
   state.references.push({
     name: qualifier.text,
     loc: toLoc(qualifier.startPosition),
-    kind: isRenamed ? 'inherit_ref' : 'type_ref',
+    kind: isInherit ? 'inherit_ref' : 'type_ref',
     resolvesTo: declId,
     confidence: declId !== null ? 'high' : 'low',
   });
 }
 
-/** Does the program around a node, or one around that, inherit something as `alias`? */
-function namesRenamedInherit(alias: string, refNode: Node, state: BuildState): boolean {
+/** Does the program around a node, or one around that, inherit a path or alias that `qualifier` stands for? */
+function namesInheritPath(qualifier: string, refNode: Node, state: BuildState): boolean {
   let scopeId: number | null = findScopeForNode(refNode, state);
   while (scopeId !== null) {
     const scope = state.scopeMap.get(scopeId);
     if (!scope) return false;
     const decls = scope.declarations.map(id => state.declMap.get(id));
-    if (decls.some(decl => decl?.kind === 'inherit' && decl.alias === alias)) return true;
+    if (decls.some(d => d && d.name !== qualifier && inheritMatchesQualifier(d, qualifier))) return true;
     scopeId = scope.parentId;
   }
   return false;

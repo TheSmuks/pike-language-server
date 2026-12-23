@@ -386,6 +386,12 @@ function collectEnumDecl(node: Node, state: BuildState): void {
   }
 }
 
+/** The path of an inherit or import, without the spaces of `Some . Path`. */
+export function inheritPathText(pathNode: Node): string {
+  const { text } = pathNode;
+  return text.startsWith('"') ? text : text.replace(/\s+/g, '');
+}
+
 function collectInheritDecl(node: Node, state: BuildState): void {
   const scopeId = currentScopeId(state);
   const aliasNode = node.childForFieldName('alias');
@@ -398,7 +404,7 @@ function collectInheritDecl(node: Node, state: BuildState): void {
   // For `inherit Animal`, name="Animal", no alias.
   const kind = node.type === 'import_decl' ? 'import' : 'inherit';
   addDeclaration(state, {
-    name: pathNode.text,
+    name: inheritPathText(pathNode),
     kind,
     nameRange: toRange(pathNode),
     range: toRange(node),

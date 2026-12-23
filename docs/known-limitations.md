@@ -18,3 +18,5 @@ fix.
 - Hover and Go to Definition answer nothing for a `predef::` operator: [#237](https://github.com/TheSmuks/pike-language-server/issues/237)
 - Completion offers nothing after a dot inside `#if constant(…)`: [#238](https://github.com/TheSmuks/pike-language-server/issues/238)
 - `format.operatorSpacing` (off by default) can damage `#define` lines: [pike-fmt#30](https://github.com/TheSmuks/pike-fmt/issues/30)
+- Members that come through an inherited constant or typedef (`constant Alias = Second; inherit Alias;`) have no answer: [#264](https://github.com/TheSmuks/pike-language-server/issues/264)
+- Completion inside a class that inherits an imported name can offer the members of another import's class, and does not offer inherited members as bare names when the program is a file of the import's directory: [#265](https://github.com/TheSmuks/pike-language-server/issues/265)

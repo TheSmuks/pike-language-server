@@ -65,7 +65,8 @@ const execFileAsync = (
   opts: { timeout: number }
 ): Promise<string> =>
   new Promise<string>((resolve, reject) => {
-    execFile(cmd, args, { ...opts, encoding: "utf-8" }, (err: Error | null, stdout: string, stderr: string) => {
+    // The environment is passed by name: PIKE_MODULE_PATH decides what Pike reports.
+    execFile(cmd, args, { ...opts, encoding: "utf-8", env: process.env }, (err: Error | null, stdout: string, stderr: string) => {
       if (err) { reject(err); return; }
       resolve(stdout + stderr);
     });
@@ -78,78 +79,73 @@ const execFileAsync = (
 /** Parsed result from `pike --show-paths` output. */
 interface ShowPathsResult {
   pikeHome: string;
-  systemModulePath: string;
-  includePath: string;
-  programPath: string;
+  /** Every module path Pike searches, in its order; the installation's own is last. */
+  modulePaths: string[];
+  includePaths: string[];
+  programPaths: string[];
 }
 
 /**
  * Phase 1: Parse `pike --show-paths` output to extract pikeHome and paths.
  */
 async function queryShowPaths(pike: string): Promise<ShowPathsResult> {
-  let pikeHome = "";
-  let systemModulePath = "";
-  let includePath = "";
-  let programPath = "";
-
   try {
-    const output = await execFileAsync(pike, ["--show-paths"], { timeout: 5000 });
-    ({ pikeHome, systemModulePath, includePath, programPath } =
-      parseShowPathsOutput(output));
+    return parseShowPathsOutput(await execFileAsync(pike, ["--show-paths"], { timeout: 5000 }));
   } catch {
     // Pike binary not found or failed — return empty
+    return { pikeHome: "", modulePaths: [], includePaths: [], programPaths: [] };
   }
-
-  return { pikeHome, systemModulePath, includePath, programPath };
 }
 
 /**
  * Parse `pike --show-paths` stdout into structured paths.
+ *
+ * Pike pads each label with dots to a fixed column, so the dot count varies
+ * with the label's length, and a list of paths continues on indented lines.
+ * With `PIKE_MODULE_PATH=/a:/b` Pike 8.0.1116 prints:
+ *
+ *   master.pike...: /usr/local/pike/8.0.1116/lib/master.pike
+ *   Module path...: /a
+ *                   /b
+ *                   /usr/local/pike/8.0.1116/lib/modules
+ *   Include path..: /usr/local/pike/8.0.1116/lib/include
+ *   Program path..:
+ *
+ * Reading only the label's own line took `/a` for the installation's module
+ * path and dropped the rest: no stdlib module resolved while the variable was
+ * set.
  */
-function parseShowPathsOutput(output: string): ShowPathsResult {
-  let pikeHome = "";
-  let systemModulePath = "";
-  let includePath = "";
-  let programPath = "";
-
-  // Pike pads each label with dots to a fixed column, so the dot count varies
-  // with the label's length:
-  //
-  //   master.pike...: /usr/local/pike/8.0.1116/lib/master.pike     <- 3 dots
-  //   Module path...: /usr/local/pike/8.0.1116/lib/modules         <- 3 dots
-  //   Include path..: /usr/local/pike/8.0.1116/lib/include         <- 2 dots
-  //   Program path..:                                              <- 2 dots
-  //
-  // These patterns matched a literal `...`, so the two 12-character labels
-  // never matched: includePath stayed empty, and every system include
-  // (`#include <stdio.h>`) failed to resolve. Match one-or-more dots.
+export function parseShowPathsOutput(output: string): ShowPathsResult {
+  const lists: Record<string, string[]> = {};
+  let current: string[] | null = null;
   for (const line of output.split("\n")) {
-    const masterMatch = line.match(/^master\.pike\.+\s*:\s*(.+)$/);
-    if (masterMatch) {
-      const masterPath = masterMatch[1].trim();
-      pikeHome = masterPath.endsWith("/lib/master.pike")
-        ? join(masterPath, "..", "..")
-        : join(masterPath, "..");
+    const labelled = /^(master\.pike|Module path|Include path|Program path)\.+\s*:\s*(.*)$/.exec(line);
+    if (labelled) {
+      current = lists[labelled[1]] = [];
+      if (labelled[2].trim()) current.push(labelled[2].trim());
+    } else {
+      if (current && /^\s+\S/.test(line)) current.push(line.trim());
     }
-
-    const moduleMatch = line.match(/^Module path\.+\s*:\s*(.+)$/);
-    if (moduleMatch) {
-      systemModulePath = moduleMatch[1].trim();
-      if (!pikeHome) {
-        pikeHome = systemModulePath.endsWith("/lib/modules")
-          ? join(systemModulePath, "..", "..")
-          : join(systemModulePath, "..");
-      }
-    }
-
-    const includeMatch = line.match(/^Include path\.+\s*:\s*(.+)$/);
-    if (includeMatch) includePath = includeMatch[1].trim();
-
-    const programMatch = line.match(/^Program path\.+\s*:\s*(.+)$/);
-    if (programMatch) programPath = programMatch[1].trim();
   }
-
-  return { pikeHome, systemModulePath, includePath, programPath };
+  const modulePaths = lists["Module path"] ?? [];
+  const [masterPath] = lists["master.pike"] ?? [];
+  const systemModulePath = modulePaths[modulePaths.length - 1] ?? "";
+  let pikeHome = "";
+  if (masterPath) {
+    pikeHome = masterPath.endsWith("/lib/master.pike") ? join(masterPath, "..", "..") : join(masterPath, "..");
+  } else {
+    if (systemModulePath) {
+      pikeHome = systemModulePath.endsWith("/lib/modules")
+        ? join(systemModulePath, "..", "..")
+        : join(systemModulePath, "..");
+    }
+  }
+  return {
+    pikeHome,
+    modulePaths,
+    includePaths: lists["Include path"] ?? [],
+    programPaths: lists["Program path"] ?? [],
+  };
 }
 
 /**
@@ -202,29 +198,18 @@ async function scanForPikeHome(): Promise<string> {
  * Build the final PikePaths from detected values, ensuring workspace root
  * is always first in each path list.
  */
-function buildPikePaths(
-  workspaceRoot: string,
-  pikeHome: string,
-  systemModulePath: string,
-  includePath: string,
-  programPath: string,
-): PikePaths {
-  const modulePaths = [workspaceRoot];
-  if (systemModulePath || pikeHome) {
-    modulePaths.push(systemModulePath || join(pikeHome, "lib", "modules"));
-  }
+function buildPikePaths(workspaceRoot: string, pikeHome: string, shown: ShowPathsResult): PikePaths {
+  const modulePaths = [workspaceRoot, ...shown.modulePaths];
+  if (shown.modulePaths.length === 0 && pikeHome) modulePaths.push(join(pikeHome, "lib", "modules"));
 
   // Fall back to pikeHome/lib/include, mirroring modulePaths above: pikeHome
   // can be found by version probe or directory scan even when --show-paths
   // yields nothing, and without a system include path `#include <stdio.h>`
   // cannot resolve at all.
-  const includePaths = [workspaceRoot];
-  if (includePath || pikeHome) {
-    includePaths.push(includePath || join(pikeHome, "lib", "include"));
-  }
+  const includePaths = [workspaceRoot, ...shown.includePaths];
+  if (shown.includePaths.length === 0 && pikeHome) includePaths.push(join(pikeHome, "lib", "include"));
 
-  const programPaths = [workspaceRoot];
-  if (programPath) programPaths.push(programPath);
+  const programPaths = [workspaceRoot, ...shown.programPaths];
 
   // Derive LD_LIBRARY_PATH from pikeHome if auto-detected.
   // Pike's native modules (Nettle, etc.) are installed under pikeHome/lib.
@@ -281,11 +266,8 @@ export async function detectPikePaths(
   }
 
   // Auto-detect from system (spawns Pike subprocess).
-  const paths = await queryShowPaths(pike);
-  let pikeHome = paths.pikeHome;
-  let systemModulePath = paths.systemModulePath;
-  const includePath = paths.includePath;
-  const programPath = paths.programPath;
+  const shown = await queryShowPaths(pike);
+  let pikeHome = shown.pikeHome;
 
   // Phase 2: version-based fallback
   if (!pikeHome) pikeHome = await detectPikeHomeFromVersion(pike);
@@ -293,7 +275,7 @@ export async function detectPikePaths(
   // Phase 3: scan well-known directories
   if (!pikeHome) pikeHome = await scanForPikeHome();
 
-  const result = buildPikePaths(workspaceRoot, pikeHome, systemModulePath, includePath, programPath);
+  const result = buildPikePaths(workspaceRoot, pikeHome, shown);
 
   // Apply individual overrides — user settings take precedence over detected
   // values, but do NOT discard them: the config UI documents these as

@@ -9,6 +9,7 @@ import { type ModuleResolver } from "./moduleResolver";
 import type { SymbolTable } from "./symbolTable";
 import { normalizeUri, uriToPath as uriToPathUtil } from "../util/uri";
 import type { Node, Tree } from "web-tree-sitter";
+import { inheritPathText } from "./declarationBlockCollectors";
 import { typedDescendants, type TypedNode } from "./typedDescendants";
 
 // ---------------------------------------------------------------------------
@@ -37,8 +38,9 @@ type WarmPromise = { key: string; promise: Promise<import("./moduleResolver").Re
  * identically to how extractDependencies reads them back.
  */
 function collectWarmPromises(node: Node, ctx: DependencyContext, fromPath: string, promises: WarmPromise[]): void {
-  const name = node.childForFieldName('path')?.text;
-  if (name === undefined) return;
+  const pathNode = node.childForFieldName('path');
+  if (!pathNode) return;
+  const name = node.type === 'preproc_include' ? pathNode.text : inheritPathText(pathNode);
   if (node.type === 'preproc_include') {
     const isSystem = name.startsWith('<');
     promises.push({ key: `inc:${name}:${isSystem}`, promise: ctx.resolver.resolveInclude(name, isSystem, fromPath) });
