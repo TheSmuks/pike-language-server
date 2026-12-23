@@ -53,9 +53,8 @@ thing you trust before pushing.
 - **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
   must call `restoreEmptyLiveEntries` *after* any preparation that indexes files. Anything that follows
   a name into another file reads its table through `liveSymbolTable()`, never from the index directly.
-- **pmp layout**: the server expects `modules/pike_introspect/` (what pmp v0.5.0 links). pmp main
-  links `modules/Introspect.pmod` instead, and four Introspect-backed tests then fail locally.
-  Use `~/.pmp/bin/pmp install`; CI normalizes the path in `.github/actions/setup-pike-introspect`.
+- **pmp 0.6.0 or newer**: the server expects `modules/Introspect.pmod`. Older versions link the module
+  under another name, and Introspect-backed tests then fail locally.
 - **Run a built server from `server/dist/` in place.** A copied `server.mjs` cannot find the Pike
   worker runtime, and Pike-backed answers silently degrade.
 - **The memory governor compares the V8 heap** (ADR 0040): at the default `memoryBudgetMb` (512) it

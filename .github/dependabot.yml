@@ -16,7 +16,9 @@ updates:
       - github-actions
 
   - package-ecosystem: bun  # "npm" never updates bun.lock, so its PRs fail --frozen-lockfile
-    directory: /
+    directories:
+      - /
+      - /tests/integration
     schedule:
       interval: weekly
       day: monday
@@ -26,7 +28,7 @@ updates:
           - minor
           - patch
     ignore:
-      # Must match engines.vscode (the oldest VS Code we support): newer
+      # Must match engines.vscode in the root package.json (the oldest VS Code we support): newer
       # typings expose APIs that version lacks, and vsce refuses to package.
       # Raise both together by hand.
       - dependency-name: "@types/vscode"

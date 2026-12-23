@@ -30,6 +30,16 @@ A changed document is parsed from scratch. An unchanged one still comes from the
 - The outline after a keystroke costs a full parse: ~130 ms on rxmltags.pike, less on smaller files. This is now most of that request's time.
 - When the grammar ambiguity is fixed upstream, incremental parsing can return. The test below must then be extended to compare both parses over the corpus.
 
+**Update 2026-12-23:** tree-sitter-pike v1.5.1 fixed the ambiguity of tree-sitter-pike#25 and web-tree-sitter 0.27.3 fixed a reuse bug, but one case is left, so changed text is still parsed from scratch. Measured on 1,202 files of Roxen 6.1, the Pike 8.0 library and the corpus, comparing node types, fields and positions of an incremental and a fresh parse:
+
+| Edit | Before | Now |
+|---|---|---|
+| Insert one newline (4,808 edits) | 133 differ, in 43 files (grammar v1.5.0) | 0 |
+| Insert one character (8,414 edits) | 158 differ (web-tree-sitter 0.27.2) | 0 |
+| Insert one character, then delete it again (8,414 edits) | 3 differ, in 2 files (web-tree-sitter 0.27.2) | the same 3 |
+
+One of those two files, Roxen's `modules/proxies/relay2.pike`, parses without errors: insert `x` or `{` at offset 8155 and delete it, and the tree is not the fresh one although the text is. It would last until the document is closed. Incremental parsing can return when that case is fixed ([#261](https://github.com/TheSmuks/pike-language-server/issues/261)).
+
 ## Evidence
 
 - `tests/perf/analysisComplexity.test.ts`, "an edited document parses like a freshly opened one": three reduced cases, all failing with incremental parsing.

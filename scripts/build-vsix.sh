@@ -101,9 +101,9 @@ cp "$ROOT/server/pike/Common.pike" "$STAGE/server/pike/"
 # See build-standalone.sh: without the introspect module every `resolve` fails,
 # so stdlib hover and runtime member completion are dead in the packaged
 # extension. Inside the runtime dir, which is always on the worker's -M path.
-INTROSPECT_SRC="$ROOT/modules/pike_introspect/src/Introspect.pmod"
+INTROSPECT_SRC="$ROOT/modules/Introspect.pmod"
 if [ ! -d "$INTROSPECT_SRC" ]; then
-  echo "modules/pike_introspect missing — run 'pmp install' first" >&2
+  echo "modules/Introspect.pmod missing — run 'pmp install' first (pmp 0.6.0 or newer)" >&2
   exit 1
 fi
 cp -RL "$INTROSPECT_SRC" "$STAGE/server/pike/"

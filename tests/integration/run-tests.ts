@@ -4,7 +4,7 @@
  * Runs via @vscode/test-electron: downloads VSCode, installs the extension,
  * and runs the test suite inside the extension host.
  *
- * Run: cd tests/integration && npm test
+ * Run: cd tests/integration && bun run test
  */
 import * as path from "node:path";
 import * as fs from "node:fs";

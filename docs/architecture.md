@@ -15,7 +15,6 @@ graph TD
     Server -->|Fast Lint| LintLayer[Lint Layer]
     LintLayer -->|structural checks| TS
     Server -->|Diagnostics/Types/Symbols| Oracle[Pike Oracle]
-    Oracle -->|via MCP| KB[pike-ai-kb]
     Oracle -->|direct invocation| Pike[pike binary]
     Server -->|Completion| Completion[Completion Engine]
     Completion -->|type inference| TypeResolver[Type Resolver]
@@ -179,7 +178,8 @@ Lint diagnostics are suppressed on lines where Pike provides diagnostics, preven
 | Dependency | Purpose | Version |
 |------------|---------|---------|
 | [tree-sitter-pike](https://github.com/TheSmuks/tree-sitter-pike) | Syntactic parser (WASM) | v1.5.1 |
-| [pike-ai-kb](https://github.com/TheSmuks/pike-ai-kb) | Pike semantics oracle (MCP tools) | latest |
+| [pike-introspect](https://github.com/TheSmuks/pike-introspect) | Runtime symbol lookup in the Pike worker | v0.2.0 |
+| [pike-fmt](https://github.com/TheSmuks/pike-fmt) | Formatter, imported in-process | 0.1.10 |
 | `pike` binary | Ground truth for diagnostics, types, symbols | 8.0+ |
 | `vscode-languageserver-node` | LSP protocol implementation | latest |
 | `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | bundled |

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **How to get automatic updates back is documented.** VS Code never auto-updates an extension that was installed from a `.vsix` file, even after an update by hand. The README says how to undo that, and `scripts/install-extension.sh` warns about it.
 - **The README is rewritten for people choosing an editor extension.** It no longer lists quick fixes and settings counts that were out of date; build commands moved to `CONTRIBUTING.md`.
 - **The README names the VS Code version the extension needs**, 1.91 instead of 1.85.
+- **Helix and Neovim colour `#if`, `#ifdef`, `#undef` and `#endif` again.** The shipped `queries/highlights.scm` lagged behind the grammar; it is now the query file of tree-sitter-pike v1.5.1.
+
+### Changed
+
+- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
 
 ## [0.10.0] — 2026-12-20
 
