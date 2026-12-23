@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] — 2026-12-23
+
 ### Fixed
 
 - **Go to Definition on more `import` and `inherit` shapes lands where Pike binds the name** (ADR 0045). Each was checked against Pike 8.0.1116.
