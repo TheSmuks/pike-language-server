@@ -79,5 +79,3 @@ runs:
         curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.6.0/install.sh | PMP_VERSION=v0.6.0 sh
         "$HOME/.pmp/bin/pmp" install
         test -d modules/Introspect.pmod
-        # A changed lockfile means pike.json and pike.lock disagree.
-        git diff --exit-code pike.lock

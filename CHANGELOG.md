@@ -9,16 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
-
 ### Fixed
 
-- **Helix and Neovim colour `#if`, `#ifdef`, `#undef` and `#endif` again.** The shipped `queries/highlights.scm` lagged behind the grammar; it is now the query file of tree-sitter-pike v1.5.1.
 - **A release that does not reach the Marketplace or npm now fails by name.** The release workflow asks both what version they offer and fails if it is not the released one. v0.9.0 and v0.9.1 never reached the Marketplace, and npm is still at 0.8.65.
 - **How to get automatic updates back is documented.** VS Code never auto-updates an extension that was installed from a `.vsix` file, even after an update by hand. The README says how to undo that, and `scripts/install-extension.sh` warns about it.
 - **The README names the VS Code version the extension needs**, 1.91 instead of 1.85.
+- **Helix and Neovim colour `#if`, `#ifdef`, `#undef` and `#endif` again.** The shipped `queries/highlights.scm` lagged behind the grammar; it is now the query file of tree-sitter-pike v1.5.1.
+
+### Changed
+
+- **Runtime dependencies updated:** web-tree-sitter 0.27.3 and minimatch 11.0.22.
 
 ## [0.10.0] — 2026-12-20
 

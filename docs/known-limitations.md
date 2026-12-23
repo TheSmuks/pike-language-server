@@ -7,7 +7,7 @@ fix.
 - Go to Definition has no answer for symbols implemented in C: [#228](https://github.com/TheSmuks/pike-language-server/issues/228)
 - A module that exists in two module directories resolves to the first one only: [#229](https://github.com/TheSmuks/pike-language-server/issues/229)
 - Compiler messages that name no symbol are placed on the first token of the line: [#230](https://github.com/TheSmuks/pike-language-server/issues/230)
-- A keystroke reparses the whole file (~130 ms at 14,000 lines): [ADR 0042](decisions/0042-parse-changed-text-from-scratch.md)
+- A keystroke reparses the whole file (~130 ms at 14,000 lines): [#261](https://github.com/TheSmuks/pike-language-server/issues/261)
 - The first outgoing calls or workspace symbol request indexes the whole workspace (about 5 s on Roxen): [#246](https://github.com/TheSmuks/pike-language-server/issues/246)
 - After an edit to a header that is included through another header, names from it keep their old position: [#251](https://github.com/TheSmuks/pike-language-server/issues/251)
 - References list an included header's declaration in the file that includes it: [#250](https://github.com/TheSmuks/pike-language-server/issues/250)
