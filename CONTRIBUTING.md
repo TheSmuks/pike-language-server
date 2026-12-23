@@ -10,6 +10,24 @@ Thank you for your interest in contributing. This document covers the convention
 4. Update [CHANGELOG.md](./CHANGELOG.md) under `[Unreleased]`
 5. Open a Pull Request
 
+## Development Setup
+
+You need [Bun](https://bun.sh/) and, for the Pike-backed tests, Pike 8.0 or newer.
+
+```bash
+bun install          # install dependencies
+bun run build        # build server and client
+bun run typecheck    # type-check
+bun run fmt:check    # check formatting
+bun test             # TypeScript tests, run serially: this is the gate
+bun run test:fast    # the same tests in parallel, for local iteration
+bun run test:pike    # Pike tests; needs the modules from `pmp install`
+```
+
+Expected results in the tests come from `pike` itself, not from hand-written expectations.
+The [architecture guide](./docs/architecture.md), the [decision records](./docs/decisions/), the
+[CI guide](./docs/ci.md) and the [audit reports](./docs/audits/) explain how the server is built and checked.
+
 ## Branch Naming
 
 Follow [Conventional Branch](https://github.com/nickshanks347/conventional-branch) naming:
