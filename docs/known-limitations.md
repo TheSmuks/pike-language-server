@@ -19,3 +19,5 @@ fix.
 - Completion offers nothing after a dot inside `#if constant(…)`: [#238](https://github.com/TheSmuks/pike-language-server/issues/238)
 - `format.operatorSpacing` (off by default) can damage `#define` lines: [pike-fmt#30](https://github.com/TheSmuks/pike-fmt/issues/30)
 - `pmp install` warns that pike-introspect imports its own namespace: [pike-introspect#11](https://github.com/TheSmuks/pike-introspect/issues/11)
+- Members that come through an inherited constant or typedef (`constant Alias = Second; inherit Alias;`) have no answer: issue to be filed by orchestrator
+- Completion inside a class that inherits an imported name can offer the members of another import's class, and does not offer inherited members as bare names when the program is a file of the import's directory: issue to be filed by orchestrator

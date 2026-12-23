@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Go to Definition follows `import Some.Path;` and `inherit Something;` the way Pike does** (ADR 0045). 574 small programs were run with Pike 8.0.1116 and clicked in the server. Of 1,499 clicks, 1,468 land where Pike binds the name instead of 649. The other 31 are all `inherit Alias;` where `Alias` is a constant that holds a class. On 41 files of Roxen 6.1 (21,353 clicks) no answer was lost.
+  - The first name of an inherit path is looked up in the surrounding classes, then the file's inherits, then its imports, then the module path. Before, a module of the same name anywhere on the module path came first.
+  - When two imports have the name, the last one wins. An import gives the files of its directory as well as the classes in its `module.pmod`, and `import "dir";` works.
+  - An import or inherit written in an `#include`d header counts in the file that includes it, and is resolved from the header.
+  - Only what is written above an `inherit` counts for it.
+  - In `inherit Some.Path.Thing;`, `Some` and `Path` open their own module. A directory without a `module.pmod` lists its files.
+  - `Thing::name` works after `inherit Some.Path.Thing;`, and `inherit Some . Path . Thing;` with spaces does too.
+  - A name imported by an inherited file is no longer found through that file, and `::name` no longer reaches an import. Pike rejects both.
+- **A module tree below the workspace root resolves its own modules.** A file in `lib/Some.pmod/` finds `Some.Other` without `lib` being configured.
+- **Modules of Pike's own library resolve when `PIKE_MODULE_PATH` is set.** Only the first directory `pike --show-paths` lists was read, so the variable replaced the library instead of adding to it.
+- **A file no longer hides a module of the same name on the module path.** Pike does not search the directory of the file, so it is now searched last.
+- **`inherit "name";` finds the members of `name.pike` when a directory called `name` stands beside it.** The directory was taken for the program.
+- **The index cache format is bumped (9)**, so the first start after updating rebuilds it.
+
 ## [0.10.0] — 2026-12-20
 
 ### Changed
