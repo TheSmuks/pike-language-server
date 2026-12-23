@@ -20,3 +20,8 @@ fix.
 - `format.operatorSpacing` (off by default) can damage `#define` lines: [pike-fmt#30](https://github.com/TheSmuks/pike-fmt/issues/30)
 - Members that come through an inherited constant or typedef (`constant Alias = Second; inherit Alias;`) have no answer: [#264](https://github.com/TheSmuks/pike-language-server/issues/264)
 - Completion inside a class that inherits an imported name can offer the members of another import's class, and does not offer inherited members as bare names when the program is a file of the import's directory: [#265](https://github.com/TheSmuks/pike-language-server/issues/265)
+- Names bind to imports and classes in an inactive `#if` branch: [#268](https://github.com/TheSmuks/pike-language-server/issues/268)
+- A macro in the path of an `import` or `inherit` (`#define A X`, `import A;`) is not expanded: [#269](https://github.com/TheSmuks/pike-language-server/issues/269)
+- Completion offers the members of the first class of the right name in a file, not of the one on the path (`inherit Nest.A.Y;`): [#270](https://github.com/TheSmuks/pike-language-server/issues/270)
+- `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
+- References on a class leave out the files that import and inherit it: [#272](https://github.com/TheSmuks/pike-language-server/issues/272)

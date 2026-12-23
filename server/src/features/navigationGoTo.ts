@@ -182,7 +182,7 @@ async function handleDefinition(
 
   await ctx.index.ensureDependenciesResolved(uri);
   const crossFile = await crossFileTarget(
-    ctx.index.resolutionCtx(), normalizeUri(uri), params.position.line, params.position.character,
+    ctx.index.resolutionCtx(), normalizeUri(uri), params.position.line, params.position.character, includeDoc,
   );
   if (token.isCancellationRequested) return null;
   if (crossFile) return await targetLocations(crossFile);
@@ -208,7 +208,8 @@ function resolveDeclLocation(
   params: { position: { line: number; character: number } },
 ): LspLocation | LspLocation[] {
   const nr = decl.nameRange;
-  const cursorOnDeclName = nr.start.line === params.position.line &&
+  // A copy from another file has that file's coordinates, which may be the cursor's by chance.
+  const cursorOnDeclName = isWrittenInFile(table, decl) && nr.start.line === params.position.line &&
     params.position.character >= nr.start.character &&
     params.position.character < nr.end.character;
 

@@ -17,8 +17,8 @@ import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { bindPathHead } from "./inheritPathBinding";
-import { entityOf, memberOf, scopeAt } from "./nameBinding";
-import { pathsInScope, pathsReachableBy, programPaths, type ProgramPath, type SourceFile } from "./programPaths";
+import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
+import { countsAt, pathsInScope, pathsReachableBy, programPaths, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -75,83 +75,6 @@ function locate(uri: string, decl: Declaration): { uri: string; decl: Declaratio
 }
 
 /**
- * Find the target declaration in an indexed file based on the inherit path pattern.
- * Handles .pmod, string-literal, dotted-path, and identifier inherits.
- */
-function findTargetDeclInFile(
-  decl: Declaration,
-  table: SymbolTable,
-  targetUri: string,
-  isStringLit: boolean,
-): { uri: string; decl: Declaration } | null {
-  // For directory modules (.pmod/), the target brings all top-level symbols into scope.
-  // Return the first class declaration as a representative target.
-  if (targetUri.endsWith(".pmod")) {
-    return findTargetClassOrProgram(table, decl.name, targetUri);
-  }
-
-  // For string literal inherits (file paths like "cross-inherit-simple-a.pike"):
-  // return the first class found (the entire file's symbols are inherited).
-  if (isStringLit) {
-    return findTargetClassOrProgram(table, decl.name, targetUri);
-  }
-
-  // For dotted-path inherits to .pike files (e.g., "inherit Cache.Storage.Base"
-  // resolving to Base.pike): the .pike file is an implicit class.
-  const isDottedPath = decl.name.includes(".");
-  if (isDottedPath && targetUri.endsWith(".pike")) {
-    return findTargetClassOrProgram(table, decl.name, targetUri);
-  }
-
-  // For identifier inherits/imports: look for a matching declaration first,
-  // then fall back to top-of-file for implicit classes.
-  const inheritName = decl.alias ?? decl.name;
-  for (const targetDecl of table.declarations) {
-    if (targetDecl.name === inheritName) {
-      return locate(targetUri, targetDecl);
-    }
-  }
-
-  // No matching declaration found — for .pike/.pmod files the file IS the class.
-  if (targetUri.endsWith(".pike") || targetUri.endsWith(".pmod")) {
-    return synthesizeFileClassDecl(inheritName, targetUri);
-  }
-
-  return null;
-}
-
-/**
- * The class an inherit path names, or the target file itself as a program.
- *
- * `inherit "foo.pike";` and `inherit some_module;` inherit the PROGRAM compiled
- * from that whole file, not any class inside it. Falling back to the first
- * class declared in the file picked an arbitrary one: Roxen's
- * `inherit "module";` landed on `class ModuleJSONLogger` 48 lines into
- * module.pike, and `inherit cross_lib_module;` on `class Calculator`, one of
- * four unrelated top-level symbols that module happens to declare. The file's
- * own top is the honest answer, and it is already what this resolver returns
- * when the file declares no class at all.
- */
-function findTargetClassOrProgram(
-  table: SymbolTable,
-  name: string,
-  targetUri: string,
-): { uri: string; decl: Declaration } {
-  // A dotted inherit path names its target class by the final segment
-  // (`.Util.Counter` → class Counter). Prefer that exact class so a module
-  // file holding several classes resolves to the right one.
-  const tail = name.split(".").filter(s => s.length > 0).pop();
-  if (tail) {
-    const named = table.declarations.find(
-      d => d.kind === "class" && d.name === tail,
-    );
-    if (named) return locate(targetUri, named);
-  }
-
-  return synthesizeFileClassDecl(name, targetUri);
-}
-
-/**
  * Programs already resolved during one query, by inherit. An inherit still
  * being resolved maps to null, which ends a cycle of inherits that name each
  * other, and no inherit is resolved twice however many paths reach it.
@@ -193,7 +116,7 @@ async function findInheritedProgram(
     if (module) return synthesizeFileClassDecl(decl.name, module.uri);
     if (decl.name.startsWith('"')) return null;
   }
-  return await resolveInheritTarget(ctx, decl, uri)
+  return await resolveInheritTarget(ctx, decl, uri, programs)
     ?? await findGlobalClass(ctx, file.table, decl, file.uri);
 }
 
@@ -206,19 +129,22 @@ async function findGlobalClass(
   return target?.decl.kind === "class" && !target.isObject ? target : null;
 }
 
+/**
+ * The program a path names by files and module path alone.
+ *
+ * A string or a name whose every part is a file inherits that whole file, never
+ * a class in it: with `class X` in X.pmod, Pike 8.0.1116 inherits the module
+ * for `inherit X;` and the class for `inherit X.X;`.
+ */
 async function resolveInheritTarget(
-  ctx: ResolutionContext,
-  decl: Declaration,
-  fromUri: string,
-): Promise<{
-  uri: string; decl: Declaration;
-} | null> {
-  const isStringLit = decl.name.startsWith('"') && decl.name.endsWith('"');
-  const targetUri = await ctx.resolveInherit(decl.name, isStringLit, fromUri);
-  if (!targetUri) return null;
-
-  const table = await liveSymbolTable(ctx, targetUri);
-  return table && findTargetDeclInFile(decl, table, targetUri, isStringLit);
+  ctx: ResolutionContext, decl: Declaration, fromUri: string, programs: ResolvedPrograms,
+): Promise<Target | null> {
+  if (decl.name.startsWith('"')) {
+    const fileUri = await ctx.resolveInherit(decl.name, true, fromUri);
+    return fileUri ? synthesizeFileClassDecl(decl.name, fileUri) : null;
+  }
+  const entity = await bindModulePath(ctx, decl.name, fromUri, programs);
+  return entity && targetOf(entity, decl.name);
 }
 
 /**
@@ -380,5 +306,6 @@ export async function resolveUnresolvedReference(
   const paths = search
     ? pathsInScope(all, search.scope.id).filter(path => search.isLexical || path.decl.kind === "inherit")
     : pathsReachableBy(ref, table, scopeAt(table, ref.loc), all);
-  return await searchPaths(ctx, ref, file, paths, programs, seen, depth);
+  const counting = paths.filter(path => countsAt(path, writtenAt(ref)));
+  return await searchPaths(ctx, ref, file, counting, programs, seen, depth);
 }

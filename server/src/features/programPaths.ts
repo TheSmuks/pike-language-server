@@ -12,7 +12,7 @@
  * built once, and everything that reads one resolves paths from its own file.
  */
 
-import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
+import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
 import type { ResolutionContext, ResolvedPrograms } from "./workspaceResolution";
 import { isWrittenInFile } from "./query";
 import { liveSymbolTable } from "./liveSymbolTable";
@@ -31,6 +31,8 @@ export interface ProgramPath {
   scopeId: number;
   /** Its place in the text, headers expanded. */
   order: number;
+  /** Where the including file has it: at the `#include` for a path of a header. */
+  at: Location;
 }
 
 /** Nested `#include` depth followed when collecting paths. */
@@ -56,9 +58,9 @@ async function collectPaths(ctx: ResolutionContext, file: SourceFile): Promise<P
   return out;
 }
 
-/** `includedIn` is the scope the `#include` stands in, or null for the file itself. */
+/** `includedIn` is where the `#include` stands, or null for the file itself. */
 async function collectInto(
-  ctx: ResolutionContext, file: SourceFile, includedIn: number | null,
+  ctx: ResolutionContext, file: SourceFile, includedIn: Pick<ProgramPath, "scopeId" | "at"> | null,
   visited: Set<string>, out: ProgramPath[], depth: number,
 ): Promise<void> {
   const { table, uri } = file;
@@ -67,9 +69,9 @@ async function collectInto(
     // A path inside a class of the header takes effect only in that class.
     const isTopLevel = table.scopeById.get(decl.scopeId)?.kind === "file";
     if (includedIn !== null && !isTopLevel) continue;
-    const scopeId = includedIn ?? decl.scopeId;
+    const { scopeId, at } = includedIn ?? { scopeId: decl.scopeId, at: decl.range.start };
     if (decl.kind !== "include") {
-      out.push({ decl, uri, scopeId, order: out.length });
+      out.push({ decl, uri, scopeId, order: out.length, at });
       continue;
     }
     if (depth >= INCLUDE_DEPTH_MAX) continue;
@@ -77,7 +79,7 @@ async function collectInto(
     if (!headerUri || visited.has(headerUri)) continue;
     visited.add(headerUri);
     const header = await liveSymbolTable(ctx, headerUri);
-    if (header) await collectInto(ctx, { table: header, uri: headerUri }, scopeId, visited, out, depth + 1);
+    if (header) await collectInto(ctx, { table: header, uri: headerUri }, { scopeId, at }, visited, out, depth + 1);
   }
 }
 
@@ -112,6 +114,17 @@ export function pathsInScope(paths: readonly ProgramPath[], scopeId: number): Pr
 }
 
 /**
+ * Whether a name written at `at` can come through a path. An inherit gives its
+ * names to the whole program, an import only to what follows it: with `Y` in X
+ * and Z, `import X; string f() { return Y()->hello(); } import Z;` calls X's
+ * under Pike 8.0.1116, and without `import X;` `Y` is undefined.
+ */
+export function countsAt(path: ProgramPath, at: Location): boolean {
+  if (path.decl.kind !== "import") return true;
+  return path.at.line < at.line || (path.at.line === at.line && path.at.character <= at.character);
+}
+
+/**
  * The paths a reference may be found through, innermost program first.
  *
  * A bare name reaches only the paths of the scopes around it: with
@@ -140,5 +153,5 @@ export async function programPathOf(
 ): Promise<ProgramPath> {
   const paths = await programPaths(ctx, file, programs);
   const known = paths.find(path => path.decl.id === decl.id && path.uri === file.uri);
-  return known ?? { decl, uri: file.uri, scopeId: decl.scopeId, order: paths.length };
+  return known ?? { decl, uri: file.uri, scopeId: decl.scopeId, order: paths.length, at: decl.range.start };
 }

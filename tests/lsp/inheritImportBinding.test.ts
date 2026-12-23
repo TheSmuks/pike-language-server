@@ -124,6 +124,60 @@ const FILES: Record<string, string> = {
   "offers_importer.pike": "import Offers;\n",
   "leak.pike": `inherit "offers_importer.pike";\nint z() { return offered(); }\n`,
   "scoped.pike": "import Offers;\nint z() { return ::offered(); }\n",
+  // Directories imported by a string, with a module.pmod of their own.
+  "quoted/module.pmod":
+    `// Members of the directory.\n${klass("Y", "quoted-y")}${klass("Both", "quoted-both")}protected ${klass("Prot", "quoted-prot")}`,
+  "quoted/Both.pike": hello("quoted-both-file"),
+  "quoted/Prot.pike": hello("quoted-prot-file"),
+  "Quoted.pmod/module.pmod": `// Members of the directory.\n${klass("Y", "quoted-pmod-y")}`,
+  "beside/module.pmod": `// Members of the directory.\n${klass("Y", "beside-y")}`,
+  "beside/main.pike": `import ".";\ninherit Y;\n${MAIN}`,
+  "quoted_class.pike":
+    `import "quoted";\ninherit Y;\nY val = Y();\nint main() { write(val->hello() + "\\n"); return hello() == ""; }\n`,
+  "quoted_both.pike": `import "quoted";\ninherit Both;\n${MAIN}`,
+  "quoted_protected.pike": `import "quoted";\ninherit Prot;\n${MAIN}`,
+  "quoted_pmod.pike": `import "Quoted.pmod";\ninherit Y;\n${MAIN}`,
+  "quoted_relative.pike": `import "./Quoted.pmod";\ninherit Y;\n${MAIN}`,
+  // A renamed inherit declares its new name only.
+  "renamed.pike": `import Mod;\ninherit Frame : f;\nFrame val = Frame();\nint main() { write(val->hello() + "\\n"); return 0; }\n`,
+  "renamed_later.pike":
+    `import Mod;\ninherit Frame : f;\nimport LaterMod;\nFrame val = Frame();\nint main() { write(val->hello() + "\\n"); return 0; }\n`,
+  "LaterMod.pmod": `// A file module.\n${klass("Frame", "later-frame")}`,
+  "later_import.pike":
+    `import Mod;\ninherit Frame;\nFrame val = Frame();\nimport LaterMod;\nFrame last = Frame();\n` +
+    `int main(int argc) { write((argc > 1 ? last : val)->hello() + "\\n"); return 0; }\n`,
+  "later_import_only.pike":
+    `import Mod;\nstring early() { return Frame()->hello(); }\nimport LaterMod;\nint main() { write(early() + "\\n"); return 0; }\n`,
+  "later_import_macro.pike":
+    `#define MAKE Frame()\nimport LaterMod;\nint main() { write(MAKE->hello() + "\\n"); return 0; }\n`,
+  "later_import_macro_member.pike":
+    `#define MAKE Path.Thing()\nimport Some;\nint main() { write(MAKE->hello() + "\\n"); return 0; }\n`,
+  "later_import_header.pike":
+    `import DirLib;\nstring early() { return Thing()->hello(); }\n#include "hdr/import.h"\nint main() { write(early() + "\\n"); return 0; }\n`,
+  // `hello` stands at the same line and column in both files.
+  "Twin.pmod": `// A file module.\nclass Twin {\n               ${hello("twin").trim()}\n}\n`,
+  "twin.pike": `class Q {\n  inherit Twin.Twin;\n  string q() { return hello(); }\n}\nint main() { write(Q()->q() + "\\n"); return 0; }\n`,
+  "stdlib_module.pike": "inherit Image.Dims;\n",
+  // Classes of one name at several places of a file.
+  "Nest.pmod":
+    `// A file module.\nclass Z {\n  ${klass("Y", "nest-z-y")}}\nclass A {\n  ${klass("Y", "nest-a-y")}}\n`,
+  "nested_class.pike": `inherit Nest.A.Y;\n${MAIN}`,
+  "nested_relative.pike": `inherit .Nest.A.Y;\n${MAIN}`,
+  "nested_in_class.pike": `class Q {\n  inherit Nest.A.Y;\n  string q() { return hello(); }\n}\nint main() { write(Q()->q() + "\\n"); return 0; }\n`,
+  "Same.pmod": `${hello("same-file")}${klass("Same", "same-class")}`,
+  "same_name.pike": `inherit Same;\n${MAIN}`,
+  "same_name_relative.pike": `inherit .Same;\n${MAIN}`,
+  "same_name_class.pike": `inherit Same.Same;\n${MAIN}`,
+  "same_name_in_class.pike": `class Q {\n  inherit Same;\n  string q() { return hello(); }\n}\nint main() { write(Q()->q() + "\\n"); return 0; }\n`,
+  "Dir.pmod/Leaf.pike": `${hello("leaf-file")}${klass("Leaf", "leaf-class")}`,
+  "same_name_leaf.pike": `inherit Dir.Leaf;\n${MAIN}`,
+  "same_name_alias.pike": `inherit Dir.Leaf : Leaf;\n${MAIN}`,
+  // A path may go on in the next line.
+  "split_inherit.pike": `inherit Nest.\n  A.\n  Y;\n${MAIN}`,
+  "split_import.pike": `import Some.\n  Path;\ninherit Klass;\n${MAIN}`,
+  "Outer.pmod/Middle.pmod/Deepest.pike": hello("deepest"),
+  "outer_type.pike": "Outer.Middle.Deepest val;\n",
+  "outer.pike": `import Outer.Middle;\ninherit Deepest;\n${MAIN}`,
   "tree_main.pike": `int main() { write(Tree.Path.User()->hello() + "\\n"); return 0; }\n`,
 };
 
@@ -154,6 +208,16 @@ const TOKEN_TARGETS: Record<string, [file: string, line: number]> = {
   "both-file": ["both.pike", 0],
   "guarded-class": ["Guarded.pmod/module.pmod", 0],
   "guarded-file": ["Guarded.pmod/Hidden.pike", 0],
+  "quoted-y": ["quoted/module.pmod", 1],
+  "quoted-both": ["quoted/module.pmod", 2],
+  "quoted-prot-file": ["quoted/Prot.pike", 0],
+  "quoted-pmod-y": ["Quoted.pmod/module.pmod", 1],
+  "beside-y": ["beside/module.pmod", 1],
+  "later-frame": ["LaterMod.pmod", 1],
+  "nest-a-y": ["Nest.pmod", 5],
+  "same-file": ["Same.pmod", 0],
+  "same-class": ["Same.pmod", 1],
+  "leaf-file": ["Dir.pmod/Leaf.pike", 0],
   "tree-widget": ["sub/lib/Tree.pmod/Other.pmod", 1],
 };
 
@@ -164,7 +228,7 @@ interface Case {
   /** The click: the n-th occurrence (0-based) of `name` on `line`. */
   line: number; name: string; occurrence?: number;
   /** What Pike runs, and its `-M` directory, when the clicked file has no main(). */
-  run?: string; modulePath?: string;
+  run?: string; modulePath?: string; args?: string[];
 }
 
 const CASES: Case[] = [
@@ -207,7 +271,41 @@ const CASES: Case[] = [
   { title: "the module path comes before the file's directory", file: "nested/beside.pike", line: 0, name: "Thing" },
   { title: "a string inherit names a file, not a directory", file: "directory_and_file.pike", line: 1, name: "hello" },
   { title: "an import does not give a protected class", file: "import_protected.pike", line: 1, name: "Hidden" },
+  { title: 'import "dir" gives the classes of its module.pmod', file: "quoted_class.pike", line: 1, name: "Y" },
+  { title: 'import "dir" gives a type of its module.pmod', file: "quoted_class.pike", line: 2, name: "Y" },
+  { title: 'import "dir" gives a constructor of its module.pmod', file: "quoted_class.pike", line: 2, name: "Y", occurrence: 1 },
+  { title: 'a member of a class import "dir" gives', file: "quoted_class.pike", line: 3, name: "hello" },
+  { title: "a member inherited from a class import \"dir\" gives", file: "quoted_class.pike", line: 3, name: "hello", occurrence: 1 },
+  { title: 'import "dir": a class of module.pmod hides a file', file: "quoted_both.pike", line: 1, name: "Both" },
+  { title: 'import "dir": a protected class does not', file: "quoted_protected.pike", line: 1, name: "Prot" },
+  { title: 'import "X.pmod" of a directory', file: "quoted_pmod.pike", line: 1, name: "Y" },
+  { title: 'import "./X.pmod" of a directory', file: "quoted_relative.pike", line: 1, name: "Y" },
+  { title: 'import "." gives the module.pmod beside the file', file: "beside/main.pike", line: 1, name: "Y" },
+  { title: "a type after a renamed inherit is the class", file: "renamed.pike", line: 2, name: "Frame" },
+  { title: "a constructor after a renamed inherit is the class", file: "renamed.pike", line: 2, name: "Frame", occurrence: 1 },
+  { title: "a renamed inherit does not hide a later import", file: "renamed_later.pike", line: 3, name: "Frame" },
+  { title: "a later import does not count for a type above it", file: "later_import.pike", line: 2, name: "Frame" },
+  { title: "a later import counts for a type below it", file: "later_import.pike", line: 4, name: "Frame", args: ["last"] },
+  { title: "a later import does not count above it, without an inherit", file: "later_import_only.pike", line: 1, name: "Frame" },
+  { title: "an import below a #define counts in the macro", file: "later_import_macro.pike", line: 0, name: "Frame" },
+  { title: "and for a module path in the macro", file: "later_import_macro_member.pike", line: 0, name: "Thing" },
+  { title: "a header's import does not count above the #include", file: "later_import_header.pike", line: 1, name: "Thing" },
+  { title: "a dotted path takes the class on the path", file: "nested_class.pike", line: 0, name: "Y" },
+  { title: "a relative dotted path takes the class on the path", file: "nested_relative.pike", line: 0, name: "Y" },
+  { title: "a member through the class on the path", file: "nested_class.pike", line: 1, name: "hello" },
+  { title: "a member through the class on the path, inside a class", file: "nested_in_class.pike", line: 2, name: "hello" },
+  { title: "a file module is not its class of the same name", file: "same_name.pike", line: 0, name: "Same" },
+  { title: "a relative file module is not its class of the same name", file: "same_name_relative.pike", line: 0, name: "Same" },
+  { title: "a class with the name of its file module", file: "same_name_class.pike", line: 0, name: "Same", occurrence: 1 },
+  { title: "a member through a file module with such a class", file: "same_name.pike", line: 1, name: "hello" },
+  { title: "the same inside a class", file: "same_name_in_class.pike", line: 2, name: "hello" },
+  { title: "a program file is not its class of the same name", file: "same_name_leaf.pike", line: 0, name: "Leaf" },
+  { title: "nor when the inherit is renamed to it", file: "same_name_alias.pike", line: 0, name: "Leaf" },
+  { title: "a path that goes on in the next line", file: "split_inherit.pike", line: 2, name: "Y" },
 ];
+
+/** Clicks go inside a name, not on its edge; a name of one letter has only that. */
+const clickOffset = (name: string): number => name.length > 1 ? 1 : 0;
 
 describe.skipIf(!pikeAvailable)("inherit names bound through inherits and imports", () => {
   let server: TestServer;
@@ -230,7 +328,7 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
 
   /** The token Pike prints: the candidate the real compiler binds. */
   function pikeToken(c: Case): string {
-    const args = ["-M", join(root, c.modulePath ?? "."), join(root, c.run ?? c.file)];
+    const args = ["-M", join(root, c.modulePath ?? "."), join(root, c.run ?? c.file), ...c.args ?? []];
     return execFileSync(PIKE_BINARY, args, { encoding: "utf8", timeout: 30_000 }).trim();
   }
 
@@ -239,7 +337,7 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
     let at = -1;
     for (let n = 0; n <= (c.occurrence ?? 0); n++) at = text.indexOf(c.name, at + 1);
     expect(at).toBeGreaterThanOrEqual(0);
-    return at + 1;
+    return at + clickOffset(c.name);
   }
 
   for (const c of CASES) {
@@ -258,7 +356,7 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
 
   async function targetsOf(file: string, line: number, name: string): Promise<string[]> {
     server.openDoc(uri(file), FILES[file]);
-    const character = FILES[file].split("\n")[line].indexOf(name) + 1;
+    const character = FILES[file].split("\n")[line].indexOf(name) + clickOffset(name);
     const result = await server.client.sendRequest("textDocument/definition", {
       textDocument: { uri: uri(file) }, position: { line, character },
     }) as Location | Location[] | null;
@@ -275,6 +373,40 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
 
   test("a name inside an inherit path is that module, not the program at the end", async () => {
     expect(await targetsOf("full_path.pike", 0, "Path")).toEqual([uri("Some.pmod/Path.pmod/module.pmod")]);
+  });
+
+  test("a module in a path written over several lines is that module", async () => {
+    expect(await targetsOf("split_import.pike", 0, "Some")).toEqual([
+      uri("Some.pmod/Thing.pike"), uri("Some.pmod/mymodule.pmod"), uri("Some.pmod/Path.pmod/module.pmod"),
+    ].sort());
+    expect(await targetsOf("split_import.pike", 1, "Path")).toEqual([uri("Some.pmod/Path.pmod/module.pmod")]);
+    expect(await targetsOf("spaces.pike", 0, "Some")).toEqual(await targetsOf("split_import.pike", 0, "Some"));
+  });
+
+  test('a string import opens the module.pmod of its directory', async () => {
+    expect(await targetsOf("quoted_class.pike", 0, "quoted")).toEqual([uri("quoted/module.pmod")]);
+  });
+
+  test("a directory module that only holds another lists that one's files", async () => {
+    expect(await targetsOf("outer.pike", 0, "Outer")).toEqual([uri("Outer.pmod/Middle.pmod/Deepest.pike")]);
+    expect(await targetsOf("outer_type.pike", 0, "Outer")).toEqual([uri("Outer.pmod/Middle.pmod/Deepest.pike")]);
+  });
+
+  test("a module behind a module written in C opens where Pike has it", async () => {
+    const script = "write(Program.defined(object_program(Image.Dims)))";
+    const defined = execFileSync(PIKE_BINARY, ["-e", script], { encoding: "utf8", timeout: 30_000 });
+    expect(await targetsOf("stdlib_module.pike", 0, "Dims")).toEqual([pathToFileURL(defined.replace(/:\d+$/, "")).href]);
+  });
+
+  test("a member written at the same place of its own file is not taken for the click", async () => {
+    // Read first, so that the table of twin.pike has a copy of `hello`.
+    expect(await targetsOf("Twin.pmod", 1, "Twin")).not.toEqual([]);
+    expect(pikeToken({ title: "", file: "twin.pike", line: 2, name: "hello" })).toBe("twin");
+    expect(await targetsOf("twin.pike", 2, "hello")).toEqual([uri("Twin.pmod")]);
+  });
+
+  test("the new name of a renamed inherit stays on the inherit", async () => {
+    expect(await targetsOf("renamed.pike", 1, " f;")).toEqual([uri("renamed.pike")]);
   });
 
   const REJECTED = [

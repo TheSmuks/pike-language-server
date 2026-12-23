@@ -9,7 +9,7 @@ import type { AccessResult } from "./accessResolver";
 import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator, type ReadText } from "./expressionType";
 import { macroReceiverExpression } from "./preprocMacros";
-import { bindPath, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
+import { bindPath, placeOfReference, targetOf, type Entity, type Place } from "./nameBinding";
 
 export async function resolveAccessTarget(
   ctx: ResolutionContext,
@@ -18,7 +18,7 @@ export async function resolveAccessTarget(
   ref: Reference,
   readText: ReadText,
 ): Promise<AccessResult | null> {
-  const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
+  const place = placeOfReference(table, uri, ref);
   const typer = new ExpressionTyper(ctx, readText);
   try {
     const tree = await typer.treeOf(uri);

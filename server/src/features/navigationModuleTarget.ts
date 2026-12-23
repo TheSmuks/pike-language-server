@@ -16,6 +16,8 @@ import { pathDeclarations } from "./tableLookup";
 import { lineText, modulePathAtPosition } from "./modulePathText";
 import { refineRuntimeTarget } from "./runtimeTargetRefine";
 import { declToLspLocation } from "./navigationLocation";
+import { targetLocations } from "./navigationInheritTarget";
+import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 
 /**
  * Last-resort definition targets the earlier tiers cannot see:
@@ -30,7 +32,7 @@ export async function resolveModulePathTarget(
   table: SymbolTable,
   doc: Pick<TextDocument, "getText"> | undefined,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
-): Promise<LspLocation | null> {
+): Promise<LspLocation | LspLocation[] | null> {
   if (!doc) return null;
   const path = modulePathAtPosition(lineText(doc, params.position.line), params.position.character);
   if (!path) return null;
@@ -51,43 +53,38 @@ export async function resolveModulePathTarget(
   }
 
   const moduleUri = await ctx.index.resolveModule(path, params.textDocument.uri);
-  // Directory modules without a module.pmod resolve to the directory itself,
-  // which an editor cannot open — skip those.
-  if (moduleUri && !moduleUri.endsWith("/")) {
-    return {
-      uri: moduleUri,
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    };
-  }
+  // A directory module without a module.pmod answers its files.
+  if (moduleUri) return await targetLocations(synthesizeFileClassDecl(path, moduleUri));
 
-  // Stdlib class the filesystem walk cannot reach (a class inside a file
-  // module, e.g. String.Buffer): the worker's introspection knows its source.
-  // C-implemented symbols report the path Pike was BUILT from (a foreign
-  // machine), so only offer the target when the file exists here.
-  if (!path.startsWith(".") && path.includes(".") && ctx.worker) {
-    try {
-      const resolved = await ctx.worker.resolve(path);
-      if (resolved.resolved && resolved.source_file && existsSync(resolved.source_file)) {
-        const line = Math.max(0, (resolved.source_line ?? 1) - 1);
-        // The runtime reports a line and no column, and its line is often the
-        // `{` below the header rather than the header itself. Pin the name's
-        // real position when it is nearby; when it is not, offer the top of
-        // the file rather than a brace that is not the definition.
-        const tail = path.split(".").filter(s => s.length > 0).pop() ?? path;
-        const exact = await refineRuntimeTarget(resolved.source_file, line, tail);
-        const start = exact ?? { line: 0, character: 0 };
-        const end = exact
-          ? { line: exact.line, character: exact.character + tail.length }
-          : { line: 0, character: 0 };
-        return {
-          uri: pathToFileURL(resolved.source_file).href,
-          range: { start, end },
-        };
-      }
-    } catch { /* Worker unavailable — no target */ }
-  }
+  const isQualified = !path.startsWith(".") && path.includes(".");
+  return isQualified && ctx.worker ? await runtimeTarget(ctx.worker, path) : null;
+}
 
-  return null;
+/**
+ * Stdlib class the filesystem walk cannot reach (a class inside a file
+ * module, e.g. String.Buffer): the worker's introspection knows its source.
+ * C-implemented symbols report the path Pike was BUILT from (a foreign
+ * machine), so only offer the target when the file exists here.
+ */
+async function runtimeTarget(worker: NavigationContext["worker"], path: string): Promise<LspLocation | null> {
+  try {
+    const resolved = await worker.resolve(path);
+    if (!resolved.resolved || !resolved.source_file) return null;
+    // A module object's file comes as `…/Dims.pmod:32`, with no line.
+    // TODO: drop the split once https://github.com/TheSmuks/pike-introspect/issues/13 is fixed.
+    const [, file, suffix] = /^(.*?)(?::(\d+))?$/.exec(resolved.source_file) ?? [];
+    if (!file || !existsSync(file)) return null;
+    const line = Math.max(0, (resolved.source_line ?? Number(suffix ?? 1)) - 1);
+    // The runtime reports a line and no column, and its line is often the
+    // `{` below the header rather than the header itself. Pin the name's
+    // real position when it is nearby; when it is not, offer the top of
+    // the file rather than a brace that is not the definition.
+    const tail = path.split(".").filter(s => s.length > 0).pop() ?? path;
+    const exact = await refineRuntimeTarget(file, line, tail);
+    const start = exact ?? { line: 0, character: 0 };
+    const end = exact ? { line: exact.line, character: exact.character + tail.length } : start;
+    return { uri: pathToFileURL(file).href, range: { start, end } };
+  } catch { return null; /* Worker unavailable — no target */ }
 }
 
 /**

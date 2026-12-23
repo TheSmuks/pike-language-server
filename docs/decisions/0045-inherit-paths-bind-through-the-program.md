@@ -25,6 +25,10 @@ What Pike does, each point checked by running it:
 - For each scope from the inside out: the scope's own classes, what it inherits, what it imports. Then `add_constant()` globals and the module path.
 - In one scope the last import wins, whether the name is a class in a module file, a program file or a directory.
 - Only what stands above an `inherit` counts for it.
+- For any other name, an import counts from where it stands and an inherit in the whole program. A name in a macro's body counts as written where the macro expands.
+- A renamed inherit declares the new name for `::` only. After `import X; inherit Y : y;`, `Y` is still X's class and a bare `y` is undefined.
+- `import "dir";` gives the members of `dir/module.pmod` and the files beside it. A class in module.pmod hides a file of the same name, unless it is protected.
+- `inherit X;` is the whole module, also when X.pmod has a `class X`. That class is `X.X`.
 - `#include` is text. A path in a header takes effect where the header is included, and resolves relative to the header.
 - An import is lexical. A file that inherits the importing file does not get the imported names.
 - `::name` never reaches an import.
@@ -35,6 +39,8 @@ What Pike does, each point checked by running it:
 **One list of paths, one search.** `programPaths.ts` collects a file's inherits and imports in textual order, with headers expanded in place, once per query. Inherit paths, types, calls, `::` accesses and members of receivers all search that list (`searchPaths` in `workspaceResolution.ts`). `inheritPathBinding.ts` binds the first name of a path through it and follows the rest as members. The module path is asked only when that finds nothing.
 
 **A module tree is a search path for its own files.** A file inside `X.pmod/…` also searches the directory that holds the outermost `.pmod`. Such a file only ever compiles with that directory on the module path, wherever the workspace root is.
+
+**Every name of a path is a member of the one before it.** `followPath` in `nameBinding.ts` walks all paths, also those that start on the module path. No lookup searches a whole file for the last name: that took the first `Y` in the file for `X.A.Y`, and a class for the module of the same name.
 
 **The file's own directory is searched last.** Pike does not search it. It stays as a fallback for a file opened without its project.
 

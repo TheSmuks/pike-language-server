@@ -16,7 +16,7 @@
 import type { DeclKind, Reference, Scope } from "./symbolTable";
 import { searchPaths, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { Target } from "./inheritedClassTarget";
-import { entityOf, memberOf, targetOf } from "./nameBinding";
+import { entityOf, followPath, targetOf } from "./nameBinding";
 import { findInIncludes } from "./includedName";
 import { scopeDeclarationsNamed } from "./tableLookup";
 import { inheritMatchesQualifier } from "./scopeQualifier";
@@ -51,11 +51,7 @@ export async function bindPathHead(
     // A directory is a module, which can be imported but not inherited.
     return found.uri.endsWith("/") && path.decl.kind === "inherit" ? null : found;
   }
-  let entity = await entityOf(ctx, found.uri, found.decl);
-  for (const segment of rest) {
-    if (!entity) return null;
-    entity = await memberOf(ctx, entity, segment, programs);
-  }
+  const entity = await followPath(ctx, await entityOf(ctx, found.uri, found.decl), rest, programs);
   return entity ? targetOf(entity, rest[rest.length - 1]) : null;
 }
 
