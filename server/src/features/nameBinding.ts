@@ -53,6 +53,22 @@ export function targetOf(entity: Entity, name: string): { uri: string; decl: Dec
   return synthesizeFileClassDecl(name, entity.uri);
 }
 
+/** After every other position of a file. */
+const FILE_END: Location = { line: Number.MAX_SAFE_INTEGER, character: 0 };
+
+/**
+ * Where a reference counts as written. A name in a macro's body binds where the
+ * macro expands: after `#define MK Y()` an import below it still gives `Y`.
+ */
+export function writtenAt(ref: Reference): Location {
+  return ref.inMacro ? FILE_END : ref.loc;
+}
+
+/** The place a reference is written at. */
+export function placeOfReference(table: SymbolTable, uri: string, ref: Reference): Place {
+  return { table, uri, scopeId: scopeAt(table, ref.loc), at: writtenAt(ref) };
+}
+
 /** The innermost scope of this file's own text around a position. */
 export function scopeAt(table: SymbolTable, at: Location): number | null {
   let best: Scope | null = null;
@@ -94,7 +110,7 @@ export async function bindInScopes(ctx: ResolutionContext, place: Place, name: s
     const included = scope.kind === "file" ? await findInIncludes(ctx, table, uri, name) : null;
     if (included) return await entityOf(ctx, included.uri, included.decl);
     // A block has paths too: `int main() { import M; … }`.
-    const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs);
+    const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs, place.at);
     if (inherited) return inherited;
   }
   return null;
@@ -115,10 +131,10 @@ function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Loca
 /** A member a program gets from what it inherits or, for a name written in it, imports. */
 async function inheritedMember(
   ctx: ResolutionContext, table: SymbolTable, uri: string, search: ProgramSearch, name: string,
-  programs: ResolvedPrograms,
+  programs: ResolvedPrograms, at: Location = search.scope.range.start,
 ): Promise<Entity | null> {
   const ref: Reference = {
-    name, loc: search.scope.range.start, kind: "identifier", resolvesTo: null, confidence: "low",
+    name, loc: at, kind: "identifier", resolvesTo: null, confidence: "low",
   };
   const found = await resolveUnresolvedReference(ctx, ref, table, uri, programs, search);
   return found ? await entityOf(ctx, found.uri, found.decl) : null;
@@ -206,14 +222,28 @@ function memberDeclaration(table: SymbolTable, scope: Scope, name: string): Decl
 
 /** Bind a path such as `RXML.Type`, or `.Util.Counter` from the file's directory. */
 export async function bindPath(ctx: ResolutionContext, place: Place, path: string): Promise<Entity | null> {
-  const isRelative = path.startsWith(".");
-  const [head, ...rest] = (isRelative ? path.slice(1) : path).split(".");
-  let entity = isRelative
-    ? await bindModule(ctx, `.${head}`, place.uri)
-    : await bindName(ctx, place, head);
-  for (const segment of rest) {
+  if (path.startsWith(".")) return await bindModulePath(ctx, path, place.uri, new Map());
+  const [head, ...rest] = path.split(".");
+  return await followPath(ctx, await bindName(ctx, place, head), rest, new Map());
+}
+
+/** Bind a path whose first name is a module, not a name of the program around it. */
+export async function bindModulePath(
+  ctx: ResolutionContext, path: string, fromUri: string, programs: ResolvedPrograms,
+): Promise<Entity | null> {
+  const [, head, tail] = /^(\.?[^.]*)(.*)$/.exec(path) ?? [];
+  if (!head) return null;
+  return await followPath(ctx, await bindModule(ctx, head, fromUri), tail.split(".").slice(1), programs);
+}
+
+/** The member each of `names` is of the one before it, so `X.A.Y` is never another class's `Y`. */
+export async function followPath(
+  ctx: ResolutionContext, from: Entity | null, names: readonly string[], programs: ResolvedPrograms,
+): Promise<Entity | null> {
+  let entity = from;
+  for (const name of names) {
     if (!entity) return null;
-    entity = await memberOf(ctx, entity, segment);
+    entity = await memberOf(ctx, entity, name, programs);
   }
   return entity;
 }

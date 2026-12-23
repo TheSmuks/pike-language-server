@@ -43,6 +43,8 @@ function indexOf(table: SymbolTable): TableIndex {
     if (decl.kind === "inherit" || decl.kind === "import" || decl.kind === "include") index.paths.push(decl);
     if (decl.sourceUri !== undefined && decl.sourceUri !== table.uri) continue;
     const lines = new Set([decl.range.start.line, decl.nameRange.start.line]);
+    // `inherit Some.\n  Klass;`: each line of the path has names of its own.
+    for (let line = decl.nameRange.start.line + 1; line <= decl.nameRange.end.line; line++) lines.add(line);
     if (decl.aliasRange) lines.add(decl.aliasRange.start.line);
     for (const line of lines) push(index.declarationsByLine, line, decl);
   }
@@ -62,8 +64,8 @@ export function referencesAt(table: SymbolTable, line: number, character: number
 }
 
 /**
- * The declarations written in this file that start, or have their name or
- * alias, on a line. In table order.
+ * The declarations written in this file that start, or have their name (which
+ * can be a path over several lines) or alias, on a line. In table order.
  */
 export function declarationsOnLine(table: SymbolTable, line: number): readonly Declaration[] {
   return indexOf(table).declarationsByLine.get(line) ?? NONE;

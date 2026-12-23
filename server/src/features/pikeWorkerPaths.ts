@@ -88,7 +88,11 @@ export const WORKER_SCRIPT = resolveFile(
 // `modules/Introspect.pmod`. Point Pike at the directory the link leads to, not
 // at `modules/`: that would also make PUnit importable in the user's code.
 // Distributions carry the module inside PIKE_RUNTIME_DIR and have no `modules/`.
-const INTROSPECT_MODULE = resolveDir(join(DEV_ROOT, "modules", "Introspect.pmod"));
+// The second candidate is the same checkout seen from the built server/dist.
+const INTROSPECT_MODULE = resolveDir(
+  join(DEV_ROOT, "modules", "Introspect.pmod"),
+  join(VSIX_ROOT, "modules", "Introspect.pmod"),
+);
 export const INTROSPECT_PATH = INTROSPECT_MODULE && dirname(realpathSync(INTROSPECT_MODULE));
 
 /**

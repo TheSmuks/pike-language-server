@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Go to Definition on more `import` and `inherit` shapes lands where Pike binds the name** (ADR 0045). Each was checked against Pike 8.0.1116.
+  - `import "lib";` and `import ".";` give the classes and functions of the directory's `module.pmod`, not only its files.
+  - After `import X; inherit Y : y;`, `Y` opens the class instead of the `inherit` line.
+  - An import counts only for what is written below it. With `import X;` at the top and `import Z;` further down, a `Y` between them is X's.
+  - `inherit X.A.Y;` opens the `Y` of `A`, not the first class called `Y` in the file. `inherit X;` opens the module even when it has a class `X`.
+  - A path written over several lines can be clicked, and in `Some . Path` each name opens its own module.
+  - A directory module that holds nothing but other directory modules lists their files.
+  - `inherit Image.Dims;` and other Pike modules behind a module written in C open their source.
+
 ## [0.10.1] — 2026-12-23
 
 ### Changed

@@ -210,7 +210,12 @@ export async function resolveDirectoryModulePmod(fileUri: string): Promise<strin
 }
 
 /**
- * The directory `import "dir";` names, as a directory-module URI.
+ * The directory `import "dir";` names, as a module: its module.pmod, or without
+ * one the directory, whose URI ends in "/".
+ *
+ * The name needs no `.pmod`. With lib/module.pmod holding `class Y` and
+ * lib/Z.pike, `import "lib";` gives both under Pike 8.0.1116; `import "X.pmod";`
+ * does the same for a directory of that name and nothing for a file.
  *
  * Pike resolves the string against the importing file, never the working
  * directory: with lib/Thing.pike two levels up, `import "../../lib";` compiles
@@ -223,7 +228,9 @@ export async function resolveImportDirectory(
   const resolved = resolve(baseDir, rawPath);
   const isAllowed = resolved.startsWith(baseDir) || deps.checkRoot(resolved) !== null;
   if (!isAllowed) return null;
-  return await isDir(resolved) ? pathToFileURL(resolved + sep).href : null;
+  if (!await isDir(resolved)) return null;
+  const moduleFile = join(resolved, "module.pmod");
+  return pathToFileURL(await isFile(moduleFile) ? moduleFile : resolved + sep).href;
 }
 
 /**

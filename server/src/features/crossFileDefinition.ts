@@ -2,7 +2,8 @@
  * The definition of a name written in one file and declared in another.
  */
 
-import type { Declaration, Reference, SymbolTable } from "./symbolTable";
+import type { TextDocument } from "vscode-languageserver-textdocument";
+import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
 import { getDefinitionAt, isWrittenInFile } from "./query";
 import { receiverNamesNoMember } from "./receiverMembers";
 import {
@@ -14,7 +15,7 @@ import { indexedSymbolTable } from "./liveSymbolTable";
 import { declarationsOnLine, referencesAt } from "./tableLookup";
 import { pathsReachableBy, programPathOf, programPaths } from "./programPaths";
 import { findInIncludes } from "./includedName";
-import { bindInScopes, bindPath, scopeAt, targetOf, type Place } from "./nameBinding";
+import { bindInScopes, bindPath, placeOfReference, scopeAt, targetOf } from "./nameBinding";
 
 /** The definition of the name at a position, in a file an editor can open, or null. */
 export async function resolveCrossFileDefinition(
@@ -24,12 +25,16 @@ export async function resolveCrossFileDefinition(
   return target?.uri.endsWith("/") ? null : target;
 }
 
+/** The text of an open document, or a part of it. */
+type SourceText = Pick<TextDocument, "getText">;
+
 /**
  * The same, except that a directory module without a module.pmod is a target
- * too: its URI ends in "/".
+ * too: its URI ends in "/". `source` tells the names of a path apart when it is
+ * written with spaces or over several lines.
  */
 export async function crossFileTarget(
-  ctx: ResolutionContext, uri: string, line: number, character: number, maxRetries = 1,
+  ctx: ResolutionContext, uri: string, line: number, character: number, source?: SourceText, maxRetries = 1,
 ): Promise<{ uri: string; decl: Declaration } | null> {
   const snapshotGen = ctx.getGeneration();
   const table = await indexedSymbolTable(ctx, uri);
@@ -39,12 +44,12 @@ export async function crossFileTarget(
   if (inheritDecl) {
     const programs: ResolvedPrograms = new Map();
     const path = await programPathOf(ctx, { table, uri }, inheritDecl, programs);
-    const decl = pathUpTo(inheritDecl, character);
+    const decl = pathUpTo(inheritDecl, { line, character }, source);
     const result = await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
     // If the index was mutated while we yielded, the result may be stale.
     // Retry once — the mutation already updated the data.
     if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-      return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
+      return await crossFileTarget(ctx, uri, line, character, source, maxRetries - 1) ?? result;
     }
     return result;
   }
@@ -65,7 +70,8 @@ export async function crossFileTarget(
       if (receiverNamesNoMember(ref, table)) return null;
       const result = await resolveReference(ctx, ref, table, uri);
       if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-        return await retryOrKeep(ctx, uri, line, character, maxRetries, result);
+        // Without trading a good answer for nothing.
+        return await crossFileTarget(ctx, uri, line, character, source, maxRetries - 1) ?? result;
       }
       return result;
     }
@@ -105,7 +111,7 @@ async function inheritedBeforeOuter(
   // A macro is replaced before any scope is looked at.
   if (decl.kind === "macro") return null;
   const isFromInherit = table.scopeById.get(decl.scopeId)?.sourceUri !== undefined;
-  const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
+  const place = placeOfReference(table, uri, ref);
   let target: { uri: string; decl: Declaration } | null = null;
   if (BARE_KINDS.has(ref.kind)) {
     if (!isFromInherit && !crossesInheritingClass(table, place.scopeId, decl.scopeId)) return null;
@@ -130,11 +136,15 @@ function isSamePlace(a: Located, b: Located): boolean {
  * The path up to the name under the cursor: `Path` of `inherit Path.Klass;`
  * is the module, not the class.
  */
-function pathUpTo(decl: Declaration, character: number): Declaration {
+function pathUpTo(decl: Declaration, at: Location, source: SourceText | undefined): Declaration {
   const { start, end } = decl.nameRange;
-  // Written with spaces or as a string, the text has no such positions.
-  const isPlain = /^[\w.]+$/.test(decl.name) && end.character - start.character === decl.name.length;
-  const dot = isPlain ? decl.name.indexOf(".", Math.max(character - start.character, 1)) : -1;
+  if (!/^[\w.]+$/.test(decl.name)) return decl;
+  // Written with spaces or line breaks, only the text tells where a name is.
+  const isPlain = start.line === end.line && end.character - start.character === decl.name.length;
+  if (!isPlain && !source) return decl;
+  const before = isPlain
+    ? decl.name.slice(0, at.character - start.character) : source!.getText({ start, end: at }).replace(/\s+/g, "");
+  const dot = decl.name.indexOf(".", Math.max(before.length, 1));
   return dot < 0 ? decl : { ...decl, kind: "import", name: decl.name.slice(0, dot) };
 }
 
@@ -189,26 +199,12 @@ function inheritOrImportAt(table: SymbolTable, line: number, character: number):
   // coordinates, and its path is relative to that file.
   for (const decl of declarationsOnLine(table, line)) {
     if (decl.kind !== "inherit" && decl.kind !== "import") continue;
-    const nr = decl.nameRange;
-    if (nr.start.line === line && nr.end.line === line &&
-        character >= nr.start.character && character < nr.end.character) {
-      return decl;
-    }
+    const { start, end } = decl.nameRange;
+    const isAfterStart = line > start.line || (line === start.line && character >= start.character);
+    const isBeforeEnd = line < end.line || (line === end.line && character < end.character);
+    if (isAfterStart && isBeforeEnd) return decl;
   }
   return null;
-}
-
-/** Re-resolve after the index moved without trading a good answer for nothing. */
-async function retryOrKeep(
-  ctx: ResolutionContext,
-  uri: string,
-  line: number,
-  character: number,
-  maxRetries: number,
-  fallback: { uri: string; decl: Declaration },
-): Promise<{ uri: string; decl: Declaration }> {
-  const retried = await crossFileTarget(ctx, uri, line, character, maxRetries - 1);
-  return retried ?? fallback;
 }
 
 /** Kinds written as a bare name, which Pike binds by its scopes. */
@@ -224,7 +220,7 @@ async function resolveReference(
   if (isFileObject) return synthesizeFileClassDecl(ref.name, uri);
   // A member in a macro's body: only the text before it says whose.
   const isBare = BARE_KINDS.has(ref.kind) && ref.lhsName === undefined;
-  const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
+  const place = placeOfReference(table, uri, ref);
   if (ref.inMacro && ref.lhsName) {
     const member = await bindPath(ctx, place, `${ref.lhsName}.${ref.name}`);
     return member ? targetOf(member, ref.name) : null;
