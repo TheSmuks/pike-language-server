@@ -73,7 +73,9 @@ function importSpecifiers(text) {
   const specs = [];
   const patterns = [
     /\bfrom\s*["']([^"'\s]+)["']/g, //          import … from "y" | export … from "y"
-    /\bimport\s*["']([^"'\s]+)["']/g, //        import "y" (side-effect)
+    // import "y" (side-effect). A statement, so it starts its line: the tests
+    // hold Pike source in strings, and `import "dir";` is Pike syntax too.
+    /^\s*import\s*["']([^"'\s]+)["']/gm,
     /\brequire\(\s*["']([^"'\s]+)["']\s*\)/g, // require("y")
     /\bimport\(\s*["']([^"'\s]+)["']\s*\)/g, //  import("y")
   ];
