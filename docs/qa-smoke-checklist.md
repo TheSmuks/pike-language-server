@@ -11,6 +11,9 @@ window with the current VSIX or extension development host installed.
    PATH="/home/smuks/.nvm/versions/node/v22.22.2/bin:/home/smuks/.bun/bin:$PATH" bash scripts/build-vsix.sh
    PATH="/home/smuks/.nvm/versions/node/v22.22.2/bin:/home/smuks/.bun/bin:$PATH" bash scripts/install-extension.sh
    ```
+   This pins the extension to your build, and VS Code stops auto-updating it.
+   When you are done, go back to releases as described under
+   [Updates](../README.md#updates).
 2. Open `corpus/files/semantic-color-smoke.pike` or create a scratch `.pike` file
    with the snippets below.
 3. Set `pike.languageServer.path` to the real Pike binary when validating oracle

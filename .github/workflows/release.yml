@@ -230,4 +230,39 @@ jobs:
         run: |
           echo "npm $(npm --version)"
           cd dist-npm
-          npm publish --access public
+          # npm says why trusted publishing was refused only at this log level.
+          # Without it, a refusal reads "E404 Not Found".
+          npm publish --access public --loglevel verbose
+
+  # A publish step can succeed, fail or be skipped; what counts is what an
+  # editor is offered. This asks each registry, and names the one that lags.
+  # It runs when a publish job failed too, so the run always states both.
+  verify-published:
+    name: offered to users (${{ matrix.registry }})
+    needs: [verify-release, build-vsix, publish-npm]
+    if: ${{ !cancelled() && needs.verify-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Marketplace validates before it lists: about 9 minutes for v0.10.0.
+          - registry: marketplace
+            publish_result: ${{ needs.build-vsix.result }}
+            wait_minutes: 25
+          - registry: npm
+            publish_result: ${{ needs.publish-npm.result }}
+            wait_minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Check the version ${{ matrix.registry }} offers
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          REGISTRY: ${{ matrix.registry }}
+          # Nothing to wait for when the publish job did not succeed.
+          WAIT_MINUTES: ${{ matrix.publish_result == 'success' && matrix.wait_minutes || 0 }}
+        run: bun scripts/check-published.ts "$REGISTRY" "${TAG#v}" --wait-minutes "$WAIT_MINUTES"
