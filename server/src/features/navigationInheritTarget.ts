@@ -10,9 +10,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { NavigationContext } from "./navigationHandler";
 import type { Declaration, Reference, SymbolTable } from "./symbolTable";
-import { declarationsOnLine, referencesAt } from "./tableLookup";
+import { referencesAt } from "./tableLookup";
 import { declToLspLocation } from "./navigationLocation";
-import { uriToPath } from "../util/uri";
+import { crossFileTarget } from "./crossFileDefinition";
+import { normalizeUri, uriToPath } from "../util/uri";
 
 type Position = { line: number; character: number };
 
@@ -30,49 +31,47 @@ function covers(decl: Declaration, { line, character }: Position): boolean {
 }
 
 /**
- * A bare name that the file's table bound to an inherit: answer what is
- * inherited, not the inherit line.
+ * A bare name that the file's table bound to an inherit or import: answer what
+ * that names, not its line.
  *
  * `inherit Klass;` makes `Klass::` a qualifier and declares no identifier, so
  * in `class Mine { inherit Klass; Klass other = Klass(); }` both later names
  * are the class the inherit names (Pike 8.0.1116 compiles it and reports
  * `Undefined identifier File.` for `File.x` after `inherit Stdio.File;`). A
- * renamed inherit keeps its own line: the alias is declared there.
+ * renamed inherit keeps its own line: the alias is declared there. An import
+ * declares nothing either: the `Stdio` of `Stdio.File` is the module.
  */
 export async function followInheritName(
   ctx: NavigationContext,
   table: SymbolTable,
   decl: Declaration,
   params: { textDocument: { uri: string }; position: Position },
-): Promise<LspLocation | null> {
-  if (decl.kind !== "inherit") return null;
+): Promise<LspLocation | LspLocation[] | null> {
+  if (decl.kind !== "inherit" && decl.kind !== "import") return null;
   if (decl.alias !== undefined) return null;
   if (covers(decl, params.position)) return null;
   const { line, character } = params.position;
   const isBare = referencesAt(table, line, character).some(ref => BARE_KINDS.has(ref.kind));
   if (!isBare) return null;
   const { start } = decl.nameRange;
-  const target = await ctx.index.resolveCrossFileDefinition(
-    decl.sourceUri ?? params.textDocument.uri, start.line, start.character,
-  );
-  return target ? declToLspLocation(target.uri, target.decl) : null;
+  const target = await crossFileTarget(
+    ctx.index.resolutionCtx(), normalizeUri(decl.sourceUri ?? params.textDocument.uri), start.line, start.character);
+  return target && await targetLocations(target);
+}
+
+/** A target as the editor opens it: a directory module is the files in it. */
+export async function targetLocations(
+  target: { uri: string; decl: Declaration },
+): Promise<LspLocation | LspLocation[] | null> {
+  return target.uri.endsWith("/")
+    ? await directoryModuleLocations(target.uri) : declToLspLocation(target.uri, target.decl);
 }
 
 /**
- * The files of the directory module an import names, when it has no
- * module.pmod to open: `import Some.Deep.More;` with More.pmod/Bag.pmod and
+ * The files of a directory module without a module.pmod to open: `import Some.Deep.More;` with More.pmod/Bag.pmod and
  * More.pmod/Leaf.pike answers both, and the editor lists them.
  */
-export async function directoryModuleLocations(
-  ctx: NavigationContext,
-  table: SymbolTable,
-  params: { textDocument: { uri: string }; position: Position },
-): Promise<LspLocation[] | null> {
-  const decl = declarationsOnLine(table, params.position.line)
-    .find(d => d.kind === "import" && covers(d, params.position));
-  if (!decl) return null;
-  const moduleUri = await ctx.index.resolveImport(decl.name, params.textDocument.uri);
-  if (!moduleUri?.endsWith("/")) return null;
+async function directoryModuleLocations(moduleUri: string): Promise<LspLocation[] | null> {
   const directory = uriToPath(moduleUri);
   const names = (await readdir(directory)).filter(name => /\.(pike|pmod)$/.test(name)).sort();
   const locations: LspLocation[] = [];

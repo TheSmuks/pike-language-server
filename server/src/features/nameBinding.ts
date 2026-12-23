@@ -2,10 +2,10 @@
  * Binding a name the way Pike's compiler does, from any place in any file.
  *
  * The order, each step checked against Pike 8.0.1116: the scopes around the
- * place from the inside out (for a class or the file, its own names first,
- * then what it inherits, last inherit first, then its imports), names from
- * `#include`d headers, which are part of the file's text, constants added
- * with add_constant(), and modules on the module path.
+ * place from the inside out (for a class or the file, its own names
+ * first, those of `#include`d headers among them, then what it inherits, last
+ * inherit first, then its imports), constants added with add_constant(), and
+ * modules on the module path.
  *
  * A name is bound where it is WRITTEN: `conf` declared as `Configuration conf`
  * in prototypes.pike has the Configuration prototypes.pike sees, whatever the
@@ -14,13 +14,15 @@
 
 import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
 import {
-  findInheritableInclude, inheritedProgramScope, resolveUnresolvedReference, type ResolutionContext,
+  findInheritableInclude, inheritedProgramScope, resolveUnresolvedReference,
+  type ProgramSearch, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
 import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
-import { declarationsNamed, pathDeclarations, scopeDeclarationsNamed } from "./tableLookup";
+import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
+import { scopeChain } from "./programPaths";
 import { resolveSubModule } from "./moduleResolverInternal";
 import { uriToPath } from "../util/uri";
 
@@ -78,27 +80,22 @@ function startsAtOrAfter(scope: Scope, other: Scope): boolean {
 /** Bind `name` as written at `place`. */
 export async function bindName(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   return await bindInScopes(ctx, place, name)
-    ?? await bindIncluded(ctx, place, name)
-    ?? await bindImported(ctx, place, name)
     ?? await bindGlobal(ctx, place, name)
     ?? await bindModule(ctx, name, place.uri);
 }
 
-/** A name from the scopes around a place: each one's own, then what it inherits. */
+/** A name from the scopes around a place: each one's own, then what it inherits and imports. */
 export async function bindInScopes(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   const { table, uri } = place;
-  let scopeId = place.scopeId;
-  // Bounded: each step moves to the parent in a finite scope tree.
-  for (let depth = 0; scopeId !== null && depth <= table.scopes.length; depth++) {
-    const scope = table.scopeById.get(scopeId);
-    if (!scope) return null;
+  const programs: ResolvedPrograms = new Map();
+  for (const scope of scopeChain(table, place.scopeId)) {
     const own = ownDeclaration(table, scope, name, place.at);
     if (own) return await entityOf(ctx, uri, own);
-    if (scope.kind === "class" || scope.kind === "file") {
-      const inherited = await inheritedMember(ctx, table, uri, scope, name);
-      if (inherited) return inherited;
-    }
-    scopeId = scope.parentId;
+    const included = scope.kind === "file" ? await findInIncludes(ctx, table, uri, name) : null;
+    if (included) return await entityOf(ctx, included.uri, included.decl);
+    // A block has paths too: `int main() { import M; … }`.
+    const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs);
+    if (inherited) return inherited;
   }
   return null;
 }
@@ -115,14 +112,15 @@ function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Loca
   return null;
 }
 
-/** A member `scope`'s program gets from what it inherits or imports. */
+/** A member a program gets from what it inherits or, for a name written in it, imports. */
 async function inheritedMember(
-  ctx: ResolutionContext, table: SymbolTable, uri: string, scope: Scope, name: string,
+  ctx: ResolutionContext, table: SymbolTable, uri: string, search: ProgramSearch, name: string,
+  programs: ResolvedPrograms,
 ): Promise<Entity | null> {
   const ref: Reference = {
-    name, loc: scope.range.start, kind: "identifier", resolvesTo: null, confidence: "low",
+    name, loc: search.scope.range.start, kind: "identifier", resolvesTo: null, confidence: "low",
   };
-  const found = await resolveUnresolvedReference(ctx, ref, table, uri, new Map(), undefined, 1, scope);
+  const found = await resolveUnresolvedReference(ctx, ref, table, uri, programs, search);
   return found ? await entityOf(ctx, found.uri, found.decl) : null;
 }
 
@@ -137,23 +135,6 @@ export async function entityOf(ctx: ResolutionContext, uri: string, decl: Declar
     d.sourceUri === undefined &&
     d.nameRange.start.line === start.line && d.nameRange.start.character === start.character);
   return written ? { kind: "declaration", table, uri: home, decl: written } : null;
-}
-
-async function bindIncluded(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
-  const found = await findInIncludes(ctx, place.table, place.uri, name);
-  return found ? await entityOf(ctx, found.uri, found.decl) : null;
-}
-
-/** A module beside the ones an import names: `import Standards.PKCS;` gives RSA. */
-export async function bindImported(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
-  // Last import first, as with inherits.
-  for (const decl of [...pathDeclarations(place.table)].reverse()) {
-    if (decl.kind !== "import" || decl.sourceUri !== undefined) continue;
-    const module = await ctx.resolver.resolveImport(decl.name, uriToPath(place.uri));
-    const submodule = module && await resolveSubModule(module.uri, name);
-    if (submodule) return fileEntity(submodule);
-  }
-  return null;
 }
 
 async function bindGlobal(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
@@ -190,7 +171,9 @@ export async function programScope(
 }
 
 /** The member `name` of a class or file: its own, else an inherited one. */
-export async function memberOf(ctx: ResolutionContext, entity: Entity, name: string): Promise<Entity | null> {
+export async function memberOf(
+  ctx: ResolutionContext, entity: Entity, name: string, programs: ResolvedPrograms = new Map(),
+): Promise<Entity | null> {
   const program = await programScope(ctx, entity);
   let hidden: Declaration | null = null;
   if (program) {
@@ -201,7 +184,7 @@ export async function memberOf(ctx: ResolutionContext, entity: Entity, name: str
     hidden = own;
     const included = own ? null : await findInheritableInclude(ctx, table, scope, uri, name);
     if (included) return await entityOf(ctx, included.uri, included.decl);
-    const inherited = own ? null : await inheritedMember(ctx, table, uri, scope, name);
+    const inherited = own ? null : await inheritedMember(ctx, table, uri, { scope }, name, programs);
     if (inherited) return inherited;
   }
   // A directory module also has the files beside its module.pmod, and

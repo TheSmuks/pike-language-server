@@ -20,7 +20,7 @@ import {
   getReferencesTo,
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
-import { ownDefinitionAt } from "./crossFileDefinition";
+import { crossFileTarget, ownDefinitionAt } from "./crossFileDefinition";
 import { resolveAccessDefinition } from "./accessResolver";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -30,7 +30,8 @@ import { resolveIncludeTarget } from "./navigationInclude";
 import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
-import { directoryModuleLocations, followInheritName } from "./navigationInheritTarget";
+import { followInheritName, targetLocations } from "./navigationInheritTarget";
+import { normalizeUri } from "../util/uri";
 import { logInfo } from "../util/errorLog.js";
 
 /**
@@ -179,16 +180,12 @@ async function handleDefinition(
   const accessResult = await resolveAccessForDefinition(ctx, resolutionCtx, makeTypeInferrer, table, params);
   if (accessResult) return accessResult;
 
-  const crossFile = await ctx.index.resolveCrossFileDefinition(
-    params.textDocument.uri, params.position.line, params.position.character,
+  await ctx.index.ensureDependenciesResolved(uri);
+  const crossFile = await crossFileTarget(
+    ctx.index.resolutionCtx(), normalizeUri(uri), params.position.line, params.position.character,
   );
-  if (crossFile) {
-    if (token.isCancellationRequested) return null;
-    return declToLspLocation(crossFile.uri, crossFile.decl);
-  }
-
-  const moduleFiles = await directoryModuleLocations(ctx, table, params);
-  if (moduleFiles) return moduleFiles;
+  if (token.isCancellationRequested) return null;
+  if (crossFile) return await targetLocations(crossFile);
 
   const modulePathResult = await resolveModulePathTarget(ctx, table, includeDoc, params);
   if (modulePathResult) return modulePathResult;

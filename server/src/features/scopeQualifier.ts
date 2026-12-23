@@ -11,8 +11,7 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { Declaration, Reference, SymbolTable } from './symbolTable';
-import { pathDeclarations } from './tableLookup';
+import type { Declaration } from './symbolTable';
 
 /**
  * Pike's scope keywords, as the grammar emits them.
@@ -115,103 +114,4 @@ export function inheritSearchScope(
   if (!qualifier) return 'all';
   if (qualifier === 'predef') return 'none';
   return isScopeKeyword(qualifier) ? 'all' : 'named';
-}
-
-/**
- * The inherits a reference may reach through, in the file it is written in.
- *
- * The qualifier decides. `A::name` may reach only the inherit `A` names: Pike
- * answers `A::shared()` and `B::shared()` with different functions and rejects
- * `A::only_b` outright, so consulting the whole list turns a name Pike calls
- * undefined into a confident pointer at the wrong declaration.
- *
- * The restriction applies at the first hop only — `depth > 0` means the right
- * inherit has already been picked and its own chain is searched unqualified,
- * because `A::name` does find a `name` that A inherits.
- */
-export function inheritsReachableBy(
-  ref: Reference,
-  table: SymbolTable,
-  depth: number,
-): Declaration[] {
-  const all = inheritsByPrecedence(table);
-  if (depth > 0) return all;
-
-  // A bare name reaches only the inherits of the programs that enclose it:
-  // with `class Y { inherit "mfile"; } class X { … pub … }` Pike 8.0.1116
-  // reports `Undefined identifier pub.`, and the same for a top-level
-  // function. A nested class does see its outer class's inherits.
-  const scope = inheritSearchScope(ref);
-  if (scope === "none") return [];
-  const enclosing = enclosingInherits(all, ref, table);
-  if (scope === "all") return enclosing;
-  return enclosing.filter(d => inheritMatchesQualifier(d, ref.scopeQualifier!));
-}
-
-/**
- * Order inherits and imports as Pike searches them: the innermost program
- * first, its inherits before its imports, and the LAST one written first. With
- * `class K { inherit A; inherit B; }` and `f` in both, Pike 8.0.1116 answers
- * B's. Inherits merged from an `#include`d header come after the file's own:
- * their positions are the header's, and headers are included at the top.
- */
-function inheritsByPrecedence(table: SymbolTable): Declaration[] {
-  const known = inheritOrders.get(table);
-  if (known) return known;
-  const candidates = pathDeclarations(table).filter(d => d.kind !== "include");
-  const ranked = candidates.map((decl, index) => ({
-    decl,
-    depth: scopeDepth(table, decl.scopeId),
-    isImport: decl.kind === "import" ? 1 : 0,
-    order: decl.sourceUri === undefined || decl.sourceUri === table.uri ? index : index - candidates.length,
-  }));
-  ranked.sort((a, b) => b.depth - a.depth || a.isImport - b.isImport || b.order - a.order);
-  const ordered = ranked.map(entry => entry.decl);
-  inheritOrders.set(table, ordered);
-  return ordered;
-}
-
-const inheritOrders = new WeakMap<SymbolTable, Declaration[]>();
-
-function scopeDepth(table: SymbolTable, scopeId: number): number {
-  let depth = 0;
-  let scope = table.scopeById.get(scopeId);
-  while (scope && scope.parentId !== null && depth < table.scopes.length) {
-    depth++;
-    scope = table.scopeById.get(scope.parentId);
-  }
-  return depth;
-}
-
-/**
- * Inherits declared by the reference's own program or by one enclosing it.
- *
- * A nested class DOES reach outward for a qualifier — with
- * `class Outer { inherit "pbase" : parent; class Nested { … parent::who() … } }`
- * Pike prints `INHERITED` — but only up its own lexical chain. A sibling
- * class's inherit is not a candidate, and file-wide matching made it one.
- *
- * Note this is the opposite of a bare `::`, which is program-local: the same
- * `Nested` calling `::who()` fails with `Undefined identifier ::who.`
- */
-function enclosingInherits(
-  candidates: Declaration[],
-  ref: Reference,
-  table: SymbolTable,
-): Declaration[] {
-  const visible = new Set<number>();
-  for (const scope of table.scopes) {
-    if (scope.kind !== "class" && scope.kind !== "file") continue;
-    if (scope.sourceUri !== undefined) continue;
-    if (!scopeCovers(scope, ref.loc.line)) continue;
-    for (const declId of scope.declarations) visible.add(declId);
-  }
-  if (visible.size === 0) return candidates;
-  return candidates.filter(d => visible.has(d.id));
-}
-
-type LineRange = { range: { start: { line: number }; end: { line: number } } };
-
-function scopeCovers(scope: LineRange, line: number): boolean {
-  return scope.range.start.line <= line && line <= scope.range.end.line;
 }

@@ -3,8 +3,9 @@
  *
  * Goal: the first name of an inherit path is bound from the program's own
  * inherits and imports before the module path is asked, the last import wins,
- * `import "dir";` counts, a file inside a module tree finds that tree, and a
- * bare name the file's table bound to an inherit leads to the inherited class.
+ * `import "dir";` counts, a path in an `#include`d header counts where the
+ * header is included, a file inside a module tree finds that tree, and a bare
+ * name or `Klass::` after an inherit leads to the inherited class.
  *
  * Method: every candidate target returns its own token from `hello()`. Each
  * case runs the file with `pike -M <module root>`, reads the token Pike
@@ -61,6 +62,61 @@ const FILES: Record<string, string> = {
   // A module tree below the workspace root: only `-M sub/lib` reaches it.
   "sub/lib/Tree.pmod/Other.pmod": `// A file module.\n${klass("Widget", "tree-widget")}`,
   "sub/lib/Tree.pmod/Path.pmod/User.pike": `import Tree.Other;\ninherit Widget;\n`,
+  // Headers with a path or a class of their own.
+  "hdr/import.h": "#define X 1\nimport Some.Path;\n",
+  "hdr/nested.h": `#include "import.h"\n`,
+  "hdr/inherit.h": `inherit "../frames.pike";\n`,
+  "hdr/klass.h": `// A header with a class.\n${klass("HeaderKlass", "header-klass")}`,
+  "header_import.pike": `#include "hdr/import.h"\ninherit Thing;\n${MAIN}`,
+  "header_nested.pike": `#include "hdr/nested.h"\ninherit Klass;\n${MAIN}`,
+  "header_dotted.pike": `#include "hdr/import.h"\nBag.Inner obj = Bag.Inner();\nint main() { write(obj->hello() + "\\n"); return 0; }\n`,
+  "Bag.pmod": klass("Inner", "root-bag-inner"),
+  "Some.pmod/Path.pmod/Bag.pmod": `// A file module.\n${klass("Inner", "some-path-bag-inner")}`,
+  "header_hidden.pike": `#include "hdr/import.h"\nimport DirLib;\ninherit Thing;\n${MAIN}`,
+  "DirLib.pmod/Thing.pike": hello("dirlib-thing"),
+  "header_hides.pike": `import DirLib;\n#include "hdr/import.h"\ninherit Thing;\n${MAIN}`,
+  "header_inherit.pike": `import Mod;\n#include "hdr/inherit.h"\ninherit Frame;\n${MAIN}`,
+  "header_klass.pike": `#include "hdr/klass.h"\ninherit HeaderKlass;\n${MAIN}`,
+  // The order of the text decides, and an import stays in its own file.
+  "import_below.pike": `inherit Thing;\nimport Some.Path;\n${MAIN}`,
+  "importer.pike": "import Some.Path;\n",
+  "import_elsewhere.pike": `inherit "importer.pike";\ninherit Thing;\n${MAIN}`,
+  "import_inner.pike":
+    `inherit "frames.pike";\nclass K {\n  import Mod;\n  inherit Frame;\n}\nint main() { write(K()->hello() + "\\n"); return 0; }\n`,
+  "inherit_between.pike":
+    `class Frame { ${hello("own-frame").trim()} }\nclass O {\n  inherit "frames.pike";\n  class I { inherit Frame; }\n}\n` +
+    `int main() { write(O()->I()->hello() + "\\n"); return 0; }\n`,
+  // A directory in one import, a class of that name in another.
+  "BagA.pmod": `class Box { ${klass("Item", "baga-item").trim()} }\n`,
+  "BagB.pmod/Box.pmod/Item.pike": hello("bagb-item"),
+  "last_import_nested.pike": `import BagA;\nimport BagB;\ninherit Box.Item;\n${MAIN}`,
+  "last_import_member.pike":
+    `import FileLib;\nimport DirLib;\nclass Q {\n  inherit Base;\n  string q() { return ::hello(); }\n}\n` +
+    `int main() { write(Q()->q() + "\\n"); return 0; }\n`,
+  "last_import_object.pike":
+    `import FileLib;\nimport DirLib;\nBase obj = Base();\nint main() { write(obj->hello() + "\\n"); return 0; }\n`,
+  // The part before \`::\`, with another Klass on the module path.
+  "Klass.pike": hello("root-klass"),
+  "qualifier.pike": `inherit Some.Path.Klass;\nint main() { write(Klass::hello() + "\\n"); return 0; }\n`,
+  "spaces.pike": `import Some . Path;\ninherit Klass;\n${MAIN}`,
+  // Only a file called module.pmod has the files beside it as members.
+  "Some.pmod/mymodule.pmod": klass("Unused", "unused"),
+  "Some.pmod/Thing.pike": hello("some-thing"),
+  "file_module.pike": `import Some.mymodule;\ninherit Thing;\n${MAIN}`,
+  // Pike looks for a bare name on the module path, not beside the file.
+  "nested/Thing.pike": hello("nested-thing"),
+  "nested/beside.pike": `inherit Thing;\n${MAIN}`,
+  "both/empty.txt": "",
+  "both.pike": hello("both-file"),
+  "directory_and_file.pike": `inherit "both";\n${MAIN}`,
+  "Guarded.pmod/module.pmod": `protected ${klass("Hidden", "guarded-class")}`,
+  "Guarded.pmod/Hidden.pike": hello("guarded-file"),
+  "import_protected.pike": `import Guarded;\ninherit Hidden;\n${MAIN}`,
+  "usage.pike": `import Some;\nimport Mod;\nPath.Thing thing;\nMod.Frame frame;\n`,
+  "members.pike": `class Q {\n  inherit Some.Path.Klass;\n  string q() { return ::hello(); }\n}\n`,
+  "Aliases.pmod": "// A file module.\nconstant Alias = Some.Path.Klass;\nint hidden;\n",
+  "Alias.pike": hello("root-alias"),
+  "constant.pike": `import Aliases;\ninherit Alias;\nint use() { return hidden; }\n`,
   "tree_main.pike": `int main() { write(Tree.Path.User()->hello() + "\\n"); return 0; }\n`,
 };
 
@@ -78,6 +134,19 @@ const TOKEN_TARGETS: Record<string, [file: string, line: number]> = {
   "frames-frame": ["frames.pike", 1],
   "lib-thing": ["lib/Thing.pike", 0],
   "lib-klass": ["lib/LibMod.pmod", 1],
+  "header-klass": ["hdr/klass.h", 1],
+  "root-bag-inner": ["Bag.pmod", 0],
+  "some-path-bag-inner": ["Some.pmod/Path.pmod/Bag.pmod", 1],
+  "dirlib-thing": ["DirLib.pmod/Thing.pike", 0],
+  "own-frame": ["inherit_between.pike", 0],
+  "baga-item": ["BagA.pmod", 0],
+  "bagb-item": ["BagB.pmod/Box.pmod/Item.pike", 0],
+  "root-klass": ["Klass.pike", 0],
+  "some-thing": ["Some.pmod/Thing.pike", 0],
+  "nested-thing": ["nested/Thing.pike", 0],
+  "both-file": ["both.pike", 0],
+  "guarded-class": ["Guarded.pmod/module.pmod", 0],
+  "guarded-file": ["Guarded.pmod/Hidden.pike", 0],
   "tree-widget": ["sub/lib/Tree.pmod/Other.pmod", 1],
 };
 
@@ -108,6 +177,29 @@ const CASES: Case[] = [
     title: "a file inside a module tree below the root finds the tree",
     file: "sub/lib/Tree.pmod/Path.pmod/User.pike", line: 1, name: "Widget", run: "tree_main.pike", modulePath: "sub/lib",
   },
+  { title: "an import in a header counts", file: "header_import.pike", line: 1, name: "Thing" },
+  { title: "an import in a header counts for what comes through it", file: "header_import.pike", line: 2, name: "hello" },
+  { title: "an import in a header of a header counts", file: "header_nested.pike", line: 1, name: "Klass" },
+  { title: "an import in a header counts for a type", file: "header_dotted.pike", line: 1, name: "Inner" },
+  { title: "an import in a header counts for a constructor", file: "header_dotted.pike", line: 1, name: "Inner", occurrence: 1 },
+  { title: "an import in a header counts for a member", file: "header_dotted.pike", line: 2, name: "hello" },
+  { title: "an import below the header hides the header's", file: "header_hidden.pike", line: 2, name: "Thing" },
+  { title: "an import in a header hides the one above it", file: "header_hides.pike", line: 2, name: "Thing" },
+  { title: "an inherit in a header hides an import", file: "header_inherit.pike", line: 2, name: "Frame" },
+  { title: "a member of a class from a header", file: "header_klass.pike", line: 2, name: "hello" },
+  { title: "an import below an inherit does not count", file: "import_below.pike", line: 0, name: "Thing" },
+  { title: "an import of an inherited file does not count", file: "import_elsewhere.pike", line: 1, name: "Thing" },
+  { title: "an import inside the class hides an inherit outside", file: "import_inner.pike", line: 3, name: "Frame" },
+  { title: "an inherit around the class hides a class further out", file: "inherit_between.pike", line: 3, name: "Frame" },
+  { title: "the last import wins: a class, then a directory", file: "last_import_nested.pike", line: 2, name: "Item" },
+  { title: "the last import wins for a member after ::", file: "last_import_member.pike", line: 4, name: "hello" },
+  { title: "the last import wins for a member of an object", file: "last_import_object.pike", line: 3, name: "hello" },
+  { title: "`Klass::` is the class of the dotted inherit", file: "qualifier.pike", line: 1, name: "Klass" },
+  { title: "a path may have spaces around its dots", file: "spaces.pike", line: 1, name: "Klass" },
+  { title: "a file module has no files beside it as members", file: "file_module.pike", line: 1, name: "Thing" },
+  { title: "the module path comes before the file's directory", file: "nested/beside.pike", line: 0, name: "Thing" },
+  { title: "a string inherit names a file, not a directory", file: "directory_and_file.pike", line: 0, name: "both" },
+  { title: "an import does not give a protected class", file: "import_protected.pike", line: 1, name: "Hidden" },
 ];
 
 describe.skipIf(!pikeAvailable)("inherit names bound through inherits and imports", () => {
@@ -157,15 +249,44 @@ describe.skipIf(!pikeAvailable)("inherit names bound through inherits and import
     });
   }
 
-  // No Pike output names "the files of a module"; the expectation is the directory's contents.
-  test("an import of a directory module without module.pmod lists its files", async () => {
-    const file = "list_directory.pike";
+  async function targetsOf(file: string, line: number, name: string): Promise<string[]> {
     server.openDoc(uri(file), FILES[file]);
+    const character = FILES[file].split("\n")[line].indexOf(name) + 1;
     const result = await server.client.sendRequest("textDocument/definition", {
-      textDocument: { uri: uri(file) }, position: { line: 0, character: FILES[file].indexOf("More") + 1 },
-    }) as Location[];
-    expect([result].flat().map(location => location?.uri)).toEqual([
+      textDocument: { uri: uri(file) }, position: { line, character },
+    }) as Location | Location[] | null;
+    return result === null ? [] : [result].flat().map(target => target.uri);
+  }
+
+  // A module is an object Pike prints no source for; the expectation in the
+  // tests below is the module's file or, without one, its directory's contents.
+  test("an import of a directory module without module.pmod lists its files", async () => {
+    expect(await targetsOf("list_directory.pike", 0, "More")).toEqual([
       uri("Some.pmod/Deep.pmod/More.pmod/Bag.pmod"), uri("Some.pmod/Deep.pmod/More.pmod/Leaf.pike"),
     ]);
+  });
+
+  test("a name inside an inherit path is that module, not the class at the end", async () => {
+    expect(await targetsOf("dotted_class.pike", 1, "Path")).toEqual([uri("Some.pmod/Path.pmod/module.pmod")]);
+  });
+
+  test("a module named after its import is the module, not the import line", async () => {
+    expect(await targetsOf("usage.pike", 3, "Mod")).toEqual([uri("Mod.pmod")]);
+  });
+
+  test("an inherit of a constant opens the constant, and nothing else of its module", async () => {
+    // Pike 8.0.1116 inherits Some.Path.Klass here, not the Alias.pike beside the file.
+    expect(await targetsOf("constant.pike", 1, "Alias")).toEqual([uri("Aliases.pmod")]);
+  });
+
+  test("completion after :: offers what a dotted inherit brings in", async () => {
+    const file = "members.pike";
+    server.openDoc(uri(file), FILES[file]);
+    const character = FILES[file].split("\n")[2].indexOf("::") + 2;
+    const result = await server.client.sendRequest("textDocument/completion", {
+      textDocument: { uri: uri(file) }, position: { line: 2, character },
+    }) as { items: { label: string }[] } | { label: string }[];
+    const items = Array.isArray(result) ? result : result.items;
+    expect(items.map(item => item.label)).toContain("hello");
   });
 });

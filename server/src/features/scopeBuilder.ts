@@ -14,7 +14,7 @@
 // are intentional — they provide a stable API surface for the
 // symbol table and completion systems.
  */
-import type { Declaration, Scope, SymbolTable } from './symbolTable';
+import type { Declaration, DeclKind, Scope, SymbolTable } from './symbolTable';
 
 // Re-export all helpers from the extracted modules
 export {
@@ -175,10 +175,13 @@ function wireCrossFileInheritance(
   const fileScope = table.scopes.find(s => s.kind === 'file');
   if (!fileScope) return null;
 
-  for (const fileDeclId of fileScope.declarations) {
-    const fileDecl = table.declById.get(fileDeclId);
-    if (!fileDecl || (fileDecl.kind !== 'inherit' && fileDecl.kind !== 'import')) continue;
-
+  // Only a bare name comes from the file's inherits and imports, in Pike's
+  // order: inherits first, the last one written first. Of `Some.Klass`, the
+  // tail alone says nothing: another import may have a `Klass` too.
+  const fileDecls = inheritPath === inheritName ? fileScope.declarations.map(id => table.declById.get(id)) : [];
+  const last = (kind: DeclKind): Declaration[] =>
+    fileDecls.filter((d): d is Declaration => d !== undefined && d.kind === kind && d.id !== inheritDecl.id).reverse();
+  for (const fileDecl of [...last('inherit'), ...last('import')]) {
     const isStringLit = fileDecl.name.startsWith('"') && fileDecl.name.endsWith('"');
     const targetUri = isStringLit
       ? index.resolveInherit(fileDecl.name, true, fromUri)

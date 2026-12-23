@@ -37,11 +37,11 @@ export async function isFile(p: string): Promise<boolean> {
   try { const s = await stat(p); return s.isFile(); } catch { /* stat() throws if path doesn't exist */ return false; }
 }
 
-/** Try to find a file with .pike or .pmod extension appended. */
+/** Try to find a file with .pike or .pmod extension appended. A directory module is no program. */
 export async function findWithExtension(basePath: string): Promise<string | null> {
   for (const ext of [".pike", ".pmod"]) {
     const candidate = basePath + ext;
-    if (await pathExists(candidate)) return candidate;
+    if (await isFile(candidate)) return candidate;
   }
   return null;
 }
@@ -120,7 +120,7 @@ export function relativeTargetAllowed(deps: IncludeDeps, normalizedPath: string)
  * system files reached by upward traversal.
  */
 export async function resolveRelativeInheritTarget(deps: IncludeDeps, resolvedBase: string): Promise<ResolveResult | null> {
-  if (await pathExists(resolvedBase) && relativeTargetAllowed(deps, resolvedBase)) {
+  if (await isFile(resolvedBase) && relativeTargetAllowed(deps, resolvedBase)) {
     return { uri: pathToFileURL(resolvedBase).href, source: "relative" };
   }
   const withExt = await findWithExtension(resolvedBase);
@@ -180,7 +180,7 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   }
 
   // If parent is module.pmod inside a .pmod directory, search the directory
-  if (parentPath.endsWith("module.pmod")) {
+  if (basename(parentPath) === "module.pmod") {
     const parentDir = dirname(parentPath);
     return findModuleInPath(segment, parentDir);
   }
