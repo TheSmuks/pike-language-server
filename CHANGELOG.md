@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
   - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing.
 
+### Fixed
+
+- **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
+
 ## [0.10.2] — 2026-12-23
 
 ### Fixed

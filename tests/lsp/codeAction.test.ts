@@ -392,3 +392,67 @@ describe("US-018: textDocument/codeAction", () => {
     expect(importAction).toBeUndefined();
   });
 });
+
+/**
+ * Kinds are hierarchical: a request for `refactor` includes
+ * `refactor.extract.variable` (LSP 3.17, CodeActionKind). Each case asks the
+ * server for one kind and compares the kinds of everything that came back.
+ */
+describe("context.only is matched hierarchically (#278)", () => {
+  const src = [
+    "import Stdio;",
+    "import Array;",
+    "class Dog {",
+    "  int age;",
+    "  //!!",
+    "  int older(int by) { return age + by; }",
+    "}",
+    "int main() {",
+    "  int total = 1 + 2 * 3;",
+    "  return total;",
+    "}",
+  ].join("\n");
+  const EXPRESSION = { start: { line: 8, character: 14 }, end: { line: 8, character: 23 } };
+  const MEMBER = { start: { line: 3, character: 6 }, end: { line: 3, character: 6 } };
+  const AUTODOC = { start: { line: 4, character: 4 }, end: { line: 4, character: 4 } };
+
+  async function kinds(range: object, only?: string[]): Promise<string[]> {
+    const uri = server.openDoc("file:///test/codeaction-kinds.pike", src);
+    const result = await server.client.sendRequest("textDocument/codeAction", {
+      textDocument: { uri }, range, context: { diagnostics: [], only },
+    }) as CodeActionResult[];
+    return [...new Set(result.map((a) => a.kind))].sort();
+  }
+
+  test("a parent kind returns the actions below it", async () => {
+    expect(await kinds(EXPRESSION, ["refactor"])).toEqual(["refactor.extract.variable"]);
+    expect(await kinds(EXPRESSION, ["refactor.extract"])).toEqual(["refactor.extract.variable"]);
+    expect(await kinds(EXPRESSION, ["source"])).toEqual(["source.organizeImports"]);
+  });
+
+  test("the advertised kind itself returns the action", async () => {
+    expect(await kinds(EXPRESSION, ["refactor.extract.variable"])).toEqual(["refactor.extract.variable"]);
+  });
+
+  test("no filter and the empty kind return everything", async () => {
+    const all = ["refactor.extract.variable", "source.organizeImports"];
+    expect(await kinds(EXPRESSION)).toEqual(all);
+    expect(await kinds(EXPRESSION, [""])).toEqual(all);
+  });
+
+  test("a child kind or a longer word does not return its parent's actions", async () => {
+    expect(await kinds(EXPRESSION, ["refactor.extract.variable.typed"])).toEqual([]);
+    expect(await kinds(EXPRESSION, ["refactor.ext"])).toEqual([]);
+    expect(await kinds(EXPRESSION, ["sourcery"])).toEqual([]);
+  });
+
+  test("getter/setter and AutoDoc actions only answer for refactor.rewrite and above", async () => {
+    for (const range of [MEMBER, AUTODOC]) {
+      expect(await kinds(range, ["quickfix"])).toEqual([]);
+      expect(await kinds(range, ["source"])).toEqual(["source.organizeImports"]);
+      expect(await kinds(range, ["refactor.extract"])).toEqual([]);
+      expect(await kinds(range, ["refactor"])).toEqual(["refactor.rewrite"]);
+      expect(await kinds(range, ["refactor.rewrite"])).toEqual(["refactor.rewrite"]);
+    }
+  });
+});

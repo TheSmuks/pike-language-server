@@ -13,3 +13,16 @@
  * The LSP spec defines "refactor.rewrite" as a standard CodeAction kind.
  */
 export const CodeActionKindRefactorRewrite = "refactor.rewrite" as const;
+
+/**
+ * Did the client ask for actions of this kind?
+ *
+ * Kinds are hierarchical, separated by dots: asking for `refactor` asks for
+ * `refactor.extract.variable` too, but not the other way round. No filter, and
+ * the empty kind, ask for everything.
+ */
+export function kindRequested(only: readonly string[] | undefined, kind: string): boolean {
+  if (!only || only.length === 0) return true;
+  return only.some(requested =>
+    requested === "" || kind === requested || kind.startsWith(`${requested}.`));
+}
