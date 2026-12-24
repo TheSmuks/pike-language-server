@@ -139,7 +139,7 @@ async function probeTyping(editor: Editor, uri: string, lines: string[], access:
   const probes: Probe[] = [];
   for (const [at, length] of [["typing, after operator", 0], ["typing, after 1 character", 1]] as const) {
     const typed = lines[line].slice(0, character) + name.slice(0, length);
-    editor.change(uri, lines.with(line, typed).join("\n"));
+    editor.change(uri, lines.map((text, index) => index === line ? typed : text).join("\n"));
     probes.push(await editor.complete(at, uri, line, character + length));
   }
   return probes;
@@ -175,8 +175,15 @@ export async function sweepFile(client: Client, root: string, accesses: Access[]
 
 /** The accesses file by file, at most `size` at a time. */
 export function chunksOf(accesses: Access[], size: number): Access[][] {
-  return [...Map.groupBy(accesses, access => access.path).values()].flatMap(ofFile =>
-    Array.from({ length: Math.ceil(ofFile.length / size) }, (_, i) => ofFile.slice(i * size, (i + 1) * size)));
+  const byFile = new Map<string, Access[][]>();
+  for (const access of accesses) {
+    const chunks = byFile.get(access.path) ?? [];
+    byFile.set(access.path, chunks);
+    const last = chunks.at(-1);
+    if (last && last.length < size) last.push(access);
+    else chunks.push([access]);
+  }
+  return [...byFile.values()].flat();
 }
 
 /** The probes that lack the name, for each access definition can follow. */

@@ -19,8 +19,10 @@ const TOKEN = new RegExp([
  * class head emptied. What stays keeps its line and column. Returns `text`
  * itself when its braces do not balance, as with one `#if` branch opening what
  * another closes: then they say nothing about where a body ends.
+ *
+ * The body that `keptAt` lies in is kept.
  */
-export function outlineText(text: string): string {
+export function outlineText(text: string, keptAt = -1): string {
   const kept: string[] = [];
   let keptUntil = 0;
   let depth = 0;
@@ -47,7 +49,11 @@ export function outlineText(text: string): string {
     } else if (token === "}") {
       depth--;
       if (depth < 0) return text;
-      if (depth === bodyDepth) { blankUntil(match.index); bodyDepth = null; }
+      if (depth === bodyDepth) {
+        if (keptUntil <= keptAt && keptAt <= match.index) keepUntil(match.index);
+        else blankUntil(match.index);
+        bodyDepth = null;
+      }
     }
     if (token === "class") isClassHead = true;
     else if (token === "{" || token === "}" || token === ";") isClassHead = false;
