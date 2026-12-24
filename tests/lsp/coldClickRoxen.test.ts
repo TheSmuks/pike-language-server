@@ -123,11 +123,33 @@ describe("a module in a Roxen tree", () => {
           textDocument: { uri }, position, context: { includeDeclaration: true },
         }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
         answers.push(listed.map(({ uri: at, range: { start } }) => `${uriToPath(at).slice(root.length + 1)}:${start.line + 1}:${start.character + 1}`));
-        await expect(server.client.sendRequest("textDocument/prepareRename", { textDocument: { uri }, position }))
-          .rejects.toThrow(/"roxenp" is registered with add_constant/);
       }
       expect(answers[0]).toEqual(["server/base_server/roxenloader.pike:8:17", "server/modules/test.pike:10:3"]);
       expect(answers[1]).toEqual(answers[0]);
+    } finally {
+      await server.teardown();
+    }
+  });
+  // add_constant("report_debug", report_debug) keeps its string: after a rename
+  // Pike says "Undefined identifier" in every other file.
+  test.each([
+    ["server/modules/test.pike", "report_debug"], ["server/base_server/roxenloader.pike", "report_debug"],
+    ["server/modules/test.pike", "werror"], ["server/base_server/roxenloader.pike", "roxen_perror"],
+    ["server/modules/test.pike", "roxenp"], ["server/base_server/roxenloader.pike", "roxenp"],
+  ])("a rename in %s of %s, which the loader registers, is refused", async (file, name) => {
+    const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      const uri = pathToFileURL(join(root, file)).href;
+      const text = readFileSync(join(root, file), "utf8");
+      server.openDoc(uri, text);
+      const before = text.slice(0, text.indexOf(name) + 2).split("\n");
+      const position = { line: before.length - 1, character: before[before.length - 1].length };
+      for (const [method, more] of [["prepareRename", {}], ["rename", { newName: "zqRenamed" }]] as const) {
+        // Not `expect(…).rejects`: it blocks the event loop the server runs on.
+        const answer = await server.client.sendRequest(`textDocument/${method}`, { textDocument: { uri }, position, ...more })
+          .catch((error: Error) => error.message);
+        expect(answer).toContain(`"${name}" is registered with add_constant()`);
+      }
     } finally {
       await server.teardown();
     }

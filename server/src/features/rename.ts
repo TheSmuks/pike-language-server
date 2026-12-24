@@ -15,6 +15,7 @@ import { occurrencesAt, type Doubt, type Occurrences } from "./occurrences";
 import { isCalledByPike, isFile } from "./overrideFamily";
 import { misspelledPlace, unrecordedSpelling } from "./renameText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
+import { isLoaderGlobal } from "./roxenLoaderGlobals";
 import { normalizeUri, uriToPath } from "../util/uri";
 
 // ---------------------------------------------------------------------------
@@ -107,6 +108,9 @@ function refusal(index: WorkspaceIndex, found: Occurrences, protectedNames?: Pro
   if (declarations.some(({ decl }) => decl.scopeId === -1)) {
     return `"${name}" is registered with add_constant(), and any program can look it up by that name.`;
   }
+  if (isRegistered(index, found)) {
+    return `"${name}" is registered with add_constant(), and any program can look it up by that name.`;
+  }
   const foreign = declarations.find(({ uri }) => isLibraryFile(index.resolutionCtx(), uri));
   if (foreign) return `"${name}" is declared outside the workspace, in ${uriToPath(foreign.uri)}.`;
   if (declarations.some(({ uri, decl }) => isCalledByPike(index.getSymbolTable(uri), uri, decl))) {
@@ -120,6 +124,18 @@ function refusal(index: WorkspaceIndex, found: Occurrences, protectedNames?: Pro
   const [doubt] = doubts.filter(({ doubt }) => doubt !== "header" || !protectedNames?.has(name));
   return doubt ? `${placeOf(index, doubt.uri, doubt.ref.loc)} may name this "${name}" too: ${DOUBTS[doubt.doubt]}. ` +
     "Renaming could break that place, so nothing was changed." : null;
+}
+
+/** Do other files reach the name through a string in Roxen's loader? */
+function isRegistered(index: WorkspaceIndex, { name, declarations }: Occurrences): boolean {
+  const { roxenHome } = index.resolutionCtx();
+  if (roxenHome === null) return false;
+  return declarations.some(({ uri, decl }) => {
+    if (!isLoaderGlobal(roxenHome, name, uri, decl.name)) return false;
+    // The loader is not read when it spells the name otherwise (`werror` is its `roxen_perror`).
+    const scope = index.getSymbolTable(uri)?.scopeById.get(decl.scopeId);
+    return !scope || scope.kind === "file";
+  });
 }
 
 /** The same, for what only the text tells. */
