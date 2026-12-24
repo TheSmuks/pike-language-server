@@ -23,6 +23,7 @@ import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
+import { containsRange } from "./scope-helpers";
 import { resolveSubModule } from "./moduleResolverInternal";
 import { uriToPath } from "../util/uri";
 
@@ -79,6 +80,17 @@ export function scopeAt(table: SymbolTable, at: Location): number | null {
     if (best === null || startsAtOrAfter(scope, best)) best = scope;
   }
   return best?.id ?? null;
+}
+
+/** The class a place is in, or the file when there is none. */
+export function programAround({ table, uri, scopeId }: Place): Entity | null {
+  const scope = scopeChain(table, scopeId).find(({ kind }) => kind === "class");
+  if (!scope) return fileEntity(uri);
+  const { range, parentId } = scope;
+  const owner = table.declarations.find(d =>
+    d.kind === "class" && d.sourceUri === undefined && d.scopeId === parentId &&
+    containsRange(d.range, range));
+  return owner ? { kind: "declaration", table, uri, decl: owner } : null;
 }
 
 function covers(scope: Scope, at: Location): boolean {

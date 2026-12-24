@@ -3,13 +3,13 @@
  *
  * Extracted from completionTrigger.ts to keep file sizes under 500 lines.
  * These functions find the identifier or expression to the left of a trigger
- * position (dot, arrow, or open paren) to determine what to complete.
+ * position (`::` or open paren) to determine what to complete.
  */
 
 import { Node } from "web-tree-sitter";
 
 // ---------------------------------------------------------------------------
-// LHS resolution (dot/arrow trigger)
+// LHS resolution (`::` trigger)
 // ---------------------------------------------------------------------------
 
 /**
@@ -31,8 +31,8 @@ export function findLhsBeforePosition(rootNode: Node, line: number, column: numb
     return node.child(0);
   }
 
-  // If the node is an anonymous operator token, look at the parent for context.
-  if (node && isOperatorToken(node.type)) {
+  // If the node is the operator itself, look at the parent for context.
+  if (node && node.type === "::") {
     const resolved = resolveOperatorNode(node, rootNode, line, column);
     if (resolved !== undefined) return resolved;
   }
@@ -135,7 +135,7 @@ function fallbackLhsBeforePosition(
   if (column <= 0) return null;
   const fallbackPos = { row: line, column: column - 1 };
   const fallback = rootNode.descendantForPosition(fallbackPos);
-  // Prefer postfix_expr (for chained calls) over bare identifiers.
+  // Prefer postfix_expr over bare identifiers.
   if (fallback) {
     const postfix = findPostfixExprOrIdentifier(fallback);
     if (postfix) return postfix;
@@ -169,13 +169,9 @@ function findIdentifierInExpr(node: Node): Node | null {
 
 /**
  * Drill into an expression node tree to find the outermost postfix_expr.
- * Returns the postfix_expr node for chained calls (e.g., getContainer()->getItem())
- * so that decomposePostfixChain can walk the full chain.
  * Falls back to the leaf identifier for simple expressions.
  */
 function findPostfixExprOrIdentifier(node: Node): Node | null {
-  // If we've reached a postfix_expr, return it — the caller will
-  // decompose the chain.
   if (node.type === "postfix_expr") return node;
   if (node.type === "identifier" || node.type === "identifier_expr") {
     return node;
@@ -290,14 +286,4 @@ function fallbackCalleeBeforeParen(
     cur = cur.parent;
   }
   return null;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Check if a node type is an anonymous operator token that triggers completion. */
-const OPERATOR_TOKENS = new Set(["->", "->?", "?->", ".", "::"]);
-function isOperatorToken(type: string): boolean {
-  return OPERATOR_TOKENS.has(type);
 }

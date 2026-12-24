@@ -15,7 +15,8 @@ import { parse } from "../parser";
 import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, programName, returnedType, typeAlternatives } from "./typeText";
-import { bindName, bindPath, memberOf, placeOf, scopeAt, type Entity, type Place } from "./nameBinding";
+import { bindName, bindPath, memberOf, placeOf, programAround, scopeAt, type Entity, type Place } from "./nameBinding";
+import { libraryPathOf } from "./libraryPath";
 import { masterProgramUris } from "./globalNames";
 import { declarationsNamed } from "./tableLookup";
 import { macroArguments } from "./macroArguments";
@@ -28,7 +29,12 @@ export type Value =
   /** An object of the program `entity`. */
   | { kind: "object"; entity: Entity }
   /** Something declared with this type, whose names bind at `place`. */
-  | { kind: "type"; text: string; place: Place };
+  | { kind: "type"; text: string; place: Place }
+  /** A name no source declares, an object of it once called: `String.Buffer` is C code. */
+  | { kind: "library"; path: string; isObject: boolean };
+
+/** What has members: a class, a file, or a program known only by its path. */
+export type Program = Entity | { kind: "library"; path: string };
 
 /** Calls followed into one another: `object x = x->next;` would not end. */
 const DEPTH_MAX = 16;
@@ -68,11 +74,18 @@ export class ExpressionTyper {
     this.trees.clear();
   }
 
+  /** The programs whose members the values have, in the order `member` searches them. */
+  async programsOf(values: Value[]): Promise<Program[]> {
+    const programs: Program[] = [];
+    for (const value of values) programs.push(...await this.programs(value, 0));
+    return programs;
+  }
+
   /** The member `name` of the first value that has one. */
   async member(values: Value[], name: string, depth = 0): Promise<Entity | null> {
     for (const value of values) {
       for (const program of await this.programs(value, depth)) {
-        const found = await memberOf(this.ctx, program, name);
+        const found = program.kind === "library" ? null : await memberOf(this.ctx, program, name);
         if (found) return found;
       }
     }
@@ -86,7 +99,10 @@ export class ExpressionTyper {
     const only = node.childCount === 1 ? node.child(0) : null;
     if (only?.isNamed) return await this.values(only, place, depth);
     switch (node.type) {
-      case "identifier": return await this.named(await bindName(this.ctx, place, node.text), depth);
+      case "identifier": {
+        const entity = await bindName(this.ctx, place, node.text);
+        return entity ? await this.named(entity, depth) : [{ kind: "library", path: node.text, isObject: false }];
+      }
       case "postfix_expr": return await this.postfix(node, place, depth);
       case "primary_expr": return await this.primary(node, place, depth);
       case "scope_expr": return await this.named(await resolveScopedName(this.ctx, place, node), depth);
@@ -134,16 +150,33 @@ export class ExpressionTyper {
     if (!operator) return values;
     if (isAccessOperator(operator)) {
       const name = node.child(2)?.text;
-      return name ? await this.named(await this.member(values, name, depth + 1), depth) : [];
+      if (!name) return [];
+      const member = await this.member(values, name, depth + 1);
+      const found = member ? await this.named(member, depth) : [];
+      // Also for `object ASCII = class { … }();`, whose source names no program.
+      return found.length > 0 ? found : this.libraryMembers(values, name);
     }
     if (operator.type === "(") {
-      if (values.length === 0 && base.text === "master") return this.masterObject(place);
+      if (base.text === "master" && values.every(value => value.kind === "library")) return this.masterObject(place);
       return await this.called(values, depth);
     }
     if (operator.type !== "[") return [];
     // A range (`list[1..]`) has the type of what it is taken from.
     if (node.children.some(c => c.type === ".." || c.type === "range_expr")) return values;
     return await this.indexed(values);
+  }
+
+  /** `String.Buffer`: a member of a library module that the module's source does not have. */
+  private libraryMembers(values: Value[], name: string): Value[] {
+    const members: Value[] = [];
+    for (const value of values) {
+      let path: string | null = null;
+      if (value.kind === "library" && !value.isObject) path = value.path;
+      else if (value.kind === "entity") path = libraryPathOf(this.ctx, value.entity);
+      else if (value.kind === "object" && isModule(value.entity)) path = libraryPathOf(this.ctx, value.entity);
+      if (path !== null) members.push({ kind: "library", path: `${path}.${name}`, isObject: false });
+    }
+    return members;
   }
 
   private masterObject(place: Place): Value[] {
@@ -248,6 +281,8 @@ export class ExpressionTyper {
         }
       } else if (value.kind === "entity") {
         results.push(...await this.calledEntity(value.entity, depth));
+      } else if (value.kind === "library") {
+        results.push({ ...value, isObject: true });
       }
     }
     return results;
@@ -264,7 +299,8 @@ export class ExpressionTyper {
     }
     if (decl.kind !== "typedef") return [];
     const programs = await this.programs({ kind: "entity", entity }, depth + 1);
-    return programs.map(program => ({ kind: "object", entity: program }));
+    return programs.map(program => program.kind === "library"
+      ? { ...program, isObject: true } : { kind: "object", entity: program });
   }
 
   /** What `value[…]` holds, for containers declared with their contents. */
@@ -282,9 +318,10 @@ export class ExpressionTyper {
   }
 
   /** The classes and files whose members a value has. */
-  private async programs(value: Value, depth: number): Promise<Entity[]> {
+  private async programs(value: Value, depth: number): Promise<Program[]> {
     if (depth > DEPTH_MAX) return [];
     if (value.kind === "object") return [value.entity];
+    if (value.kind === "library") return [{ kind: "library", path: value.path }];
     if (value.kind === "entity") {
       const { entity } = value;
       if (entity.kind === "file" || entity.decl.kind === "class") return [entity];
@@ -292,7 +329,7 @@ export class ExpressionTyper {
       return await this.programs(
         { kind: "type", text: entity.decl.declaredType, place: placeOf(entity) }, depth + 1);
     }
-    const programs: Entity[] = [];
+    const programs: Program[] = [];
     for (const type of typeAlternatives(value.text)) {
       // `array(Obj) all; all->name` maps over the elements.
       const element = arrayElement(type);
@@ -306,13 +343,16 @@ export class ExpressionTyper {
     return programs;
   }
 
-  private async programsNamed(type: string, place: Place, depth: number): Promise<Entity[]> {
+  private async programsNamed(type: string, place: Place, depth: number): Promise<Program[]> {
     const name = programName(type);
     if (name === null || PRIMITIVE_TYPES.has(name)) return [];
-    if (name === "this_program") return enclosingProgram(place, "object").flatMap(v => v.kind === "type" ? [] : [v.entity]);
+    if (name === "this_program") {
+      const program = programAround(place);
+      return program ? [program] : [];
+    }
     const entity = await bindPath(this.ctx, place, name);
-    if (!entity) return [];
-    const programs: Entity[] = [];
+    if (!entity) return name.startsWith(".") ? [] : [{ kind: "library", path: name }];
+    const programs: Program[] = [];
     for (const value of await this.named(entity, depth + 1)) {
       if (value.kind !== "type") programs.push(...await this.programs(value, depth + 1));
     }
@@ -329,20 +369,16 @@ function definitionText(lines: string[], line: number, character: number): strin
   return text;
 }
 
-/** The class around a place, or the file when there is none. */
+/** The class around a place, or the file when there is none, as `this` or `this_program`. */
 function enclosingProgram(place: Place, kind: "object" | "entity"): Value[] {
-  const { table, uri } = place;
-  let scope = place.scopeId === null ? undefined : table.scopeById.get(place.scopeId);
-  // Bounded: each step moves to the parent in a finite scope tree.
-  for (let depth = 0; scope && scope.kind !== "class" && depth <= table.scopes.length; depth++) {
-    scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
-  }
-  if (!scope) return [{ kind, entity: { kind: "file", uri, isObject: kind === "object" } }];
-  const { range, parentId } = scope;
-  const owner = table.declarations.find(d =>
-    d.kind === "class" && d.sourceUri === undefined && d.scopeId === parentId &&
-    d.range.start.line <= range.start.line && d.range.end.line >= range.end.line);
-  return owner ? [{ kind, entity: { kind: "declaration", table, uri, decl: owner } }] : [];
+  const program = programAround(place);
+  if (!program) return [];
+  return [{ kind, entity: program.kind === "file" ? { ...program, isObject: kind === "object" } : program }];
+}
+
+/** A module is an object without being called; `X.pike` is a program. */
+function isModule(entity: Entity): boolean {
+  return entity.kind === "file" && !entity.uri.endsWith(".pike");
 }
 
 /** The expression a foreach value variable takes its values from. */

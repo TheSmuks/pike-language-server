@@ -7,9 +7,9 @@
 import type { Node, Tree } from "web-tree-sitter";
 import { type TriggerContext, detectTriggerContext } from "./completionTrigger";
 
-/** A trigger that names a receiver or scope, rather than "anything in scope". */
+/** A trigger that names a scope, rather than "anything in scope". */
 function isQualifiedTrigger(context: TriggerContext): boolean {
-  return context.type === "dot" || context.type === "arrow" || context.type === "scope";
+  return context.type === "scope";
 }
 
 
