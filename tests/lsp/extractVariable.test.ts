@@ -5,7 +5,7 @@
  * and run: it must compile without errors and print what the original printed.
  * For a declined case the reason is proved the same way, on the edit a simple
  * extraction would make: `naive` is that program, and Pike must reject it or
- * print something else.
+ * print something else. Without `pike` only the edits themselves are checked.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
@@ -14,6 +14,9 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { createTestServer, type TestServer } from "./helpers";
 import { applyAction, runPike } from "../helpers/liveQuickFixes";
 import { pikeAvailable } from "../helpers/pikeAvailable";
+
+/** Two of the simple extractions never end, and are stopped after two seconds. */
+const CASE_TIMEOUT_MS = 20_000;
 
 let server: TestServer;
 let opened = 0;
@@ -240,24 +243,24 @@ const DECLINED: Record<string, { marked: string; naive: string | null }> = {
   },
 };
 
-describe.skipIf(!pikeAvailable)("extract to variable is offered", () => {
+describe("extract to variable is offered", () => {
   for (const [name, { marked, result: expected }] of Object.entries(OFFERED)) {
     test.concurrent(`for ${name}`, async () => {
       const { source, result } = await extract(marked);
       expect(result).toBe(expected);
-      expect(await sameProgram(source, result!)).toBe(true);
-    });
+      if (pikeAvailable) expect(await sameProgram(source, result!)).toBe(true);
+    }, CASE_TIMEOUT_MS);
   }
 });
 
-describe.skipIf(!pikeAvailable)("extract to variable is declined", () => {
+describe("extract to variable is declined", () => {
   for (const [name, { marked, naive }] of Object.entries(DECLINED)) {
     test.concurrent(`for ${name}`, async () => {
       const { source, result } = await extract(marked);
-      if (naive !== null) {
+      if (pikeAvailable && naive !== null) {
         expect(await sameProgram(source, naive), "the simple extraction must be wrong, or declining is").toBe(false);
       }
       expect(result).toBeNull();
-    });
+    }, CASE_TIMEOUT_MS);
   }
 });
