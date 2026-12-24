@@ -30,7 +30,10 @@ import { resolveIncludeTarget } from "./navigationInclude";
 import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
-import { followInheritName, targetLocations } from "./navigationInheritTarget";
+import { occurrencesAt } from "./occurrences";
+import { listedUses } from "./crossFileReferences";
+import { inheritNameTarget, targetLocations } from "./navigationInheritTarget";
+import { referencesAt } from "./tableLookup";
 import { normalizeUri } from "../util/uri";
 import { logInfo } from "../util/errorLog.js";
 
@@ -170,7 +173,10 @@ async function handleDefinition(
   const { uri } = params.textDocument;
   const decl = await ownDefinitionAt(
     ctx.index.resolutionCtx(), table, uri, params.position.line, params.position.character);
-  if (decl) return await followInheritName(ctx, table, decl, params) ?? resolveDeclLocation(decl, table, params);
+  if (decl) {
+    const named = await inheritNameTarget(ctx.index.resolutionCtx(), table, uri, decl, params.position);
+    return named ? await targetLocations(named) : resolveDeclLocation(decl, table, params);
+  }
 
   // The type-driven resolver runs FIRST. `resolveCrossFileDefinition` searches
   // the inherit chain by bare NAME with no knowledge of the receiver, so with
@@ -274,76 +280,21 @@ async function handleReferences(
   if (!await prepareNameQuery(ctx, name, token)) return [];
 
   const includeDeclaration = params.context?.includeDeclaration === true;
-
-  const crossFileRefs = await ctx.index.getCrossFileReferences(
-    params.textDocument.uri, params.position.line, params.position.character,
-  );
-  if (crossFileRefs.length > 0) {
-    return buildCrossFileRefResults(crossFileRefs, table, params, includeDeclaration);
-  }
-
-  // Fallback: for unresolved symbols in freshly-opened files, ask async cross-file
-  // definition resolution (which can trigger on-demand indexing) then re-run
-  // reference lookup anchored at the resolved declaration position.
-  const crossFileDecl = await ctx.index.resolveCrossFileDefinition(
-    params.textDocument.uri,
-    params.position.line,
-    params.position.character,
-  );
-  if (crossFileDecl) {
-    const anchoredRefs = await ctx.index.getCrossFileReferences(
-      crossFileDecl.uri,
-      crossFileDecl.decl.nameRange.start.line,
-      crossFileDecl.decl.nameRange.start.character,
-    );
-    if (ctx.debugTelemetry) {
-      logInfo(
-        ctx.connection,
-        `[telemetry] references cross-file-fallback uri=${params.textDocument.uri} targetUri=${crossFileDecl.uri} refs=${anchoredRefs.length}`,
-      );
-    }
-    if (anchoredRefs.length > 0) {
-      let results = anchoredRefs.map(({ uri, ref }) => ({
-        uri,
-        range: {
-          start: { line: ref.loc.line, character: ref.loc.character },
-          end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
-        },
-      }));
-      if (includeDeclaration) {
-        const declLoc = declToLspLocation(crossFileDecl.uri, crossFileDecl.decl);
-        const duplicateDecl = results.some(
-          r => r.uri === declLoc.uri &&
-            r.range.start.line === declLoc.range.start.line &&
-            r.range.start.character === declLoc.range.start.character,
-        );
-        if (!duplicateDecl) results.unshift(declLoc);
-      }
-      return results;
-    }
-  }
-
-  return buildSameFileRefResults(table, params, includeDeclaration);
-}
-
-/** Build reference results from cross-file references. */
-function buildCrossFileRefResults(
-  crossFileRefs: Array<{ uri: string; ref: { loc: { line: number; character: number }; name: string } }>,
-  table: import("./symbolTable").SymbolTable,
-  params: { position: { line: number; character: number } },
-  includeDeclaration: boolean,
-): LspLocation[] {
-  let results = crossFileRefs.map(({ uri, ref }) => ({
+  const found = await occurrencesAt(ctx.index, params.textDocument.uri, params.position);
+  if (!found) return buildSameFileRefResults(table, params, includeDeclaration);
+  const uses = listedUses(ctx.index, found).map(({ uri, ref }) => ({
     uri,
     range: {
       start: { line: ref.loc.line, character: ref.loc.character },
       end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
     },
   }));
-  if (includeDeclaration) {
-    results = prependDeclIfNotDuplicate(results, table, params);
-  }
-  return results;
+  if (!includeDeclaration) return uses;
+  const isUse = (location: LspLocation): boolean => uses.some(use =>
+    use.uri === location.uri && use.range.start.line === location.range.start.line &&
+    use.range.start.character === location.range.start.character);
+  const declarations = found.declarations.map(({ uri, decl }) => declToLspLocation(uri, decl));
+  return [...declarations.filter(location => !isUse(location)), ...uses];
 }
 
 /** Build reference results from same-file references. */
@@ -393,17 +344,18 @@ function prependDeclIfNotDuplicate(
 /**
  * The name a references query at this position matches on, or undefined when
  * there is no plain identifier to match (the scan then covers every file).
- * The declaration's own name when the cursor resolves locally; otherwise the
- * identifier under the cursor, which is the name the cross-file fallback
- * resolves and then matches.
+ * It is what is written there: the `doc` of `inherit Doc : doc;` and the `Doc`
+ * are two names. Only `this` stands for another one, that of its class.
  */
 export function referenceQueryName(
   ctx: NavigationContext,
   table: import("./symbolTable").SymbolTable,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): string | undefined {
-  const decl = getDefinitionAt(table, params.position.line, params.position.character);
-  if (decl) return decl.name.length > 0 ? decl.name : undefined;
+  const { line, character } = params.position;
+  if (referencesAt(table, line, character).some(ref => ref.kind === "this_ref")) {
+    return getDefinitionAt(table, line, character)?.name;
+  }
   const lineText = ctx.documents.get(params.textDocument.uri)?.getText({
     start: { line: params.position.line, character: 0 },
     end: { line: params.position.line + 1, character: 0 },

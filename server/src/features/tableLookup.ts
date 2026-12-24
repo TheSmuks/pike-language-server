@@ -14,6 +14,7 @@ import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 
 interface TableIndex {
   referencesByLine: Map<number, Reference[]>;
+  referencesByName: Map<string, Reference[]>;
   declarationsByLine: Map<number, Declaration[]>;
   declarationsByName: Map<string, Declaration[]>;
   /** Inherits, imports and includes: the declarations that name a file. */
@@ -35,9 +36,12 @@ function indexOf(table: SymbolTable): TableIndex {
   const known = tableIndexes.get(table);
   if (known) return known;
   const index: TableIndex = {
-    referencesByLine: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [],
+    referencesByLine: new Map(), referencesByName: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [],
   };
-  for (const ref of table.references) push(index.referencesByLine, ref.loc.line, ref);
+  for (const ref of table.references) {
+    push(index.referencesByLine, ref.loc.line, ref);
+    push(index.referencesByName, ref.name, ref);
+  }
   for (const decl of table.declarations) {
     push(index.declarationsByName, decl.name, decl);
     if (decl.kind === "inherit" || decl.kind === "import" || decl.kind === "include") index.paths.push(decl);
@@ -53,8 +57,13 @@ function indexOf(table: SymbolTable): TableIndex {
 }
 
 /** The references whose name starts on a line, in table order. */
-export function referencesOnLine(table: SymbolTable, line: number): readonly Reference[] {
+function referencesOnLine(table: SymbolTable, line: number): readonly Reference[] {
   return indexOf(table).referencesByLine.get(line) ?? NONE;
+}
+
+/** The references that spell `name`, in table order. */
+export function referencesNamed(table: SymbolTable, name: string): readonly Reference[] {
+  return indexOf(table).referencesByName.get(name) ?? NONE;
 }
 
 /** The references whose name covers a position, in table order. */

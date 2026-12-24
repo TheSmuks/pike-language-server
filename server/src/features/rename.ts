@@ -1,32 +1,21 @@
 /**
  * Rename provider — workspace-wide symbol renaming.
  *
- * Decision 0016. Reuses existing reference resolution infrastructure:
- * - `getDefinitionAt()` for locating the declaration at cursor
- * - `getReferencesTo()` for same-file references
- * - `WorkspaceIndex.getCrossFileReferences()` for cross-file references
- *
- * The rename provider builds a `WorkspaceEdit` that replaces every occurrence
- * of the symbol (declaration + all references) with the new name.
- *
- * Protected symbol rejection: stdlib symbols (5,471 from the pre-built index),
- * predef builtins (283 C-level functions), syntax keywords, and ERROR nodes
- * cannot be renamed. The caller provides a `ReadonlySet<string>` of short names
- * derived from both indexes.
+ * Decision 0016. A rename edits the declaration, the members that override it
+ * or that it overrides, and every use of them: exactly the places
+ * `occurrences.ts` finds and Find References lists. Where a place may be a use
+ * and nothing says so, or something outside the workspace knows the name, it
+ * refuses and says why. Half a rename leaves a program that does not run.
  */
 
-import {
-  type Declaration,
-  type SymbolTable,
-  getDefinitionAt,
-  getReferencesTo,
-  getReferencesToDecl,
-} from "./symbolTable";
-import { isWrittenInFile } from "./query";
+import type { Declaration, Location, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
-import { resolveTypeName } from "./scope-helpers";
-import { resolveType } from "./typeResolver";
+import { isLibraryFile } from "./libraryFiles";
+import { occurrencesAt, type Doubt, type Occurrences } from "./occurrences";
+import { isCalledByPike } from "./overrideFamily";
+import { misspelledPlace, unrecordedSpelling } from "./renameText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
+import { normalizeUri, uriToPath } from "../util/uri";
 
 // ---------------------------------------------------------------------------
 // Validation
@@ -68,295 +57,107 @@ export interface RenameLocation {
   length: number;
 }
 
-/** Result of a rename operation. */
-export interface RenameResult {
-  locations: RenameLocation[];
-  oldName: string;
-}
-
-/** Result of a prepare rename operation. */
-export interface PrepareRenameResult {
-  line: number;
-  character: number;
-  length: number;
-  name: string;
-}
+/** What a rename at a position would do. */
+export type RenamePlan =
+  /** Nothing there can have a new name: a keyword, white space, an unknown name. */
+  | { kind: "none" }
+  /** It would leave the program broken, or could. */
+  | { kind: "refused"; reason: string }
+  /** `line` and `character` are where the name under the cursor starts. */
+  | { kind: "edits"; name: string; line: number; character: number; locations: RenameLocation[] };
 
 /** Set of symbol short names that cannot be renamed (stdlib + predef). */
 export type ProtectedNames = ReadonlySet<string>;
 
 /**
- * Is this declaration protected from rename by a stdlib/predef name collision?
+ * Plan the rename of what a position names: every place references lists,
+ * or the reason why that would not keep the program working.
+ */
+export async function planRename(
+  index: WorkspaceIndex, uri: string, line: number, character: number, protectedNames?: ProtectedNames,
+): Promise<RenamePlan> {
+  const found = await occurrencesAt(index, uri, { line, character }, { withStrings: true });
+  if (!found || PIKE_KEYWORDS.has(found.name)) return { kind: "none" };
+  const locations = renameLocations(found);
+  const home = normalizeUri(uri);
+  // On `this` the target is the class, which is not what is written there.
+  const occurrence = locations.find(place => place.uri === home && place.line === line &&
+    character >= place.character && character < place.character + place.length);
+  const reason = refusal(index, found, protectedNames) ?? await textRefusal(index, found, locations);
+  if (reason !== null) return { kind: "refused", reason };
+  if (!occurrence) return { kind: "none" };
+  return { kind: "edits", name: found.name, line, character: occurrence.character, locations };
+}
+
+function renameLocations({ name, declarations, uses }: Occurrences): RenameLocation[] {
+  const { length } = name;
+  const all = [
+    ...declarations.map(({ uri, decl }) => ({ uri, ...decl.nameRange.start, length })),
+    ...uses.map(({ uri, ref }) => ({ uri, ...ref.loc, length })),
+  ];
+  // A declaration can be recorded as a use of itself. Overlapping edits are
+  // rejected by clients, or applied twice.
+  return [...new Map(all.map(place => [`${place.uri}#${place.line}:${place.character}`, place])).values()];
+}
+
+/** Why the new name would not reach everything that needs it, or null. */
+function refusal(index: WorkspaceIndex, found: Occurrences, protectedNames?: ProtectedNames): string | null {
+  const { name, declarations, doubts, library } = found;
+  if (declarations.some(({ decl }) => decl.scopeId === -1)) {
+    return `"${name}" is the name of a file. Rename the file instead.`;
+  }
+  const foreign = declarations.find(({ uri }) => isLibraryFile(index.resolutionCtx(), uri));
+  if (foreign) return `"${name}" is declared outside the workspace, in ${uriToPath(foreign.uri)}.`;
+  if (declarations.some(({ uri, decl }) => isCalledByPike(index.getSymbolTable(uri), uri, decl))) {
+    return `Pike itself calls "${name}" by this name, and would no longer find it.`;
+  }
+  if (library) return `"${name}" overrides the one in ${uriToPath(library.uri)}, which would no longer call it.`;
+  if (declarations.some(({ uri, decl }) => isProtectedFromRename(index.getSymbolTable(uri), decl, protectedNames))) {
+    return `"${name}" is also a builtin function or module of Pike, and uses of the two cannot always be told apart.`;
+  }
+  const [doubt] = doubts;
+  return doubt ? `${placeOf(index, doubt.uri, doubt.ref.loc)} may name this "${name}" too: ${DOUBTS[doubt.doubt]}. ` +
+    "Renaming could break that place, so nothing was changed." : null;
+}
+
+/** The same, for what only the text tells. */
+async function textRefusal(index: WorkspaceIndex, found: Occurrences, locations: RenameLocation[]): Promise<string | null> {
+  if (await misspelledPlace(index, found.name, locations)) {
+    return `"${found.name}" is a getter, a setter or an operator, which is written differently where it is used.`;
+  }
+  const spelling = await unrecordedSpelling(index, found);
+  return spelling ? `${placeOf(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
+    "Renaming could break that place, so nothing was changed." : null;
+}
+
+const DOUBTS: Record<Doubt, string> = {
+  receiver: "the type of what it is a member of is not known",
+  elsewhere: "the type of what it is a member of is not known",
+  shared: "it can also reach a member of another class",
+  string: "it is written in a string",
+  macro: "it is written in a macro, and what it names depends on where that is used",
+};
+
+function placeOf({ workspaceRoot }: WorkspaceIndex, uri: string, { line, character }: Location): string {
+  const path = uriToPath(uri);
+  const shown = workspaceRoot && path.startsWith(`${workspaceRoot}/`) ? path.slice(workspaceRoot.length + 1) : path;
+  return `${shown}:${line + 1}:${character + 1}`;
+}
+
+/**
+ * Does the name collide with a predef or stdlib module?
  *
  * Only *file-scope* declarations qualify. A file-scope symbol shadows the
- * predef of the same name and propagates to dependent files by name, so
- * renaming one can reach call sites the rename engine cannot prove belong to
- * it. Locals, parameters, and class members cannot shadow a predef across
- * files — locals resolve within their own scope, and member references are
- * filtered by receiver type — so a user variable called `name`, `count`,
- * `size`, `data`, `index`… must stay renameable. Roughly 3,700 names are in
- * `protectedNames`, which made this check far too broad when applied to every
- * declaration kind.
+ * predef of the same name, so a use that cannot be resolved may be the
+ * predef's. Locals, parameters and class members cannot shadow a predef across
+ * files, so a user variable called `name`, `count`, `size`, `data`, `index`…
+ * must stay renameable. Roughly 3,700 names are in `protectedNames`.
  */
 function isProtectedFromRename(
-  table: SymbolTable,
-  decl: Declaration,
-  protectedNames?: ProtectedNames,
+  table: SymbolTable | null, decl: Declaration, protectedNames?: ProtectedNames,
 ): boolean {
   if (!protectedNames?.has(decl.name)) return false;
-  return table.scopeById.get(decl.scopeId)?.kind === 'file';
-}
-
-// ---------------------------------------------------------------------------
-// Type-aware rename filtering
-// ---------------------------------------------------------------------------
-
-/**
- * Find the class that owns a member declaration using the origin table.
- * Class declarations have a scopeId that is the file scope, while class body
- * scopes have parentId = class decl's scopeId. So we find the class body scope
- * (whose parentId contains targetDecl) and then find the class whose scopeId
- * matches the body scope's parentId.
- */
-function findOwningClass(
-  targetDecl: Declaration,
-  originTable: SymbolTable,
-): { className: string } | null {
-  // Find the class body scope that contains targetDecl
-  const classBodyScope = originTable.scopes.find(
-    s => s.kind === 'class' && s.declarations.includes(targetDecl.id),
-  );
-  if (!classBodyScope) return null;
-
-  // The class declaration's scopeId is the class body scope's parent
-  const classDecl = originTable.declarations.find(
-    d => d.kind === 'class' && d.scopeId === classBodyScope.parentId,
-  );
-  if (!classDecl) return null;
-
-  return { className: classDecl.name };
-}
-
-/**
- * Check if an arrow/dot access receiver matches the declaration's class.
- *
- * When renaming Dog.bark(), we want to include d->bark where d is a Dog,
- * but exclude c->bark where c is a Cat (even if Cat also has bark()).
- *
- * Resolution strategy:
- * 1. Find the class that the LHS variable's type resolves to (from the ref's file)
- * 2. Find the class that the target declaration belongs to (from the origin file)
- * 3. Compare by class name — IDs are file-local and not comparable across files
- *
- * If resolution fails (unknown type, unresolvable), we include the
- * reference — false negatives (missing renames) are worse than false
- * positives (extra renames that the user can reject in preview).
- *
- * @param refTable - Symbol table of the file containing the reference
- * @param originTable - Symbol table of the file containing the declaration
- */
-async function isReceiverTypeMatch(
-  refTable: SymbolTable,
-  refUri: string,
-  lhsName: string,
-  targetDecl: Declaration,
-  originTable: SymbolTable,
-  index: WorkspaceIndex,
-): Promise<boolean> {
-  // Find the LHS variable declaration
-  const lhsDecl = refTable.declarations.find(
-    d => d.name === lhsName && (d.kind === 'variable' || d.kind === 'parameter'),
-  );
-  if (!lhsDecl) return true; // Unknown LHS — include conservatively
-
-  const lhsTypeName = resolveTypeName(lhsDecl);
-  if (!lhsTypeName) return true; // No type info — include conservatively
-
-  // Resolve the LHS type to a class declaration
-  const lhsTypeResult = await resolveType(lhsTypeName, {
-    table: refTable,
-    uri: refUri,
-    index,
-    stdlibIndex: {}, // Stdlib types don't have user-defined members
-  });
-
-  if (!lhsTypeResult) return true; // Can't resolve — include conservatively
-
-  // Handle class renames: check if lhs type IS the class being renamed
-  if (targetDecl.kind === 'class') {
-    return lhsTypeResult.decl.name === targetDecl.name;
-  }
-
-  // For member renames: find the class that owns targetDecl
-  const targetClass = findOwningClass(targetDecl, originTable);
-  if (!targetClass) return true; // Can't determine owning class
-
-  // Compare by class name — IDs are file-local and not comparable across files
-  return lhsTypeResult.decl.name === targetClass.className;
-}
-
-
-// ---------------------------------------------------------------------------
-// Rename logic
-// ---------------------------------------------------------------------------
-/**
- * Find all locations that should be renamed for the symbol at the given position.
- *
- * 1. Resolve the declaration at cursor via `getDefinitionAt()`
- * 2. If cross-file, use `WorkspaceIndex.getCrossFileReferences()`
- * 3. Otherwise, use `getReferencesTo()` for same-file
- * 4. Build the list of all locations (declaration + all references)
- */
-export async function getRenameLocations(
-  table: SymbolTable,
-  uri: string,
-  line: number,
-  character: number,
-  index: WorkspaceIndex | null,
-  protectedNames?: ProtectedNames,
-): Promise<RenameResult | null> {
-  const decl = getDefinitionAt(table, line, character);
-  if (!decl) return null;
-  if (!isRenameTarget(table, decl, line, character, protectedNames)) return null;
-
-  return collectRenameLocations(table, uri, decl, index);
-}
-
-/** Confirm that a destructive rename request names a local, mutable occurrence. */
-function isRenameTarget(
-  table: SymbolTable,
-  decl: Declaration,
-  line: number,
-  character: number,
-  protectedNames?: ProtectedNames,
-): boolean {
-  // Also guarded here, not only in prepareRename: a client is free to send
-  // textDocument/rename without ever calling prepareRename, and this request
-  // is the destructive one.
-  if (namesAnotherDeclaration(decl)) {
-    return false;
-  }
-  // The cursor must be ON an occurrence of the symbol being renamed. At
-  // `inherit Zoinker;` getDefinitionAt resolves through to the class, whose
-  // occurrences do not include the inherit clause — so the edits would rewrite
-  // the class and leave the clause dangling. prepareRename already declines
-  // here; without this, the two requests disagree and a client that skips
-  // prepareRename corrupts the file.
-  if (!occurrenceAt(table, decl, line, character)) {
-    return false;
-  }
-
-  // Reject stdlib/predef symbols shadowed at file scope
-  if (isProtectedFromRename(table, decl, protectedNames)) {
-    return false;
-  }
-  return true;
-}
-
-/** Collect the declaration and same-/cross-file uses for a verified target. */
-async function collectRenameLocations(
-  table: SymbolTable,
-  uri: string,
-  decl: Declaration,
-  index: WorkspaceIndex | null,
-): Promise<RenameResult> {
-  const locations: RenameLocation[] = [];
-  const oldName = decl.name;
-
-  // The declaration reached from this file may be WRITTEN in another one:
-  // #include'd and inherited declarations are cloned into this table carrying
-  // the coordinates they hold in THEIR file. Everything below is keyed off
-  // `decl.nameRange`, so anchoring on the open document emitted every edit at a
-  // foreign line and column of the wrong file — where an unrelated symbol
-  // happens to sit. `getReferencesTo` then resolved that position to that other
-  // symbol, and the whole rename set became a silent rewrite of it.
-  const ownerUri = isWrittenInFile(table, decl) ? uri : decl.sourceUri!;
-
-  // Declaration site, in the file that actually contains it.
-  locations.push({
-    uri: ownerUri,
-    line: decl.nameRange.start.line,
-    character: decl.nameRange.start.character,
-    length: oldName.length,
-  });
-
-  // Cross-file references are keyed by the declaration's own coordinates, so
-  // they must be looked up under the file those coordinates belong to.
-  if (index) await collectCrossFileReferences(locations, decl, table, ownerUri, index);
-  // Uses in the OPEN file are found by declaration IDENTITY rather than by
-  // position: a cloned declaration's id is valid in this table even though its
-  // line and column are not.
-  await collectSameFileReferences(locations, decl, table, uri, ownerUri, index);
-
-  return { locations: dedupeLocations(locations), oldName };
-}
-
-/**
- * Drop duplicate edits at the same position.
- *
- * `getCrossFileReferences()` already returns same-file references, and
- * `collectSameFileReferences()` then collects them again — so every same-file
- * reference lands in the list twice whenever a workspace index is present.
- * Both paths apply the same receiver-type filter, so the duplicates are exact
- * and dropping them changes only the count. Emitting them would produce a
- * WorkspaceEdit with overlapping ranges, which clients either reject or apply
- * twice (corrupting the text).
- */
-function dedupeLocations(locations: RenameLocation[]): RenameLocation[] {
-  const unique: RenameLocation[] = [];
-  for (const loc of locations) {
-    const duplicate = unique.some(
-      u => u.uri === loc.uri && u.line === loc.line && u.character === loc.character,
-    );
-    if (!duplicate) unique.push(loc);
-  }
-  return unique;
-}
-
-async function collectCrossFileReferences(
-  locations: RenameLocation[],
-  decl: Declaration,
-  table: SymbolTable,
-  uri: string,
-  index: WorkspaceIndex,
-): Promise<void> {
-  const crossFileRefs = await index.getCrossFileReferences(uri, decl.nameRange.start.line, decl.nameRange.start.character);
-  for (const { uri: refUri, ref } of crossFileRefs) {
-    if (refUri === uri && ref.loc.line === decl.nameRange.start.line &&
-        ref.loc.character === decl.nameRange.start.character) continue;
-
-    if ((ref.kind === 'arrow_access' || ref.kind === 'dot_access') && ref.lhsName) {
-      const refTable = index.getSymbolTable(refUri);
-      if (refTable && !await isReceiverTypeMatch(refTable, refUri, ref.lhsName, decl, table, index)) continue;
-    }
-
-    locations.push({ uri: refUri, line: ref.loc.line, character: ref.loc.character, length: ref.name.length });
-  }
-}
-
-async function collectSameFileReferences(
-  locations: RenameLocation[],
-  decl: Declaration,
-  table: SymbolTable,
-  uri: string,
-  ownerUri: string,
-  index: WorkspaceIndex | null,
-): Promise<void> {
-  const refs = getReferencesToDecl(table, decl.id);
-  for (const ref of refs) {
-    // Skip the declaration's own name, which is already emitted — but only in
-    // the file that actually holds it. In any other file those coordinates are
-    // a real reference that must still be renamed.
-    if (ownerUri === uri &&
-        ref.loc.line === decl.nameRange.start.line &&
-        ref.loc.character === decl.nameRange.start.character) continue;
-
-    if ((ref.kind === 'arrow_access' || ref.kind === 'dot_access') && ref.lhsName && index) {
-      if (!await isReceiverTypeMatch(table, uri, ref.lhsName, decl, table, index)) continue;
-    }
-
-    locations.push({ uri, line: ref.loc.line, character: ref.loc.character, length: ref.name.length });
-  }
+  return table?.scopeById.get(decl.scopeId)?.kind === "file";
 }
 
 /**
@@ -384,93 +185,4 @@ export function buildWorkspaceEdit(
   }
 
   return { changes };
-}
-
-// ---------------------------------------------------------------------------
-// Prepare rename
-// ---------------------------------------------------------------------------
-
-/**
- * An inherit/import/include declaration names something it does not own.
- *
- * Renaming through one produces edits at the clause but none at the thing it
- * names, leaving source that no longer compiles. Renaming the class is
- * legitimate — driven from the class, not from a clause that merely
- * references it.
- *
- * `include` belongs here for a sharper reason: its name is a quoted path, not
- * an identifier. prepareRename offered `"nonexistent.pike"` (quotes included)
- * as the placeholder, and accepting it rewrote `#include "nonexistent.pike"`
- * to `#include newname`, which Pike rejects with "Expected file to include".
- * The server was already self-inconsistent about it — the `inherit "..."` on
- * the next line of the same fixture correctly declined.
- */
-function namesAnotherDeclaration(decl: Declaration): boolean {
-  return decl.kind === 'inherit' || decl.kind === 'import' || decl.kind === 'include';
-}
-
-/**
- * Determine if the symbol at the given position can be renamed.
- * Returns the range and placeholder for the rename UI, or null.
- *
- * Rejects: positions with no symbol, stdlib/predef symbols, Pike keywords.
- */
-export function prepareRename(
-  table: SymbolTable,
-  line: number,
-  character: number,
-  protectedNames?: ProtectedNames,
-): PrepareRenameResult | null {
-  const decl = getDefinitionAt(table, line, character);
-  if (!decl) return null;
-  if (namesAnotherDeclaration(decl)) return null;
-  if (isProtectedFromRename(table, decl, protectedNames)) return null;
-  if (PIKE_KEYWORDS.has(decl.name)) return null;
-
-  // LSP requires the returned range to CONTAIN the requested position: clients
-  // use it to pre-select the text being renamed. Returning the declaration's
-  // range instead highlights the wrong span whenever rename is invoked from a
-  // reference, and — because getDefinitionAt resolves `this` to the enclosing
-  // class — it turned a cursor on `this` into an offer to rename that class.
-  // The keyword guard above cannot catch that: it sees the resolved name.
-  const occurrence = occurrenceAt(table, decl, line, character);
-  if (!occurrence) return null;
-
-  return {
-    line: occurrence.line,
-    character: occurrence.character,
-    length: decl.name.length,
-    name: decl.name,
-  };
-}
-
-/**
- * Locate the occurrence of `decl` that the cursor sits inside — the
- * declaration itself or one of its references.
- *
- * Returns null when the position is not on an occurrence of this symbol at
- * all, which is how a cursor on `this` (whose declaration is the enclosing
- * class, somewhere else entirely) is rejected.
- */
-function occurrenceAt(
-  table: SymbolTable,
-  decl: Declaration,
-  line: number,
-  character: number,
-): { line: number; character: number } | null {
-  const covers = (start: { line: number; character: number }) =>
-    start.line === line &&
-    character >= start.character &&
-    character <= start.character + decl.name.length;
-
-  if (covers(decl.nameRange.start)) {
-    return { line: decl.nameRange.start.line, character: decl.nameRange.start.character };
-  }
-
-  for (const ref of getReferencesTo(table, line, character)) {
-    if (ref.name === decl.name && covers(ref.loc)) {
-      return { line: ref.loc.line, character: ref.loc.character };
-    }
-  }
-  return null;
 }

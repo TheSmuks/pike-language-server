@@ -271,6 +271,5 @@ re-runs this):
 Helix 25.01 has no semantic-token support, so the server's semantic tokens are
 unused there — highlighting comes from the tree-sitter grammar instead.
 
-**One known limitation:** a *file-scope* declaration whose name collides with a
-Pike stdlib or predef name (`write`, `count`, `size`, …) cannot be renamed, in
-any editor. Locals, parameters, and class members are always renameable.
+A rename edits every use or nothing. When it cannot be sure, it refuses and says
+why; see [Other editors](other-editors.md).

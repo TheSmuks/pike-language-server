@@ -240,7 +240,7 @@ Two sweeps judge rename and Find References on a whole workspace. The test suite
 runs both on `corpus/files` (`tests/tooling/rename-reference-sweeps.test.ts`).
 
 ```bash
-bun run audit:rename                      # 957 renames, 750 Pike runs: about 10 s
+bun run audit:rename                      # 957 renames, 670 Pike runs: about 10 s
 bun run audit:references                  # 819 uses: about 2 s
 bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.json --missing missing.tsv
 ```
@@ -259,4 +259,5 @@ Both run in process by default. `--server server/dist/server.mjs` tests a build.
 
 What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may only
 get shorter: a new failure fails the test, and so does a listed one that passes.
-Delete the entry in the change that fixes it.
+Delete the entry in the change that fixes it. Since ADR 0047 only `refused` has
+entries: renames that would break the program, or could.

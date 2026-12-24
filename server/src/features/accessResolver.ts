@@ -31,7 +31,7 @@ import type { Tree, Node } from "web-tree-sitter";
 // ---------------------------------------------------------------------------
 
 export interface ResolutionContext {
-  documents: TextDocuments<TextDocument>;
+  documents: OpenDocuments;
   index: WorkspaceIndex;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
   /** Optional runtime type inferrer (PikeWorker.typeof_()). */
@@ -117,8 +117,11 @@ function macroMemberAt(table: SymbolTable, line: number, character: number): Ref
     .find(r => r.inMacro === true && r.lhsName !== undefined) ?? null;
 }
 
+/** The open documents, by URI. */
+export type OpenDocuments = Pick<TextDocuments<TextDocument>, "get">;
+
 /** A file's text as the editor shows it, else from disk; null when unreadable. */
-async function readDocument(ctx: ResolutionContext, uri: string): Promise<string | null> {
+export async function readDocument(ctx: { documents: OpenDocuments }, uri: string): Promise<string | null> {
   const open = ctx.documents.get(uri);
   if (open) return open.getText();
   try {

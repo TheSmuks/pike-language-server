@@ -8,7 +8,7 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { BuildState } from './symbolTable';
+import type { BuildState, Declaration } from './symbolTable';
 import {
   findDeclInScope, findEnclosingClassScopeId, findInheritedDecl, findScopeForNode,
   resolveName, toLoc,
@@ -245,7 +245,9 @@ function namesInheritPath(qualifier: string, refNode: Node, state: BuildState): 
     const scope = state.scopeMap.get(scopeId);
     if (!scope) return false;
     const decls = scope.declarations.map(id => state.declMap.get(id));
-    if (decls.some(d => d && d.name !== qualifier && inheritMatchesQualifier(d, qualifier))) return true;
+    // `inherit Doc : Doc;`: the alias is what counts, though it is spelled like the class.
+    const isPathOrAlias = (d: Declaration): boolean => d.name !== qualifier || d.alias !== undefined;
+    if (decls.some(d => d && isPathOrAlias(d) && inheritMatchesQualifier(d, qualifier))) return true;
     scopeId = scope.parentId;
   }
   return false;

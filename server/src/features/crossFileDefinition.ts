@@ -17,6 +17,9 @@ import { pathsReachableBy, programPathOf, programPaths } from "./programPaths";
 import { findInIncludes } from "./includedName";
 import { bindInScopes, bindPath, placeOfReference, scopeAt, targetOf } from "./nameBinding";
 
+/** A declaration, and the file its coordinates are in. */
+export type Located = { uri: string; decl: Declaration };
+
 /** The definition of the name at a position, in a file an editor can open, or null. */
 export async function resolveCrossFileDefinition(
   ctx: ResolutionContext, uri: string, line: number, character: number,
@@ -39,19 +42,28 @@ export async function crossFileTarget(
   const snapshotGen = ctx.getGeneration();
   const table = await indexedSymbolTable(ctx, uri);
   if (!table) return null;
+  const result = await targetInTable(ctx, table, uri, line, character, source);
+  // If the index was mutated while we yielded, the result may be stale. Retry
+  // once, without trading a good answer for nothing.
+  if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
+    return await crossFileTarget(ctx, uri, line, character, source, maxRetries - 1) ?? result;
+  }
+  return result;
+}
 
+/**
+ * The same for a table the caller already holds. A sweep over many files needs
+ * this: resolving a name can empty their entries in the index.
+ */
+export async function targetInTable(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, line: number, character: number, source?: SourceText,
+): Promise<Located | null> {
   const inheritDecl = inheritOrImportAt(table, line, character);
   if (inheritDecl) {
     const programs: ResolvedPrograms = new Map();
     const path = await programPathOf(ctx, { table, uri }, inheritDecl, programs);
     const decl = pathUpTo(inheritDecl, { line, character }, source);
-    const result = await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
-    // If the index was mutated while we yielded, the result may be stale.
-    // Retry once — the mutation already updated the data.
-    if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-      return await crossFileTarget(ctx, uri, line, character, source, maxRetries - 1) ?? result;
-    }
-    return result;
+    return await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
   }
 
   const inherited = await inheritedBeforeOuter(ctx, table, uri, line, character);
@@ -68,12 +80,7 @@ export async function crossFileTarget(
     if (ref.resolvesTo === null) {
       if (ref.kind === "inherit_ref") return await qualifiedProgram(ctx, ref, table, uri);
       if (receiverNamesNoMember(ref, table)) return null;
-      const result = await resolveReference(ctx, ref, table, uri);
-      if (result && ctx.getGeneration() !== snapshotGen && maxRetries > 0) {
-        // Without trading a good answer for nothing.
-        return await crossFileTarget(ctx, uri, line, character, source, maxRetries - 1) ?? result;
-      }
-      return result;
+      return await resolveReference(ctx, ref, table, uri);
     }
   }
 
@@ -124,8 +131,6 @@ async function inheritedBeforeOuter(
   return target;
 }
 
-type Located = { uri: string; decl: Declaration };
-
 function isSamePlace(a: Located, b: Located): boolean {
   const from = a.decl.nameRange.start;
   const to = b.decl.nameRange.start;
@@ -149,10 +154,10 @@ function pathUpTo(decl: Declaration, at: Location, source: SourceText | undefine
 }
 
 /**
- * What `Klass::` names after `inherit Path.Klass;`. A renamed inherit is
- * declared where its alias is written, which is found from the text.
+ * What `Klass::` names after `inherit Path.Klass;`: the class, or for a renamed
+ * inherit the alias, which is the only name `alias::` spells.
  */
-async function qualifiedProgram(
+export async function qualifiedProgram(
   ctx: ResolutionContext, ref: Reference, table: SymbolTable, uri: string,
 ): Promise<Located | null> {
   const programs: ResolvedPrograms = new Map();
@@ -160,8 +165,14 @@ async function qualifiedProgram(
   const access: Reference = { ...ref, kind: "scope_access", scopeQualifier: ref.name };
   const paths = pathsReachableBy(access, table, scopeAt(table, ref.loc), await programPaths(ctx, file, programs));
   const [path] = paths;
-  if (!path || path.decl.alias !== undefined) return null;
-  return await resolveInheritedProgram(ctx, file, path, programs);
+  if (!path) return null;
+  return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, file, path, programs);
+}
+
+/** The name a renamed inherit declares: `doc` of `inherit Doc : doc;`. */
+export function aliasDeclaration(uri: string, decl: Declaration): Located | null {
+  if (decl.alias === undefined || decl.aliasRange === undefined) return null;
+  return { uri: decl.sourceUri ?? uri, decl: { ...decl, name: decl.alias, nameRange: decl.aliasRange } };
 }
 
 /**

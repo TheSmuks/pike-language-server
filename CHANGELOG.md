@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 
+### Fixed
+
+- **Rename keeps programs working, or says why it cannot** (ADR 0047, #282, #244). It edits every use or nothing. On the test corpus, 88 of 957 renames broke or changed a program; now none does.
+  - The class name in `inherit X;`, `inherit M.X;` and `X::f()` is renamed with the class, and a rename can start there.
+  - `Module.name` and `.Module.name` in other files are renamed with the function. A function of your own called `capitalize` no longer takes `String.capitalize` with it.
+  - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
+  - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, `x["name"]`, code that could not be read), the rename is refused and the message names the place. Names that Pike calls itself, such as `create` and `main`, are refused too.
+- **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
+
 ## [0.10.2] — 2026-12-23
 
 ### Fixed

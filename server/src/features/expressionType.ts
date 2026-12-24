@@ -10,15 +10,19 @@
  */
 
 import { outlineText } from "./outlineText";
+import type { Reference } from "./symbolTable";
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
 import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, programName, returnedType, typeAlternatives } from "./typeText";
 import { bindName, bindPath, memberOf, placeOf, scopeAt, type Entity, type Place } from "./nameBinding";
+import { ReceiverSource } from "./receiverText";
+import { isLibraryFile } from "./libraryFiles";
 import { masterProgramUris } from "./globalNames";
 import { macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
+import { referencesNamed } from "./tableLookup";
 
 /** A value an expression can have. */
 export type Value =
@@ -48,6 +52,7 @@ export type ReadText = (uri: string) => Promise<string | null>;
 
 export class ExpressionTyper {
   private readonly trees = new Map<string, Tree>();
+  private readonly receiverSources = new Map<string, ReceiverSource>();
   private steps = 0;
 
   constructor(private readonly ctx: ResolutionContext, private readonly readText: ReadText) {}
@@ -67,6 +72,42 @@ export class ExpressionTyper {
       }
     }
     return null;
+  }
+
+  /**
+   * The programs the values can be objects of, and whether that is all of
+   * them: `mixed x` can be anything, `mapping m` nothing that has members.
+   */
+  async receivers(values: Value[], depth = 0): Promise<{ programs: Entity[]; isComplete: boolean }> {
+    const programs: Entity[] = [];
+    let isComplete = values.length > 0;
+    for (const value of values) {
+      const alternatives = value.kind === "type"
+        ? typeAlternatives(value.text).map(text => ({ ...value, text })) : [value];
+      for (const alternative of alternatives) {
+        const found = await this.programs(alternative, depth);
+        programs.push(...found);
+        if (found.length > 0 || isMemberless(alternative)) continue;
+        if (alternative.kind !== "type" || !await this.isLibraryType(alternative)) isComplete = false;
+      }
+    }
+    return { programs, isComplete };
+  }
+
+  /**
+   * A class written in C has no source to find: `String.Buffer`, in the module
+   * String of Pike. No workspace declares its members.
+   */
+  private async isLibraryType({ text, place }: Extract<Value, { kind: "type" }>): Promise<boolean> {
+    const [module, ...rest] = programName(text)?.split(".") ?? [];
+    if (!module || rest.length === 0) return false;
+    const entity = await bindName(this.ctx, place, module);
+    return entity?.kind === "file" && isLibraryFile(this.ctx, entity.uri);
+  }
+
+  /** Forget how much was evaluated: the next expression is another question. */
+  restart(): void {
+    this.steps = 0;
   }
 
   /** The values `node`, written at `place`, can have. */
@@ -97,7 +138,8 @@ export class ExpressionTyper {
   private async eachOf(nodes: (Node | null)[], place: Place, depth: number): Promise<Value[]> {
     const values: Value[] = [];
     for (const node of nodes) {
-      if (node) values.push(...await this.values(node, place, depth + 1));
+      const found = node ? await this.values(node, place, depth + 1) : [];
+      values.push(...found.length > 0 ? found : [unknownAt(place)]);
     }
     return values;
   }
@@ -122,7 +164,7 @@ export class ExpressionTyper {
     if (!operator) return values;
     if (isAccessOperator(operator)) {
       const name = node.child(2)?.text;
-      return name ? await this.named(await this.member(values, name, depth + 1), depth) : [];
+      return name ? await this.members(values, name, place, depth) : [];
     }
     if (operator.type === "(") {
       if (values.length === 0 && base.text === "master") return this.masterObject(place);
@@ -132,6 +174,18 @@ export class ExpressionTyper {
     // A range (`list[1..]`) has the type of what it is taken from.
     if (node.children.some(c => c.type === ".." || c.type === "range_expr")) return values;
     return await this.indexed(values);
+  }
+
+  /** What `values->name` reads, for each program they can be objects of. */
+  private async members(values: Value[], name: string, place: Place, depth: number): Promise<Value[]> {
+    const { programs, isComplete } = await this.receivers(values, depth + 1);
+    const read = isComplete ? [] : [unknownAt(place)];
+    for (const program of programs) {
+      const member = await memberOf(this.ctx, program, name);
+      const found = await this.named(member, depth + 1);
+      read.push(...found.length > 0 ? found : [unknownAt(place)]);
+    }
+    return read;
   }
 
   private masterObject(place: Place): Value[] {
@@ -153,13 +207,25 @@ export class ExpressionTyper {
     const text = decl.declaredType ?? "mixed";
     const says = typeAlternatives(text).some(type => !UNINFORMATIVE.has(type));
     if (says) return [{ kind: "type", text, place: placeOf(entity) }];
-    return await this.initialized(entity, depth);
+    const values = await this.initialized(entity, depth);
+    const isAll = values.length === 0 || await this.isSetOnce(entity);
+    return isAll ? values : [...values, unknownAt(placeOf(entity))];
+  }
+
+  /** Does an `object x = A();` keep that value? Only for a local is every assignment in sight. */
+  private async isSetOnce({ table, uri, decl }: Extract<Entity, { kind: "declaration" }>): Promise<boolean> {
+    if (decl.kind === "constant") return true;
+    const scope = table.scopeById.get(decl.scopeId);
+    if (!scope || scope.kind === "class" || scope.kind === "file") return false;
+    const source = await this.sourceOf(uri);
+    return !referencesNamed(table, decl.name).some(ref =>
+      ref.resolvesTo === decl.id && source?.isAssigned(ref.loc, ref.name) !== false);
   }
 
   /** The values of the expression a variable or constant is declared with. */
   private async initialized(entity: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
     if (entity.returns) return [{ kind: "entity", entity }];
-    const tree = await this.treeOf(entity.uri, outlineText);
+    const tree = await this.treeAround(entity);
     const { line, character } = entity.decl.nameRange.start;
     const name = tree?.rootNode.descendantForPosition({ row: line, column: character });
     if (!name) return [];
@@ -208,16 +274,52 @@ export class ExpressionTyper {
    * The file's tree, kept until `dispose`. The file of the click is read whole
    * first; of any other, `reduce` can leave out what is not needed.
    */
-  async treeOf(uri: string, reduce?: (text: string) => string): Promise<Tree | null> {
-    const known = this.trees.get(uri);
+  async treeOf(uri: string, reduce?: (text: string) => string, key: string = uri): Promise<Tree | null> {
+    const known = this.trees.get(key);
     if (known) return known;
     const text = await this.readText(uri);
     if (text === null) return null;
     // The parser caches documents being edited, and frees the tree it evicts:
     // take a copy of those, and keep other files out of it.
     const tree = reduce ? parse(reduce(text)) : parse(text, uri).copy();
-    this.trees.set(uri, tree);
+    this.trees.set(key, tree);
     return tree;
+  }
+
+  /** The tree to read a declaration's value in: its function, or the file without function bodies. */
+  private async treeAround({ table, uri, decl }: Extract<Entity, { kind: "declaration" }>): Promise<Tree | null> {
+    let scope = table.scopeById.get(decl.scopeId);
+    // Bounded: each step moves to the parent in a finite scope tree.
+    for (let depth = 0; scope && scope.kind !== "function" && depth <= table.scopes.length; depth++) {
+      scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
+    }
+    if (!scope) return await this.treeOf(uri, outlineText);
+    const { start, end } = scope.range;
+    return await this.treeOf(uri, text => onlyLines(text, start.line, end.line), `${uri}#${start.line}`);
+  }
+
+  /** The values of what the member written at `place` is asked of. */
+  async receiver(place: Place): Promise<Value[]> {
+    const receiver = (await this.sourceOf(place.uri))?.before(place.at) ?? null;
+    return receiver === null ? [] : await this.written(receiver, place);
+  }
+
+  /** Each `x["name"]` of a file, as the access it is when `x` is an object. */
+  async stringIndexes(uri: string, name: string): Promise<Reference[]> {
+    // Most files do not have it, and masking a text costs more than reading it.
+    if (!(await this.readText(uri))?.includes(`"${name}"`)) return [];
+    return ((await this.sourceOf(uri))?.indexesOf(name) ?? []).map(loc => (
+      { name, loc, kind: "arrow_access", resolvesTo: null, confidence: "low" }));
+  }
+
+  private async sourceOf(uri: string): Promise<ReceiverSource | null> {
+    const known = this.receiverSources.get(uri);
+    if (known) return known;
+    const text = await this.readText(uri);
+    if (text === null) return null;
+    const source = new ReceiverSource(text);
+    this.receiverSources.set(uri, source);
+    return source;
   }
 
   /** What calling the values returns. */
@@ -226,8 +328,7 @@ export class ExpressionTyper {
     for (const value of values) {
       if (value.kind === "type") {
         for (const type of typeAlternatives(value.text)) {
-          const text = returnedType(type);
-          if (text !== null) results.push({ kind: "type", text, place: value.place });
+          results.push({ ...value, text: returnedType(type) ?? UNKNOWN_TYPE });
         }
       } else if (value.kind === "entity") {
         results.push(...await this.calledEntity(value.entity, depth));
@@ -255,8 +356,7 @@ export class ExpressionTyper {
     for (const value of values) {
       if (value.kind !== "type") continue;
       for (const type of typeAlternatives(value.text)) {
-        const text = indexedType(type);
-        if (text !== null) results.push({ kind: "type", text, place: value.place });
+        results.push({ ...value, text: indexedType(type) ?? UNKNOWN_TYPE });
       }
     }
     return results;
@@ -298,6 +398,35 @@ export class ExpressionTyper {
     }
     return programs;
   }
+}
+
+/**
+ * Can `value->name` name no declaration at all? For a mapping it is a lookup,
+ * for the other types it does not compile or fails (see receiverMembers.ts).
+ */
+function isMemberless(value: Value): boolean {
+  if (value.kind === "object") return false;
+  if (value.kind === "entity") {
+    return value.entity.kind === "declaration" && MEMBERLESS_KINDS.has(value.entity.decl.kind);
+  }
+  const element = arrayElement(value.text);
+  if (element === null) return MEMBERLESS_TYPE.test(value.text);
+  return typeAlternatives(element).every(text => isMemberless({ ...value, text }));
+}
+
+const UNKNOWN_TYPE = "mixed";
+
+/** Something else than what is known: nothing is found on it, and it keeps an answer from being the only one. */
+function unknownAt(place: Place): Value {
+  return { kind: "type", text: UNKNOWN_TYPE, place };
+}
+
+const MEMBERLESS_KINDS: ReadonlySet<string> = new Set(["function", "method", "enum", "enum_member"]);
+const MEMBERLESS_TYPE = /^(mapping|multiset|string|int|float|function|void|zero)\b/;
+
+/** The text with every other line emptied, so that positions stay the same. */
+function onlyLines(text: string, first: number, last: number): string {
+  return text.split("\n").map((line, index) => index >= first && index <= last ? line : "").join("\n");
 }
 
 /** The rest of a `#define` from a position on, its continued lines joined. */

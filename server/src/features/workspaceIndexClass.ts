@@ -11,6 +11,7 @@ import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
 import { forgetRealUris, uriToPath } from "../util/uri";
 import { type ResolutionContext } from "./workspaceResolution";
+import type { OpenDocuments } from "./accessResolver";
 import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
 import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
@@ -55,6 +56,8 @@ export class WorkspaceIndex {
   symbolIndex: import("./symbolIndex").SymbolIndex | null = null;
   private onDemandIndex: OnDemandIndexFn | null = null;
   private outline: OutlineFn | null = null;
+  /** The documents open in the editor, whose text counts instead of the file's. */
+  documents: OpenDocuments = { get: () => undefined };
   /** True after a global scan has completed (full mode or on-demand prep). */
   private globalPrepDone = false;
   /** Taken by queries that sweep the index; demotion waits while held (#205). */
@@ -481,16 +484,11 @@ export class WorkspaceIndex {
     return resolveCrossFileDefinitionFn(this.resolutionCtx(), normUri(uri), line, character);
   }
 
-  /** Get all references to a declaration across the workspace. */
+  /** Get all references to a declaration across the indexed files. */
   getCrossFileReferences(uri: string, line: number, character: number): Promise<Array<{
     uri: string; ref: Reference;
   }>> {
-    // Finding references IN dependents needs their dependencies resolved, and
-    // this works with whatever dependency data is available right now. The
-    // didOpen handler (navigationAdvanced.ts) calls ensureDependenciesResolved
-    // asynchronously, so most actively-edited files will have deps resolved.
-    // It is async because each candidate is checked by definition resolution.
-    return getCrossFileReferencesFn(this.resolutionCtx(), normUri(uri), line, character);
+    return getCrossFileReferencesFn(this, normUri(uri), line, character);
   }
 
   /** Create a resolver scoped to the file's #pike version, or the default resolver. */

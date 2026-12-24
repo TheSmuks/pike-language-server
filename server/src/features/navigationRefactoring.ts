@@ -14,10 +14,10 @@ import type { NavigationContext } from "./navigationHandler";
 import { referenceQueryName } from "./navigationGoTo";
 import { withSweepableIndex } from "./restoreLiveEntries";
 import {
-  getRenameLocations,
   buildWorkspaceEdit,
-  prepareRename,
+  planRename,
   validateRenameName,
+  type RenamePlan,
 } from "./rename";
 import { produceCodeActions } from "./codeAction";
 import { produceAutodocTemplateActions } from "./autodocTemplate";
@@ -136,35 +136,46 @@ function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationC
 }
 
 function registerRenameHandlers(connection: Connection, ctx: NavigationContext): void {
-  connection.onPrepareRename(async (params, token: CancellationToken) => {
-    if (token.isCancellationRequested) return null;
-    const table = await ctx.getSymbolTable(params.textDocument.uri);
-    if (!table) return null;
-    const result = prepareRename(table, params.position.line, params.position.character, protectedNames);
-    if (!result) return null;
-    return {
-      range: { start: { line: result.line, character: result.character }, end: { line: result.line, character: result.character + result.length } },
-      placeholder: result.name,
-    };
-  });
-
   // Demotion is held for the whole rename: see withSweepableIndex (#205).
+  connection.onPrepareRename((params, token: CancellationToken) => withSweepableIndex(ctx, async () => {
+    const plan = await planAt(ctx, params, token);
+    if (!plan || plan.kind === "none") return null;
+    if (plan.kind === "refused") return new ResponseError(ErrorCodes.InvalidRequest, plan.reason);
+    const { line, character, name } = plan;
+    return {
+      range: { start: { line, character }, end: { line, character: character + name.length } },
+      placeholder: name,
+    };
+  }));
+
   connection.onRenameRequest((params, token: CancellationToken) => withSweepableIndex(ctx, async () => {
-    if (token.isCancellationRequested) return null;
-    const table = await ctx.getSymbolTable(params.textDocument.uri);
-    if (!table) return null;
     const validationError = validateRenameName(params.newName);
     if (validationError) return new ResponseError(ErrorCodes.InvalidRequest, validationError);
 
-    const name = referenceQueryName(ctx, table, params);
-    // Renames that miss a reference are destructive. Rename edits only
-    // occurrences named like the target, so indexing every file that spells
-    // the name is complete; files that do not are skipped.
-    if (!await prepareNameQuery(ctx, name, token)) return null;
-
-    const renameResult = await getRenameLocations(table, params.textDocument.uri, params.position.line, params.position.character, ctx.index, protectedNames);
-    if (!renameResult) return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");
-    if (renameResult.oldName === params.newName) return new ResponseError(ErrorCodes.InvalidRequest, "New name is the same as the current name");
-    return buildWorkspaceEdit(renameResult.locations, params.newName);
+    const plan = await planAt(ctx, params, token);
+    if (!plan) return null;
+    if (plan.kind === "none") return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");
+    if (plan.kind === "refused") return new ResponseError(ErrorCodes.InvalidRequest, plan.reason);
+    if (plan.name === params.newName) return new ResponseError(ErrorCodes.InvalidRequest, "New name is the same as the current name");
+    return buildWorkspaceEdit(plan.locations, params.newName);
   }));
+}
+
+/**
+ * The same plan for both requests, so that the editor hears of a refusal
+ * before it asks for a name. Null when cancelled.
+ */
+async function planAt(
+  ctx: NavigationContext,
+  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  token: CancellationToken,
+): Promise<RenamePlan | null> {
+  if (token.isCancellationRequested) return null;
+  const table = await ctx.getSymbolTable(params.textDocument.uri);
+  if (!table) return null;
+  // Rename edits only what is spelled like the target, so indexing every file
+  // that spells the name is complete; the others are skipped.
+  if (!await prepareNameQuery(ctx, referenceQueryName(ctx, table, params), token)) return null;
+  const { line, character } = params.position;
+  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames);
 }

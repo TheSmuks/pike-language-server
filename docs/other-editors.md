@@ -141,12 +141,11 @@ capabilities, and confirmed to return real results:
 Helix 25.01 has no semantic-token support, so the server's semantic tokens go
 unused there; highlighting comes from the tree-sitter grammar instead.
 
-**Rename limitation:** a *file-scope* declaration whose name collides with a
-Pike stdlib or predef name (`write`, `count`, `size`, …) cannot be renamed — it
-shadows the predef and propagates to dependent files by name, which the rename
-engine cannot disambiguate. Locals, parameters, and class members are always
-renameable, whatever they are called. This is not Helix-specific; it applies to
-every client, VSCode included.
+**When a rename is refused:** rename edits every use or nothing. It refuses, and
+says why, when a place may be a use and nothing settles it (`mixed x; x->name`),
+when Pike calls the function by its name (`create`, `main`, `_sprintf`), when a
+library declares the name, and for a *file-scope* declaration named like a
+builtin (`write`, `search`, `Array`). This is the same in every client.
 
 ### Helix syntax highlighting with tree-sitter
 

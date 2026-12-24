@@ -69,7 +69,7 @@ int main() {
 | **Navigation** | Go to definition, type definition and implementations. Find references, call hierarchy, type hierarchy, file outline and workspace symbol search. |
 | **Completion** | Locals, class members, chained calls such as `getContainer()->getItem()->`, modules and built-ins, with auto-import suggestions. Typing `//!` above a function offers a documentation skeleton. |
 | **Reading code** | Hover with types and AutoDoc, signature help, parameter-name hints, reference counts above functions, and clickable `inherit`, `import` and `#include` lines. |
-| **Editing** | Rename across files (start at the declaration), formatting for a file or selection, extract to variable, organize imports, and getter and setter generation. |
+| **Editing** | Rename across files (every use or a refusal that says why), formatting for a file or selection, extract to variable, organize imports, and getter and setter generation. |
 | **Roxen** | Hover and completion for Roxen 6.1, switched on per file, so plain Pike files stay free of Roxen names. |
 
 **Built for large codebases.** In version 0.10.0, on the slowest of eight large Roxen 6.1 files, hover took 79 ms and completion 319 ms. The [changelog](./CHANGELOG.md) has the full measurements.
