@@ -76,7 +76,7 @@ export type ProtectedNames = ReadonlySet<string>;
 export async function planRename(
   index: WorkspaceIndex, uri: string, line: number, character: number, protectedNames?: ProtectedNames,
 ): Promise<RenamePlan> {
-  const found = await occurrencesAt(index, uri, { line, character }, { withStrings: true });
+  const found = await occurrencesAt(index, uri, { line, character }, { inText: true });
   if (!found || PIKE_KEYWORDS.has(found.name)) return { kind: "none" };
   const locations = renameLocations(found);
   const home = normalizeUri(uri);
@@ -115,7 +115,8 @@ function refusal(index: WorkspaceIndex, found: Occurrences, protectedNames?: Pro
   if (declarations.some(({ uri, decl }) => isProtectedFromRename(index.getSymbolTable(uri), decl, protectedNames))) {
     return `"${name}" is also a builtin function or module of Pike, and uses of the two cannot always be told apart.`;
   }
-  const [doubt] = doubts;
+  // A builtin is what an unknown `write` in a header is.
+  const [doubt] = doubts.filter(({ doubt }) => doubt !== "header" || !protectedNames?.has(name));
   return doubt ? `${placeOf(index, doubt.uri, doubt.ref.loc)} may name this "${name}" too: ${DOUBTS[doubt.doubt]}. ` +
     "Renaming could break that place, so nothing was changed." : null;
 }
@@ -135,7 +136,8 @@ const DOUBTS: Record<Doubt, string> = {
   elsewhere: "the type of what it is a member of is not known",
   shared: "it can also reach a member of another class",
   string: "it is written in a string",
-  macro: "it is written in a macro, and what it names depends on where that is used",
+  header: "a header can use names of the file that includes it",
+  macro: "it is written in or for a macro, and what it names depends on that",
 };
 
 function placeOf({ workspaceRoot }: WorkspaceIndex, uri: string, { line, character }: Location): string {

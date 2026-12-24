@@ -46,7 +46,7 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
     "main.pike": `class §Logger { string a() { return "a"; } }\nclass X { inherit Logger : Logger; string b() { return Logger::a(); } }\n${main("write(X()->b());")}` }],
   ["a module function called through the module", 4, {
     "Shapes.pmod": SHAPES.replace("count", "§count"),
-    "dot.pike": "int twice() { return 2 * .Shapes.count(({ 1, 2 })); }\n",
+    "dot.pike": "int twice() { if (0) return 0; else return .Shapes.count(({ 1, 2 })); }\n",
     "imp.pike": "import Shapes;\nint own() { return count(({ 1 })); }\n",
     "main.pike": main("write(\"%d\", Shapes.count(({ 1, 2 })) + ((program)\"dot.pike\")()->twice() + ((program)\"imp.pike\")()->own());") }],
   ["a module function, from a use in another file", 2, {
@@ -74,6 +74,8 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
     "main.pike": `class First { int other; }\nclass Dog { string §speak() { return "woof"; } }\n${main("Dog d = Dog(); write(d->speak());")}` }],
   ["a member with the name of a key", 2, {
     "main.pike": `class A { string §f() { return "a"; } }\n${main("mapping m = ([ \"f\": 1 ]); /* a[\"f\"] */ write(\"%d\", m[\"f\"]); write(A()->f());")}` }],
+  ["an argument of a macro", 2, {
+    "main.pike": `#define TWICE(x) ((x) * 2)\nint §f = 3;\n${main("write(\"%d\", TWICE((1, f)));")}` }],
   ["a member used on locals that only their values describe", 4, {
     "Shapes.pmod": SHAPES.replace("grow", "§grow"),
     "main.pike": `int main() {\n  object b = Shapes.Box(3); mixed total = b->grow(1);\n  foreach (({ 1 }); int i; int by) { object c = b; total += c->grow(by); }\n  write("%d", total + ((object)b)->width + Shapes.Box(1)->grow(2));\n  return 0;\n}\n` }],
@@ -121,11 +123,20 @@ const REFUSED: Array<[name: string, reason: RegExp, files: Files]> = [
     "main.pike": `class A { string f() { return "a"; } }\nclass B { string §f() { return "b"; } }\nclass H { object d = A(); string g() { return d->f(); } }\n${main("H h = H(); h->d = B(); write(h->g());")}` }],
   ["a member of one of two values, one of them unknown", /type of what/, {
     "main.pike": `class A { string f() { return "a"; } }\nclass B { string §f() { return "b"; } }\nmixed pick() { return B(); }\n${main("write((sizeof(({})) ? A() : pick())->f());")}` }],
+  ["a function that another header uses without including it", /second\.h:1:\d+ .* the file that includes/, {
+    "first.h": "int §f() { return 4; }\n", "second.h": "int g() { return f(); }\n",
+    "main.pike": `#include "first.h"\n#include "second.h"\n${main("write(\"%d\", g());")}` }],
   ["a member named in a string", /main\.pike:2:\d+ .* in a string/, {
     "main.pike": `class A { string §f() { return "a"; } }\n${main("mapping m = ([ \"f\": 1 ]); A a = A(); write(\"%d\", m[\"f\"]); write(a[\"f\"]());")}` }],
-  ["a member that a macro uses", /written in a macro/, {
+  ["a member that a macro uses", /a macro/, {
     "main.pike": `#define DOUBLE (value * 2)\nclass A { int §value = 2; int d() { return DOUBLE; } }\n${main("write(\"%d\", A()->d());")}` }],
-  ["a macro used as a member", /written in a macro|a macro/, {
+  ["a member named in the call of a macro", /main\.pike:3:\d+ .*a macro/, {
+    "main.pike": `#define GET(o, n) ((o)->n)\nclass A { int §v = 3; }\n${main("A a = A(); write(\"%d\", GET(a, v));")}` }],
+  ["a name that a macro turns into a string", /main\.pike:3:\d+ .*a macro/, {
+    "main.pike": `#define S(x) #x\nint §f = 3;\n${main("write(\"%s%d\", S(f), f);")}` }],
+  ["a name that a macro makes another name of", /main\.pike:4:\d+ .*a macro/, {
+    "main.pike": `#define G(n) get_ ## n()\nint get_a() { return 1; }\nint §a = 3;\n${main("write(\"%d%d\", G(a), a);")}` }],
+  ["a macro used as a member", /a macro/, {
     "main.pike": `#define §VAL real\nclass A { int real = 3; }\n${main("A a = A(); write(\"%d\", a->VAL);")}` }],
   ["a getter", /"size" is a getter, a setter or an operator/, {
     "main.pike": `class A { int §\`size() { return 4; } }\n${main("A a = A(); write(\"%d\", a->size);")}` }],

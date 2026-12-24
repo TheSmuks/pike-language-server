@@ -69,7 +69,13 @@ export interface BackgroundIndexOptions {
    * name cannot hold one, and building its symbol table is wasted work.
    */
   contentMustInclude?: string;
+  /** The files to look at. Default: programs, without headers. */
+  extensions?: readonly string[];
 }
+
+export const PROGRAM_EXTENSIONS: readonly string[] = [".pike", ".pmod"];
+/** Files that are only ever part of the ones that `#include` them. */
+export const HEADER_EXTENSIONS: readonly string[] = [".h", ".inc"];
 
 /** Parsed file ready for insertion into the index. */
 interface ParsedFile {
@@ -362,7 +368,7 @@ export async function indexWorkspaceFiles(
   }
 
   const files = await discoverAndFilterFiles(
-    connection, workspaceRoot, ignoreGlobs, mode, fullScanFileLimit,
+    connection, workspaceRoot, ignoreGlobs, mode, fullScanFileLimit, options.extensions ?? PROGRAM_EXTENSIONS,
   );
   if (files === null) {
     stopSpan("backgroundIndex");
@@ -403,11 +409,12 @@ async function discoverAndFilterFiles(
   ignoreGlobs: string[] | undefined,
   mode: string,
   fullScanFileLimit: number,
+  extensions: readonly string[],
 ): Promise<string[] | null> {
   const files: string[] = [];
   try {
     await measureAsync("discoverFiles", () =>
-      discoverFiles(workspaceRoot, files, workspaceRoot, ignoreGlobs),
+      discoverFiles(workspaceRoot, files, workspaceRoot, ignoreGlobs, extensions),
     );
   } catch (err) {
     logError(connection, ErrorCategory.Index, `indexWorkspaceFiles:discoverFiles(${workspaceRoot})`, err);
@@ -415,7 +422,7 @@ async function discoverAndFilterFiles(
   }
 
   if (files.length === 0) {
-    logInfo(connection, "no .pike/.pmod files found in workspace");
+    logInfo(connection, `no ${extensions.join("/")} files found in workspace`);
     return null;
   }
 
@@ -441,14 +448,15 @@ async function discoverAndFilterFiles(
 }
 
 /**
- * Recursively discover .pike and .pmod files in a directory.
+ * Recursively discover the files with one of the extensions in a directory.
  * Skip dot-files, dot-directories, and paths matching ignoreGlobs.
  */
 async function discoverFiles(
   dir: string,
   results: string[],
   workspaceRoot: string,
-  ignoreGlobs?: string[],
+  ignoreGlobs: string[] | undefined,
+  extensions: readonly string[],
 ): Promise<void> {
   let entries;
   try {
@@ -466,10 +474,9 @@ async function discoverFiles(
 
     if (entry.isDirectory()) {
       if (isIgnored(relPath, ignoreGlobs)) continue;
-      await discoverFiles(fullPath, results, workspaceRoot, ignoreGlobs);
+      await discoverFiles(fullPath, results, workspaceRoot, ignoreGlobs, extensions);
     } else if (entry.isFile()) {
-      const ext = extname(entry.name);
-      if (ext !== ".pike" && ext !== ".pmod") continue;
+      if (!extensions.includes(extname(entry.name))) continue;
       if (isIgnored(relPath, ignoreGlobs)) continue;
       results.push(fullPath);
     }

@@ -24,8 +24,13 @@ const BEFORE_CONDITION: ReadonlySet<string> = new Set(["if", "while", "for", "fo
 /** After a name: `= x`, `+= x`, or `, y] = x`. A subscript `list[name] = x` looks the same. */
 const ASSIGNMENT = /^\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?!=)|[^;(){}]*\]\s*=(?!=))/;
 
+/** Keywords that can stand before `::`. */
+const SCOPE_KEYWORDS: ReadonlySet<string> = new Set(["predef", "global", "local"]);
+
 /** Steps back through one chain: names, operators and bracketed groups. */
 const LINKS_MAX = 100;
+/** How far back the call around a place is looked for. */
+const CALL_CHARS_MAX = 2000;
 /** How far the end of `[a, b, c] = x` is looked for. */
 const LIST_CHARS_MAX = 300;
 
@@ -73,6 +78,27 @@ export class ReceiverSource {
     return this.code.slice(this.wordStart(end), end) === "foreach";
   }
 
+  /** The calls whose parentheses hold a place, from the inside out, and which argument it is in. */
+  callsAround(place: Location): Array<{ name: string; argument: number }> {
+    const calls: Array<{ name: string; argument: number }> = [];
+    let depth = 0;
+    let argument = 0;
+    const offset = this.offsetOf(place);
+    for (let at = offset - 1; at >= Math.max(0, offset - CALL_CHARS_MAX); at--) {
+      const char = this.code[at];
+      if (/[)\]}]/.test(char)) depth++;
+      else if (/[([{]/.test(char) && depth > 0) depth--;
+      else if (depth === 0 && char === ",") argument++;
+      else if (/[([{]/.test(char)) {
+        const end = this.skipBack(at);
+        const name = this.code.slice(this.wordStart(end), end);
+        if (char === "(" && name !== "") calls.push({ name, argument });
+        argument = 0;
+      }
+    }
+    return calls;
+  }
+
   private offsetOf({ line, character }: Location): number {
     return (this.lineStarts[line] ?? 0) + character;
   }
@@ -94,10 +120,17 @@ export class ReceiverSource {
       // `.Module` and `::name` start the chain themselves. `..` is a range.
       const previous = this.code.slice(0, before).trimEnd().slice(-1);
       if (previous === ".") return start;
-      if (!/[\w)\]]/.test(previous)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
+      if (!/[\w)\]]/.test(previous) || this.endsInKeyword(before)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
       at = before;
     }
     return null;
+  }
+
+  /** `return .Module.name`, `else ::create()`: a word that is no operand. */
+  private endsInKeyword(end: number): boolean {
+    const wordEnd = this.skipBack(end);
+    const word = this.code.slice(this.wordStart(wordEnd), wordEnd);
+    return PIKE_KEYWORDS.has(word) && !SCOPE_KEYWORDS.has(word);
   }
 
   /** The start of a name, or of a call, subscript or parenthesis, that ends at `end`. */

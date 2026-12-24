@@ -19,6 +19,7 @@ import {
 } from "./crossFileDefinition";
 import { ExpressionTyper } from "./expressionType";
 import { isLibraryFile } from "./libraryFiles";
+import { definitionText, takesName } from "./macroArguments";
 import { indexedSymbolTable } from "./liveSymbolTable";
 import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
 import { inheritNameTarget } from "./navigationInheritTarget";
@@ -42,6 +43,8 @@ export type Doubt =
   | "elsewhere"
   /** The name is in a string: `x["name"]`. */
   | "string"
+  /** In a header, which can use names of the file that includes it. */
+  | "header"
   /** Written in a macro; what it names is decided where that expands. */
   | "macro";
 
@@ -67,19 +70,19 @@ interface Query {
   ctx: ResolutionContext;
   typer: ExpressionTyper;
   files: SourceFile[];
-  /** Rename must know of `x["name"]`, for which it reads every file. References does without. */
-  withStrings: boolean;
+  /** Rename must know of `x["name"]` and `MACRO(name)`, for which it reads the text. References does without. */
+  inText: boolean;
 }
 
 /** What the name at a position means and where else it stands, or null when it names no declaration. */
 export async function occurrencesAt(
-  index: WorkspaceIndex, uri: string, at: Location, { withStrings } = { withStrings: false },
+  index: WorkspaceIndex, uri: string, at: Location, { inText } = { inText: false },
 ): Promise<Occurrences | null> {
   const ctx = index.resolutionCtx();
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
-  const query: Query = { index, ctx, typer, files, withStrings };
+  const query: Query = { index, ctx, typer, files, inText };
   try {
     const home = normalizeUri(uri);
     const known = files.find(file => file.uri === home);
@@ -110,7 +113,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
       if (verdict === "yes" || verdict === "shared") uses.push({ uri: file.uri, ref });
       if (verdict !== "yes" && verdict !== "no") doubts.push({ uri: file.uri, ref, doubt: verdict });
     }
-    if (!query.withStrings || reach === "file") continue;
+    if (!query.inText || reach === "file") continue;
     for (const ref of await query.typer.stringIndexes(file.uri, name)) {
       const verdict = await verdictOnMember(query, file, ref, keys, family.ancestors);
       if (verdict !== "no") doubts.push({ uri: file.uri, ref, doubt: "string" });
@@ -237,6 +240,10 @@ async function sourceOf({ index }: Query, uri: string): Promise<TextDocument | u
 const ACCESS_KINDS: ReadonlySet<Reference["kind"]> = new Set(["arrow_access", "dot_access"]);
 const BARE_KINDS: ReadonlySet<Reference["kind"]> = new Set(["identifier", "call", "type_ref"]);
 
+function isHeader(uri: string): boolean {
+  return !/\.(?:pike|pmod)$/.test(uri);
+}
+
 function isAccess(ref: Reference): boolean {
   return ACCESS_KINDS.has(ref.kind) || (ref.inMacro === true && ref.lhsName !== undefined);
 }
@@ -266,12 +273,15 @@ async function verdictOn(
 ): Promise<Verdict> {
   if (ref.kind === "inherit_ref" && !file.table.references.includes(ref)) {
     const target = await pathTarget(query, file, ref);
+    if (!target && isHeader(file.uri)) return "header";
     return target && family.has(keyOf(target)) ? "yes" : "no";
   }
   if (!isAccess(ref)) {
+    if (query.inText && await isNameForMacro(query, file, ref)) return "macro";
     const target = await definitionOf(query, file, ref);
     if (target) return family.has(keyOf(target)) ? "yes" : "no";
-    return ref.inMacro ? "macro" : "no";
+    if (ref.inMacro) return "macro";
+    return BARE_KINDS.has(ref.kind) && isHeader(file.uri) ? "header" : "no";
   }
   // The preprocessor replaces a macro after an arrow too.
   const isSeenMacro = declarationsNamed(file.table, ref.name).some(decl =>
@@ -280,6 +290,19 @@ async function verdictOn(
   const own = await ownDefinitionAt(query.ctx, file.table, file.uri, ref.loc.line, ref.loc.character);
   if (own) return family.has(keyOf({ uri: own.sourceUri ?? file.uri, decl: own })) ? "yes" : "no";
   return await verdictOnMember(query, file, ref, family, ancestors);
+}
+
+/** Is the place an argument that a macro uses as a name? */
+async function isNameForMacro({ typer, index }: Query, { table, uri }: SourceFile, ref: Reference): Promise<boolean> {
+  if (!BARE_KINDS.has(ref.kind)) return false;
+  for (const { name, argument } of (await typer.sourceOf(uri))?.callsAround(ref.loc) ?? []) {
+    const macro = declarationsNamed(table, name).find(decl => decl.kind === "macro" && decl.functionLike);
+    if (!macro) continue;
+    const { line, character } = macro.nameRange.end;
+    const lines = (await readDocument(index, macro.sourceUri ?? uri))?.split("\n") ?? [];
+    if (takesName(definitionText(lines, line, character), argument)) return true;
+  }
+  return false;
 }
 
 async function verdictOnMember(

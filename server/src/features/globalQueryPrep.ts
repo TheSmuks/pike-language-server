@@ -15,7 +15,7 @@ import type { CancellationToken } from "vscode-jsonrpc";
 import type { SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { NavigationContext } from "./navigationHandler";
-import { indexWorkspaceFiles } from "./backgroundIndex";
+import { HEADER_EXTENSIONS, indexWorkspaceFiles, PROGRAM_EXTENSIONS } from "./backgroundIndex";
 import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
 
 // ---------------------------------------------------------------------------
@@ -75,17 +75,20 @@ export async function prepareGlobalQuery(
 ): Promise<number> {
   const { connection, index, workspaceRoot } = options;
 
-  // Idempotency: skip if a full scan has already completed. It leaves edges
-  // unresolved, so the name's users still need theirs.
-  if (index.isGlobalPrepDone()) {
+  // Idempotency: skip if a full scan has already completed.
+  const isScanned = index.isGlobalPrepDone();
+  if (isScanned && options.identifier === undefined) return index.size;
+
+  if (!workspaceRoot) {
+    index.markGlobalPrepDone();
     if (options.identifier !== undefined) await resolveDependenciesOfUsers(index, options.identifier);
     return index.size;
   }
 
-  if (!workspaceRoot) {
-    index.markGlobalPrepDone();
-    return index.size;
-  }
+  // A header is indexed with the files that include it, and those need not
+  // spell the name. A full scan reads none, so a name still needs them.
+  const extensions = options.identifier === undefined ? PROGRAM_EXTENSIONS
+    : isScanned ? HEADER_EXTENSIONS : [...PROGRAM_EXTENSIONS, ...HEADER_EXTENSIONS];
 
   // Delegate to backgroundIndex — it handles discovery, filtering, batching,
   // yielding, progress, and cancellation between batches.
@@ -99,6 +102,7 @@ export async function prepareGlobalQuery(
     maxFileSizeBytes: options.maxFileSizeBytes,
     fullScanFileLimit: options.fullScanFileLimit,
     contentMustInclude: options.identifier,
+    extensions,
   });
 
   // Per contract: cancelled preparation must NOT be cached as complete.
@@ -107,6 +111,7 @@ export async function prepareGlobalQuery(
     return index.size;
   }
 
+  // A full scan leaves edges unresolved, so the name's users still need theirs.
   // A name-filtered scan skipped every file without the name; marking it done
   // would make the next query for another name skip them too.
   if (options.identifier === undefined) {

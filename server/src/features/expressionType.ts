@@ -20,7 +20,7 @@ import { bindName, bindPath, memberOf, placeOf, scopeAt, type Entity, type Place
 import { ReceiverSource } from "./receiverText";
 import { isLibraryFile } from "./libraryFiles";
 import { masterProgramUris } from "./globalNames";
-import { macroArguments } from "./macroArguments";
+import { definitionText, macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 import { referencesNamed } from "./tableLookup";
 
@@ -312,7 +312,7 @@ export class ExpressionTyper {
       { name, loc, kind: "arrow_access", resolvesTo: null, confidence: "low" }));
   }
 
-  private async sourceOf(uri: string): Promise<ReceiverSource | null> {
+  async sourceOf(uri: string): Promise<ReceiverSource | null> {
     const known = this.receiverSources.get(uri);
     if (known) return known;
     const text = await this.readText(uri);
@@ -427,15 +427,6 @@ const MEMBERLESS_TYPE = /^(mapping|multiset|string|int|float|function|void|zero)
 /** The text with every other line emptied, so that positions stay the same. */
 function onlyLines(text: string, first: number, last: number): string {
   return text.split("\n").map((line, index) => index >= first && index <= last ? line : "").join("\n");
-}
-
-/** The rest of a `#define` from a position on, its continued lines joined. */
-function definitionText(lines: string[], line: number, character: number): string {
-  let text = lines[line]?.slice(character) ?? "";
-  for (let next = line + 1; /\\\r?$/.test(text) && next < lines.length; next++) {
-    text = `${text.replace(/\\\r?$/, "")} ${lines[next]}`;
-  }
-  return text;
 }
 
 /** The class around a place, or the file when there is none. */

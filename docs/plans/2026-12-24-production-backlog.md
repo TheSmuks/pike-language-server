@@ -138,7 +138,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
 - [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
 - [x] 2026-12-24 **R1.** Sweeps in the repository: 0 → 2 (`tools/lsp-audit/rename-run-sweep.ts`, `reference-inverse-sweep.ts`), both whole in the test gate: about 10 s and 2 s. False alarms from clock output: 9 → 0. First lists: 88 renames that change a program, 4 refused, 23 where rename and references differ, 25 uses that references miss.
-- [x] 2026-12-24 **R2** ([ADR 0047](../decisions/0047-one-search-for-the-uses-of-a-name.md)). Corpus renames that change a program: 88 of 957 → 0, among them the audit's 29. Places where rename and references differ: 23 → 0. Refused: 4 → 101, of which 96 are names that Pike calls (`main`, `create`). On a sample of 400 Roxen declarations 322 can be renamed and 78 are refused, 65 of them because a receiver has no type.
+- [x] 2026-12-24 **R2** ([ADR 0047](../decisions/0047-one-search-for-the-uses-of-a-name.md)). Corpus renames that change a program: 88 of 957 → 0, among them the audit's 29. Places where rename and references differ: 23 → 0. Refused: 4 → 101, of which 96 are names that Pike calls (`main`, `create`). On a sample of 400 Roxen declarations 319 can be renamed and 81 are refused, 64 of them because a receiver has no type.
 
 ## Surprises & Discoveries
 
