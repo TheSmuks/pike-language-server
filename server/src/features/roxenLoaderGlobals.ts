@@ -150,6 +150,15 @@ export function roxenLoaderGlobal(roxenHome: string, name: string, fromUri: stri
   return null;
 }
 
+/**
+ * Does the loader make the declaration `declared` of `uri` global as `name`?
+ * The name is a string in the add_constant() call, which a rename leaves.
+ */
+export function isLoaderGlobal(roxenHome: string, name: string, uri: string, declared: string): boolean {
+  const global = roxenLoaderGlobal(roxenHome, name, uri);
+  return global?.kind === "declaration" && global.uri === normalizeUri(uri) && global.name === declared;
+}
+
 /** The file whose public declarations the loader exports wholesale. */
 export function roxenPrototypesUri(roxenHome: string): string {
   return pathToFileURL(join(roxenHome, "server", PROTOTYPES)).href;

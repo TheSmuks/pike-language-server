@@ -33,7 +33,7 @@ What Pike does, each point checked by running 8.0.1116:
 
 **Three answers, not two.** A candidate is a use, is none, or is in doubt: `mixed x; x->name`, a macro body, a header that uses a name it does not have, a union in which only one class is ours, a variable that is assigned elsewhere. A doubt keeps its reason.
 
-**Rename edits exactly the uses references lists, or refuses.** It refuses when there is a doubt, when the name is in a string index, in a macro argument that the macro uses as a name, or in text the parser could not read, when Pike calls the function by its name (`create`, `main`, `_sprintf`), when it overrides a library's member, and when the name is a builtin's. The reason names the place, and `prepareRename` gives the same one, so the editor shows it before asking for a new name.
+**Rename edits exactly the uses references lists, or refuses.** It refuses when there is a doubt, when the name is in a string index, in a macro argument that the macro uses as a name, or in text the parser could not read, when Pike calls the function by its name (`create`, `main`, `_sprintf`), when it overrides a library's member, when the name is a builtin's, and when Roxen's loader registers it (`add_constant("report_debug", report_debug)`: the string stays, and Pike then says `Undefined identifier` in every other file). The reason names the place, and `prepareRename` gives the same one, so the editor shows it before asking for a new name.
 
 **References also lists doubts, but only near the declaration:** in its file and in the files that depend on it. A wrong line there costs a glance.
 
@@ -47,7 +47,7 @@ What Pike does, each point checked by running 8.0.1116:
 ## Consequences
 
 - Corpus: 88 broken renames → 0, 23 disagreements → 0, 25 missing references → 0. 101 of 957 renames are refused: 96 names that Pike calls, 4 for code that could not be read, 1 builtin name.
-- On the Roxen sample 319 of 400 declarations can be renamed. 64 of the 81 refusals are for a receiver without a type. Declaring the variable's type makes them possible.
+- On the Roxen sample 313 of 400 declarations can be renamed. 64 of the 87 refusals are for a receiver without a type. Declaring the variable's type makes them possible.
 - A file with a syntax error can block a rename of the same name elsewhere. The message names the line.
 - Renaming to a name that is already in use is not checked ([#301](https://github.com/TheSmuks/pike-language-server/issues/301)).
 - **Declared types are trusted.** Pike lets a variable of type `I` hold any object with the right members. When a class that does not inherit `I` is used that way, its member is not renamed with that of `I`.
