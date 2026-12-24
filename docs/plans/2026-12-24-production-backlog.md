@@ -1,0 +1,155 @@
+# Production Backlog
+
+Started 2026-12-24. Source: [audit iteration 10](../audits/iteration-10.md),
+121 findings, each checked by an adversarial verifier.
+
+**Goal.** Every advertised feature works with real Pike and real clients, the
+gaps a production language server would not have are closed, and the bold tools
+that stock Pike 8.0 makes cheap are built.
+
+This plan is the place to resume from. It says what is in, what is out and why,
+and how each item is measured. An item is done when its number is reached and
+the number was read by the named instrument, not when the code is merged.
+
+## How to work an item
+
+1. **Prove it with `pike`** before fixing (AGENTS.md, "Fixing a bug"). Expected
+   strings in tests come from `pike`, never from memory.
+2. **Build the instrument first** when it does not exist. An instrument is a
+   test or sweep that prints the item's number. It lands with a list of known
+   failures that may only get shorter.
+3. **Write the failing test, fix, then revert the fix and watch it go red.**
+   Say in the pull request that this was done.
+4. **One concern per pull request**, with a `CHANGELOG.md` line for anything a
+   user can see. Close the linked issue from the pull request.
+5. **Tick the item in Progress** with the date and the measured number, in the
+   same pull request.
+6. Work is delegated to Opus agents in worktrees, two at a time at most. Remove
+   the worktree when its branch is merged.
+
+The server targets stock standalone Pike. Do not design around pmp layouts.
+
+## Known state
+
+- Local Pike is 8.0.1116. Roxen 6.1 sources are at `/tank/projects/roxen-6.1`
+  (read-only; an HDD, so no rescans in loops).
+- Probe prototypes are on the maintainer's machine at
+  `~/work/pike-audit-prototypes/` (`c1/` runtime probes, `c2/` static probes,
+  `B/inst/` instrumentation, `fmt/` formatter harness, `audit-full.json` with
+  every finding and verdict, `issues.json`). Each item below names the one it
+  starts from. Delete a prototype folder when the item that uses it is merged.
+- Baseline numbers below were measured on 2026-12-24 against 0.10.2.
+
+## Wave 0: broken or unsafe
+
+These are advertised today and do not work, or they damage code. They come
+first, in this order.
+
+| Id | Item | Goal: today → target | Instrument | Issue |
+|---|---|---|---|---|
+| S1 | **Trust gate.** A server option starts no Pike worker; the VS Code extension declares limited Workspace Trust support with the path settings restricted; README and `SECURITY.md` say that compiler diagnostics execute workspace code. | Marker files created by opening the two proof files with trust off: 2 → 0. Worker processes started with trust off: 1 → 0. | New `tests/lsp/trustGate.test.ts`, proof files from `c1/p1/` | private |
+| R1 | **Rename and reference instruments.** Add the rename-then-run sweep and the definition-to-references inverse sweep to `tools/lsp-audit`, each with a known-failures list. Space the baseline runs so clock output is not counted. | Sweeps in the repo: 0 → 2. False alarms from clock output: 9 → 0. | The sweeps themselves, from `c2/q9/` and `c2/inverse.mjs` | #282, #283 |
+| R2 | **Rename keeps programs working.** Class names in `inherit` clauses and qualified `Module.name` uses are real references; a module's own name no longer matches a stdlib call; rename and references agree. | Corpus renames that change a program: 29 of 234 → 0. | R1 rename sweep | #282 |
+| R3 | **References find what definition finds.** | Corpus uses missing: 10 of 354 → 0. Roxen sample: 312 of 1,992 → at most 40, each one classified. | R1 inverse sweep | #283, #272, #252 |
+| C1 | **Quick fixes on real messages.** Patterns match what Pike prints; add did-you-mean for identifiers and module members, too few and too many arguments, `static` to `protected`. | Message families with a working fix: 1 → 6. Test messages written by hand: 5 files → 0. | New test that compiles with `pike` and requests code actions | #276 |
+| C2 | **Hierarchical code action kinds.** | `only: ["refactor"]`, `["refactor.extract"]` and `["source"]` return the matching actions: 0 of 3 → 3 of 3. Actions returned for a kind they do not belong to: 2 → 0. | Test in `tests/lsp/codeAction.test.ts` | #278 |
+| C3 | **Extract to variable is correct.** Tree-based; declines loop conditions and short-circuit operands; uses the inferred type when G4 exists. | The four failing cases: 4 → 0. Offered edits that fail to compile with `pike` on the corpus sweep: measure → 0. | Test that applies each edit and compiles with `pike` | #277 |
+| C4 | **The reference lens opens the peek view**, and other clients get a title-only lens unless they opt in. | Click opens references: no → yes, in a VS Code integration test. | `scripts/test-vscode.sh` | #279 |
+| T1 | **Completion uses the same type engine as definition.** | Receivers where definition resolves `->name` and completion lacks it, on the corpus: measure → 0. The five probe receivers: 0 of 5 → 5 of 5. `mixed f = Stdio.File()` offers File members. | New parity sweep in `tools/lsp-audit` | #280 |
+| D1 | **No file loses compiler diagnostics silently.** A plain Pike file beside a Roxen module is compiled; real Roxen files show "compiler checks off" in the status bar. | Plain file with a type error beside a Roxen module shows it: no → yes. Folders silenced by a marker in a parent folder: all → 0. | Test in `tests/lsp/` | #281 |
+| H1 | **Docs and tracker match reality.** Fix the nine places; generate the capability table; fail CI when `known-limitations.md` lists a closed issue; `server.mjs --help`; Pike 9 version message. | Stale statements: 9 → 0. Closed issues listed as limitations: 5 → 0. | New check in `scripts/`, run by `ci.yml` | #295, #294, #289 |
+
+### pike-fmt (its own repository)
+
+| Id | Item | Goal: today → target | Instrument | Issue |
+|---|---|---|---|---|
+| F1 | **Formatting never changes a token.** A runtime guard returns the input when tokens would differ; default mode leaves strings alone. | String tokens changed on Roxen, default mode: 15 → 0. Files with any token change, both modes, 553 files: 5 and 332 → 0 and 0. | Property test on Pike's `lib/` in pike-fmt; `Parser.Pike.split` test here; harness in `fmt/` | pike-fmt#33, #38 |
+| F2 | **Bytes survive.** One-to-one byte decoding; line endings kept. | Roxen files whose non-whitespace bytes change under `-w`: 241 → 0. CRLF files converted: all → 0. | Test on a Latin-1 and a CRLF fixture | pike-fmt#34, #36 |
+| F3 | **The installed command starts.** | `pike-fmt --version` from a packed and installed tarball: fails → exit 0. | `tests/cli-packaging.test.ts` | pike-fmt#35 |
+| F4 | **Alignment is kept.** Default mode changes only leading indentation and trailing whitespace; continuation lines keep their offset; `// pike-fmt: off` and `on`. | Roxen files rewritten by default mode: 421 of 463 → measure and report; `#define` lines changed: 652 → 0. | Harness in `fmt/` | pike-fmt#37 |
+| F5 | **`--operator-spacing` is safe or gone.** Works on gaps between tokens only. | Roxen files with token changes: 312 → 0. Not idempotent: 37 → 0. If not reached, the option is removed here and in the server. | Same property test, operator mode | pike-fmt#30 |
+| F6 | **Speed re-measured on a quiet machine.** | 14,296-line file in-process: 1.3–1.5 s under load → at most 500 ms, or the cause named. | Harness timing, three runs | — |
+| F7 | **Release and adoption.** pike-fmt 0.2.0 on npm; the server depends on it and runs the token test in both modes. | Server depends on: 0.1.10 → 0.2.0. | `package.json`, server test | needs owner |
+
+## Wave 1: what a production server has
+
+| Id | Item | Goal: today → target | Instrument | Issue |
+|---|---|---|---|---|
+| G1 | **Stable diagnostic codes** named after the message family, with `codeDescription` links to one page per code. | The same message on two lines has one code: no → yes. Distinct codes on the corpus equal the number of message families. | Test over the diagnostic goldens | #284 |
+| G2 | **Diagnostics quality.** Unused names keep the precise range and the Unnecessary tag; "private but not used" lands on the name; deprecated shows in outline, completion and diagnostics; follow-up compiler lines fold into one message with related information; rules can be switched off and suppressed with a comment; hover shows only the declaration asked for. | Zero-width unused warnings on the corpus: measure → 0. One mistake shown as several errors: measure → 0. | Tests in `tests/lsp/` | #286, #293 |
+| G3 | **`pike-language-server check`**: the editor's diagnostics for a tree, as text, JSON or SARIF, exit 0, 1 or 2. Pre-commit entry and CI example. Refuses to run without `--trust`. | Command exists: no → yes. Corpus in at most 3 s. SARIF validates against the 2.1.0 schema. Same findings as the editor on the corpus: 100%. | New test; from `c2/q1/` | — |
+| G4 | **Type at position.** The worker's `typeof` becomes `typeAt`, behind the trust gate, cached by content hash. Feeds hover, a completion fallback for untyped receivers and inferred-type hints. | Probe expressions typed: 0 of 9 → at least 7 of 9. #233 closed. | Test with expected types printed by `pike`; from `c1/p3/`, `c1/p8/` | #233 |
+| G5 | **Editor commands and onboarding.** Restart server, clear cache and restart, show status, run file, send selection to Hilfe, copy report; status and cache clearing as `executeCommand`; `$pike` problem matcher and task type; three-step walkthrough; "Set path" and "How to install" buttons. | Commands: 3 → 9. A `pike` task error is clickable: no → yes. | VS Code integration test | — |
+| G6 | **Strict types preview.** Setting `off`, `hint`, `warning`, with correct line numbers, and an action that inserts the pragma when the count is zero. | Line shift with strict on: 1 → 0. Setting exists. | Test comparing lines with and without the flag | #292 |
+| G7 | **Protocol hygiene.** `workspaceFolders[0]` when `rootUri` is missing; a ClientFeatures record for snippets, markup kind and tags; `positionEncoding` announced; `documentSymbol.detail` filled; pushed diagnostics carry the version; headers watched on disk; one settings schema for start-up options, change notifications and configuration requests, with unknown keys logged. | Each of the seven: no → yes, one test each. | Tests in `tests/lsp/` | #291, #287, #288, #285 |
+| G8 | **Renaming a file updates the lines that name it** (`inherit`, `import`, `#include`), for plain renames in one folder first. | Programs broken by a file rename on the corpus: measure → 0. | R1 sweep extended to files | — |
+| G9 | **Pull diagnostics and "Check workspace".** | `textDocument/diagnostic` answered: no → yes. A broken subclass in an unopened file is reported after "Check workspace": no → yes. | Tests in `tests/lsp/` | — |
+| G10 | **PUnit in the Test Explorer.** Discovery from the syntax tree, run and failure at the failing line. PUnit exits non-zero when nothing ran. | Tests of the sample project listed and run from the editor: 0 → all. | VS Code integration test | punit-tests#11 |
+| G11 | **Flow typing in three bounded steps**: the last assignment that dominates the cursor, narrowing after `stringp` and friends, mapping keys the function already uses. | Parity sweep (T1) extended with these three shapes: measure → 0 missing. | T1 sweep | #280 |
+| G12 | **Refactorings, each compiled before it is offered**: generate `create()`, implement inherited prototypes, fill a switch, inline variable, extract function, replace `mixed` with the inferred type. | Refactorings: 2 → 8. Offered edits that add a compiler error, on the corpus: 0. | C3's compile check, generalised | — |
+| G13 | **Multi-root workspaces.** | Second folder on the module path and searched: no → yes. | Test with two roots | #291 |
+| G14 | **Roxen string links.** `query("x")` to `defvar("x")`, and an RXML tag name to its `TagX` class: definition, references, completion. | Both links resolve on the Roxen 6.1 tree: 0 → sample of 50 each, 100%. | Sweep on Roxen | — |
+| G15 | **Quality gates.** Seeded edit fuzzer against a fresh server; CPU and memory check from `tools/perf/session-probe.mjs` in CI; a job on Pike 8.0.1956; start the Windows binary in CI; checksums and build attestations on release files. | Each: absent → present and green. | The workflows | — |
+| G16 | **Go to Definition on C-implemented symbols** opens a read-only page with the signature, the docs and the upstream source line. | Sample of 50 C symbols answered: 0 → 50. | Sweep | #228 |
+
+## Wave 2: bold
+
+Each of these has a working prototype on stock Pike 8.0.1116.
+
+| Id | Item | Goal | Starts from |
+|---|---|---|---|
+| B1 | **Instrumentation core and line coverage.** A rewriter that puts a probe before each statement on the same line, loaded through a master that overrides `master_read_file`; `--coverage=lcov.info` for PUnit; coverage in the VS Code test view. | Corpus files that still compile instrumented: 62 of 62. lcov accepted by `genhtml`. Slowdown on a hot loop reported. | `c1/p2/`, `c1/p4/`, `B/inst/` |
+| B2 | **A debugger for stock Pike** (DAP): line and conditional breakpoints, step in, over and out, locals, set variable, evaluate, call stack, break on exception. | A VS Code session stops at a breakpoint in the sample project, shows locals and steps. Slowdown at most 3×. | `c1/p2/`; prior art `mkrawczuk/pike-debug-adapter-playground` |
+| B3 | **The index for agents and scripts**: `pike-language-server query` (definition, references, callers, symbols, hover, diagnostics, by position or name, JSON) and `pike-language-server mcp`; an `lspServers` entry in pike-agent-skills. | Cold answer at most 1 s. Each tool answers on the corpus. | `c2/q3/` |
+| B4 | **API compatibility check**: `api dump` and `api diff`, classifying a change as breaking with Pike's own type comparison. | The removed-function and changed-signature fixtures are both classified as breaking; optional-parameter changes are marked for review. | `c2/q7/`, `c2/api/` |
+| B5 | **A Pike rule pack for ast-grep**: 15 to 20 tested rules (idioms, security, Roxen), run by `check`. | Rules with a test file each: 0 → 15. | `c2/q5/` |
+| B6 | **Compiler views in the editor**: "expand macro" at the cursor with Pike's own preprocessor; `// ^?` comments that show the compiler's type and can be checked in CI. | Both work on the sample file; expected output printed by `pike`. | `c1/p8/` |
+| B7 | **Search the library by type**, using Pike's own type rules, as an editor command and a `query` subcommand. | `array(string), string -> string` returns `Array`/`String` functions ranked exact-first. | `B/` |
+| B8 | **Observed types.** Record runtime types during a test run with B1's probes and show them in hover as "observed", never as fact. | Hover on a `mixed` parameter of the sample project shows the observed classes with the run they came from. | `c1/p3/` |
+
+## Not in this backlog
+
+Left out on purpose. Each can be pulled in later.
+
+- **Pike compiled to WebAssembly, notebooks, whole-run trace recording, compiler differential fuzzing.** Large, and mostly fun at the present audience size.
+- **Compiling all public Pike code nightly.** Most of the benefit goes upstream, and it needs a sandbox first.
+- **A documentation site for Pike and its packages.** Needs a hosting decision.
+- **SCIP export, web extension, mutation testing, codebase health report.** They work as prototypes; value is low at 31 installs, and the health report needs R3 first.
+- **Pike 9 grammar and a migration tool, `setup-pike`, prebuilt Pike binaries, a mise plugin.** Worth doing when 9.0 is close to stable; distributions ship 8.0 today.
+- **RXML support.** A port of the older extension's code, medium to large. Ask Roxen users whether they still write RXML first.
+- **Live attach to a running process.** The repository's Roxen lab does not finish starting, so the Roxen half cannot be tested here.
+- **Compiling Roxen files through a handler that supplies Roxen's names.** It was tried once and rejected because constant folding calls the stubs; it needs a design first.
+- **Column numbers from the Pike compiler.** An upstream change.
+- **Linked editing, monikers, inline values, notebook sync.** No user-visible need in Pike today.
+
+## Needs the owner
+
+Asked once, when the rest is done. A recommendation is given for each.
+
+- **Releases.** pike-fmt 0.2.0 on npm, then the server on npm and the Marketplace. Recommended: yes, as soon as Wave 0 is merged.
+- **Open VSX.** The namespace and token need the owner's account. Recommended: yes; the publish step is ready to add.
+- **Pull requests to other projects**: nvim-lspconfig, mason, Helix, nvim-treesitter, Linguist, the Zed registry (after zed-pike#9, and its contributor agreement), and the `Tools.Hilfe.GenericAsyncHilfe` replay bug to pikelang/Pike. Recommended: lspconfig and mason first.
+- **`.mmod`** (#290). Recommended: drop it; upstream Pike has no such files.
+- **Semantic highlighting is off by default for Pike** in VS Code, by an earlier decision. Recommended: keep until the token colours are reviewed.
+- **Contact hww3** before the debugger ships; he wrote the debugger branch in Pike and forked the older extension.
+
+## Progress
+
+- [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
+
+## Surprises & Discoveries
+
+- 2026-12-24 The verifier refuted none of 121 findings, but corrected ten and re-labelled many. Its corrections are in the audit record under each finding.
+- 2026-12-24 #235 was closed while its behaviour remains; the remaining part is #280.
+- 2026-12-24 The README already documents that Roxen helper files follow a Roxen file, so D1 is about saying so and limiting the reach, not about removing the rule.
+
+## Decision Log
+
+- 2026-12-24 **Defects are issues; features live here.** Issues exist for broken behaviour only, in the repository that owns it.
+- 2026-12-24 **The compile-time execution finding is not a public issue**, as `SECURITY.md` asks. Its details are withheld from the audit record until S1 is released.
+- 2026-12-24 **Type at position uses the compile-time probe from slice C1**, not the provoked type error from slice A. It returns the type value and the member list, and the verifier measured it as the stronger of the two.
+- 2026-12-24 **pike-fmt's default mode stops collapsing interior whitespace** (F4). A formatter that rewrites 421 of 463 files of the largest Pike codebase and destroys its alignment will not be adopted there.
+
+## Outcomes & Retrospective
+
+To be written when the waves are done.
