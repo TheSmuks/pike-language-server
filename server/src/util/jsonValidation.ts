@@ -149,6 +149,11 @@ export function validateDiagnoseResult(raw: unknown): DiagnoseResult {
     assertBoolean(raw["timedOut"], "DiagnoseResult.timedOut");
   }
 
+  // Optional: truncated
+  if ("truncated" in raw && raw["truncated"] !== undefined) {
+    assertBoolean(raw["truncated"], "DiagnoseResult.truncated");
+  }
+
   return raw as unknown as DiagnoseResult;
 }
 

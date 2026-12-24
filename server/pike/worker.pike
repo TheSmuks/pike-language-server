@@ -144,7 +144,12 @@ mapping handle_diagnose(mapping params) {
 
   array diagnostics = Common()->normalize_diagnostics(handler->errors, handler->warnings, filepath);
 
-  return ([ "diagnostics": diagnostics, "exit_code": compile_err ? 1 : 0 ]);
+  // The compiler reports 21 errors and drops the rest.
+  return ([
+    "diagnostics": diagnostics,
+    "exit_code": compile_err ? 1 : 0,
+    "truncated": sizeof(handler->errors) > 20 ? Val.true : Val.false,
+  ]);
 }
 
 // ---------------------------------------------------------------------------

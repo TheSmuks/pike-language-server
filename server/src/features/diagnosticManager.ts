@@ -257,10 +257,13 @@ export class DiagnosticManager {
     this.publishDiagnostics(uri, lspDiagnostics, doc.version);
   }
 
-  /**
-   * Run diagnose for a URI. Handles caching, timeout, staleness.
-   */
-  private requestDiagnose(uri: string, source: string) {
+  /** When the compiler last answered for a document, for caches built on it. */
+  diagnosedAt(uri: string): number {
+    return this.pikeCache.get(uri)?.timestamp ?? 0;
+  }
+
+  /** Compile a text as the document at `uri`, with its paths and unsaved dependencies. */
+  compile(uri: string, source: string) {
     return this.worker.diagnose(source, uriToPath(uri), {
       modulePaths: this.index.pikePaths.modulePaths,
       includePaths: this.index.pikePaths.includePaths,
@@ -271,6 +274,7 @@ export class DiagnosticManager {
     });
   }
 
+  /** Run diagnose for a URI. Handles caching, timeout, staleness. */
   private async runDiagnose(uri: string): Promise<void> {
     if (this.disposed) return;
     const doc = this.documents.get(uri);
@@ -333,7 +337,7 @@ export class DiagnosticManager {
     contentHash: string,
     state: FileDiagnosticState,
   ): Promise<void> {
-    const result = await this.requestDiagnose(uri, source);
+    const result = await this.compile(uri, source);
     this.clearStaleTimer(state);
 
     if (result.timedOut) {

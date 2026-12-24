@@ -117,6 +117,10 @@ async function handleInitialize(
     params.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
   ctx.clientSupportsSemanticTokensRefresh =
     params.capabilities?.workspace?.semanticTokens?.refreshSupport === true;
+  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
+  const editSupport = params.capabilities?.workspace?.workspaceEdit;
+  ctx.clientSupportsSnippetEdits =
+    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   applyLogOptions(initOpts);

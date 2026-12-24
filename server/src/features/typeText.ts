@@ -86,3 +86,11 @@ export function returnedType(alternative: string): string | null {
   const parts = splitTopLevel(signature, ":");
   return parts.length === 2 ? parts[1].trim() : null;
 }
+
+/** The argument types of `function(int, string : Foo)`: int, string. */
+export function functionArguments(alternative: string): string[] | null {
+  const signature = argumentOf(alternative, "function");
+  if (signature === null) return null;
+  const args = splitTopLevel(splitTopLevel(signature, ":")[0], ",").map(type => type.trim());
+  return args.filter(type => type !== "");
+}
