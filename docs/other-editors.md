@@ -225,6 +225,32 @@ In this mode Pike's own modules are found only in the usual install directories.
 If yours is elsewhere, name its folders in the `modulePaths` and `includePaths`
 options, for example `["/my/pike/lib/modules"]` and `["/my/pike/lib/include"]`.
 
+### Reference counts (code lens)
+
+Above each function the server shows a lens such as "2 references". LSP has no
+command that opens a list of references, so by default the lens is a title
+without a command, and a click does nothing.
+
+A client that can open the list says so with the initialization option
+`showReferencesCommand: true`. The lens then carries the command
+`pike.showReferences` with two arguments: the document URI and the position of
+the function's name. The client has to provide that command. In Neovim, with
+`init_options = { showReferencesCommand = true }`, this one puts the references
+into the quickfix list when you run `vim.lsp.codelens.run()` on the line:
+
+```lua
+vim.lsp.commands["pike.showReferences"] = function(command, ctx)
+  local uri, position = unpack(command.arguments)
+  local params = { textDocument = { uri = uri }, position = position, context = { includeDeclaration = false } }
+  vim.lsp.buf_request(ctx.bufnr, "textDocument/references", params, function(err, result)
+    if err then return vim.notify(err.message, vim.log.levels.ERROR) end
+    local items = vim.lsp.util.locations_to_items(result or {}, "utf-16")
+    vim.fn.setqflist({}, " ", { title = command.title, items = items })
+    vim.cmd.copen()
+  end)
+end
+```
+
 ### Server capabilities
 
 | Capability | Supported |

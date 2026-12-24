@@ -68,6 +68,23 @@ async function moveLinesThenFormat(editor: vscode.TextEditor, command: string): 
   await vscode.commands.executeCommand("editor.action.formatDocument");
 }
 
+/**
+ * Open the references peek for the declaration at `position`.
+ *
+ * `vscode.executeReferenceProvider` only answers with locations; the peek is a
+ * second command. The provider lists the declaration too. The lens does not
+ * count it and the peek opens on it, so it is left out here.
+ */
+async function showReferences(uri: string, position: { line: number; character: number }): Promise<vscode.Location[]> {
+  const target = vscode.Uri.parse(uri);
+  const start = new vscode.Position(position.line, position.character);
+  const found = await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeReferenceProvider", target, start);
+  const uses = found.filter((location) =>
+    location.uri.toString() !== target.toString() || !location.range.start.isEqual(start));
+  await vscode.commands.executeCommand("editor.action.showReferences", target, start, uses);
+  return uses;
+}
+
 // ─── Observability ──────────────────────────────────────────────────────────
 
 /**
@@ -210,6 +227,8 @@ function getSettings(): Record<string, unknown> {
     // Compiling runs workspace code, so the server starts Pike only in a
     // trusted workspace. Granting trust restarts it.
     trust: vscode.workspace.isTrusted ? "full" : "syntaxOnly",
+    // This extension registers pike.showReferences, so the lens may run it.
+    showReferencesCommand: true,
     pikeBinaryPath: config.get<string>("path", "pike"),
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
@@ -485,17 +504,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // CodeLens "N references" command: trigger VSCode's built-in references
-  // peek UI at the clicked lens position.
+  // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(
-    vscode.commands.registerCommand("pike.showReferences", (uri, position) => {
-      // VSCode's executeReferenceProvider triggers the same UI as Shift+F12.
-      vscode.commands.executeCommand(
-        "vscode.executeReferenceProvider",
-        vscode.Uri.parse(uri),
-        new vscode.Position(position.line, position.character),
-      );
-    }),
+    vscode.commands.registerCommand("pike.showReferences", showReferences),
   );
 
   // ALT+UP/DOWN line-move wrappers: move the line, then format the document.
