@@ -71,6 +71,8 @@ export interface TestServerOptions {
   semanticTokensRefreshHandler?: () => void;
   /** Advertise window.workDoneProgress capability and track progress notifications. */
   workDoneProgress?: boolean;
+  /** Advertise snippets in workspace edits (LSP 3.18 `snippetEditSupport`). */
+  snippetEdits?: boolean;
   /** Initialization options passed to the server during initialize. */
   initializationOptions?: Record<string, unknown>;
 }
@@ -166,6 +168,9 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
     rootUri: options?.rootUri ?? null,
     capabilities: {
       window: options?.workDoneProgress ? { workDoneProgress: {} } : undefined,
+      workspace: options?.snippetEdits
+        ? { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }
+        : undefined,
     },
     initializationOptions: options?.initializationOptions,
   });

@@ -159,8 +159,7 @@ describe("Pike Language Server — Runtime E2E Features", function () {
     const diagnostics = await waitForDiagnostics(doc.uri, (items) => items.length >= 2);
 
     const warning = diagnostics.find((item) =>
-      item.message.includes("Unused local variable unused") ||
-        item.message.includes("Unused local variable 'unused'"),
+      item.message.includes("Unused local variable unused."),
     );
     assert.ok(warning, diagnosticsToString(diagnostics));
     assert.equal(warning.severity, vscode.DiagnosticSeverity.Warning);

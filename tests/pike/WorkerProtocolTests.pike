@@ -253,13 +253,13 @@ void test_diagnose_response_structure_with_errors() {
   // a message; the full structure is defined by the LSP Diagnostic type.
   mapping msg = build_worker_response(2, ([
     "diagnostics": ({
-      (["message": "Expected ';'", "line": 3, "severity": 1]),
+      (["message": "Missing ';'.", "line": 3, "severity": 1]),
     }),
     "exit_code": 1,
   ]));
   assert_equal(1, msg["result"]["exit_code"]);
   assert_equal(1, sizeof(msg["result"]["diagnostics"]));
-  assert_equal("Expected ';'", msg["result"]["diagnostics"][0]["message"]);
+  assert_equal("Missing ';'.", msg["result"]["diagnostics"][0]["message"]);
 }
 
 void test_diagnose_response_has_diagnostics_and_exit_code() {
@@ -561,7 +561,7 @@ void test_worker_serialization_diagnose_result_roundtrip() {
   // preserving array elements.
   mapping original = build_worker_response(30, ([
     "diagnostics": ({
-      (["message": "Expected ';'", "line": 3]),
+      (["message": "Missing ';'.", "line": 3]),
     }),
     "exit_code": 1,
   ]));
@@ -569,7 +569,7 @@ void test_worker_serialization_diagnose_result_roundtrip() {
   mapping decoded = decode_message(json);
   assert_not_null(decoded);
   assert_equal(1, sizeof(decoded["result"]["diagnostics"]));
-  assert_equal("Expected ';'", decoded["result"]["diagnostics"][0]["message"]);
+  assert_equal("Missing ';'.", decoded["result"]["diagnostics"][0]["message"]);
   assert_equal(1, decoded["result"]["exit_code"]);
 }
 

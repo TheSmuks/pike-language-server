@@ -22,7 +22,7 @@ import { isLibraryFile } from "./libraryFiles";
 import { masterProgramUris } from "./globalNames";
 import { definitionText, macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
-import { referencesNamed } from "./tableLookup";
+import { declarationsNamed, referencesNamed } from "./tableLookup";
 
 /** A value an expression can have. */
 export type Value =
@@ -55,7 +55,16 @@ export class ExpressionTyper {
   private readonly receiverSources = new Map<string, ReceiverSource>();
   private steps = 0;
 
-  constructor(private readonly ctx: ResolutionContext, private readonly readText: ReadText) {}
+  /**
+   * `declaredOnly` keeps to what a declaration guarantees. Finding a member may
+   * guess from the first value of a `mixed` variable, or look through an array
+   * whose members `->` collects; writing the type into the source may not.
+   */
+  constructor(
+    private readonly ctx: ResolutionContext,
+    private readonly readText: ReadText,
+    private readonly options: { declaredOnly: boolean } = { declaredOnly: false },
+  ) {}
 
   /** Free the trees parsed for this request. */
   dispose(): void {
@@ -199,14 +208,18 @@ export class ExpressionTyper {
     if (entity.kind === "file") return [{ kind: entity.isObject ? "object" : "entity", entity }];
     const { decl } = entity;
     if (decl.kind === "macro") return await this.expanded(entity, depth);
+    if (decl.kind === "macro_parameter" && this.options.declaredOnly) return [];
     if (decl.kind === "macro_parameter") return await this.passed(entity, depth);
     if (decl.kind === "constant" && !decl.declaredType) return await this.initialized(entity, depth);
     if (decl.kind !== "variable" && decl.kind !== "parameter" && decl.kind !== "constant") {
       return [{ kind: "entity", entity }];
     }
+    // `string ... words` declares an array of what the text says.
+    if (this.options.declaredOnly && decl.varargs) return [];
     const text = decl.declaredType ?? "mixed";
     const says = typeAlternatives(text).some(type => !UNINFORMATIVE.has(type));
     if (says) return [{ kind: "type", text, place: placeOf(entity) }];
+    if (this.options.declaredOnly && decl.kind !== "constant") return [];
     const values = await this.initialized(entity, depth);
     const isAll = values.length === 0 || await this.isSetOnce(entity);
     return isAll ? values : [...values, unknownAt(placeOf(entity))];
@@ -343,6 +356,7 @@ export class ExpressionTyper {
     if (entity.returns) return await this.named(await bindName(this.ctx, placeOf(entity), entity.returns), depth + 1);
     if (decl.kind === "class") return [{ kind: "object", entity }];
     if (decl.kind === "function" || decl.kind === "method") {
+      if (this.options.declaredOnly && !hasOneType(entity)) return [];
       return decl.declaredType ? [{ kind: "type", text: decl.declaredType, place: placeOf(entity) }] : [];
     }
     if (decl.kind !== "typedef") return [];
@@ -378,6 +392,7 @@ export class ExpressionTyper {
       // `array(Obj) all; all->name` maps over the elements.
       const element = arrayElement(type);
       if (element !== null) {
+        if (this.options.declaredOnly) return [];
         programs.push(...await this.programs({ ...value, text: element }, depth + 1));
         continue;
       }
@@ -455,4 +470,10 @@ function iteratedExpression(name: Node): Node | null {
   const typed = lvalues.children.filter(c => c.type === "typed_lvalue");
   const isValue = lvalue.previousSibling?.type === "," || typed.findIndex(c => c.id === lvalue.id) === 1;
   return isValue ? lvalues.previousSibling : null;
+}
+
+/** False when a `variant` of the function returns another type: it may be the one called. */
+function hasOneType({ table, decl }: Extract<Entity, { kind: "declaration" }>): boolean {
+  return declarationsNamed(table, decl.name).every(other =>
+    other.scopeId !== decl.scopeId || other.declaredType === decl.declaredType);
 }
