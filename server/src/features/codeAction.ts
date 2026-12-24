@@ -1,316 +1,78 @@
 /**
- * Code actions — quick-fixes for diagnostics.
+ * Code actions: quick fixes for compiler messages, and source actions.
  *
- * Produces CodeAction objects for diagnostics reported by the Pike compiler
- * or the parse phase. Each action maps a diagnostic to an edit that resolves
- * the issue.
- *
- * Design: single-feature module, synchronous (no PikeWorker needed).
- * The server handler passes diagnostics from the LSP context; we filter
- * and produce workspace edits.
+ * Each quick fix family is a producer (quickFix*.ts) that recognises messages
+ * by the words Pike prints and proposes edits. A proposal is offered only after
+ * Pike compiled it: the message must be gone and no error may be new.
  */
 
 import type {
+  CancellationToken,
   CodeAction,
   CodeActionParams,
-  CodeActionKind,
   Diagnostic,
   TextEdit,
   WorkspaceEdit,
 } from "vscode-languageserver/node";
+import type { TextDocument } from "vscode-languageserver-textdocument";
 
+import { parse } from "../parser";
 import { organizeImports, extractVariable, withoutOverlaps } from "./codeActionSourceActions";
 import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
 import { kindRequested } from "../util/codeActionKinds.js";
-
-// Re-export source actions for backward compatibility
-export { organizeImports, extractVariable };
+import type { SymbolTable } from "./symbolTable";
+import { extraArgumentCandidates, missingArgumentCandidates } from "./quickFixArity";
+import { deprecatedKeywordCandidates } from "./quickFixKeywords";
+import { addImportCandidates, similarMemberCandidates, similarNameCandidates } from "./quickFixNames";
+import type { QuickFixCandidate, QuickFixContext, QuickFixProducer } from "./quickFixTypes";
+import { removesDiagnostic, type Compile } from "./quickFixVerify";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-/** Context needed by code actions that depend on workspace state. */
-export interface CodeActionContext {
-  /** Known stdlib top-level module names (e.g., "Stdio", "Array"). */
-  stdlibModules: Set<string>;
+/** What code actions need besides the request. */
+export interface CodeActionContext extends Omit<QuickFixContext, "text" | "tree"> {
+  document: TextDocument;
+  compile: Compile;
+  token?: CancellationToken;
 }
 
-/** Matcher function: returns true if this diagnostic should trigger an action. */
-type DiagnosticMatcher = (diag: Diagnostic) => boolean;
-
-/** Edit producer: given a diagnostic and source text, returns text edits. */
-type EditProducer = (diag: Diagnostic, text: string, ctx: CodeActionContext) => TextEdit[];
-
-/** A registered quick-fix. */
-interface QuickFix {
-  title: string | ((diag: Diagnostic, ctx: CodeActionContext) => string);
-  match: DiagnosticMatcher;
-  produceEdits: EditProducer;
-  kind: string;
+/** A proposal that belongs to a diagnostic. */
+interface Proposal {
+  diagnostic: Diagnostic;
+  candidate: QuickFixCandidate;
 }
 
 // ---------------------------------------------------------------------------
-// Built-in quick-fixes: remove unused variable
+// Quick fix families
 // ---------------------------------------------------------------------------
 
-/** Match Pike compiler "Unused local variable" warning. */
-const MATCH_UNUSED_LOCAL: DiagnosticMatcher = (diag) =>
-  diag.source === "pike" &&
-  /^Unused local variable\b/.test(messageText(diag));
+const unusedVariableCandidates: QuickFixProducer = (diag, ctx) => {
+  const edits = removeUnusedVariableEdits(diag, ctx.text);
+  return edits.length > 0 ? [{ title: "Remove unused variable", edits }] : [];
+};
 
-// ---------------------------------------------------------------------------
-// Built-in quick-fixes: add missing import
-// ---------------------------------------------------------------------------
-
-/** Regex to extract identifier from "Undefined identifier 'X'" messages. */
-const UNDEFINED_IDENTIFIER_RE = /^Undefined identifier '([^']+)'/;
-
-/** Match Pike compiler undefined identifier error. */
-const MATCH_UNDEFINED_IDENTIFIER: DiagnosticMatcher = (diag) =>
-  diag.source === "pike" &&
-  UNDEFINED_IDENTIFIER_RE.test(messageText(diag));
-
-/**
- * Extract the identifier name from an undefined identifier diagnostic.
- * Returns null if the message doesn't match.
- */
-function extractUndefinedIdentifier(diag: Diagnostic): string | null {
-  const match = UNDEFINED_IDENTIFIER_RE.exec(messageText(diag));
-  if (!match) return null;
-  return match[1];
-}
-
-/**
- * Find the insertion point for a new import statement.
- * After any existing imports, inherits, or #pike directives.
- * Returns the line number where the import should be inserted.
- */
-function findImportInsertionLine(text: string): number {
-  const lines = text.split("\n");
-  let lastDirectiveLine = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-
-    // Skip empty lines and comments before directives
-    if (trimmed === "" || trimmed.startsWith("//") || trimmed.startsWith("/*")) {
-      continue;
-    }
-
-    // #pike directive
-    if (trimmed.startsWith("#pike")) {
-      lastDirectiveLine = i;
-      continue;
-    }
-
-    // import statement
-    if (trimmed.startsWith("import ")) {
-      lastDirectiveLine = i;
-      continue;
-    }
-
-    // inherit statement
-    if (trimmed.startsWith("inherit ")) {
-      lastDirectiveLine = i;
-      continue;
-    }
-
-    // Non-directive, non-comment — stop scanning
-    break;
-  }
-
-  // Insert after the last directive line, or at line 0 if none found
-  return lastDirectiveLine + 1;
-}
-
-/** Produce edit: insert import statement at the top of the file. */
-function addMissingImport(diag: Diagnostic, text: string, ctx: CodeActionContext): TextEdit[] {
-  const identifier = extractUndefinedIdentifier(diag);
-  if (!identifier) return [];
-
-  // Check if identifier matches a known stdlib module
-  if (!ctx.stdlibModules.has(identifier)) return [];
-
-  const insertLine = findImportInsertionLine(text);
-  const insertText = `import ${identifier};\n`;
-
-  return [{
-    range: {
-      start: { line: insertLine, character: 0 },
-      end: { line: insertLine, character: 0 },
-    },
-    newText: insertText,
-  }];
-}
-
-// ---------------------------------------------------------------------------
-// Built-in quick-fixes: add missing arguments for wrong-arity calls
-// ---------------------------------------------------------------------------
-
-/**
- * Regex to extract function name, expected, and actual argument counts
- * from Pike "Wrong number of arguments" messages.
- */
-const WRONG_ARITY_RE =
-  /Wrong number of arguments to (\w+)\(\)(?:\.?\s*Expected\s+(\d+),?\s*got\s+(\d+))?/;
-
-/**
- * Fallback regex for messages that use the "Expected N, got M" format
- * without the "Wrong number of arguments" prefix.
- */
-const EXPECTED_GOT_RE = /Expected\s+(\d+),?\s*got\s+(\d+)/;
-
-/** Match Pike compiler wrong-arity error. */
-const MATCH_WRONG_ARITY: DiagnosticMatcher = (diag) =>
-  diag.source === "pike" &&
-  (WRONG_ARITY_RE.test(messageText(diag)) || EXPECTED_GOT_RE.test(messageText(diag)));
-
-/** Parsed arity information from a diagnostic message. */
-interface ArityInfo {
-  functionName: string;
-  expected: number;
-  actual: number;
-}
-
-/**
- * Extract arity information from a wrong-arguments diagnostic.
- * Returns null if the message cannot be parsed or counts are missing.
- */
-function extractArityInfo(diag: Diagnostic): ArityInfo | null {
-  const match = WRONG_ARITY_RE.exec(messageText(diag));
-  if (match) {
-    const functionName = match[1];
-    if (match[2] !== undefined && match[3] !== undefined) {
-      return {
-        functionName,
-        expected: parseInt(match[2], 10),
-        actual: parseInt(match[3], 10),
-      };
-    }
-    // "Wrong number of arguments to foo()" without counts — try fallback
-    const fallback = EXPECTED_GOT_RE.exec(messageText(diag));
-    if (fallback) {
-      return {
-        functionName,
-        expected: parseInt(fallback[1], 10),
-        actual: parseInt(fallback[2], 10),
-      };
-    }
-    // No counts available — cannot produce a fix
-    return null;
-  }
-
-  // Bare "Expected N, got M" without function name
-  const bareMatch = EXPECTED_GOT_RE.exec(messageText(diag));
-  if (bareMatch) {
-    return {
-      functionName: "function",
-      expected: parseInt(bareMatch[1], 10),
-      actual: parseInt(bareMatch[2], 10),
-    };
-  }
-
-  return null;
-}
-
-/**
- * Find the position of the closing `)` for the function call on the
- * diagnostic line. Handles one level of nested parentheses.
- * Returns null if not found.
- */
-function findClosingParen(lineText: string, openPos: number): number | null {
-  let depth = 0;
-  for (let i = openPos; i < lineText.length; i++) {
-    const ch = lineText[i];
-    if (ch === "(") {
-      depth++;
-    } else if (ch === ")") {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return null;
-}
-
-/**
- * Produce edit: insert placeholder arguments for missing parameters.
- */
-function fixArityMismatch(
-  diag: Diagnostic,
-  text: string,
-  _ctx: CodeActionContext,
-): TextEdit[] {
-  const info = extractArityInfo(diag);
-  if (!info) return [];
-
-  // Too many arguments — ambiguous which to remove, produce no edit.
-  if (info.actual > info.expected) return [];
-
-  const missingCount = info.expected - info.actual;
-  if (missingCount === 0) return [];
-
-  const lineIndex = diag.range.start.line;
-  const lines = text.split("\n");
-  if (lineIndex < 0 || lineIndex >= lines.length) return [];
-
-  const lineText = lines[lineIndex];
-
-  // Find the function call's opening `(` on this line.
-  const funcPattern = info.functionName + "(";
-  const funcPos = lineText.indexOf(funcPattern);
-  if (funcPos === -1) return [];
-
-  const openParenPos = funcPos + info.functionName.length;
-  const closeParenPos = findClosingParen(lineText, openParenPos);
-  if (closeParenPos === null) return [];
-
-  // Build the insertion text: ", mixed" repeated for each missing argument.
-  const placeholders = ", mixed".repeat(missingCount);
-
-  return [{
-    range: {
-      start: { line: lineIndex, character: closeParenPos },
-      end: { line: lineIndex, character: closeParenPos },
-    },
-    newText: placeholders,
-  }];
-}
-
-// ---------------------------------------------------------------------------
-// Quick-fix registry
-// ---------------------------------------------------------------------------
-
-const QUICK_FIXES: QuickFix[] = [
-  {
-    title: "Remove unused variable",
-    match: MATCH_UNUSED_LOCAL,
-    produceEdits: (diag, text) => removeUnusedVariableEdits(diag, text),
-    kind: "quickfix",
-  },
-  {
-    title: (diag, ctx) => {
-      const identifier = extractUndefinedIdentifier(diag);
-      return `Add import ${identifier}`;
-    },
-    match: MATCH_UNDEFINED_IDENTIFIER,
-    produceEdits: addMissingImport,
-    kind: "quickfix",
-  },
-  {
-    title: (diag, _ctx) => {
-      const info = extractArityInfo(diag);
-      if (!info) return "Fix argument count";
-      if (info.actual > info.expected) {
-        return `Remove ${info.actual - info.expected} extra argument(s)`;
-      }
-      return `Add ${info.expected - info.actual} missing argument(s) to ${info.functionName}`;
-    },
-    match: MATCH_WRONG_ARITY,
-    produceEdits: fixArityMismatch,
-    kind: "quickfix",
-  },
+/** Fixes with one right answer. `source.fixAll` runs on save, so only these. */
+const CERTAIN_FIXES: readonly QuickFixProducer[] = [
+  unusedVariableCandidates,
+  deprecatedKeywordCandidates,
 ];
+
+const QUICK_FIXES: readonly QuickFixProducer[] = [
+  ...CERTAIN_FIXES,
+  addImportCandidates,
+  similarNameCandidates,
+  similarMemberCandidates,
+  missingArgumentCandidates,
+  extraArgumentCandidates,
+];
+
+/** Compiling these calls the function inside them, so a guess would run code. */
+const EVALUATED_AT_COMPILE_TIME = /\b(?:_Static_assert|static_assert)\b/;
+
+/** Proposals compiled for one request; diagnostics after that get no fix. */
+const PROPOSALS_MAX = 16;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -319,25 +81,24 @@ const QUICK_FIXES: QuickFix[] = [
 /**
  * Produce code actions for the given parameters.
  */
-export function produceCodeActions(
+export async function produceCodeActions(
   params: CodeActionParams,
-  text: string,
   ctx: CodeActionContext,
-): CodeAction[] {
+): Promise<CodeAction[]> {
   const actions: CodeAction[] = [];
-
-  const diagnostics = params.context.diagnostics;
+  const text = ctx.document.getText();
   const uri = params.textDocument.uri;
   const only = params.context.only;
+  const diagnostics = params.context.diagnostics.filter(diag => diag.source === "pike");
 
   // --- Quick fixes (individual) ---
   if (kindRequested(only, "quickfix")) {
-    collectQuickFixActions(diagnostics, text, ctx, uri, actions);
+    await collectQuickFixActions(diagnostics, ctx, actions);
   }
 
-  // --- source.fixAll: apply all matching quick-fixes at once ---
+  // --- source.fixAll: apply every fix with one right answer at once ---
   if (kindRequested(only, "source.fixAll")) {
-    collectFixAllActions(diagnostics, text, ctx, uri, actions);
+    await collectFixAllActions(diagnostics, ctx, actions);
   }
 
   // --- source.organizeImports: sort and deduplicate imports ---
@@ -353,81 +114,73 @@ export function produceCodeActions(
   return actions;
 }
 
-/** Collect individual quick-fix actions for each matching diagnostic. */
-function collectQuickFixActions(
-  diagnostics: Diagnostic[],
-  text: string,
-  ctx: CodeActionContext,
-  uri: string,
-  actions: CodeAction[],
-): void {
-  for (const diag of diagnostics) {
-    for (const fix of QUICK_FIXES) {
-      if (fix.match(diag)) {
-        const edits = fix.produceEdits(diag, text, ctx);
-        if (edits.length > 0) {
-          actions.push(buildQuickFixAction(fix, diag, edits, uri, ctx));
-        }
-      }
+/**
+ * What the producers propose. Nothing here waits: the parser caches trees and
+ * frees the ones it evicts, so the tree is not used after the first compile.
+ */
+function propose(
+  diagnostics: Diagnostic[], ctx: CodeActionContext, producers: readonly QuickFixProducer[],
+): Proposal[] {
+  if (diagnostics.length === 0) return [];
+  const text = ctx.document.getText();
+  if (EVALUATED_AT_COMPILE_TIME.test(text)) producers = CERTAIN_FIXES;
+  const fixContext = { ...ctx, text, tree: parse(text, ctx.document.uri) };
+  return diagnostics.flatMap(diagnostic => producers.flatMap(produce =>
+    produce(diagnostic, fixContext).map(candidate => ({ diagnostic, candidate }))));
+}
+
+/** Collect the fixes for each diagnostic that Pike accepts. */
+async function collectQuickFixActions(
+  diagnostics: Diagnostic[], ctx: CodeActionContext, actions: CodeAction[],
+): Promise<void> {
+  // Two messages with one answer, such as `static` twice on a line, are one action.
+  // Bounded by PROPOSALS_MAX.
+  const offered = new Map<string, CodeAction>();
+  const proposals = propose(diagnostics, ctx, QUICK_FIXES);
+  for (const { diagnostic, candidate } of proposals.slice(0, PROPOSALS_MAX)) {
+    if (ctx.token?.isCancellationRequested) return;
+    const key = JSON.stringify(candidate);
+    const known = offered.get(key);
+    if (known) {
+      known.diagnostics?.push(diagnostic);
+      continue;
     }
+    if (!await removesDiagnostic(ctx.compile, ctx.document, candidate.edits, [messageText(diagnostic)])) continue;
+    const action: CodeAction = {
+      title: candidate.title,
+      kind: "quickfix",
+      diagnostics: [diagnostic],
+      edit: workspaceEdit(candidate, ctx.document),
+    };
+    offered.set(key, action);
+    actions.push(action);
   }
 }
 
-/** Build a single CodeAction for a quick-fix match. */
-function buildQuickFixAction(
-  fix: QuickFix,
-  diag: Diagnostic,
-  edits: TextEdit[],
-  uri: string,
-  ctx: CodeActionContext,
-): CodeAction {
-  const changes: Record<string, TextEdit[]> = {};
-  changes[uri] = edits;
-
-  const workspaceEdit: WorkspaceEdit = { changes };
-  const title = typeof fix.title === "function"
-    ? fix.title(diag, ctx)
-    : fix.title;
-
-  return {
-    title,
-    kind: fix.kind,
-    diagnostics: [diag],
-    edit: workspaceEdit,
-  };
+function workspaceEdit(candidate: QuickFixCandidate, document: TextDocument): WorkspaceEdit {
+  const { uri, version } = document;
+  if (!candidate.snippet) return { changes: { [uri]: candidate.edits } };
+  return { documentChanges: [{ textDocument: { uri, version }, edits: [candidate.snippet] }] };
 }
 
-/** Collect a single fix-all action combining all matching quick-fixes. */
-function collectFixAllActions(
-  diagnostics: Diagnostic[],
-  text: string,
-  ctx: CodeActionContext,
-  uri: string,
-  actions: CodeAction[],
-): void {
-  const collected: TextEdit[] = [];
-  for (const diag of diagnostics) {
-    for (const fix of QUICK_FIXES) {
-      if (fix.match(diag)) {
-        const edits = fix.produceEdits(diag, text, ctx);
-        collected.push(...edits);
-      }
-    }
-  }
+/** Collect a single fix-all action combining the certain fixes. */
+async function collectFixAllActions(
+  diagnostics: Diagnostic[], ctx: CodeActionContext, actions: CodeAction[],
+): Promise<void> {
+  const proposals = propose(diagnostics, ctx, CERTAIN_FIXES);
   // A WorkspaceEdit whose ranges overlap is invalid: clients either reject the
   // whole thing or apply both and corrupt the text. Two unused declarators on
   // one line produce edits that share the comma between them, so the fix-all
   // batch has to drop the ones it cannot apply together.
-  const allEdits = withoutOverlaps(collected);
-  if (allEdits.length > 0) {
-    const changes: Record<string, TextEdit[]> = {};
-    changes[uri] = allEdits;
-    actions.push({
-      title: "Fix all auto-fixable issues",
-      kind: "source.fixAll",
-      edit: { changes },
-    });
-  }
+  const edits: TextEdit[] = withoutOverlaps(proposals.flatMap(p => p.candidate.edits));
+  if (edits.length === 0) return;
+  const messages = proposals.map(p => messageText(p.diagnostic));
+  if (!await removesDiagnostic(ctx.compile, ctx.document, edits, messages)) return;
+  actions.push({
+    title: "Fix all auto-fixable issues",
+    kind: "source.fixAll",
+    edit: { changes: { [ctx.document.uri]: edits } },
+  });
 }
 
 /** Collect an organize-imports action if there are edits. */

@@ -181,6 +181,13 @@ function includeDirectiveLine(lines: string[], file: string): number {
   return 0;
 }
 
+/** A compiler message as published: Pike's text, then the types it names. */
+export function pikeMessageText(pd: PikeDiagnostic): string {
+  const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
+  const actual = pd.actual_type ? `\nGot: ${pd.actual_type}` : "";
+  return pd.message + expected + actual;
+}
+
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
 function buildPikeDiagnostic(
   pd: PikeDiagnostic,
@@ -204,10 +211,6 @@ function buildPikeDiagnostic(
     ? messageAwareRange(tree, line, pd.message, lines)
     : { start: 0, end: 0 };
 
-  let message = pd.message;
-  if (pd.expected_type) message += `\nExpected: ${pd.expected_type}`;
-  if (pd.actual_type) message += `\nGot: ${pd.actual_type}`;
-
   return {
     range: {
       start: { line, character: start },
@@ -217,7 +220,7 @@ function buildPikeDiagnostic(
       ? DiagnosticSeverity.Error
       : DiagnosticSeverity.Warning,
     source: "pike",
-    message,
+    message: pikeMessageText(pd),
     code: pd.code ?? `P2${String(pd.line).padStart(4, '0')}`,
   };
 }
@@ -250,9 +253,7 @@ export function computeContentHash(source: string): string {
  */
 const PIKE_MSG_PATTERNS: Array<{ re: RegExp; group: number }> = [
   // "Undefined identifier compute_greeting." — the common case.
-  // Also matches the quoted form used in DiagnosticsTests.pike fixtures:
-  // "Undefined identifier 'x'."
-  { re: /Undefined identifier:?\s+'?(\w+)'?/, group: 1 },
+  { re: /Undefined identifier (\w+)/, group: 1 },
   // "Index 'NoSuchThing' not present in module Stdio."
   { re: /Index '(\w+)' not present/, group: 1 },
   // "No such variable (nosuchmember) in object."

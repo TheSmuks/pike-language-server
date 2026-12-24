@@ -88,6 +88,8 @@ export interface ServerContext {
   backgroundIndexBatchSize: number;
   clientSupportsWatchedFiles: boolean;
   clientSupportsSemanticTokensRefresh: boolean;
+  /** The client applies snippets in workspace edits (LSP 3.18). */
+  clientSupportsSnippetEdits: boolean;
   backgroundIndexCts?: import("vscode-languageserver/node").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
@@ -389,6 +391,7 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
     backgroundIndexBatchSize: 8,
     clientSupportsWatchedFiles: false,
     clientSupportsSemanticTokensRefresh: false,
+    clientSupportsSnippetEdits: false,
     debugTelemetry: false,
     roxenMode: DEFAULT_ROXEN_MODE,
     roxenActive,

@@ -20,7 +20,7 @@
 import type { Diagnostic, TextEdit } from "vscode-languageserver/node";
 
 /** Pike's warning names the variable; without a name there is nothing to remove. */
-const UNUSED_NAME_RE = /^Unused local variable\s+'?([A-Za-z_][A-Za-z0-9_]*)'?/;
+const UNUSED_NAME_RE = /^Unused local variable ([A-Za-z_][A-Za-z0-9_]*)\./;
 
 /**
  * A copy of `text` with string/char literal bodies and comment bodies replaced

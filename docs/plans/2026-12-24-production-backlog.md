@@ -138,6 +138,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
 - [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
 - [x] 2026-12-24 C2 hierarchical code action kinds (#278). `tests/lsp/codeAction.test.ts`: `["refactor"]`, `["refactor.extract"]` and `["source"]` return the matching actions 1 of 3 → 3 of 3 through the server (the goal said 0 of 3, but `["refactor.extract"]` already worked); producers that answered for a kind they do not belong to 2 → 0.
+- [x] 2026-12-24 C1 quick fixes on real messages (#276, [ADR 0048](../decisions/0048-quick-fixes-are-compiled-first.md)). `tests/lsp/quickFixes.test.ts`, every diagnostic raised by `pike` and every fix applied and compiled: message families with a working fix 1 → 7. `tests/tooling/compilerMessages.test.ts` now rejects invented messages: test files that had one 8 → 0 (the goal said 5; the check found three more).
 
 ## Surprises & Discoveries
 
@@ -146,6 +147,9 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 The README already documents that Roxen helper files follow a Roxen file, so D1 is about saying so and limiting the reach, not about removing the rule.
 
 - 2026-12-24 S1: a session that knows fewer module paths leaves an index cache that makes a later session miss references. `syntaxOnly` therefore writes none; the same after a changed `modulePaths` setting is a separate, older defect.
+- 2026-12-24 C1: Pike finds an installed module without an import, so `Undefined identifier X.` never names one. The import fix is for members (`write_file`), and a misspelt module (`Sttdio`) gets "Did you mean".
+- 2026-12-24 C1: Pike warns `Unused local variable` only for a variable that is never assigned. The old tests used `int unused = 42;`, which draws no warning.
+- 2026-12-24 C1: compiling `static_assert(f(), "")` in a function calls `f`. Anything that compiles text the user did not write has to avoid files with one.
 
 ## Decision Log
 

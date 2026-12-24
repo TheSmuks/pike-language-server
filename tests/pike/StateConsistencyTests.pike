@@ -272,11 +272,13 @@ void test_class_members_stable() {
 void test_normalize_same_input_same_output() {
   // Calling normalize_diagnostics with the same inputs must produce the same
   // output each time.
-  array errors = ({ ([ "line": 1, "message": "Bad type in assignment" ]) });
-  array warnings = ({ ([ "line": 2, "message": "Unused local variable x" ]) });
+  object h = Common()->DiagnosticHandler();
+  catch { compile_string("static int a;\nint b = \"a\";", "/tmp/h_test.pike", h); };
+  assert_true(sizeof(h->errors) > 0);
+  assert_true(sizeof(h->warnings) > 0);
 
-  array result1 = Common()->normalize_diagnostics(errors, warnings);
-  array result2 = Common()->normalize_diagnostics(errors, warnings);
+  array result1 = Common()->normalize_diagnostics(h->errors, h->warnings);
+  array result2 = Common()->normalize_diagnostics(h->errors, h->warnings);
 
   assert_equal(sizeof(result1), sizeof(result2));
   for (int i = 0; i < sizeof(result1); i++) {

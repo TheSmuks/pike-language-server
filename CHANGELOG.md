@@ -15,8 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
   - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing.
 
+### Added
+
+- **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
+  - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.
+  - `Undefined identifier cuont.`: "Did you mean count?", from the names in scope, the built-in functions and Pike's modules.
+  - `Index 'flaten' not present in module Array.`: "Did you mean flatten?"
+  - `Too few arguments to add (got 1).`: insert a value of each missing type, to type over. Needs an editor with snippet edits, such as VS Code.
+  - `Too many arguments to add (expected 2 arguments).`: remove the extra arguments, when they are literals or plain names.
+  - `Keyword static is deprecated in favour of 'protected'.`, and `nomask` to `final`.
+
 ### Fixed
 
+- **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
 
 ## [0.10.2] — 2026-12-23
