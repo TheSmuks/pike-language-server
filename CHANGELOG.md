@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
+- **"Extract to variable" no longer breaks the program** (#277). It worked on one line of text; it now works on the syntax tree, and every edit it offers on the test corpus compiles and leaves the program's output as it was.
+  - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
+  - It is not offered where the expression would run at another time or another number of times: a loop condition or increment, the right side of `&&`, `||` or `?:`, inside `catch(…)` or a macro's argument, or behind a call that could change its value.
+  - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
 
 ## [0.10.2] — 2026-12-23
 

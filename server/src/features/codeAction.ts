@@ -17,9 +17,10 @@ import type {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { parse } from "../parser";
-import { organizeImports, extractVariable, withoutOverlaps } from "./codeActionSourceActions";
+import { organizeImports, withoutOverlaps } from "./codeActionSourceActions";
 import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
 import { kindRequested } from "../util/codeActionKinds.js";
+import { extractVariable, type ExtractionContext } from "./extractVariable";
 import type { SymbolTable } from "./symbolTable";
 import { extraArgumentCandidates, missingArgumentCandidates } from "./quickFixArity";
 import { deprecatedKeywordCandidates } from "./quickFixKeywords";
@@ -35,6 +36,8 @@ import { removesDiagnostic, type Compile } from "./quickFixVerify";
 export interface CodeActionContext extends Omit<QuickFixContext, "text" | "tree"> {
   document: TextDocument;
   compile: Compile;
+  /** Finds what the names around an expression mean. */
+  names: ExtractionContext;
   token?: CancellationToken;
 }
 
@@ -108,7 +111,7 @@ export async function produceCodeActions(
 
   // --- refactor.extract.variable ---
   if (kindRequested(only, "refactor.extract.variable")) {
-    collectExtractVariableAction(params, text, uri, actions);
+    await collectExtractVariableAction(params, ctx, actions);
   }
 
   return actions;
@@ -201,21 +204,15 @@ function collectOrganizeImportsAction(
   }
 }
 
-/** Collect an extract-variable action if applicable. */
-function collectExtractVariableAction(
-  params: CodeActionParams,
-  text: string,
-  uri: string,
-  actions: CodeAction[],
-): void {
-  const extractEdits = extractVariable(params, text);
-  if (extractEdits) {
-    const changes: Record<string, TextEdit[]> = {};
-    changes[uri] = extractEdits.edits;
-    actions.push({
-      title: `Extract to variable`,
-      kind: "refactor.extract.variable",
-      edit: { changes },
-    });
-  }
+/** Collect an extract-variable action if the selection can be extracted. */
+async function collectExtractVariableAction(
+  params: CodeActionParams, ctx: CodeActionContext, actions: CodeAction[],
+): Promise<void> {
+  const edits = await extractVariable(params.range, ctx.document, ctx.table, ctx.names);
+  if (!edits) return;
+  actions.push({
+    title: "Extract to variable",
+    kind: "refactor.extract.variable",
+    edit: { changes: { [ctx.document.uri]: edits } },
+  });
 }

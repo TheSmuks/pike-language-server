@@ -197,7 +197,7 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
       return { c, uri, all, diagnostic, actions, texts: actions.map(a => applyAction(uri, c.source, a)) };
     }));
     // One process compiles everything: sources and results.
-    const compiled = compileAll(opened.flatMap(o => [o.c.source, ...o.texts]));
+    const compiled = await compileAll(opened.flatMap(o => [o.c.source, ...o.texts]));
     for (const { c, uri, all, diagnostic, actions, texts } of opened) {
       const [before, ...after] = compiled.splice(0, 1 + texts.length);
       seen.set(c.name, { uri, all, diagnostic, actions, before, after });
@@ -278,7 +278,7 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
     expect(existsSync(marker), "the server ran write_file").toBe(false);
     expect(actions).toEqual([]);
     // The danger is real: with the import, compiling writes the file.
-    compileAll([`import Stdio;\n${source}`]);
+    await compileAll([`import Stdio;\n${source}`]);
     expect(existsSync(marker), "pike no longer evaluates the call").toBe(true);
     rmSync(dirname(marker), { recursive: true });
   });
