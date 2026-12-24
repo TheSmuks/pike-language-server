@@ -151,7 +151,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 C1: Pike finds an installed module without an import, so `Undefined identifier X.` never names one. The import fix is for members (`write_file`), and a misspelt module (`Sttdio`) gets "Did you mean".
 - 2026-12-24 C1: Pike warns `Unused local variable` only for a variable that is never assigned. The old tests used `int unused = 42;`, which draws no warning.
 - 2026-12-24 C1: compiling `static_assert(f(), "")` in a function calls `f`. Anything that compiles text the user did not write has to avoid files with one.
-- 2026-12-24 C3: the corpus alone was not enough. Six more wrong edits showed up only on Pike's own library, among them `Name|string x = …;`, which Pike reads as an expression inside a function, and `getenv`, whose first declaration has another type than the variant being called.
+- 2026-12-24 C3: the corpus alone was not enough. Seven more kinds of wrong edit showed up only on Pike's own library, among them `Name|string x = …;`, which Pike reads as an expression inside a function, and `getenv`, whose first declaration has another type than the variant being called.
 - 2026-12-24 C3: Pike evaluates a statement from left to right, so extracting also moves a call ahead of what stands to its left. The action declines when that could change a value.
 
 ## Decision Log
