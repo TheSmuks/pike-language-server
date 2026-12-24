@@ -118,7 +118,7 @@ function macroMemberAt(table: SymbolTable, line: number, character: number): Ref
 }
 
 /** A file's text as the editor shows it, else from disk; null when unreadable. */
-async function readDocument(ctx: ResolutionContext, uri: string): Promise<string | null> {
+export async function readDocument(ctx: Pick<ResolutionContext, "documents">, uri: string): Promise<string | null> {
   const open = ctx.documents.get(uri);
   if (open) return open.getText();
   try {

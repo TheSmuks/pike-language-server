@@ -19,6 +19,7 @@ import {
   prepareRename,
   validateRenameName,
 } from "./rename";
+import { readDocument } from "./accessResolver";
 import { produceCodeActions } from "./codeAction";
 import { QuickFixCompiler } from "./quickFixCompile";
 import { logError, ErrorCategory } from "../util/errorLog.js";
@@ -130,6 +131,7 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       predefBuiltins: ctx.predefBuiltins,
       snippetEdits: ctx.clientSupportsSnippetEdits,
       compile: compiler.inPlaceOf(document),
+      names: { resolution: ctx.index.resolutionCtx(), readText: uri => readDocument(ctx, uri) },
       token,
     }),
       ...produceAutodocTemplateActions(params, text),

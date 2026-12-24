@@ -11,15 +11,33 @@ import { PIKE_BINARY } from "./pikeAvailable";
 
 export interface PikeMessage { severity: "error" | "warning"; line: number; message: string }
 
+export interface Program {
+  source: string;
+  /** Where the source would stand, for its relative names. */
+  file?: string;
+  /** Call `main()` and keep what it writes. */
+  run?: boolean;
+  /** When to stop a run that does not end by itself. */
+  secondsMax?: number;
+}
+export interface ProgramResult { messages: PikeMessage[]; output?: string }
+
 /** What a separate pike process says about each program. */
-export function compileAll(sources: string[]): PikeMessage[][] {
-  const run = Bun.spawnSync([PIKE_BINARY, join(import.meta.dir, "compile.pike")], {
-    stdin: Buffer.from(JSON.stringify(sources)),
+export async function runPike(programs: Program[]): Promise<ProgramResult[]> {
+  const pike = Bun.spawn([PIKE_BINARY, join(import.meta.dir, "compile.pike")], {
+    stdin: Buffer.from(JSON.stringify(programs)), stdout: "pipe", stderr: "pipe",
   });
-  if (run.exitCode !== 0) throw new Error(`compile.pike failed: ${run.stderr.toString()}`);
-  const results = JSON.parse(run.stdout.toString()) as PikeMessage[][];
-  if (results.length !== sources.length) throw new Error("compile.pike skipped a program");
+  const [stdout, stderr] = await Promise.all(
+    [new Response(pike.stdout).text(), new Response(pike.stderr).text()]);
+  if (await pike.exited !== 0) throw new Error(`compile.pike failed: ${stderr}`);
+  const results = JSON.parse(stdout) as ProgramResult[];
+  if (results.length !== programs.length) throw new Error("compile.pike skipped a program");
   return results;
+}
+
+/** What pike says about each source. */
+export async function compileAll(sources: string[]): Promise<PikeMessage[][]> {
+  return (await runPike(sources.map(source => ({ source })))).map(result => result.messages);
 }
 
 const DIAGNOSE_TIMEOUT_MS = 20_000;

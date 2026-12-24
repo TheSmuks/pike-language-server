@@ -1,16 +1,10 @@
 /**
- * Code action source actions — organize imports and extract variable.
+ * Code action source actions — organize imports and combining edits.
  *
  * Extracted from codeAction.ts to keep it under 500 lines.
- * Re-exported by codeAction.ts so existing imports continue to work.
  */
 
-import type {
-  CodeActionParams,
-  TextEdit,
-} from "vscode-languageserver/node";
-import type { Tree } from "web-tree-sitter";
-import { parse } from "../parser";
+import type { TextEdit } from "vscode-languageserver/node";
 
 // ---------------------------------------------------------------------------
 // Source action: organize imports
@@ -96,150 +90,6 @@ function rewriteImportLines(
     );
   }
   return edits;
-}
-
-// ---------------------------------------------------------------------------
-// Refactor: extract variable
-// ---------------------------------------------------------------------------
-
-/**
- * Extract the selected expression into a local variable.
- * Returns null if the selection is empty or not a valid expression.
- */
-export function extractVariable(
-  params: CodeActionParams,
-  text: string,
-): { edits: TextEdit[]; varName: string } | null {
-  const range = params.range;
-  const validation = validateExtractSelection(range, text);
-  if (!validation) return null;
-
-  const { line, lineText, startChar, endChar, selectedText } = validation;
-
-  const varName = generateVarName(selectedText);
-  const statementStart = findStatementStart(lineText, startChar);
-  const indent = lineText.match(/^\s*/)?.[0] ?? "";
-
-  // Decline rather than emit code the compiler rejects.
-  if (!extractionParses(`${declKeyword(selectedText)} ${varName} = ${selectedText};`)) {
-    return null;
-  }
-
-  const edits: TextEdit[] = [
-    {
-      range: {
-        start: { line, character: statementStart },
-        end: { line, character: statementStart },
-      },
-      newText: `${indent}${declKeyword(selectedText)} ${varName} = ${selectedText};\n`,
-    },
-    {
-      range: {
-        start: { line, character: startChar },
-        end: { line, character: endChar },
-      },
-      newText: varName,
-    },
-  ];
-
-  return { edits, varName };
-}
-
-function validateExtractSelection(
-  range: { start: { line: number; character: number }; end: { line: number; character: number } },
-  text: string,
-): { line: number; lineText: string; startChar: number; endChar: number; selectedText: string } | null {
-  if (range.start.line !== range.end.line) return null;
-  if (range.start.character === range.end.character) return null;
-
-  const line = range.start.line;
-  const lines = text.split("\n");
-  if (line >= lines.length) return null;
-
-  const lineText = lines[line];
-  const startChar = range.start.character;
-  const endChar = range.end.character;
-
-  if (endChar > lineText.length) return null;
-  const selectedText = lineText.slice(startChar, endChar).trim();
-  if (!selectedText) return null;
-
-  if (selectedText.endsWith(";")) return null;
-  if (/^[a-zA-Z_]\w*$/.test(selectedText)) return null;
-
-  return { line, lineText, startChar, endChar, selectedText };
-}
-
-/**
- * Would the refactoring produce parseable Pike?
- *
- * The textual checks above reject only the obvious shapes, so a selection that
- * is not an expression sailed through: selecting `int x = 1` emitted
- * `mixed extracted = int x = 1;`, and selecting `1, 2` emitted
- * `mixed extracted = 1, 2;`. Both are rejected by the Pike compiler, from a
- * refactoring the user accepted.
- *
- * Rather than enumerate what an expression is not, this parses the declaration
- * that would actually be written. A refactoring that cannot produce parseable
- * code must not be offered at all.
- */
-function extractionParses(declarationLine: string): boolean {
-  // A declaration is only legal inside a program; wrap it in one.
-  const probe = `void __extract_probe() {\n${declarationLine}\n}\n`;
-  let tree: Tree | undefined;
-  try {
-    // No URI: this is a throwaway probe and must not enter the tree cache.
-    tree = parse(probe);
-    return !tree.rootNode.hasError;
-  } catch {
-    // A parser that is not up yet must not block the refactoring outright;
-    // the textual checks above still apply.
-    return true;
-  } finally {
-    tree?.delete();
-  }
-}
-
-function findStatementStart(lineText: string, startChar: number): number {
-  let statementStart = startChar;
-  for (let c = startChar - 1; c >= 0; c--) {
-    if (lineText[c] === ";") {
-      statementStart = c + 1;
-      break;
-    }
-    if (c === 0) statementStart = 0;
-  }
-  return statementStart;
-}
-
-/**
- * Generate a variable name from an expression.
- * Uses simple heuristics: function calls → call result, member access → member name, etc.
- */
-function generateVarName(expr: string): string {
-  // function_call(...) → result
-  const callMatch = expr.match(/^([a-zA-Z_]\w*)\s*\(/);
-  if (callMatch) return `${callMatch[1]}Result`;
-
-  // obj.member → member
-  const memberMatch = expr.match(/\.([a-zA-Z_]\w*)$/);
-  if (memberMatch) return memberMatch[1];
-
-  // obj->member → member
-  const arrowMatch = expr.match(/->([a-zA-Z_]\w*)$/);
-  if (arrowMatch) return arrowMatch[1];
-
-  return "extracted";
-}
-
-/**
- * Determine declaration keyword based on expression content.
- * Pike uses `string`, `int`, `mixed`, etc. for typed declarations.
- * Use `mixed` as fallback when type is unknown.
- */
-function declKeyword(_expr: string): string {
-  // For now, always use mixed. Type inference could be added later.
-  return "mixed";
 }
 
 /** Does `a` start before `b` ends and end after `b` starts? */

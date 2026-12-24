@@ -100,13 +100,17 @@ Type-aware: resolves `Dog("Rex",` to constructor `create()` params, and `d->bark
 
 Two modes: (1) type hints for untyped variable declarations (G1), (2) parameter name labels at call sites with `comma_expr` unwrapping and method resolution (G2).
 
-### Code Actions (`codeAction*.ts`, `quickFix*.ts`, `autodocTemplate.ts`, `getterSetter.ts`)
+### Code Actions (`codeAction*.ts`, `quickFix*.ts`, `extractVariable*.ts`, `autodocTemplate.ts`, `getterSetter.ts`)
 
 - **Quick fixes** for compiler messages. Every one is compiled before it is offered: the message must be gone and no error new ([ADR 0048](decisions/0048-quick-fixes-are-compiled-first.md)).
   - Names (`quickFixNames.ts`): add the import that brings an undefined name in, or spell it like the nearest name in scope or in the module.
   - Arity (`quickFixArity.ts`): for `Too few arguments to f (got 1).`, insert a value of each missing type as a snippet, if the client supports snippet edits. For `Too many arguments to f (expected 2 arguments).`, remove the extra ones, if they are all literals or plain names.
   - Keywords (`quickFixKeywords.ts`): `static` to `protected`, `nomask` to `final`.
   - Unused variables (`codeActionUnusedVariable.ts`): remove the declaration.
+- **Extract to variable** (`extractVariable.ts`). Works on the tree alone, so it also works without Pike, and declines when in doubt: the program must compile and do the same as before.
+  - `extractVariablePlace.ts`: the statement to declare in front of. Lists the shapes that evaluate the expression exactly once; every other shape declines. A body without braces gets them.
+  - `extractVariableOrder.ts`: Pike evaluates from left to right, so a call must not move ahead of something it could change, or the reverse.
+  - `extractVariableType.ts`: the type, from `ExpressionTyper` with `declaredOnly`, which leaves out the guesses that are good enough for navigation. Otherwise `mixed`.
 - **Autodoc template** (AU1): `//!!` trigger above a declaration generates a `//!` skeleton with `@param` and `@returns` sections.
 - **Getters/setters** (GS1): Generates `get_x()` / `set_x(value)` methods for class member variables.
 

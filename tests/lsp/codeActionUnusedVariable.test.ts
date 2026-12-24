@@ -63,12 +63,12 @@ describe.skipIf(!pikeAvailable)("remove unused variable never breaks the file", 
 
   let fixes: { before: PikeMessage[]; fixed: string; after: PikeMessage[] }[] = [];
 
-  beforeAll(() => {
-    const before = compileAll(cases.map(c => c.src));
+  beforeAll(async () => {
+    const before = await compileAll(cases.map(c => c.src));
     const fixed = cases.map((c, i) => TextDocument.applyEdits(
       TextDocument.create("file:///unused.pike", "pike", 1, c.src),
       before[i].flatMap(message => removeUnusedVariableEdits(diagnosticFor(message), c.src))));
-    const after = compileAll(fixed);
+    const after = await compileAll(fixed);
     fixes = cases.map((_, i) => ({ before: before[i], fixed: fixed[i], after: after[i] }));
   });
 

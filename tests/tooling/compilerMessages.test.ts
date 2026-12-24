@@ -36,13 +36,13 @@ function wording(message: string): string {
     .replace(/\d+/g, "N");
 }
 
-function pikeWordings(): Set<string> {
+async function pikeWordings(): Promise<Set<string>> {
   const messages = readdirSync(SNAPSHOTS).filter(f => f.endsWith(".json")).flatMap(file => {
     const snapshot = JSON.parse(readFileSync(join(SNAPSHOTS, file), "utf8")) as
       { diagnostics?: { message: string }[] };
     return (snapshot.diagnostics ?? []).map(d => wording(d.message));
   });
-  return new Set([...messages, ...compileAll(PROVOKED).flat().map(m => wording(m.message))]);
+  return new Set([...messages, ...(await compileAll(PROVOKED)).flat().map(m => wording(m.message))]);
 }
 
 function testFiles(): string[] {
@@ -53,7 +53,7 @@ function testFiles(): string[] {
 
 describe.skipIf(!pikeAvailable)("compiler messages in tests", () => {
   let known: Set<string>;
-  beforeAll(() => { known = pikeWordings(); });
+  beforeAll(async () => { known = await pikeWordings(); });
 
   /** The messages in `text` that have no wording of Pike's. */
   const invented = (text: string): string[] => [...text.matchAll(LITERAL_RE)]

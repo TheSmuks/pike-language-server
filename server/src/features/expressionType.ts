@@ -17,6 +17,7 @@ import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, programName, returnedType, typeAlternatives } from "./typeText";
 import { bindName, bindPath, memberOf, placeOf, scopeAt, type Entity, type Place } from "./nameBinding";
 import { masterProgramUris } from "./globalNames";
+import { declarationsNamed } from "./tableLookup";
 import { macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 
@@ -50,7 +51,16 @@ export class ExpressionTyper {
   private readonly trees = new Map<string, Tree>();
   private steps = 0;
 
-  constructor(private readonly ctx: ResolutionContext, private readonly readText: ReadText) {}
+  /**
+   * `declaredOnly` keeps to what a declaration guarantees. Finding a member may
+   * guess from the first value of a `mixed` variable, or look through an array
+   * whose members `->` collects; writing the type into the source may not.
+   */
+  constructor(
+    private readonly ctx: ResolutionContext,
+    private readonly readText: ReadText,
+    private readonly options: { declaredOnly: boolean } = { declaredOnly: false },
+  ) {}
 
   /** Free the trees parsed for this request. */
   dispose(): void {
@@ -97,7 +107,9 @@ export class ExpressionTyper {
   private async eachOf(nodes: (Node | null)[], place: Place, depth: number): Promise<Value[]> {
     const values: Value[] = [];
     for (const node of nodes) {
-      if (node) values.push(...await this.values(node, place, depth + 1));
+      const found = node ? await this.values(node, place, depth + 1) : [];
+      if (this.options.declaredOnly && found.length === 0) return [];
+      values.push(...found);
     }
     return values;
   }
@@ -145,14 +157,18 @@ export class ExpressionTyper {
     if (entity.kind === "file") return [{ kind: entity.isObject ? "object" : "entity", entity }];
     const { decl } = entity;
     if (decl.kind === "macro") return await this.expanded(entity, depth);
+    if (decl.kind === "macro_parameter" && this.options.declaredOnly) return [];
     if (decl.kind === "macro_parameter") return await this.passed(entity, depth);
     if (decl.kind === "constant" && !decl.declaredType) return await this.initialized(entity, depth);
     if (decl.kind !== "variable" && decl.kind !== "parameter" && decl.kind !== "constant") {
       return [{ kind: "entity", entity }];
     }
+    // `string ... words` declares an array of what the text says.
+    if (this.options.declaredOnly && decl.varargs) return [];
     const text = decl.declaredType ?? "mixed";
     const says = typeAlternatives(text).some(type => !UNINFORMATIVE.has(type));
     if (says) return [{ kind: "type", text, place: placeOf(entity) }];
+    if (this.options.declaredOnly && decl.kind !== "constant") return [];
     return await this.initialized(entity, depth);
   }
 
@@ -227,6 +243,7 @@ export class ExpressionTyper {
       if (value.kind === "type") {
         for (const type of typeAlternatives(value.text)) {
           const text = returnedType(type);
+          if (text === null && this.options.declaredOnly) return [];
           if (text !== null) results.push({ kind: "type", text, place: value.place });
         }
       } else if (value.kind === "entity") {
@@ -242,6 +259,7 @@ export class ExpressionTyper {
     if (entity.returns) return await this.named(await bindName(this.ctx, placeOf(entity), entity.returns), depth + 1);
     if (decl.kind === "class") return [{ kind: "object", entity }];
     if (decl.kind === "function" || decl.kind === "method") {
+      if (this.options.declaredOnly && !hasOneType(entity)) return [];
       return decl.declaredType ? [{ kind: "type", text: decl.declaredType, place: placeOf(entity) }] : [];
     }
     if (decl.kind !== "typedef") return [];
@@ -256,6 +274,7 @@ export class ExpressionTyper {
       if (value.kind !== "type") continue;
       for (const type of typeAlternatives(value.text)) {
         const text = indexedType(type);
+        if (text === null && this.options.declaredOnly) return [];
         if (text !== null) results.push({ kind: "type", text, place: value.place });
       }
     }
@@ -278,6 +297,7 @@ export class ExpressionTyper {
       // `array(Obj) all; all->name` maps over the elements.
       const element = arrayElement(type);
       if (element !== null) {
+        if (this.options.declaredOnly) return [];
         programs.push(...await this.programs({ ...value, text: element }, depth + 1));
         continue;
       }
@@ -335,4 +355,10 @@ function iteratedExpression(name: Node): Node | null {
   const typed = lvalues.children.filter(c => c.type === "typed_lvalue");
   const isValue = lvalue.previousSibling?.type === "," || typed.findIndex(c => c.id === lvalue.id) === 1;
   return isValue ? lvalues.previousSibling : null;
+}
+
+/** False when a `variant` of the function returns another type: it may be the one called. */
+function hasOneType({ table, decl }: Extract<Entity, { kind: "declaration" }>): boolean {
+  return declarationsNamed(table, decl.name).every(other =>
+    other.scopeId !== decl.scopeId || other.declaredType === decl.declaredType);
 }

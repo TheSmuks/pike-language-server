@@ -242,7 +242,7 @@ describe("US-026: Real-codebase verification", () => {
   });
 
   test.skipIf(!pikeAvailable)("codeAction does not crash on what pike says about the corpus", async () => {
-    const messages = compileAll(corpusFiles.map(file => file.src));
+    const messages = await compileAll(corpusFiles.map(file => file.src));
     const files = corpusFiles
       .map((file, i) => ({ ...file, messages: messages[i] }))
       .filter(file => file.messages.length > 0)
