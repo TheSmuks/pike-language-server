@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 
+### Fixed
+
+- **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
+
 ## [0.10.2] — 2026-12-23
 
 ### Fixed
