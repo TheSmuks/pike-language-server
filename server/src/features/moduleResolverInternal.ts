@@ -4,9 +4,12 @@
  * moduleResolver.ts focused on the class and under the file-length budget.
  */
 import { join, dirname, resolve, basename, sep } from "node:path";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { ResolveResult } from "./moduleResolver";
+
+/** Directory entries read to list the modules in it. */
+const MODULE_ENTRIES_MAX = 2000;
 
 /** File extensions we treat as Pike source / includable headers. */
 const INCLUDABLE_EXTENSIONS = [".h", ".pike", ".pmod", ".inc"];
@@ -189,6 +192,31 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   // If parent is a .pike file, sub-modules would be classes inside it
   // (handled by symbol table lookup, not file system resolution)
   return null;
+}
+
+/** The names `resolveSubModule` finds something for. */
+export async function subModuleNames(parentUri: string): Promise<string[]> {
+  const parentPath = fileURLToPath(parentUri);
+  if (parentPath.endsWith("/")) return await moduleNamesIn(parentPath);
+  return basename(parentPath) === "module.pmod" ? await moduleNamesIn(dirname(parentPath)) : [];
+}
+
+/** `X` for each `X.pike` / `X.pmod` of a directory, `module.pmod` excluded. */
+export async function moduleNamesIn(directory: string): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await readdir(directory);
+  } catch {
+    // Unreadable directory: no modules in it to offer.
+    return [];
+  }
+  const names: string[] = [];
+  for (const entry of entries.slice(0, MODULE_ENTRIES_MAX)) {
+    if (entry === "module.pmod") continue;
+    const match = /^(\w+)\.(pike|pmod)$/.exec(basename(entry));
+    if (match) names.push(match[1]);
+  }
+  return names;
 }
 
 /**

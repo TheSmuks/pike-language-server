@@ -11,6 +11,7 @@ import {
   MarkupKind,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
+import { readDocument } from "./accessResolver";
 import { getCompletions } from "./completion";
 import { findIdentifierPrefixRange } from "./completion-items";
 import { parse, withBorrowedTree } from "../parser";
@@ -49,7 +50,6 @@ export function registerCompletionHandlers(
   connection: Connection,
   ctx: NavigationContext,
 ): void {
-  const makeTypeInferrer = buildTypeInferrerFactory(ctx);
   const memberResolver = buildMemberResolver(ctx);
   // Getters, not value captures: registration runs before `initialize`
   // replaces ctx.index / the stdlib data with the real instances. A value
@@ -68,7 +68,7 @@ export function registerCompletionHandlers(
   // -----------------------------------------------------------------------
 
   connection.onCompletion((params, token: CancellationToken) =>
-    handleCompletion(connection, ctx, completionBase, makeTypeInferrer, params, token),
+    handleCompletion(connection, ctx, completionBase, params, token),
   );
 
   // -----------------------------------------------------------------------
@@ -78,21 +78,6 @@ export function registerCompletionHandlers(
   connection.onCompletionResolve((item: CompletionItem) =>
     resolveCompletionItem(ctx, item),
   );
-}
-
-/** Build a factory that creates source-aware type inferrers. */
-function buildTypeInferrerFactory(
-  ctx: NavigationContext,
-): (source: string) => (varName: string) => Promise<string | null> {
-  return (source: string) => async (varName: string) => {
-    try {
-      const result = await ctx.worker.typeof_(source, varName);
-      if (result.type && !result.error) return result.type;
-    } catch {
-      // Worker unavailable — fall through
-    }
-    return null;
-  };
 }
 
 /** Build a runtime member resolver backed by PikeWorker.resolve(). */
@@ -115,7 +100,6 @@ async function handleCompletion(
   connection: Connection,
   ctx: NavigationContext,
   completionBase: { index: typeof ctx.index; stdlibIndex: typeof ctx.stdlibIndex; predefBuiltins: typeof ctx.predefBuiltins; predefAutodoc: typeof ctx.predefAutodoc; roxenIndex: typeof ctx.roxenIndex; memberResolver: (typeName: string) => Promise<import("./pikeWorker").ResolveResult | null> },
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
   token: CancellationToken,
 ): Promise<{ isIncomplete: boolean; items: CompletionItem[] }> {
@@ -132,7 +116,7 @@ async function handleCompletion(
     const source = doc.getText();
     if (token.isCancellationRequested) return empty;
 
-    // getCompletions walks the tree after awaiting the type inferrer, so the
+    // getCompletions walks the tree after awaiting other files, so the
     // tree must outlive the parser cache's next eviction of this URI.
     return await withBorrowedTree(parse(source, params.textDocument.uri), async (tree) => {
       const prefixRange = findIdentifierPrefixRange(
@@ -148,7 +132,7 @@ async function handleCompletion(
           // Read, not recomputed: activation was decided when the document last
           // changed, so completion never touches the filesystem.
           roxenActive: ctx.roxenActive.get(params.textDocument.uri) === true,
-          typeInferrer: makeTypeInferrer(source),
+          readText: uri => readDocument(ctx, uri),
         },
       );
 

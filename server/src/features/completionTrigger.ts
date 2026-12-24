@@ -30,8 +30,8 @@ export interface CompletionContext {
    * program, which is what keeps Roxen names out of its completion list.
    */
   roxenActive?: boolean;
-  /** Optional runtime type inferrer (PikeWorker.typeof_()). */
-  typeInferrer?: (varName: string) => Promise<string | null>;
+  /** Text of another file as the editor shows it; read from disk when absent. */
+  readText?: (uri: string) => Promise<string | null>;
   /**
    * Optional runtime member resolver (PikeWorker.resolve()). Enumerates the
    * methods/constants of a type the static stdlib index doesn't cover. Used as
@@ -46,8 +46,6 @@ export interface CompletionContext {
 // ---------------------------------------------------------------------------
 
 export type TriggerContext =
-  | { type: "dot"; lhsNode: Node }
-  | { type: "arrow"; lhsNode: Node }
   | { type: "scope"; scopeNode: Node }
   | { type: "call_args"; calleeNode: Node; calleeName: string }
   | { type: "unqualified" }
@@ -80,20 +78,6 @@ export function detectTriggerContext(
   // Check parent chain for scope_expr
   const scopeFromParent = findScopeInParentChain(current, line, character);
   if (scopeFromParent) return scopeFromParent;
-
-  // Check for dot or arrow access in postfix_expr
-  // Pattern: postfix_expr = expr '.' identifier | expr '->' identifier
-  const accessFromPostfix = findAccessInPostfixExpr(current);
-  if (accessFromPostfix) return accessFromPostfix;
-
-  // Check if the node itself is the operator or just after it
-  // Case: cursor right after typing '.' or '->'
-  const accessFromOperator = findAccessFromOperatorNode(current);
-  if (accessFromOperator) return accessFromOperator;
-
-  // Check parent for the same pattern
-  const accessFromParentPostfix = findAccessInParentPostfix(current);
-  if (accessFromParentPostfix) return accessFromParentPostfix;
 
   // Check for ':' after ':' (:: trigger) — look for inherit_specifier
   if (current.type === "::" || current.type === "inherit_specifier") {
@@ -150,61 +134,6 @@ function findScopeInParentChain(node: Node, line: number, character: number): Tr
   return null;
 }
 
-/** Check for dot/arrow access when the current node is inside a postfix_expr. */
-function findAccessInPostfixExpr(current: Node): TriggerContext | null {
-  if (current.parent?.type === "postfix_expr") {
-    const siblings = current.parent.children;
-    for (let i = 0; i < siblings.length; i++) {
-      const child = siblings[i];
-      if (child.type === "." && i > 0) {
-        return { type: "dot", lhsNode: siblings[i - 1] };
-      }
-      if ((child.type === "->" || child.type === "->?" || child.type === "?->") && i > 0) {
-        return { type: "arrow", lhsNode: siblings[i - 1] };
-      }
-    }
-  }
-  return null;
-}
-
-/** Check if the current node IS the operator token inside a postfix_expr. */
-function findAccessFromOperatorNode(current: Node): TriggerContext | null {
-  if (current.type === "." && current.parent?.type === "postfix_expr") {
-    const siblings = current.parent.children;
-    const dotIdx = siblings.indexOf(current);
-    if (dotIdx > 0) {
-      return { type: "dot", lhsNode: siblings[dotIdx - 1] };
-    }
-  }
-
-  if ((current.type === "->" || current.type === "->?" || current.type === "?->") && current.parent?.type === "postfix_expr") {
-    const siblings = current.parent.children;
-    const arrowIdx = siblings.indexOf(current);
-    if (arrowIdx > 0) {
-      return { type: "arrow", lhsNode: siblings[arrowIdx - 1] };
-    }
-  }
-  return null;
-}
-
-/** Check parent postfix_expr for dot/arrow access patterns. */
-function findAccessInParentPostfix(current: Node): TriggerContext | null {
-  const parent = current.parent;
-  if (parent?.type === "postfix_expr") {
-    const siblings = parent.children;
-    for (let i = 0; i < siblings.length; i++) {
-      const child = siblings[i];
-      if (child.type === "." && i > 0) {
-        return { type: "dot", lhsNode: siblings[i - 1] };
-      }
-      if ((child.type === "->" || child.type === "->?" || child.type === "?->") && i > 0) {
-        return { type: "arrow", lhsNode: siblings[i - 1] };
-      }
-    }
-  }
-  return null;
-}
-
 function resolveTriggerFromLineText(
   character: number,
   lineText: string,
@@ -216,7 +145,6 @@ function resolveTriggerFromLineText(
   // declaration or a type name can all begin here.
   if (character < 1) return { type: "unqualified" };
 
-  const oneBefore = lineText[character - 1];
   const rootNode = tree.rootNode;
 
   // A lone `:` is not a trigger — only `::` is, and tryTwoCharTrigger below
@@ -225,9 +153,6 @@ function resolveTriggerFromLineText(
   // value type of a mapping (`mapping(string:CacheEntry)`), a ternary's second
   // arm, a `case` label. A type name is exactly what the user types next in
   // the first of those.
-  const dotCtx = tryDotOrArrowFromChar(oneBefore, character, lineText, rootNode, line);
-  if (dotCtx) return dotCtx;
-
   if (character >= 2) {
     const twoBefore = lineText.substring(character - 2, character);
     const twoCharCtx = tryTwoCharTrigger(twoBefore, rootNode, line, character - 2);
@@ -244,37 +169,12 @@ function resolveTriggerFromLineText(
   return { type: "unqualified" };
 }
 
-function tryDotOrArrowFromChar(
-  oneBefore: string,
-  character: number,
-  lineText: string,
-  rootNode: Node,
-  line: number,
-): TriggerContext | null {
-  if (oneBefore === ".") {
-    const lhs = findLhsBeforePosition(rootNode, line, character - 1);
-    if (lhs) return { type: "dot", lhsNode: lhs };
-  }
-
-  if (oneBefore === ">" && character >= 2 && lineText[character - 2] === "-") {
-    const lhs = findLhsBeforePosition(rootNode, line, character - 2);
-    if (lhs) return { type: "arrow", lhsNode: lhs };
-  }
-
-  return null;
-}
-
 function tryTwoCharTrigger(
   twoBefore: string,
   rootNode: Node,
   line: number,
   pos: number,
 ): TriggerContext | null {
-  if (twoBefore === "->") {
-    const lhs = findLhsBeforePosition(rootNode, line, pos);
-    if (lhs) return { type: "arrow", lhsNode: lhs };
-  }
-
   if (twoBefore === "::") {
     const lhs = findLhsBeforePosition(rootNode, line, pos);
     if (lhs) return { type: "scope", scopeNode: lhs };

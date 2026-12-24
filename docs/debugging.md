@@ -233,3 +233,19 @@ shows up as a difference between two runs of the same build.
 
 A Roxen sweep takes about ten minutes with four jobs. Latencies (column `ms`)
 are only comparable between runs with the same `--jobs`.
+
+## Measuring what completion lacks
+
+`tools/lsp-audit/completion-parity-sweep.ts` visits `expr->name` and `expr.name`.
+Where Go to Definition finds `name`, completion must offer it right after the
+operator and after the first letter, in the finished file and with the rest of the
+line not yet typed. The corpus runs in the test suite and must have no miss. For
+Roxen, take the same sample of accesses with both builds (about a minute):
+
+```bash
+bun tools/lsp-audit/completion-parity-sweep.ts --root /path/to/roxen/server \
+  --server server/dist/server.mjs --sample 2000 --seed 280 --jobs 8 --out after.jsonl
+```
+
+A miss is not always completion's: Go to Definition guesses by name for some
+receivers of unknown type.
