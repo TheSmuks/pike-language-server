@@ -18,6 +18,7 @@ import {
   aliasDeclaration, ownDefinitionAt, qualifiedProgram, targetInTable, type Located,
 } from "./crossFileDefinition";
 import { ExpressionTyper } from "./expressionType";
+import { registeredGlobal } from "./globalNames";
 import { isLibraryFile } from "./libraryFiles";
 import { definitionText, takesName } from "./macroArguments";
 import { indexedSymbolTable } from "./liveSymbolTable";
@@ -25,7 +26,7 @@ import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./n
 import { inheritNameTarget } from "./navigationInheritTarget";
 import { keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
 import type { SourceFile } from "./programPaths";
-import { declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
+import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
 import { normalizeUri } from "../util/uri";
@@ -147,11 +148,25 @@ async function targetAt(
   const local = getLocalDeclarationAt(file.table, at.line, at.character);
   if (local) return await declaredAt(query, file, local, at);
   const [ref] = referencesAt(file.table, at.line, at.character);
-  if (!ref) return null;
+  if (!ref) return await registeredAt(query, file, at);
   const target = await definitionOf(query, file, ref);
   const located = target && await inItsOwnFile(query.ctx, target);
   // `this` leads to a class without spelling it: its uses are the class's.
   return located ? { name: ref.kind === "this_ref" ? located.decl.name : ref.name, located } : null;
+}
+
+/** The global whose name stands at the position, in `add_constant("name", …)` of Roxen's loader. */
+async function registeredAt(
+  { ctx, index }: Query, { uri }: SourceFile, at: Location,
+): Promise<{ name: string; located: Located } | null> {
+  const line = (await readDocument(index, uri))?.split("\n")[at.line] ?? "";
+  for (const { 1: before, 2: name, index: start } of line.matchAll(/(\badd_constant\s*\(\s*")(\w+)"/g)) {
+    const character = start + before.length;
+    if (at.character < character || at.character >= character + name.length) continue;
+    const located = await registeredGlobal(ctx, uri, name);
+    return located && { name, located };
+  }
+  return null;
 }
 
 async function declaredAt(
@@ -177,7 +192,8 @@ function isAlias(decl: Declaration): boolean {
 
 /** The declaration as the file that holds it knows it, not a copy in another file's table. */
 async function inItsOwnFile(ctx: ResolutionContext, target: Located): Promise<Located | null> {
-  if (isAlias(target.decl)) return target;
+  // A whole file, or the name in an `add_constant("name", …)`, is in no table.
+  if (isAlias(target.decl) || target.decl.scopeId === -1) return target;
   const entity = await entityOf(ctx, target.uri, target.decl);
   return entity ? targetOf(entity, target.decl.name) : target;
 }
@@ -237,15 +253,10 @@ async function sourceOf({ index }: Query, uri: string): Promise<TextDocument | u
 // What a place names
 // ---------------------------------------------------------------------------
 
-const ACCESS_KINDS: ReadonlySet<Reference["kind"]> = new Set(["arrow_access", "dot_access"]);
 const BARE_KINDS: ReadonlySet<Reference["kind"]> = new Set(["identifier", "call", "type_ref"]);
 
 function isHeader(uri: string): boolean {
   return !/\.(?:pike|pmod)$/.test(uri);
-}
-
-function isAccess(ref: Reference): boolean {
-  return ACCESS_KINDS.has(ref.kind) || (ref.inMacro === true && ref.lhsName !== undefined);
 }
 
 /** The definition of a reference, as `textDocument/definition` answers it. */

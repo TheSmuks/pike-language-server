@@ -24,4 +24,5 @@ fix.
 - Completion offers the members of the first class of the right name in a file, not of the one on the path (`inherit Nest.A.Y;`): [#270](https://github.com/TheSmuks/pike-language-server/issues/270)
 - `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
 - Rename does not check whether the new name is already in use: [#301](https://github.com/TheSmuks/pike-language-server/issues/301)
+- Go to Definition opens a `private` member through `->`, which Pike does not reach: [#310](https://github.com/TheSmuks/pike-language-server/issues/310)
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)

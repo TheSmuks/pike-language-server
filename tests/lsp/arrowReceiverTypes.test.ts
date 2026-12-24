@@ -7,8 +7,9 @@
  * a time: `mapping m; m->foo` is `m["foo"]` and prints `0`; `multiset ms;
  * ms->a` is a membership test and prints `1`; `string s; s->size` and `float f;
  * f->foo` do not compile (`Indexing on illegal type.`); `int i; i->foo` fails
- * at run time. The cross-file fallback searches the inherit chain by bare NAME
- * with no knowledge of the receiver, so `pkt->ip` on a mapping came back
+ * at run time. A union of them, as in `void|mapping args`, has no more. The
+ * cross-file fallback searched the inherit chain by bare NAME with no knowledge
+ * of the receiver, so `pkt->ip` on a mapping came back
  * pointing at an `ip` in `Stdio.pmod` — 1,747 such answers across Roxen 6.1.
  *
  * **`array` is the exception and must keep answering.** `array(Obj) as;
@@ -35,11 +36,13 @@ const MAIN_SRC = `inherit "abase";
 class Obj { int shared() { return 9; } }
 
 int probe(mapping m, multiset ms, string s, int i, float f,
-          array(Obj) as, Obj o)
+          array(Obj) as, Obj o, void|mapping vm, int|string is, object ob)
 {
   return m->shared + ms->shared + s->shared + i->shared + f->shared
-       + sizeof(as->shared()) + o->shared();
+       + sizeof(as->shared()) + o->shared() + vm->shared + is->shared + ob->shared();
 }
+object any;
+#define SHARED any->shared()
 `;
 
 interface DefinitionResult { uri: string; range: { start: { line: number } } }
@@ -79,29 +82,37 @@ afterAll(async () => {
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
-// `  return m->shared + ms->shared + s->shared + i->shared + f->shared`
-const LINE = 7;
-// `       + sizeof(as->shared()) + o->shared();`
+// `       + sizeof(as->shared()) + o->shared() + vm->shared + is->shared + ob->shared();`
 const AUTOMAP_LINE = 8;
-const MEMBERLESS: Array<[string, number]> = [
-  ["mapping", MAIN_SRC.split("\n")[LINE].indexOf("m->shared") + 3],
-  ["multiset", MAIN_SRC.split("\n")[LINE].indexOf("ms->shared") + 4],
-  ["string", MAIN_SRC.split("\n")[LINE].indexOf("s->shared +") + 3],
-  ["int", MAIN_SRC.split("\n")[LINE].indexOf("i->shared") + 3],
-  ["float", MAIN_SRC.split("\n")[LINE].indexOf("f->shared") + 3],
+const MEMBERLESS: Array<[label: string, receiver: string]> = [
+  ["mapping", "m"], ["multiset", "ms"], ["string", "s"], ["int", "i"], ["float", "f"],
+  ["void|mapping", "vm"], ["int|string", "is"],
 ];
 
 describe("a container or primitive receiver names no declaration", () => {
-  for (const [label, column] of MEMBERLESS) {
+  for (const [label, receiver] of MEMBERLESS) {
     test(`${label} receiver answers nothing`, async () => {
-      expect(await definitionAt(LINE, column)).toBeNull();
+      const lines = MAIN_SRC.split("\n");
+      const line = lines.findIndex(text => text.includes(` ${receiver}->shared`));
+      const character = lines[line].indexOf(` ${receiver}->shared`) + receiver.length + 3;
+      expect(await definitionAt(line, character)).toBeNull();
+      const hover = await server.client.sendRequest("textDocument/hover", {
+        textDocument: { uri: mainUri }, position: { line, character },
+      });
+      expect(hover).toBeNull();
     });
   }
 });
 
+test("a receiver of unknown type gets no answer from another object's member", async () => {
+  // `ob` can be anything. That this file inherits a `shared` says nothing of it.
+  expect(await definitionAt(AUTOMAP_LINE, MAIN_SRC.split("\n")[AUTOMAP_LINE].indexOf("ob->shared") + 4)).toBeNull();
+  const macroLine = MAIN_SRC.split("\n").findIndex(line => line.startsWith("#define"));
+  expect(await definitionAt(macroLine, "#define SHARED any->".length)).toBeNull();
+});
+
 describe("receivers that do have members still answer", () => {
   test("an array of a class automaps to the element's member", async () => {
-    // `       + sizeof(as->shared()) + o->shared();`
     const line = AUTOMAP_LINE;
     const column = MAIN_SRC.split("\n")[line].indexOf("as->shared") + 4;
     const def = await definitionAt(line, column);

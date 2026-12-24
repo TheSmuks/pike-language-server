@@ -12,6 +12,7 @@ import { describe, test, expect, beforeAll } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createTestServer } from "./helpers";
 import { coldClick, writeProject } from "../helpers/definitionClicks";
 import { roxenHome } from "../helpers/roxenAvailable";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
@@ -107,6 +108,30 @@ describe("a module in a Roxen tree", () => {
   // and prototypes.pike's protected class are visible to nobody else.
   test.each([["// builtin", "rm"], ["// c code", "destruct"], ["// protected", "Hidden"], ["// key", "not_query"]])(
     "%s answers nothing", async (marker, name) => { expect(await click(marker, name)).toBeNull(); });
+  test("references on a name the loader gives a value in place are the same from a use and from the call", async () => {
+    const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      const files = ["server/modules/test.pike", "server/base_server/roxenloader.pike"];
+      const answers: string[][] = [];
+      for (const file of files) {
+        const uri = pathToFileURL(join(root, file)).href;
+        const text = readFileSync(join(root, file), "utf8");
+        server.openDoc(uri, text);
+        const before = text.slice(0, text.indexOf("roxenp") + 2).split("\n");
+        const position = { line: before.length - 1, character: before[before.length - 1].length };
+        const listed = await server.client.sendRequest("textDocument/references", {
+          textDocument: { uri }, position, context: { includeDeclaration: true },
+        }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
+        answers.push(listed.map(({ uri: at, range: { start } }) => `${uriToPath(at).slice(root.length + 1)}:${start.line + 1}:${start.character + 1}`));
+        await expect(server.client.sendRequest("textDocument/prepareRename", { textDocument: { uri }, position }))
+          .rejects.toThrow(/"roxenp" is registered with add_constant/);
+      }
+      expect(answers[0]).toEqual(["server/base_server/roxenloader.pike:8:17", "server/modules/test.pike:10:3"]);
+      expect(answers[1]).toEqual(answers[0]);
+    } finally {
+      await server.teardown();
+    }
+  });
   test("a script that runs without the loader does not see its names", async () => {
     expect(await coldClick(root, "server/bin/tool.pike", "main", "report_debug")).toBeNull();
   });

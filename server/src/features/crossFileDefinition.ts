@@ -4,8 +4,7 @@
 
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
-import { getDefinitionAt, isWrittenInFile } from "./query";
-import { receiverNamesNoMember } from "./receiverMembers";
+import { isAccess, getDefinitionAt, isWrittenInFile } from "./query";
 import {
   resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
@@ -79,7 +78,9 @@ export async function targetInTable(
   for (const ref of referencesAt(table, line, character)) {
     if (ref.resolvesTo === null) {
       if (ref.kind === "inherit_ref") return await qualifiedProgram(ctx, ref, table, uri);
-      if (receiverNamesNoMember(ref, table)) return null;
+      // `x->name` is looked up in what `x` is (accessTarget.ts). A `name` that
+      // this file inherits says nothing about a receiver nobody knows.
+      if (isAccess(ref)) return null;
       return await resolveReference(ctx, ref, table, uri);
     }
   }

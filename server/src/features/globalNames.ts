@@ -65,6 +65,12 @@ export async function resolveGlobalName(
   return masterUri === null ? null : await topLevelDeclaration(ctx, masterUri, name);
 }
 
+/** What a file of Roxen registers as the global `name` with a value written in the call, or null. */
+export async function registeredGlobal(ctx: ResolutionContext, uri: string, name: string): Promise<GlobalTarget | null> {
+  const global = ctx.roxenHome === null ? null : roxenLoaderGlobal(ctx.roxenHome, name, uri);
+  return global?.kind === "registration" && global.uri === uri ? await locateRegistration(global) : null;
+}
+
 function pikeMasterUri(ctx: ResolutionContext): string | null {
   const path = join(ctx.resolver.pikeHome, "lib", "master.pike");
   return existsSync(path) ? pathToFileURL(path).href : null;

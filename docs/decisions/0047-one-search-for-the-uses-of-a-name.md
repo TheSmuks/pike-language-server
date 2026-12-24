@@ -37,6 +37,10 @@ What Pike does, each point checked by running 8.0.1116:
 
 **References also lists doubts, but only near the declaration:** in its file and in the files that depend on it. A wrong line there costs a glance.
 
+**Go to Definition does not guess a member either.** When nothing says what `x` is, `x->name` has no answer. It used to open a `name` that the file inherits, and references then had to agree with a guess. On Roxen this drops 299 of 12,153 answers for member accesses; in the first 70 read by hand about a quarter were right.
+
+**A name registered with `add_constant("name", …)` is a target.** References work from the string. Rename is refused, because any program can look the name up.
+
 ## Alternatives considered
 
 - **Add the missing cases to the old search.** Each cause above would have been one more special case in two places, and the two would have gone on disagreeing.
@@ -53,3 +57,5 @@ What Pike does, each point checked by running 8.0.1116:
 - **Declared types are trusted.** Pike lets a variable of type `I` hold any object with the right members. When a class that does not inherit `I` is used that way, its member is not renamed with that of `I`.
 - A name put together from parts is not seen: `x[prefix + "name"]`, or `get_name` written as `GET(name)` with `#define GET(n) get_##n()`. The rename of `name` itself is refused there.
 - A name that is a macro up to an `#undef` and a variable after it counts as the macro throughout.
+- References on `x` do not list `this` or `this_object()`, although Go to Definition on them opens the class: they do not spell its name.
+- Checking each candidate costs time. With all of Roxen open, references take 41 ms of CPU per query instead of 25. In the default mode, where files are read on demand, they take 12 % less than before.

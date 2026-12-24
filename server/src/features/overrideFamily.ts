@@ -55,7 +55,12 @@ export function isCalledByPike(table: SymbolTable | null, uri: string, decl: Dec
 /** One text for one place: a declaration, or a whole file. */
 export function keyOf({ uri, decl }: Located): string {
   const { line, character } = decl.nameRange.start;
-  return decl.scopeId === -1 ? uri : `${uri}#${line}:${character}`;
+  return isFile(decl) ? uri : `${uri}#${line}:${character}`;
+}
+
+/** Does the declaration stand for a whole file? The name in an `add_constant("name", …)` is in no scope either. */
+export function isFile(decl: Declaration): boolean {
+  return decl.scopeId === -1 && decl.kind === "class";
 }
 
 /** The declarations of one name in one scope of one file. */

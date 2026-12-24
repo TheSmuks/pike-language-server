@@ -12,7 +12,7 @@ import type { Declaration, Location, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { isLibraryFile } from "./libraryFiles";
 import { occurrencesAt, type Doubt, type Occurrences } from "./occurrences";
-import { isCalledByPike } from "./overrideFamily";
+import { isCalledByPike, isFile } from "./overrideFamily";
 import { misspelledPlace, unrecordedSpelling } from "./renameText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { normalizeUri, uriToPath } from "../util/uri";
@@ -103,8 +103,9 @@ function renameLocations({ name, declarations, uses }: Occurrences): RenameLocat
 /** Why the new name would not reach everything that needs it, or null. */
 function refusal(index: WorkspaceIndex, found: Occurrences, protectedNames?: ProtectedNames): string | null {
   const { name, declarations, doubts, library } = found;
+  if (declarations.some(({ decl }) => isFile(decl))) return `"${name}" is the name of a file. Rename the file instead.`;
   if (declarations.some(({ decl }) => decl.scopeId === -1)) {
-    return `"${name}" is the name of a file. Rename the file instead.`;
+    return `"${name}" is registered with add_constant(), and any program can look it up by that name.`;
   }
   const foreign = declarations.find(({ uri }) => isLibraryFile(index.resolutionCtx(), uri));
   if (foreign) return `"${name}" is declared outside the workspace, in ${uriToPath(foreign.uri)}.`;

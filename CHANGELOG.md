@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
   - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, `x["name"]`, code that could not be read), the rename is refused and the message names the place. Headers are searched too, also when no file that includes them uses the name. Names that Pike calls itself, such as `create` and `main`, are refused too.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
+- **Go to Definition no longer guesses the member of an unknown receiver** (#283). On `x->name`, where the type of `x` says nothing, it opened a `name` that the file happens to inherit. For `misc->host` on a mapping that was the `host` of an unrelated class.
+- **Find References and rename know the names a program registers with `add_constant("name", …)`** (#283). For `roxenp` in Roxen, references give the same list from a use and from the registration. Rename is refused there, because any program can look the name up.
 
 ## [0.10.2] — 2026-12-23
 

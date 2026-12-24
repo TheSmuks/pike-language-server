@@ -1,6 +1,6 @@
 /**
  * Find References gives one answer, wherever it is asked from
- * (#272, #252, #250, #244).
+ * (#272, #252, #250, #244, #283).
  *
  * Each case is a small program that Pike runs. `§` marks every place that
  * names the same thing. All files are open, and asking from any of the marks
@@ -38,6 +38,18 @@ const CASES: Array<[name: string, output: string, files: Record<string, string>]
   ["the member that a nested class inherits (#244)", "1", {
     "base.pike": "class Base { int §flags = 1; }\n",
     "main.pike": "inherit \"base.pike\";\nclass Outer {\n  int flags = 2;\n  class Inner { inherit Base; int f() { return §flags; } }\n}\nint main() { write(\"%d\", Outer()->Inner()->f()); return 0; }\n" }],
+  ["a module's function, through the module (#283)", "333", {
+    "Shapes.pmod": "int §count(array xs) { return sizeof(xs); }\n",
+    "dot.pike": "int own() { return .Shapes.§count(({ 1, 2, 3 })); }\n",
+    "imp.pike": "import Shapes;\nint own() { return §count(({ 1, 2, 3 })); }\n",
+    "main.pike": "int main() { write(\"%d%d%d\", Shapes.§count(({ 1, 2, 3 })), ((program)\"dot.pike\")()->own(), ((program)\"imp.pike\")()->own()); return 0; }\n" }],
+  ["a member used through a variable of another file's class (#283)", "77", {
+    "Zoo.pmod": "class Cat { int age = 1; }\nclass Dog { int §age = 7; }\n",
+    "main.pike": "class Kennel { array(Zoo.Dog) dogs = ({ Zoo.Dog() }); Zoo.Dog first() { return dogs[0]; } }\nint main() { Kennel k = Kennel(); write(\"%d%d\", k->first()->§age, k->dogs[0]->§age); return 0; }\n" }],
+  ["a class named before :: (#283)", "3", {
+    "main.pike": "class §A { int v() { return 1; } }\nclass B { int v() { return 2; } }\nclass C { inherit §A; inherit B; int sum() { return §A::v() + B::v(); } }\nint main() { write(\"%d\", C()->sum()); return 0; }\n" }],
+  ["a member named before :: (#283)", "3", {
+    "main.pike": "class A { int §v() { return 1; } }\nclass B { int v() { return 2; } }\nclass C { inherit A; inherit B; int sum() { return A::§v() + B::v(); } }\nint main() { write(\"%d\", C()->sum()); return 0; }\n" }],
 ];
 
 const scratch: string[] = [];
