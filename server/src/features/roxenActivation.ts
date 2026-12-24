@@ -241,27 +241,46 @@ async function inheritsFromDirectory(filePath: string, workspaceRoot: string): P
 // ---------------------------------------------------------------------------
 
 /**
- * Decide whether a file is a Roxen file.
+ * Why a file is a Roxen file, or null when it is not one.
+ *
+ * `own`: its text, the installation it lies in, or the setting says so. The
+ * stock compiler cannot check it (ADR 0049).
+ * `neighbour`: only a marked file beside or above it. Enough for hover and
+ * completion, not enough to give up on the compiler.
+ */
+export type RoxenOrigin = "own" | "neighbour" | null;
+
+/**
+ * Decide whether a file is a Roxen file, and why.
  *
  * `source` is the file's text when the caller already has it (an open
  * document); pass null to have the head read from disk.
  *
  * Never throws. An unreadable file is simply not a Roxen file.
  */
+export async function roxenOrigin(
+  filePath: string,
+  source: string | null,
+  ctx: RoxenActivationContext,
+): Promise<RoxenOrigin> {
+  if (ctx.mode === "off") return null;
+  if (ctx.mode === "on") return "own";
+
+  const text = source ?? (await readHead(filePath));
+  if (hasRoxenMarker(text)) return "own";
+
+  // Anything inside a detected installation is Roxen code by definition, and
+  // this is checked before the directory walk because it needs no I/O.
+  if (ctx.roxenHome && isInside(ctx.roxenHome, filePath)) return "own";
+
+  return await inheritsFromDirectory(filePath, ctx.workspaceRoot) ? "neighbour" : null;
+}
+
+/** True when hover, completion and definition treat the file as Roxen code. */
 export async function isRoxenFile(
   filePath: string,
   source: string | null,
   ctx: RoxenActivationContext,
 ): Promise<boolean> {
-  if (ctx.mode === "off") return false;
-  if (ctx.mode === "on") return true;
-
-  const text = source ?? (await readHead(filePath));
-  if (hasRoxenMarker(text)) return true;
-
-  // Anything inside a detected installation is Roxen code by definition, and
-  // this is checked before the directory walk because it needs no I/O.
-  if (ctx.roxenHome && isInside(ctx.roxenHome, filePath)) return true;
-
-  return inheritsFromDirectory(filePath, ctx.workspaceRoot);
+  return await roxenOrigin(filePath, source, ctx) !== null;
 }

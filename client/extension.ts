@@ -36,6 +36,13 @@ import {
   resourceStateLabel,
 } from "./resourceNotificationState";
 
+import {
+  setCompilerChecks,
+  onCompilerChecksChange,
+  resetCompilerChecks,
+  compilerChecksNote,
+} from "./compilerChecksState";
+
 let client: LanguageClient | undefined;
 
 /** Tracked FileSystemWatcher so it can be disposed on restart. */
@@ -118,10 +125,13 @@ function log(level: LogLevel, label: string, message: string): void {
   }
 }
 
-/** Say in the status bar why there are no compiler errors (ADR 0046). */
-function showTrustInStatusBar(): void {
-  if (vscode.workspace.isTrusted) return;
-  statusBarItem.text += " (compiler checks off: workspace not trusted)";
+/** What the server is doing; the note about compiler checks is added when it is drawn. */
+let serverStatusText = "";
+
+/** Draw the status bar, and say why the file in view has no compiler errors (ADR 0046, ADR 0049). */
+function drawStatusBar(): void {
+  const activeUri = vscode.window.activeTextEditor?.document.uri.toString();
+  statusBarItem.text = serverStatusText + compilerChecksNote(vscode.workspace.isTrusted, activeUri);
 }
 
 /** Update the status bar to reflect server state and optional error count. */
@@ -129,35 +139,35 @@ function updateStatusBar(state: State, errorCount = 0): void {
   const errorSuffix = errorCount > 0 ? ` (${errorCount} error${errorCount === 1 ? "" : "s"})` : "";
   switch (state) {
     case State.Starting: {
-      statusBarItem.text = `$(sync~spin) Pike LSP${errorSuffix}`;
+      serverStatusText = `$(sync~spin) Pike LSP${errorSuffix}`;
       statusBarItem.backgroundColor = undefined;
       statusBarItem.color = undefined;
       break;
     }
     case State.Running: {
       if (errorCount > 0) {
-        statusBarItem.text = `$(error) Pike LSP${errorSuffix}`;
+        serverStatusText = `$(error) Pike LSP${errorSuffix}`;
         statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
         statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
       } else {
-        statusBarItem.text = `$(zap) Pike LSP`;
+        serverStatusText = `$(zap) Pike LSP`;
         statusBarItem.backgroundColor = undefined;
         statusBarItem.color = undefined;
       }
       break;
     }
     case State.Stopped: {
-      statusBarItem.text = `$(warning) Pike LSP${errorSuffix}`;
+      serverStatusText = `$(warning) Pike LSP${errorSuffix}`;
       statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
       statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
       break;
     }
     default: {
-      statusBarItem.text = `$(question) Pike LSP${errorSuffix}`;
+      serverStatusText = `$(question) Pike LSP${errorSuffix}`;
       break;
     }
   }
-  showTrustInStatusBar();
+  drawStatusBar();
 }
 
 /** Map the `pike.languageServer.trace.server` value to a vscode-languageclient Trace. */
@@ -480,6 +490,8 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  client.onNotification("pike/compilerChecks", setCompilerChecks);
+
   // Server log lines — written to the same output channel with [SERVER] tag
   // so the format is consistent with client-side logs.
   client.onNotification(
@@ -535,12 +547,18 @@ export function activate(context: vscode.ExtensionContext): void {
     const label = resourceStateLabel(state);
     if (label) {
       const metricLabel = resourceMetricsLabel(metrics);
-      statusBarItem.text = `$(server) Pike LSP (${label})`;
-      showTrustInStatusBar();
+      serverStatusText = `$(server) Pike LSP (${label})`;
+      drawStatusBar();
       statusBarItem.tooltip = [detail, metricLabel].filter(Boolean).join("\n");
     }
   });
   context.subscriptions.push({ dispose: unsubscribeResource });
+
+  // The note belongs to the file in view.
+  context.subscriptions.push(
+    { dispose: onCompilerChecksChange(drawStatusBar) },
+    vscode.window.onDidChangeActiveTextEditor(drawStatusBar),
+  );
 
   // Restart the server when settings change or the workspace becomes trusted.
   // Guard against rapid-fire changes creating duplicate clients. None is lost:
@@ -553,6 +571,8 @@ export function activate(context: vscode.ExtensionContext): void {
     log("info", "EXT", `${reason} — restarting server...`);
     try {
       if (client) await stopClientForRestart(client);
+      // The new server reports the open files again.
+      resetCompilerChecks();
       client = new LanguageClient(
         "pikeLanguageServer",
         "Pike Language Server",
@@ -586,6 +606,7 @@ export function activate(context: vscode.ExtensionContext): void {
           },
         ),
       );
+      context.subscriptions.push(client.onNotification("pike/compilerChecks", setCompilerChecks));
       context.subscriptions.push(
         client.onNotification(
           "pike/log",

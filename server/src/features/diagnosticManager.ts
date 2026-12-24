@@ -18,7 +18,9 @@ import {
   TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { namesRoxenRuntime } from "./roxenActivation";
+import { namesRoxenRuntime, type RoxenOrigin } from "./roxenActivation";
+import { CompilerChecksNotice, missesRoxenGlobal } from "./compilerChecks";
+import { EMPTY_ROXEN_INDEX } from "./roxenIndex";
 
 import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
@@ -64,9 +66,10 @@ export class DiagnosticManager {
   private mode: DiagnosticMode;
   private maxProblems: number;
   private debugTelemetry: boolean;
-  private readonly isRoxenDocument?: (uri: string) => boolean;
+  private readonly roxenOrigin: NonNullable<DiagnosticManagerOptions["roxenOrigin"]>;
+  private readonly roxenIndex: NonNullable<DiagnosticManagerOptions["roxenIndex"]>;
+  private readonly checksNotice: CompilerChecksNotice;
   private disposed = false;
-
   private readonly fileStates = new Map<string, FileDiagnosticState>();
 
   constructor(options: DiagnosticManagerOptions) {
@@ -81,7 +84,9 @@ export class DiagnosticManager {
     this.mode = options.mode ?? "realtime";
     this.maxProblems = options.maxNumberOfProblems ?? 100;
     this.debugTelemetry = options.debugTelemetry ?? false;
-    this.isRoxenDocument = options.isRoxenDocument;
+    this.roxenOrigin = options.roxenOrigin ?? (async () => null);
+    this.roxenIndex = options.roxenIndex ?? (() => EMPTY_ROXEN_INDEX);
+    this.checksNotice = new CompilerChecksNotice(options.connection);
   }
 
   setDebugTelemetry(enabled: boolean): void {
@@ -210,6 +215,7 @@ export class DiagnosticManager {
     }
 
     if (!this.disposed) {
+      this.checksNotice.report(uri, false);
       this.connection.sendDiagnostics({ uri, diagnostics: [] });
     }
   }
@@ -281,26 +287,20 @@ export class DiagnosticManager {
     if (!doc) return;
     const source = doc.getText();
     const contentHash = computeContentHash(source);
-
     const cached = this.pikeCache.get(uri);
     if (cached && cached.contentHash === contentHash) {
       this.publishParseAndLintDiagnostics(uri, source, doc, cached.diagnostics);
+      this.checksNotice.report(uri, cached.needsRoxen === true);
       return;
     }
 
-    // A Roxen file cannot be compiled by the stock pike binary: Roxen's
-    // runtime — `Roxen`, `RXML`, `Variable`, `inherit "module"` — exists only
-    // inside a running Roxen server, and Roxen 6.1 does not even run on Pike
-    // 8.0. Every resulting error is noise about the environment rather than
-    // the code: one 709-line module produced 75 of them, led by "Undefined
-    // identifier Roxen." Parse and lint diagnostics still run, so a genuine
-    // syntax error is still reported.
-    // Either a Roxen file by activation, or any file naming Roxen's runtime:
-    // both are files the stock binary cannot check. The second is a weaker
-    // claim on purpose — it decides nothing about hover or completion, only
-    // that asking the compiler is pointless.
-    if (this.isRoxenDocument?.(uri) || namesRoxenRuntime(source)) {
+    // Roxen code is not compiled; a file beside it is (see compilerChecks.ts).
+    // Parse and lint diagnostics run either way.
+    const origin = await this.roxenOrigin(uri, source);
+    if (!this.documents.get(uri)) return; // Closed meanwhile.
+    if (origin === "own" || namesRoxenRuntime(source)) {
       this.publishParseAndLintDiagnostics(uri, source, doc);
+      this.checksNotice.report(uri, true);
       return;
     }
 
@@ -314,7 +314,7 @@ export class DiagnosticManager {
     if (state.staleTimer.unref) state.staleTimer.unref();
 
     try {
-      await this.diagnoseWithPike(uri, source, doc, contentHash, state);
+      await this.diagnoseWithPike(uri, source, doc, contentHash, state, origin);
     } catch (err) {
       this.clearStaleTimer(state);
       if (!this.disposed) {
@@ -336,6 +336,7 @@ export class DiagnosticManager {
     doc: { version: number },
     contentHash: string,
     state: FileDiagnosticState,
+    origin: RoxenOrigin,
   ): Promise<void> {
     const result = await this.compile(uri, source);
     this.clearStaleTimer(state);
@@ -346,8 +347,11 @@ export class DiagnosticManager {
       return;
     }
 
-    this.cacheSet(uri, { contentHash, diagnostics: result.diagnostics, timestamp: Date.now() });
-    this.publishParseAndLintDiagnostics(uri, source, doc, result.diagnostics);
+    const needsRoxen = origin === "neighbour" && missesRoxenGlobal(result.diagnostics, this.roxenIndex());
+    const diagnostics = needsRoxen ? [] : result.diagnostics;
+    this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now(), needsRoxen });
+    this.publishParseAndLintDiagnostics(uri, source, doc, diagnostics);
+    if (this.documents.get(uri)) this.checksNotice.report(uri, needsRoxen);
     this.propagateToDependents(uri);
   }
 

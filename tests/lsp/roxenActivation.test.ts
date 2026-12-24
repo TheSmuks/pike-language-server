@@ -16,6 +16,7 @@ import {
   hasRoxenMarker,
   isRoxenFile,
   isRoxenMode,
+  roxenOrigin,
   type RoxenActivationContext,
 } from "../../server/src/features/roxenActivation";
 import { roxenAvailable, roxenHome } from "../helpers/roxenAvailable";
@@ -77,6 +78,25 @@ describe("hasRoxenMarker", () => {
 
   test("does not match a header with a Roxen-like name in a longer path", () => {
     expect(hasRoxenMarker("#include <mystuff/module.h>\n")).toBe(false);
+  });
+});
+
+describe("roxenOrigin tells Roxen code from files that lie beside it", () => {
+  const PLAIN = "int main() { return 0; }\n";
+
+  test("the text, the installation and the setting make a file Roxen code of its own", async () => {
+    const file = write("app/plain.pike", PLAIN);
+    expect(await roxenOrigin(file, '#include <module.h>\n', ctx())).toBe("own");
+    expect(await roxenOrigin(file, PLAIN, ctx({ roxenHome: join(tmp, "app") }))).toBe("own");
+    expect(await roxenOrigin(file, PLAIN, ctx({ mode: "on" }))).toBe("own");
+  });
+
+  test("a marked file beside or above it makes it a neighbour", async () => {
+    write("app/tag.pike", 'inherit "module";\n');
+    expect(await roxenOrigin(write("app/plain.pike", PLAIN), PLAIN, ctx())).toBe("neighbour");
+    expect(await roxenOrigin(write("app/deep/down/plain.pike", PLAIN), PLAIN, ctx())).toBe("neighbour");
+    expect(await roxenOrigin(write("other/plain.pike", PLAIN), PLAIN, ctx())).toBeNull();
+    expect(await roxenOrigin(join(tmp, "app/tag.pike"), 'inherit "module";\n', ctx({ mode: "off" }))).toBeNull();
   });
 });
 

@@ -367,11 +367,11 @@
           "default": "auto",
           "enum": ["auto", "on", "off"],
           "enumDescriptions": [
-            "Treat a file as Roxen code when it carries a Roxen marker, sits beside one that does, or lives inside a detected Roxen installation",
-            "Treat every Pike file in the workspace as Roxen code",
+            "Treat a file as Roxen code when it carries a Roxen marker, lies beside or below one that does, or lives inside a detected Roxen installation. Plain Pike files beside Roxen code are still compiled",
+            "Treat every Pike file in the workspace as Roxen code. None is checked by the compiler",
             "Never treat a file as Roxen code, even inside a Roxen installation"
           ],
-          "description": "Controls which files get Roxen includes, symbols, and completions.",
+          "description": "Controls which files get Roxen includes, symbols, and completions, and which are not checked by the compiler.",
           "scope": "window"
         },
         "pike.roxen.path": {

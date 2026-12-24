@@ -33,7 +33,9 @@ import type { ResourceConfiguration } from "./features/resourceTypes";
 import { ResourceStateTracker, createResourceStateSender } from "./features/resourceState";
 import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation";
 import { CancellationTokenSource } from "vscode-languageserver/node";
-import { DEFAULT_ROXEN_MODE } from "./features/roxenActivation";
+import { DEFAULT_ROXEN_MODE, roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
+import type { DiagnosticManagerOptions } from "./features/diagnosticManagerTypes";
+import { fileURLToPath } from "node:url";
 import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
 
 // ---------------------------------------------------------------------------
@@ -204,7 +206,7 @@ function createDiagnosticManager(
   connection: Connection,
   index: WorkspaceIndex,
   pikeCache: LRUCache<PikeCacheEntry>,
-  isRoxenDocument: (uri: string) => boolean,
+  roxen: Pick<DiagnosticManagerOptions, "roxenOrigin" | "roxenIndex">,
 ): DiagnosticManager {
   const cacheSet = (uri: string, entry: PikeCacheEntry): void => {
     pikeCache.set(uri, entry);
@@ -217,7 +219,7 @@ function createDiagnosticManager(
     pikeCache,
     cacheSet,
     debugTelemetry: false,
-    isRoxenDocument,
+    ...roxen,
   });
 }
 
@@ -329,13 +331,13 @@ export function createServerContext(
   // ref so everything built before then — the hibernation hooks below — follows
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
-  // Created here rather than in the context literal below: the diagnostic
-  // manager needs to read it, and is built before that literal exists. Both
-  // hold the same Map, so the document handler's updates are visible here.
-  const roxenActive = new Map<string, boolean>();
   const diagnosticManager = createDiagnosticManager(
     worker, documents, connection, indexRef.current, pikeCache,
-    (uri) => roxenActive.get(uri) === true,
+    // Called once documents are open, long after `context` below is set.
+    {
+      roxenOrigin: (uri, source) => documentRoxenOrigin(context, uri, source),
+      roxenIndex: () => context.roxenIndex,
+    },
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 
@@ -349,7 +351,7 @@ export function createServerContext(
     createHibernationHooks(connection, worker, indexRef, bgIndexCtsHolder),
   );
 
-  return {
+  const context: ServerContext = {
     connection,
     documents,
     worker,
@@ -366,20 +368,32 @@ export function createServerContext(
     roxenIndex,
     resourceState,
     hibernationManager,
-    ...mutableContextDefaults(roxenActive),
+    ...mutableContextDefaults(),
   };
+  return context;
+}
+
+/** Why the open document `uri` with the text `source` is Roxen code, or null. */
+export async function documentRoxenOrigin(ctx: ServerContext, uri: string, source: string): Promise<RoxenOrigin> {
+  try {
+    return await roxenOrigin(fileURLToPath(uri), source, {
+      mode: ctx.roxenMode,
+      roxenHome: ctx.index.roxenPaths?.roxenHome ?? null,
+      workspaceRoot: ctx.index.workspaceRoot,
+    });
+  } catch {
+    // A non-file URI (untitled buffer) has no path to walk. That is no reason
+    // to fail the change or the compile that asked.
+    return ctx.roxenMode === "on" ? "own" : null;
+  }
 }
 
 /**
  * The context fields that start at a fixed value and are rewritten later by
  * `initialize` or by request handlers. Fresh objects every call — sharing a
  * Map between connections would leak one workspace's state into another.
- *
- * `roxenActive` is passed in rather than created here, for the same reason: it
- * is still one Map per connection, but the diagnostic manager is built before
- * this runs and has to read the same instance.
  */
-function mutableContextDefaults(roxenActive: Map<string, boolean>) {
+function mutableContextDefaults() {
   return {
     lifecycleState: "uninitialized" as LifecycleState,
     upsertInFlight: new Map<string, Promise<any>>(),
@@ -397,7 +411,7 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
     clientOpensReferences: false,
     debugTelemetry: false,
     roxenMode: DEFAULT_ROXEN_MODE,
-    roxenActive,
+    roxenActive: new Map<string, boolean>(),
     pendingParserDocuments: new Map<string, TextDocument>(),
     justOpenedDocuments: new Set<string>(),
     indexRepair: { inFlight: null as Promise<void> | null, rerun: false, requestedAt: 0 },

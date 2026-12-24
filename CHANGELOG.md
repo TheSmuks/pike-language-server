@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
 - **Clicking "2 references" above a function opens the references** (#279). In VS Code the click did nothing: it asked for the list and dropped it.
   - Other editors do not have the command behind the lens, so there it is now plain text instead of a button that fails. An editor that has the command says so with the initialization option `showReferencesCommand`; see [Other editors](./docs/other-editors.md#reference-counts-code-lens).
+- **A Roxen module no longer hides the compiler errors of the plain Pike files around it** (#281, ADR 0049). One Roxen file switched the compiler off for its folder and every folder below it, and nothing said so.
+  - A file is skipped only when it is Roxen code itself, lies in a Roxen installation, or uses names that Roxen provides.
+  - When it is skipped, the status bar says "Roxen file: compiler checks off", and the log says it once.
 
 ## [0.10.2] — 2026-12-23
 
