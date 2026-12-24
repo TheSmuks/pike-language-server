@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
   - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing.
 
+### Added
+
+- **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
+
 ## [0.10.2] — 2026-12-23
 
 ### Fixed

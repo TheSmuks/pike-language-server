@@ -1,0 +1,29 @@
+{
+  "missing": {
+    "class-create.pike:20:11 -> class-create.pike:7:7": "inherit Base;",
+    "class-create.pike:35:11 -> class-create.pike:19:7": "inherit Middle;",
+    "class-inherit-rename.pike:20:11 -> class-inherit-rename.pike:7:7": "inherit Base : parent;",
+    "class-inherit-rename.pike:26:12 -> class-inherit-rename.pike:20:18": "return parent::describe();",
+    "class-inherit-rename.pike:30:12 -> class-inherit-rename.pike:20:18": "return parent::get_value();",
+    "class-multi-inherit.pike:15:11 -> class-multi-inherit.pike:4:7": "inherit A;",
+    "class-multi-inherit.pike:16:11 -> class-multi-inherit.pike:9:7": "inherit B;",
+    "class-multi-inherit.pike:18:22 -> class-multi-inherit.pike:4:7": "int sum() { return A::value() + B::value(); }",
+    "class-multi-inherit.pike:18:35 -> class-multi-inherit.pike:9:7": "int sum() { return A::value() + B::value(); }",
+    "class-multi-inherit.pike:19:33 -> class-multi-inherit.pike:4:7": "string description() { return A::name() + \"-\" + B::label(); }",
+    "class-multi-inherit.pike:19:51 -> class-multi-inherit.pike:9:7": "string description() { return A::name() + \"-\" + B::label(); }",
+    "class-single-inherit.pike:26:11 -> class-single-inherit.pike:7:7": "inherit Animal;",
+    "class-single-inherit.pike:46:11 -> class-single-inherit.pike:25:7": "inherit Dog;",
+    "class-virtual-inherit.pike:11:11 -> class-virtual-inherit.pike:4:7": "inherit Logger : log;",
+    "class-virtual-inherit.pike:14:5 -> class-virtual-inherit.pike:11:20": "log::log(\"Service started\");",
+    "class-virtual-inherit.pike:15:5 -> class-virtual-inherit.pike:11:20": "log::log(\"Service running\");",
+    "class-virtual-inherit.pike:16:5 -> class-virtual-inherit.pike:11:20": "log::log(\"Service stopped\");",
+    "cross-inherit-chain-b.pike:12:11 -> cross-inherit-chain-a.pike:8:7": "inherit Base;",
+    "cross-inherit-chain-c.pike:12:11 -> cross-inherit-chain-b.pike:11:7": "inherit Middle;",
+    "cross-inherit-simple-b.pike:13:11 -> cross-inherit-simple-a.pike:10:7": "inherit Animal;",
+    "cross-lib-consumer.pike:19:11 -> cross-lib-base.pike:8:7": "inherit Formatter;",
+    "err-arity-create.pike:26:11 -> err-arity-create.pike:18:7": "inherit Parent;",
+    "mod-access.pike:36:11 -> mod-access.pike:7:7": "inherit Visibility;",
+    "mod-final.pike:15:11 -> mod-final.pike:4:7": "inherit Base;",
+    "rename-child.pike:12:11 -> rename-base.pike:8:7": "inherit BaseShape;"
+  }
+}

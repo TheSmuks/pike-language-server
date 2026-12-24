@@ -233,3 +233,30 @@ shows up as a difference between two runs of the same build.
 
 A Roxen sweep takes about ten minutes with four jobs. Latencies (column `ms`)
 are only comparable between runs with the same `--jobs`.
+
+## Checking rename and references
+
+Two sweeps judge rename and Find References on a whole workspace. The test suite
+runs both on `corpus/files` (`tests/tooling/rename-reference-sweeps.test.ts`).
+
+```bash
+bun run audit:rename                      # 957 renames, 750 Pike runs: about 10 s
+bun run audit:references                  # 819 uses: about 2 s
+bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.json --missing missing.tsv
+```
+
+- **`audit:rename`** renames every declaration through the server, applies the
+  edits to a copy, and runs the programs with `pike` before and after. A program
+  must exit with the same status and print the same output. Programs that print
+  the time are found by running them twice, more than a second apart, and are not
+  counted.
+- **`audit:references`** asks for the definition of every identifier, and then
+  checks that the references of each declaration contain its uses. On Roxen most
+  of the time goes into the definitions; `--uses` keeps them for the next run and
+  compares two builds on the same uses.
+
+Both run in process by default. `--server server/dist/server.mjs` tests a build.
+
+What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may only
+get shorter: a new failure fails the test, and so does a listed one that passes.
+Delete the entry in the change that fixes it.

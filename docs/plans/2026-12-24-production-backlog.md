@@ -137,13 +137,15 @@ Asked once, when the rest is done. A recommendation is given for each.
 
 - [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
 - [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
+- [x] 2026-12-24 **R1.** Sweeps in the repository: 0 → 2 (`tools/lsp-audit/rename-run-sweep.ts`, `reference-inverse-sweep.ts`), both whole in the test gate: about 10 s and 2 s. False alarms from clock output: 9 → 0. First lists: 88 renames that change a program, 4 refused, 23 where rename and references differ, 25 uses that references miss.
 
 ## Surprises & Discoveries
 
 - 2026-12-24 The verifier refuted none of 121 findings, but corrected ten and re-labelled many. Its corrections are in the audit record under each finding.
 - 2026-12-24 #235 was closed while its behaviour remains; the remaining part is #280.
 - 2026-12-24 The README already documents that Roxen helper files follow a Roxen file, so D1 is about saying so and limiting the reach, not about removing the rule.
-
+- 2026-12-24 The rename sweep covers every declaration, not only those in the outline: 957 instead of 329. The audit's 29 broken renames are all in its list, key for key. The other 59 are 12 constructors and 44 `main` functions, which Pike calls by name, and 3 constructor parameters whose rename also rewrites `this.name`.
+- 2026-12-24 Six of the audit's 10 missing corpus uses are `this`, `this_object()` or `this.name`: the prototype counted them, but they do not spell the class. The other four are the `A` in `A::value()`. The sweep here compares names, and sees the names in `inherit` clauses, which the prototype did not ask about: 25 uses.
 - 2026-12-24 S1: a session that knows fewer module paths leaves an index cache that makes a later session miss references. `syntaxOnly` therefore writes none; the same after a changed `modulePaths` setting is a separate, older defect.
 
 ## Decision Log
