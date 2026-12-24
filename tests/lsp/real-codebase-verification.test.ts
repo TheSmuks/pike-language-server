@@ -11,6 +11,8 @@
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { createTestServer, type TestServer } from "../lsp/helpers";
+import { compileAll } from "../helpers/liveQuickFixes";
+import { pikeAvailable } from "../helpers/pikeAvailable";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve, extname } from "node:path";
 
@@ -239,29 +241,24 @@ describe("US-026: Real-codebase verification", () => {
     expect(totalFound).toBeGreaterThan(0);
   });
 
-  test("codeAction does not crash with various diagnostics", async () => {
-    for (const file of corpusFiles.slice(0, 3)) {
+  test.skipIf(!pikeAvailable)("codeAction does not crash on what pike says about the corpus", async () => {
+    const messages = compileAll(corpusFiles.map(file => file.src));
+    const files = corpusFiles
+      .map((file, i) => ({ ...file, messages: messages[i] }))
+      .filter(file => file.messages.length > 0)
+      .slice(0, 3);
+    expect(files.length).toBe(3);
+    for (const file of files) {
       const result = await server.client.sendRequest("textDocument/codeAction", {
         textDocument: { uri: file.uri },
         range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
         context: {
-          diagnostics: [
-            {
-              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-              message: "Unused local variable 'x'",
-              source: "pike",
-              severity: 2,
-            },
-            {
-              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-              message: "Undefined identifier 'Stdio'",
-              source: "pike",
-              severity: 1,
-            },
-          ],
+          diagnostics: file.messages.map(({ line, message, severity }) => ({
+            range: { start: { line: line - 1, character: 0 }, end: { line: line - 1, character: 0 } },
+            message, source: "pike", severity: severity === "error" ? 1 : 2,
+          })),
         },
       });
-      expect(result).toBeDefined();
       expect(Array.isArray(result)).toBe(true);
     }
   });

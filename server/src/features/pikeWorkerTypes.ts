@@ -70,6 +70,8 @@ export interface DiagnoseResult {
   exit_code: number;
   /** Set when the request timed out — caller should surface as diagnostic. */
   timedOut?: boolean;
+  /** Pike gave up after its limit of errors: there may be more. */
+  truncated?: boolean;
 }
 
 export interface AutodocResult {

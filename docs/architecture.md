@@ -20,7 +20,8 @@ graph TD
     Completion -->|type inference| TypeResolver[Type Resolver]
     Completion -->|stdlib index| AutoImport[Auto-Import]
     Server -->|Code Actions| CodeAction[Code Actions]
-    CodeAction -->|arity fix| ArityFix[H2 Arity Quick-Fix]
+    CodeAction -->|quick fixes| QuickFix[Quick Fixes]
+    QuickFix -->|compile before offering| Oracle
     CodeAction -->|template| Autodoc[AU1 Autodoc //!!]
     CodeAction -->|accessors| GetterSetter[GS1 Getters/Setters]
     Server -->|Inlay Hints| InlayHints[Inlay Hints]
@@ -99,9 +100,13 @@ Type-aware: resolves `Dog("Rex",` to constructor `create()` params, and `d->bark
 
 Two modes: (1) type hints for untyped variable declarations (G1), (2) parameter name labels at call sites with `comma_expr` unwrapping and method resolution (G2).
 
-### Code Actions (`codeAction*.ts`, `autodocTemplate.ts`, `getterSetter.ts`)
+### Code Actions (`codeAction*.ts`, `quickFix*.ts`, `autodocTemplate.ts`, `getterSetter.ts`)
 
-- **Arity quick-fix** (H2): Adds/removes argument slots for "Wrong number of arguments" diagnostics.
+- **Quick fixes** for compiler messages. Every one is compiled before it is offered: the message must be gone and no error new ([ADR 0048](decisions/0048-quick-fixes-are-compiled-first.md)).
+  - Names (`quickFixNames.ts`): add the import that brings an undefined name in, or spell it like the nearest name in scope or in the module.
+  - Arity (`quickFixArity.ts`): for `Too few arguments to f (got 1).`, insert a value of each missing type as a snippet, if the client supports snippet edits. For `Too many arguments to f (expected 2 arguments).`, remove the extra ones, if they are all literals or plain names.
+  - Keywords (`quickFixKeywords.ts`): `static` to `protected`, `nomask` to `final`.
+  - Unused variables (`codeActionUnusedVariable.ts`): remove the declaration.
 - **Autodoc template** (AU1): `//!!` trigger above a declaration generates a `//!` skeleton with `@param` and `@returns` sections.
 - **Getters/setters** (GS1): Generates `get_x()` / `set_x(value)` methods for class member variables.
 

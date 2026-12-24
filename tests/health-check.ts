@@ -818,42 +818,27 @@ function makePhase3Checks(): Array<{ id: string; feature: string; scenario: stri
       id: "codeAction.unused-var",
       feature: "codeAction",
       scenario: "Returns remove-unused action for unused variable",
-      requiresPike: false,
+      requiresPike: true,
       fn: async ({ client, openDoc }) => {
-        // Use a dedicated source with a clear unused variable.
-        // age is assigned but never read — Pike emits an unused-param
-        // warning for it.
-        const uri = openDoc("file:///health-check-nav.pike", BASIC_SOURCE);
-        await new Promise(r => setTimeout(r, 100));
-
-        // Find the 'age' field declaration in Dog: "int age;"
-        const pos = findPosition(BASIC_SOURCE, "int age;");
-        // Build a synthetic diagnostic matching what Pike emits.
-        // The quick-fix matcher requires source="pike" (lowercase) and
-        // message matching /^Unused local variable\b/
-        const syntheticDiag = {
-          range: {
-            start: { line: pos.line, character: 0 },
-            end: { line: pos.line, character: 9 },
-          },
-          message: "Unused local variable age",
-          severity: 4, // Warning
-          source: "pike", // MUST be lowercase to match the quick-fix matcher
-        };
-
-        const result = await client.sendRequest<any[]>("textDocument/codeAction", {
-          textDocument: { uri },
-          range: syntheticDiag.range,
-          context: { diagnostics: [syntheticDiag] },
+        // Pike's own warning: ask for actions on what the server publishes.
+        const uri = "file:///health-check-unused.pike";
+        const published = new Promise<any[]>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("No unused-variable warning from Pike within 10 s")), 10_000);
+          client.onNotification("textDocument/publishDiagnostics", (params: { uri: string; diagnostics: any[] }) => {
+            const fromPike = params.diagnostics.filter((d) => d.source === "pike");
+            if (params.uri !== uri || fromPike.length === 0) return;
+            clearTimeout(timer);
+            resolve(fromPike);
+          });
         });
-        if (!result || result.length === 0) {
-          return { status: "fail", detail: "No code actions returned for synthetic unused-var diagnostic" };
-        }
-        const hasUnused = result.some((a: any) => a.title?.includes("unused"));
-        if (!hasUnused) {
-          return { status: "fail", detail: `Got ${result.length} action(s) but none mention 'unused': ${result.map((a: any) => a.title).join(", ")}` };
-        }
-        return { status: "pass", detail: `Got ${result.length} code action(s), including unused-var fix` };
+        openDoc(uri, "int main() {\n  int unused;\n  return 0;\n}\n");
+        const diagnostics = await published;
+        const result = await client.sendRequest<any[]>("textDocument/codeAction", {
+          textDocument: { uri }, range: diagnostics[0].range, context: { diagnostics },
+        });
+        const titles = (result ?? []).map((a: any) => a.title);
+        const detail = `Got ${titles.length} action(s): ${titles.join(", ")}`;
+        return { status: titles.includes("Remove unused variable") ? "pass" : "fail", detail };
       },
     },
     {
