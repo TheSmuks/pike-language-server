@@ -73,6 +73,7 @@ block is silently ignored.
 lspconfig.pike_lsp.setup({
   init_options = {
     diagnosticMode = "realtime",  -- "realtime" | "saveOnly" | "off"
+    -- trust = "syntaxOnly",      -- never start Pike: for code you do not trust
   },
 })
 ```
@@ -95,7 +96,8 @@ Add to `~/.config/helix/languages.toml`:
 command = "bun"
 args = ["/path/to/pike-language-server/standalone/server.js", "--stdio"]
 # Optional — see "Helix configuration" below:
-# config = { diagnosticMode = "realtime" }
+# config = { diagnosticMode = "realtime", trust = "syntaxOnly" }
+# trust = "syntaxOnly" never starts Pike, for code you do not trust — see "Trust".
 
 [[language]]
 name = "pike"
@@ -211,6 +213,18 @@ The server requires:
 - **File types:** `.pike`, `.pmod`, `.mmod`
 - **Trigger characters:** `.`, `>`, `:`
 
+### Trust
+
+Compiling a Pike file can run code from the workspace. With the initialization
+option `trust` set to `"syntaxOnly"` the server never starts Pike: outline,
+navigation, completion and syntax errors keep working, compiler errors and
+compiler-inferred types are off. The default is `"full"`. The option is read at
+start-up, so restart the server after changing it.
+
+In this mode Pike's own modules are found only in the usual install directories.
+If yours is elsewhere, name its folders in the `modulePaths` and `includePaths`
+options, for example `["/my/pike/lib/modules"]` and `["/my/pike/lib/include"]`.
+
 ### Server capabilities
 
 | Capability | Supported |
@@ -236,6 +250,8 @@ Diagnostics require Pike 8.0+ on PATH. Verify with:
 ```bash
 pike --version
 ```
+
+They are also off when the client sets [`trust`](#trust) to `"syntaxOnly"`.
 
 ### No completion for stdlib symbols
 

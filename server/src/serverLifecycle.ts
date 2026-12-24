@@ -13,15 +13,11 @@ import { isParserReady, parse, initParser } from "./parser";
 import type { WorkspaceIndex } from "./features/workspaceIndex";
 import { ModificationSource } from "./features/workspaceIndex";
 import { indexWorkspaceFiles } from "./features/backgroundIndex";
-import {
-  loadCache,
-  deserializeSymbolTable,
-  computeWasmHash,
-  type CachedFileEntry,
-} from "./features/persistentCache";
+import { loadCache, deserializeSymbolTable, computeWasmHash, type CachedFileEntry } from "./features/persistentCache";
 import { loadManifest, restoreStubs } from "./features/cacheManifest";
 import { SymbolIndex } from "./features/symbolIndex";
 import { PikeWorker, PikeUnavailableError } from "./features/pikeWorker";
+import { isPikeAllowed } from "./features/pikeTrust";
 import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from "./util/errorLog.js";
 import { readSource } from "./util/sourceDecoder.js";
 import type { DiagnosticManager } from "./features/diagnosticManager";
@@ -387,7 +383,12 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
 
   await initParserStep(connection);
   await indexOpenDocumentsStep(connection, documents, index);
-  probePikeBinaryStep(connection, worker);
+  if (isPikeAllowed()) {
+    probePikeBinaryStep(connection, worker);
+  } else {
+    // Not in `initialize`: vscode-languageclient drops notifications until then.
+    logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");
+  }
   registerFileWatchersStep(connection, clientSupportsWatchedFiles);
 
   const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), 'tree-sitter-pike.wasm');
@@ -398,7 +399,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
   // per-file restore only for old caches written before the manifest existed.
   const manifest = await loadManifest(index.workspaceRoot, currentWasmHash).catch(() => null);
 
-  warmUpPikeWorker(connection, worker, backgroundIndexEnabled);
+  if (isPikeAllowed()) warmUpPikeWorker(connection, worker, backgroundIndexEnabled);
 
   if (manifest) {
     const stubs = restoreStubs(index, manifest);

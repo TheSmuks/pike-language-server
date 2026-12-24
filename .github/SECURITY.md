@@ -10,13 +10,19 @@ If you discover a security vulnerability, please report it responsibly:
 
 We will acknowledge receipt within 48 hours and aim to provide a fix or mitigation within a reasonable timeframe.
 
+## Compiling runs workspace code
+
+Compiler-backed features (diagnostics, compiler-inferred types, AutoDoc) compile the files you open, and compiling Pike runs code from the workspace. This is how Pike works and is expected in a trusted workspace. For code you do not trust, start the server with the initialization option `trust: "syntaxOnly"`; it then never starts Pike. The VS Code extension does this in Restricted Mode.
+
+A way to make the server start Pike, or run workspace code by other means, with `trust: "syntaxOnly"` or in Restricted Mode **is a vulnerability**: please report it.
+
 ## Scope
 
 This policy applies to the Pike Language Server LSP implementation:
 
-- The LSP server implementation (`server/`)
+- The LSP server implementation (`server/`), including the Pike code it runs (`server/pike/`)
 - The VSCode extension (`client/`)
-- The test harness and corpus files (`harness/`, `corpus/`)
+- The development tools and corpus files (`tools/`, `corpus/`)
 
 Third-party dependencies should be reported to their respective maintainers.
 

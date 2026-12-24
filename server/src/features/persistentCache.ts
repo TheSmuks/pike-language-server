@@ -33,13 +33,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getCachePath, migrateLegacyCache } from "./cachePaths";
 import { writeManifest, manifestSymbolsFrom } from "./cacheManifest";
-import type {
-  Declaration,
-  Reference,
-  Scope,
-  SymbolTable,
-} from "./symbolTable";
+import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
+import { isPikeAllowed } from "./pikeTrust";
 import { createHash } from "node:crypto";
 import { startSpan, stopSpan, bump, measureAsync, measureSync } from "./profiler";
 
@@ -114,6 +110,9 @@ export async function saveCache(
   wasmHash: string,
 ): Promise<void> {
   if (!workspaceRoot) return;
+  // Without Pike fewer module paths are known, so dependency edges are missing.
+  // A later trusted session would restore them and miss references (ADR 0046).
+  if (!isPikeAllowed()) return;
 
   startSpan("saveCache");
   const cacheDir = join(getCachePath(workspaceRoot), CACHE_SUBDIR);

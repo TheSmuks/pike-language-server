@@ -136,12 +136,15 @@ Asked once, when the rest is done. A recommendation is given for each.
 ## Progress
 
 - [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
+- [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
 
 ## Surprises & Discoveries
 
 - 2026-12-24 The verifier refuted none of 121 findings, but corrected ten and re-labelled many. Its corrections are in the audit record under each finding.
 - 2026-12-24 #235 was closed while its behaviour remains; the remaining part is #280.
 - 2026-12-24 The README already documents that Roxen helper files follow a Roxen file, so D1 is about saying so and limiting the reach, not about removing the rule.
+
+- 2026-12-24 S1: a session that knows fewer module paths leaves an index cache that makes a later session miss references. `syntaxOnly` therefore writes none; the same after a changed `modulePaths` setting is a separate, older defect.
 
 ## Decision Log
 

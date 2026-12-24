@@ -172,9 +172,18 @@ vim.api.nvim_create_autocmd("FileType", {
 
 **Anything else** — start `pike-language-server --stdio` for `.pike`, `.pmod` and `.mmod` files. See [Other editors](./docs/other-editors.md) for more.
 
+## Security
+
+**Compiler diagnostics run code from the workspace.** Compiling a Pike file evaluates its compile-time assertions and loads the modules it refers to, so opening a file can run code, as build scripts do in other languages. Leave this on only for code you trust.
+
+- **VS Code** does it for you. In [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust) the extension does not start Pike and ignores the workspace's path settings. The status bar says so. Trust the workspace to switch the compiler on.
+- **Other editors**: start the server with the initialization option `trust` set to `"syntaxOnly"`. The default is `"full"`. See [Other editors](./docs/other-editors.md#trust) for examples.
+
+Without Pike you keep outline, navigation, completion and syntax errors. You lose the compiler's errors and the types only it knows. `diagnosticMode: "off"` is not a substitute: hover and completion still ask the compiler.
+
 ## Troubleshooting
 
-**No errors are shown.** Run `pike --version` in a terminal. If that fails, install Pike or set `pike.languageServer.path` to the binary. Also check that `diagnosticMode` is not `off`.
+**No errors are shown.** Run `pike --version` in a terminal. If that fails, install Pike or set `pike.languageServer.path` to the binary. Also check that `diagnosticMode` is not `off`, and that the workspace is trusted (see [Security](#security)).
 
 **A module you installed is reported as undefined.** Add its folder to `pike.languageServer.modulePaths`.
 

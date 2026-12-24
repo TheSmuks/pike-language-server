@@ -493,5 +493,20 @@
         }
       }
     }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Compiling Pike code can run code from the workspace. Until you trust the workspace, Pike is not started: outline, navigation and completion work, compiler errors and compiler-inferred types are off.",
+      "restrictedConfigurations": [
+        "pike.languageServer.path",
+        "pike.languageServer.pikeHome",
+        "pike.languageServer.modulePaths",
+        "pike.languageServer.includePaths",
+        "pike.languageServer.programPaths",
+        "pike.languageServer.worker.ldLibraryPath",
+        "pike.roxen.path"
+      ]
+    }
   }
 }
