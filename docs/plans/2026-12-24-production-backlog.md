@@ -137,6 +137,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 
 - [x] 2026-12-24 Audit iteration 10 recorded; 30 defects filed in five repositories; #257 closed as fixed; private vulnerability reporting switched on.
 - [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
+- [x] 2026-12-24 C2 hierarchical code action kinds (#278). `tests/lsp/codeAction.test.ts`: `["refactor"]`, `["refactor.extract"]` and `["source"]` return the matching actions 1 of 3 → 3 of 3 through the server (the goal said 0 of 3, but `["refactor.extract"]` already worked); producers that answered for a kind they do not belong to 2 → 0.
 
 ## Surprises & Discoveries
 
