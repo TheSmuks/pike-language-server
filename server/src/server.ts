@@ -134,9 +134,6 @@ function registerFeatureHandlers(
   // Activity-tracking wrapper: records activity and gates on wake before
   // every LSP request handler runs. The wake gate is a no-op when not
   // hibernated, so the overhead is negligible in normal operation.
-  const recordActivity = (): void => {
-    ctx.hibernationManager.recordActivity();
-  };
   const beforeRequest = async (): Promise<void> => {
     // LSP lifecycle, enforced before anything else touches server state: a
     // request after `shutdown` used to be served normally, and serving it
@@ -147,7 +144,7 @@ function registerFeatureHandlers(
     if (ctx.lifecycleState === "uninitialized") {
       throw new ResponseError(ErrorCodes.ServerNotInitialized, "Server is not initialized");
     }
-    recordActivity();
+    ctx.hibernationManager.recordActivity();
     await ctx.hibernationManager.wakeGate();
   };
 
@@ -165,6 +162,7 @@ function registerFeatureHandlers(
     diagnosticManager: ctx.diagnosticManager,
     upsertInFlight: ctx.upsertInFlight,
     get debugTelemetry() { return ctx.debugTelemetry; },
+    get clientSupportsSnippetEdits() { return ctx.clientSupportsSnippetEdits; },
     connection: ctx.connection,
     beforeRequest,
   };

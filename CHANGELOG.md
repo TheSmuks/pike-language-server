@@ -18,10 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
+- **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
+  - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.
+  - `Undefined identifier cuont.`: "Did you mean count?", from the names in scope, the built-in functions and Pike's modules.
+  - `Index 'flaten' not present in module Array.`: "Did you mean flatten?"
+  - `Too few arguments to add (got 1).`: insert a value of each missing type, to type over. Needs an editor with snippet edits, such as VS Code.
+  - `Too many arguments to add (expected 2 arguments).`: remove the extra arguments, when they are literals or plain names.
+  - `Keyword static is deprecated in favour of 'protected'.`, and `nomask` to `final`.
 
 ### Fixed
 
+- **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
+- **"Extract to variable" no longer breaks the program** (#277). It worked on one line of text; it now works on the syntax tree, and every edit it offers on the test corpus compiles and leaves the program's output as it was.
+  - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
+  - It is not offered where the expression would run at another time or another number of times: a loop condition or increment, the right side of `&&`, `||` or `?:`, inside `catch(…)` or a macro's argument, or behind a call that could change its value.
+  - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
 
 ## [0.10.2] — 2026-12-23
 

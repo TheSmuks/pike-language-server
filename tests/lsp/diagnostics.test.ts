@@ -203,7 +203,7 @@ describe("DiagnosticManager unit", () => {
     const pikeDiags = [{
       line: 3,
       severity: "error" as const,
-      message: "Bad type.",
+      message: "Bad type in assignment.",
       expected_type: "int",
       actual_type: "string",
     }];
@@ -212,7 +212,7 @@ describe("DiagnosticManager unit", () => {
     expect(result).toHaveLength(2);
     expect(result[0].message).toBe("Parse error");
     expect(result[1].range.start.line).toBe(2); // 1-based to 0-based
-    expect(result[1].message).toContain("Bad type.");
+    expect(result[1].message).toContain("Bad type in assignment.");
     expect(result[1].message).toContain("Expected: int");
     expect(result[1].message).toContain("Got: string");
     expect(result[1].source).toBe("pike");

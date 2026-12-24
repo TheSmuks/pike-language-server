@@ -25,3 +25,5 @@ fix.
 - Completion offers the members of the first class of the right name in a file, not of the one on the path (`inherit Nest.A.Y;`): [#270](https://github.com/TheSmuks/pike-language-server/issues/270)
 - `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
 - References on a class leave out the files that import and inherit it: [#272](https://github.com/TheSmuks/pike-language-server/issues/272)
+- "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)
+- "Extract to variable" can change a program in which the extracted call replaces the object it is called on, or the variable it is assigned into: [#309](https://github.com/TheSmuks/pike-language-server/issues/309)

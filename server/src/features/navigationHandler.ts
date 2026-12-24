@@ -49,6 +49,8 @@ export interface NavigationContext {
   roxenActive: Map<string, boolean>;
   /** Enables verbose internal telemetry logs for race/staleness debugging. */
   debugTelemetry: boolean;
+  /** The client applies snippets in workspace edits (LSP 3.18). */
+  clientSupportsSnippetEdits: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;
   /** Called before each request — records activity and gates on wake. */

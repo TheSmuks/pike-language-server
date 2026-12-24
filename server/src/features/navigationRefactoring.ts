@@ -19,7 +19,10 @@ import {
   prepareRename,
   validateRenameName,
 } from "./rename";
+import { readDocument } from "./accessResolver";
 import { produceCodeActions } from "./codeAction";
+import { QuickFixCompiler } from "./quickFixCompile";
+import { logError, ErrorCategory } from "../util/errorLog.js";
 import { produceAutodocTemplateActions } from "./autodocTemplate";
 import { produceGetterSetterActions } from "./getterSetter";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
@@ -114,12 +117,23 @@ export function registerRefactoringHandlers(
 }
 
 function registerCodeActionHandler(connection: Connection, ctx: NavigationContext): void {
+  const compiler = new QuickFixCompiler(ctx.diagnosticManager,
+    (where, err) => logError(ctx.connection, ErrorCategory.Diagnostics, where, err));
   connection.onCodeAction(async (params, token: CancellationToken) => {
     if (token.isCancellationRequested) return [];
-    const doc = ctx.documents.get(params.textDocument.uri);
-    if (!doc) return [];
-    const text = doc.getText();
-    return [...produceCodeActions(params, text, { stdlibModules }),
+    const document = ctx.documents.get(params.textDocument.uri);
+    if (!document) return [];
+    const text = document.getText();
+    return [...await produceCodeActions(params, {
+      document,
+      table: await ctx.getSymbolTable(document.uri),
+      stdlibIndex: ctx.stdlibIndex,
+      predefBuiltins: ctx.predefBuiltins,
+      snippetEdits: ctx.clientSupportsSnippetEdits,
+      compile: compiler.inPlaceOf(document),
+      names: { resolution: ctx.index.resolutionCtx(), readText: uri => readDocument(ctx, uri) },
+      token,
+    }),
       ...produceAutodocTemplateActions(params, text),
       ...produceGetterSetterActions(params, text, { stdlibModules })];
   });

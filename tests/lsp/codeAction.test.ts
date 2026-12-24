@@ -1,395 +1,71 @@
 /**
- * Code action tests (US-018).
- *
- * Tests textDocument/codeAction via LSP protocol.
- * Verifies remove-unused-variable action for Pike compiler warnings.
+ * textDocument/codeAction through the server: the shape of the answer, and the
+ * kinds it is filtered by. What each quick fix does to a real compiler message
+ * is in quickFixes.test.ts.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import type { CodeAction, Diagnostic } from "vscode-languageserver/node";
 import { createTestServer, type TestServer } from "./helpers";
-
-interface CodeActionResult {
-  title: string;
-  kind: string;
-  edit?: {
-    changes?: Record<string, Array<{
-      range: {
-        start: { line: number; character: number };
-        end: { line: number; character: number };
-      };
-      newText: string;
-    }>>;
-  };
-  diagnostics?: Array<{
-    range: {
-      start: { line: number; character: number };
-      end: { line: number; character: number };
-    };
-    message: string;
-    source?: string;
-  }>;
-}
+import { codeActionsFor, LiveDiagnostics } from "../helpers/liveQuickFixes";
+import { pikeAvailable } from "../helpers/pikeAvailable";
 
 let server: TestServer;
+let live: LiveDiagnostics;
 
 beforeAll(async () => {
   server = await createTestServer();
+  live = new LiveDiagnostics(server);
 });
 
 afterAll(async () => {
   await server.teardown();
 });
 
-describe("US-018: textDocument/codeAction", () => {
-  test("provides remove-unused-variable action for unused local", async () => {
-    const src = [
-      "int main() {",
-      "  int unused = 42;",
-      "  return 0;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-unused.pike", src);
+describe.skipIf(!pikeAvailable)("US-018: textDocument/codeAction", () => {
+  async function actionsOn(
+    name: string, src: string, change: (d: Diagnostic) => Diagnostic = d => d,
+  ): Promise<{ uri: string; diagnostics: Diagnostic[]; actions: CodeAction[] }> {
+    const uri = `file:///test/codeaction-${name}.pike`;
+    const diagnostics = (await live.open(uri, src)).map(change);
+    return { uri, diagnostics, actions: await codeActionsFor(server, uri, diagnostics) };
+  }
 
-    // Simulate diagnostic from Pike compiler
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 1, character: 6 },
-          end: { line: 1, character: 12 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 1, character: 0 },
-                end: { line: 1, character: 0 },
-              },
-              message: "Unused local variable 'unused'",
-              source: "pike",
-              severity: 2,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
+  const UNUSED = "int main() {\n  int unused;\n  return 0;\n}";
 
-    expect(result).not.toBeNull();
-    // An unfiltered request yields the individual quick-fix plus the
-    // source.fixAll companion that applies every auto-fixable diagnostic.
-    expect(result!.map((a) => a.kind)).toEqual(["quickfix", "source.fixAll"]);
-
-    const action = result![0];
-    expect(action.title).toBe("Remove unused variable");
-    expect(action.kind).toBe("quickfix");
-    expect(action.edit).toBeDefined();
-    expect(action.edit!.changes).toBeDefined();
-
-    const edits = action.edit!.changes![uri];
-    expect(edits).toBeDefined();
-    expect(edits.length).toBe(1);
-
-    // Edit should delete line 1 (the unused variable declaration)
-    const edit = edits[0];
-    expect(edit.newText).toBe("");
-    expect(edit.range.start.line).toBe(1);
-    expect(edit.range.start.character).toBe(0);
-    expect(edit.range.end.line).toBe(2);
-    expect(edit.range.end.character).toBe(0);
+  test("an unfiltered request yields the quick fix and its source.fixAll companion", async () => {
+    const { uri, diagnostics, actions } = await actionsOn("unused", UNUSED);
+    const wholeLine = [{
+      range: { start: { line: 1, character: 0 }, end: { line: 2, character: 0 } }, newText: "",
+    }];
+    expect(actions).toEqual([
+      { title: "Remove unused variable", kind: "quickfix", diagnostics, edit: { changes: { [uri]: wholeLine } } },
+      { title: "Fix all auto-fixable issues", kind: "source.fixAll", edit: { changes: { [uri]: wholeLine } } },
+    ]);
   });
 
-  test("returns empty array when no diagnostics match", async () => {
-    const src = [
-      "int main() {",
-      "  int x = 42;",
-      "  return x;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-used.pike", src);
-
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 0 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 0, character: 0 },
-                end: { line: 0, character: 0 },
-              },
-              message: "Some other warning",
-              source: "pike",
-              severity: 2,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    expect(result!.length).toBe(0);
+  test("a message without a fix offers nothing", async () => {
+    const { diagnostics, actions } = await actionsOn("nofix", 'int main() {\n  return "a";\n}');
+    expect(diagnostics.length).toBeGreaterThan(0);
+    expect(actions).toEqual([]);
   });
 
-  test("returns empty for used variable with unused diagnostic (no false positives)", async () => {
-    const src = [
-      "int main() {",
-      "  int used = 42;",
-      "  return used;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-nofix.pike", src);
-
-    // Even if someone requests code actions, but the diagnostic
-    // is NOT "Unused local variable", no action should appear.
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 1, character: 0 },
-          end: { line: 1, character: 0 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 1, character: 0 },
-                end: { line: 1, character: 0 },
-              },
-              message: "Bad assignment",
-              source: "pike",
-              severity: 1,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    expect(result!.length).toBe(0);
+  test("a clean file offers nothing", async () => {
+    const { actions } = await actionsOn("used", "int main() {\n  int x = 42;\n  return x;\n}");
+    expect(actions).toEqual([]);
   });
 
-  test("removes last line correctly", async () => {
-    const src = [
-      "int main() {",
-      "  return 0;",
-      "  int unused = 1;",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-lastline.pike", src);
-
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 2, character: 0 },
-          end: { line: 2, character: 0 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 2, character: 0 },
-                end: { line: 2, character: 0 },
-              },
-              message: "Unused local variable 'unused'",
-              source: "pike",
-              severity: 2,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    expect(result!.map((a) => a.kind)).toEqual(["quickfix", "source.fixAll"]);
-
-    const edits = result![0].edit!.changes![uri];
-    expect(edits.length).toBe(1);
-
-    // Last line: edit should delete from previous line's end to this line's end
-    const edit = edits[0];
-    expect(edit.newText).toBe("");
-    expect(edit.range.start.line).toBe(1);
-    expect(edit.range.end.line).toBe(2);
+  test("a declaration that shares its line leaves the rest of it", async () => {
+    const { uri, actions } = await actionsOn("lastline", "int main() { return 0; }\nvoid f() {\n  int unused; }");
+    expect(actions[0].edit?.changes?.[uri]).toEqual([
+      { range: { start: { line: 2, character: 2 }, end: { line: 2, character: 14 } }, newText: "" },
+    ]);
   });
 
   test("ignores diagnostics from other sources", async () => {
-    const src = [
-      "int main() {",
-      "  int unused = 42;",
-      "  return 0;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-other-source.pike", src);
-
-    // Diagnostic from a different source (e.g., tree-sitter parse)
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 1, character: 0 },
-          end: { line: 1, character: 0 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 1, character: 0 },
-                end: { line: 1, character: 0 },
-              },
-              message: "Unused local variable 'unused'",
-              source: "tree-sitter",
-              severity: 2,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    expect(result!.length).toBe(0);
-  });
-
-  test("provides 'add import' for undefined identifier matching stdlib module", async () => {
-    const src = [
-      "int main() {",
-      "  Stdio.File f = Stdio.STDOUT;",
-      "  return 0;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-import.pike", src);
-
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 1, character: 2 },
-          end: { line: 1, character: 6 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 1, character: 2 },
-                end: { line: 1, character: 6 },
-              },
-              message: "Undefined identifier 'Stdio'",
-              source: "pike",
-              severity: 1,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    // Should produce two actions: remove-unused and add-import
-    expect(result).not.toBeNull();
-    const importAction = result!.find(a => a.title.startsWith("Add import"));
-    expect(importAction).toBeDefined();
-    expect(importAction!.title).toBe("Add import Stdio");
-
-    const edits = importAction!.edit!.changes![uri];
-    expect(edits).toBeDefined();
-    expect(edits.length).toBe(1);
-
-    const edit = edits[0];
-    expect(edit.newText).toBe("import Stdio;\n");
-    expect(edit.range.start.line).toBe(0);
-    expect(edit.range.start.character).toBe(0);
-  });
-
-  test("add import inserts after existing imports and directives", async () => {
-    const src = [
-      "#pike 8.1",
-      "import Array;",
-      "",
-      "int main() {",
-      "  Stdio.File f;",
-      "  return 0;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-import-after.pike", src);
-
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 4, character: 2 },
-          end: { line: 4, character: 6 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 4, character: 2 },
-                end: { line: 4, character: 6 },
-              },
-              message: "Undefined identifier 'Stdio'",
-              source: "pike",
-              severity: 1,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    const importAction = result!.find(a => a.title.startsWith("Add import"));
-    expect(importAction).toBeDefined();
-
-    const edits = importAction!.edit!.changes![uri];
-    const edit = edits[0];
-    // Insert after 'import Array;' (line 1) → line 2
-    expect(edit.range.start.line).toBe(2);
-    expect(edit.newText).toBe("import Stdio;\n");
-  });
-
-  test("no import action for unknown identifier", async () => {
-    const src = [
-      "int main() {",
-      "  Foobar x;",
-      "  return 0;",
-      "}",
-    ].join("\n");
-    const uri = server.openDoc("file:///test/codeaction-no-import.pike", src);
-
-    const result = await server.client.sendRequest(
-      "textDocument/codeAction",
-      {
-        textDocument: { uri },
-        range: {
-          start: { line: 1, character: 2 },
-          end: { line: 1, character: 8 },
-        },
-        context: {
-          diagnostics: [
-            {
-              range: {
-                start: { line: 1, character: 2 },
-                end: { line: 1, character: 8 },
-              },
-              message: "Undefined identifier 'Foobar'",
-              source: "pike",
-              severity: 1,
-            },
-          ],
-        },
-      },
-    ) as CodeActionResult[] | null;
-
-    expect(result).not.toBeNull();
-    const importAction = result!.find(a => a.title.startsWith("Add import"));
-    expect(importAction).toBeUndefined();
+    const { diagnostics, actions } = await actionsOn("other-source", UNUSED, d => ({ ...d, source: "tree-sitter" }));
+    expect(diagnostics.length).toBe(1);
+    expect(actions).toEqual([]);
   });
 });
 
@@ -420,8 +96,8 @@ describe("context.only is matched hierarchically (#278)", () => {
     const uri = server.openDoc("file:///test/codeaction-kinds.pike", src);
     const result = await server.client.sendRequest("textDocument/codeAction", {
       textDocument: { uri }, range, context: { diagnostics: [], only },
-    }) as CodeActionResult[];
-    return [...new Set(result.map((a) => a.kind))].sort();
+    }) as CodeAction[];
+    return [...new Set(result.map((a) => a.kind ?? ""))].sort();
   }
 
   test("a parent kind returns the actions below it", async () => {

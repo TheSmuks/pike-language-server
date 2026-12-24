@@ -139,6 +139,8 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-24 S1 trust gate ([ADR 0046](../decisions/0046-trust-gate-for-the-compiler.md)). With trust off, `tests/lsp/trustGate.test.ts`: marker files 2 → 0, Pike processes started 3 → 0 (two `--show-paths`, one worker). The same in a VS Code 1.151.1 window in Restricted Mode; after "Trust": 2 markers, 3 processes.
 - [x] 2026-12-24 **R1.** Sweeps in the repository: 0 → 2 (`tools/lsp-audit/rename-run-sweep.ts`, `reference-inverse-sweep.ts`), both whole in the test gate: about 10 s and 2 s. False alarms from clock output: 9 → 0. First lists: 88 renames that change a program, 4 refused, 23 where rename and references differ, 25 uses that references miss.
 - [x] 2026-12-24 C2 hierarchical code action kinds (#278). `tests/lsp/codeAction.test.ts`: `["refactor"]`, `["refactor.extract"]` and `["source"]` return the matching actions 1 of 3 → 3 of 3 through the server (the goal said 0 of 3, but `["refactor.extract"]` already worked); producers that answered for a kind they do not belong to 2 → 0.
+- [x] 2026-12-24 C1 quick fixes on real messages (#276, [ADR 0048](../decisions/0048-quick-fixes-are-compiled-first.md)). `tests/lsp/quickFixes.test.ts`, every diagnostic raised by `pike` and every fix applied and compiled: message families with a working fix 1 → 7. `tests/tooling/compilerMessages.test.ts` now rejects invented messages: test files that had one 8 → 0 (the goal said 5; the check found three more).
+- [x] 2026-12-24 C3 extract to variable is correct (#277). `tests/lsp/extractVariable.test.ts`: the four failing cases 4 → 0 (three now compile and behave the same, the `while` condition is declined). `tests/lsp/extractVariableSweep.test.ts`, every expression of `corpus/files` (3,767), each edit compiled and run by `pike`: edits that add a compiler error 137 of 1,595 → 0 of 1,255; programs whose output changes 10 of 1,220 → 0 of 1,058. Once over a sample of Pike's own library: 0 of 8,099. Not counted in the goal: 342 of the 1,255 add a warning under `#pragma strict_types` (#308).
 
 ## Surprises & Discoveries
 
@@ -148,6 +150,11 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 The rename sweep covers every declaration, not only those in the outline: 957 instead of 329. The audit's 29 broken renames are all in its list, key for key. The other 59 are 12 constructors and 44 `main` functions, which Pike calls by name, and 3 constructor parameters whose rename also rewrites `this.name`.
 - 2026-12-24 Six of the audit's 10 missing corpus uses are `this`, `this_object()` or `this.name`: the prototype counted them, but they do not spell the class. The other four are the `A` in `A::value()`. The sweep here compares names, and sees the names in `inherit` clauses, which the prototype did not ask about: 25 uses.
 - 2026-12-24 S1: a session that knows fewer module paths leaves an index cache that makes a later session miss references. `syntaxOnly` therefore writes none; the same after a changed `modulePaths` setting is a separate, older defect.
+- 2026-12-24 C1: Pike finds an installed module without an import, so `Undefined identifier X.` never names one. The import fix is for members (`write_file`), and a misspelt module (`Sttdio`) gets "Did you mean".
+- 2026-12-24 C1: Pike warns `Unused local variable` only for a variable that is never assigned. The old tests used `int unused = 42;`, which draws no warning.
+- 2026-12-24 C1: compiling `static_assert(f(), "")` in a function calls `f`. Anything that compiles text the user did not write has to avoid files with one.
+- 2026-12-24 C3: the corpus alone was not enough. Seven more kinds of wrong edit showed up only on Pike's own library, among them `Name|string x = …;`, which Pike reads as an expression inside a function, and `getenv`, whose first declaration has another type than the variant being called.
+- 2026-12-24 C3: Pike evaluates a statement from left to right, so extracting also moves a call ahead of what stands to its left. The action declines when that could change a value.
 
 ## Decision Log
 
