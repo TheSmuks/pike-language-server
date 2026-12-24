@@ -21,6 +21,7 @@ import type {
 
 import { organizeImports, extractVariable, withoutOverlaps } from "./codeActionSourceActions";
 import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
+import { kindRequested } from "../util/codeActionKinds.js";
 
 // Re-export source actions for backward compatibility
 export { organizeImports, extractVariable };
@@ -327,31 +328,25 @@ export function produceCodeActions(
 
   const diagnostics = params.context.diagnostics;
   const uri = params.textDocument.uri;
-  const only = params.context.only ?? [];
-
-  // Determine which action kinds to produce
-  const wantsQuickFix = only.length === 0 || only.includes("quickfix");
-  const wantsFixAll = only.length === 0 || only.includes("source.fixAll");
-  const wantsOrganizeImports = only.length === 0 || only.includes("source.organizeImports");
-  const wantsRefactor = only.length === 0 || only.includes("refactor.extract");
+  const only = params.context.only;
 
   // --- Quick fixes (individual) ---
-  if (wantsQuickFix) {
+  if (kindRequested(only, "quickfix")) {
     collectQuickFixActions(diagnostics, text, ctx, uri, actions);
   }
 
   // --- source.fixAll: apply all matching quick-fixes at once ---
-  if (wantsFixAll) {
+  if (kindRequested(only, "source.fixAll")) {
     collectFixAllActions(diagnostics, text, ctx, uri, actions);
   }
 
   // --- source.organizeImports: sort and deduplicate imports ---
-  if (wantsOrganizeImports) {
+  if (kindRequested(only, "source.organizeImports")) {
     collectOrganizeImportsAction(text, uri, actions);
   }
 
-  // --- refactor.extract: extract variable ---
-  if (wantsRefactor) {
+  // --- refactor.extract.variable ---
+  if (kindRequested(only, "refactor.extract.variable")) {
     collectExtractVariableAction(params, text, uri, actions);
   }
 

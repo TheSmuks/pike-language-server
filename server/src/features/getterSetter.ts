@@ -16,7 +16,7 @@ import type { CodeAction, CodeActionParams, TextEdit } from "vscode-languageserv
 import { parse, isParserReady } from "../parser";
 import { buildSymbolTable, type Declaration, type SymbolTable } from "./symbolTable";
 import { isWrittenInFile } from "./query";
-import { CodeActionKindRefactorRewrite } from "../util/codeActionKinds.js";
+import { CodeActionKindRefactorRewrite, kindRequested } from "../util/codeActionKinds.js";
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -38,6 +38,7 @@ export function produceGetterSetterActions(
   text: string,
   _ctx: GetterSetterContext,
 ): CodeAction[] {
+  if (!kindRequested(params.context.only, CodeActionKindRefactorRewrite)) return [];
   if (!isParserReady()) return [];
 
   const uri = params.textDocument.uri;
