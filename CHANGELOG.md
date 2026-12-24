@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **Go to Definition no longer guesses the member of an unknown receiver** (#283). On `x->name`, where the type of `x` says nothing, it opened a `name` that the file happens to inherit. For `misc->host` on a mapping that was the `host` of an unrelated class.
 - **Find References and rename know the names a program registers with `add_constant("name", …)`** (#283). For `roxenp` in Roxen, references give the same list from a use and from the registration. Rename is refused there, because any program can look the name up.
+- **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
 
 ## [0.10.2] — 2026-12-23
 
