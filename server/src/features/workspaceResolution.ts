@@ -7,6 +7,7 @@
 
 import { type ModuleResolver } from "./moduleResolver";
 import { type SymbolTable, type Declaration, type Reference, type Scope } from "./symbolTable";
+import { containsRange } from "./scope-helpers";
 import { isWrittenInFile } from "./query";
 import type { FileEntry } from "./workspaceIndex";
 import type { OutlineFn } from "./workspaceTypes";
@@ -220,9 +221,7 @@ export function inheritedProgramScope(table: SymbolTable, target: Declaration): 
     d.nameRange.start.line === start.line && d.nameRange.start.character === start.character);
   if (own) {
     const body = table.scopes.find(scope =>
-      scope.kind === "class" && scope.parentId === own.scopeId &&
-      scope.range.start.line >= own.range.start.line &&
-      scope.range.end.line <= own.range.end.line);
+      scope.kind === "class" && scope.parentId === own.scopeId && containsRange(own.range, scope.range));
     if (body) return body;
   }
   return table.scopes.find(scope => scope.kind === "file");
@@ -263,7 +262,7 @@ export async function findInheritableInclude(
  * an inherit, whose name is no identifier: after `inherit Stdio.File;` Pike
  * 8.0.1116 reports `Undefined identifier File.` for `File.x`.
  */
-function isInheritable(decl: Declaration): boolean {
+export function isInheritable(decl: Declaration): boolean {
   return decl.kind !== "macro" && !PATH_KINDS.has(decl.kind) && !decl.modifiers?.includes("private");
 }
 
@@ -281,7 +280,8 @@ export interface ProgramSearch {
   depth?: number;
 }
 
-const INHERIT_DEPTH_MAX = 10;
+/** Inherits followed from one program. */
+export const INHERIT_DEPTH_MAX = 10;
 
 /** A name through what the programs around it, or the one in `search`, inherit and import. */
 export async function resolveUnresolvedReference(

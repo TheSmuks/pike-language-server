@@ -56,7 +56,7 @@ function unwrapped(node: Node): Node {
 async function typeText(
   value: Value, node: Node, place: Place, resolution: ResolutionContext,
 ): Promise<string | null> {
-  if (value.kind === "entity") return "mixed";
+  if (value.kind === "entity" || value.kind === "library") return "mixed";
   if (value.kind === "object") {
     // `Stdio.File()` is a Stdio.File.
     const callee = node.child(0)?.text ?? "";

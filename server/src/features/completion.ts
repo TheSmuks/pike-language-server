@@ -16,35 +16,28 @@ import {
   InsertTextFormat,
   MarkupKind,
 } from "vscode-languageserver/node";
-import { type SymbolTable, type Declaration, getSymbolsInScope, getDeclarationsInScope, findClassScopeAt, resolveTypeName } from "./symbolTable";
+import { type SymbolTable, getSymbolsInScope, getDeclarationsInScope } from "./symbolTable";
 import {
   type CompletionContext,
   type TriggerContext,
-  detectTriggerContext,
   resetCompletionCache,
 } from "./completionTrigger";
 import {
-  getStdlibChildrenMap,
   getStdlibTopLevel,
   isCompletableIdentifier,
   getAutoImportByPrefix,
 } from "./completion-stdlib";
 import {
-  resolveTypeMembers,
   declToCompletionItem,
   padSortKey,
-  findDeclarationForName,
   cleanPredefSignature,
   extractParamsFromPredefType,
-  extractParamsFromStdlibSignature,
-  extractConstructorParams,
-  extractParamsFromType,
 } from "./completion-items";
-import { resolveChainedType } from "./completion-chain";
+import { completeMemberAccess } from "./completion-members";
+import { memberAccessAt } from "./completionReceiver";
 import { completeScopeAccess } from "./completion-scopeAccess";
 import { completeCallArgs } from "./completion-callArgs";
 import { collectKeywordSnippets } from "./completion-keywords";
-import { addWorkspaceModuleMembers, addStdlibMembers, addStdlibMembersByType, addResolvedMembers } from "./completion-stdlib-members";
 import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
@@ -92,6 +85,13 @@ export async function getCompletions(
     return { isIncomplete: false, items: await completeRelativeModule(ctx) };
   }
 
+  const offset = lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0) + character;
+  const access = memberAccessAt(root, ctx.source, offset);
+  if (access) {
+    const items = await completeMemberAccess({ at: { line, character }, offset, root, table }, access, ctx);
+    return { isIncomplete: items.length > 50, items };
+  }
+
   // Determine completion context
   const { node, context: triggerContext } = resolveTriggerAtCaret(
     root, caretNode, line, character, tree, lines[line] ?? "",
@@ -114,10 +114,6 @@ async function completeForTrigger(
   node: Node,
 ): Promise<CompletionItem[]> {
   switch (triggerContext.type) {
-    case "dot":
-      return completeDotAccess(table, tree, line, character, triggerContext.lhsNode, ctx);
-    case "arrow":
-      return completeArrowAccess(table, tree, line, character, triggerContext.lhsNode, ctx);
     case "scope":
       return completeScopeAccess(table, line, character, triggerContext.scopeNode, ctx);
     case "call_args": {
@@ -372,107 +368,3 @@ function buildAutoImportItem(candidate: { name: string; kind: CompletionItemKind
     ],
   };
 }
-
-// ---------------------------------------------------------------------------
-// Dot / arrow access completion
-// ---------------------------------------------------------------------------
-
-async function completeDotAccess(
-  table: SymbolTable,
-  tree: Tree,
-  line: number,
-  character: number,
-  lhsNode: Node,
-  ctx: CompletionContext,
-): Promise<CompletionItem[]> {
-  return completeMemberAccess(table, tree, line, character, lhsNode, ctx, "dot");
-}
-
-async function completeArrowAccess(
-  table: SymbolTable,
-  tree: Tree,
-  line: number,
-  character: number,
-  lhsNode: Node,
-  ctx: CompletionContext,
-): Promise<CompletionItem[]> {
-  return completeMemberAccess(table, tree, line, character, lhsNode, ctx, "arrow");
-}
-/**
- * Complete member access after '.' or '->'.
- *
- * Strategies:
- * 1. If lhs is a known module path → resolve via WorkspaceIndex
- * 2. If lhs is a known stdlib path → resolve via stdlib index
- * 3. If lhs is a declared variable with known type → resolve type to class scope
- */
-async function completeMemberAccess(
-  table: SymbolTable,
-  tree: Tree,
-  line: number,
-  character: number,
-  lhsNode: Node,
-  ctx: CompletionContext,
-  accessType: "dot" | "arrow",
-): Promise<CompletionItem[]> {
-  const items: CompletionItem[] = [];
-  const seenNames = new Set<string>();
-  const lhsText = dottedLhsText(lhsNode);
-
-  await addWorkspaceModuleMembers(lhsText, ctx, items, seenNames);
-  addStdlibMembers(lhsText, ctx, items, seenNames);
-
-  // Type-resolved member access: resolves variable type → class members.
-  // Also falls back to stdlib lookup using the resolved type name when
-  // direct module-name matching fails (e.g., `Stdio.File f; f->` where
-  // lhsText is "f" but the type is "Stdio.File").
-  const resolvedDecl = await resolveChainedType(lhsNode, table, line, character, ctx);
-  if (resolvedDecl && resolvedDecl.kind !== "inherit") {
-    // Try stdlib children lookup by the resolved type's FQN.
-    // resolveTypeMembers handles workspace class scope, but stdlib types
-    // are not in the workspace — check the stdlib index explicitly.
-    const typeName = resolveTypeName(resolvedDecl);
-    if (typeName) {
-      addStdlibMembersByType(typeName, ctx, items, seenNames);
-      // The static index supplies docs and snippets, but cannot express all
-      // C-module inherits. Merge the runtime's authoritative member set.
-      await addResolvedMembers(typeName, ctx, items, seenNames);
-    }
-
-    const typeMembers = await resolveTypeMembers(resolvedDecl, table, ctx);
-    for (const item of typeMembers) {
-      if (seenNames.has(item.label)) continue;
-      seenNames.add(item.label);
-      items.push(item);
-    }
-  }
-
-  // Dot access hides private members (Pike convention: __ prefix).
-  // Arrow access (->) shows all members, including private.
-  if (accessType === "dot") {
-    return items.filter(item => !item.label.startsWith("__"));
-  }
-  return items;
-}
-
-/**
- * Reassemble the full dotted path a member-access lhs sits at the end of.
- *
- * While a nested module path is being typed (`Protocols.HTTP.`), the tree has
- * an ERROR node whose children are the flat `identifier . identifier .` chain,
- * and lhs extraction lands on the last identifier alone. The module strategies
- * need the whole path — `HTTP` resolves to nothing, `Protocols.HTTP` does.
- */
-function dottedLhsText(lhsNode: Node): string {
-  let text = lhsNode.text;
-  let dot = lhsNode.previousSibling;
-  while (dot && dot.type === ".") {
-    const prev = dot.previousSibling;
-    if (!prev || (prev.type !== "identifier" && prev.type !== "identifier_expr")) break;
-    text = `${prev.text}.${text}`;
-    dot = prev.previousSibling;
-  }
-  return text;
-}
-
-/** Strategies 1, 2 & 3b: imported from completion-stdlib-members.ts */

@@ -267,6 +267,15 @@ mapping handle_typeof(mapping params) {
 // Method: resolve
 // ---------------------------------------------------------------------------
 
+//! The program of an object, or 0. A directory module is an object of the
+//! master's own class, whose members are not the module's.
+program program_of_object(mixed value) {
+  if (!objectp(value)) return 0;
+  program p = object_program(value);
+  object m = master();
+  return p == m->dirnode || p == m->joinnode ? 0 : p;
+}
+
 mapping handle_resolve(mapping params) {
   string symbol = params["symbol"] || "";
   if (!sizeof(symbol))
@@ -294,9 +303,12 @@ mapping handle_resolve(mapping params) {
     // Strip program object — not JSON-serializable
     m_delete(info, "program");
 
-    // If it's a class, also get inheritance info
-    if (info["kind"] == "class" && describe) {
-      program p = discover->resolve_program(symbol);
+    // Members and inheritance, of a class or of what an object is made from:
+    // Crypto.SHA1 and ADT.Table.ASCII are objects.
+    if (describe) {
+      program p = info["kind"] == "class"
+        ? discover->resolve_program(symbol)
+        : program_of_object(master()->resolv(symbol));
       if (p) {
         mapping desc = describe->describe_program(p);
         if (desc["methods"])

@@ -9,8 +9,7 @@
  * These are direct API tests of getCompletions() with no LSP server.
  *
  * Cursor position convention: the cursor must be right AFTER the trailing
- * `->` so that detectTriggerContext's text-based fallback reads the last
- * two characters as `->` and triggers arrow completion.
+ * `->`, where completionReceiver.ts reads the receiver backwards from.
  */
 
 import { describe, it, expect } from "bun:test";

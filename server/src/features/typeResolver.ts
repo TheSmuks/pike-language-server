@@ -402,29 +402,3 @@ function findMemberInInheritedScopes(
 
   return null;
 }
-
-/**
- * Collect all member declarations from a class and its inherited scopes.
- * Returns declarations from the class body scope plus all inherited scopes.
- */
-export function collectClassMembers(table: SymbolTable, classDecl: Declaration): Declaration[] {
-  const members: Declaration[] = [];
-  const classScope = findClassScope(table, classDecl);
-  if (!classScope) return members;
-
-  for (const declId of classScope.declarations) {
-    const decl = table.declById.get(declId);
-    if (decl) members.push(decl);
-  }
-
-  for (const inheritedId of classScope.inheritedScopes) {
-    const inheritedScope = table.scopeById.get(inheritedId);
-    if (!inheritedScope) continue;
-    for (const declId of inheritedScope.declarations) {
-      const decl = table.declById.get(declId);
-      if (decl) members.push(decl);
-    }
-  }
-
-  return members;
-}

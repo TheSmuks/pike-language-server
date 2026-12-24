@@ -1,4 +1,4 @@
-# ADR 0047: One search finds the uses of a name, and rename refuses what it cannot settle
+# ADR 0049: One search finds the uses of a name, and rename refuses what it cannot settle
 
 **Date**: 2026-12-24
 **Status**: Accepted

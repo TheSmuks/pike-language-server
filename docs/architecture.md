@@ -75,15 +75,17 @@ Pike source files exercising the language features the LSP must handle: cross-mo
 
 Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables/parameters (P3001/P3002), unreachable code (P3003), missing return statements (P3004), unused imports (P3005). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). Lint diagnostics are suppressed on lines where the Pike compiler provides diagnostics — Pike is always authoritative.
 
-### Completion Engine (`completion*.ts`, 9 modules)
+### Completion Engine (`completion*.ts`)
 
-Multi-stage completion: (1) keyword, (2) scoped local symbols from symbol table, (3) dot/arrow member access with type resolution, (4) chained call type inference via `resolveChainedType`/`decomposePostfixChain`, (5) auto-import suggestions from stdlib reverse index. Commit characters (`.` and `(`) for immediate acceptance.
+Multi-stage completion: (1) keyword, (2) scoped local symbols from symbol table, (3) members after `->` and `.`, whose receiver is typed by the engine Go to Definition uses ([ADR 0047](decisions/0047-completion-uses-the-definition-type-engine.md)), (4) auto-import suggestions from stdlib reverse index. Commit characters (`.` and `(`) for immediate acceptance.
 
 - `completionTrigger.ts` — main trigger and dispatcher
 - `completion.ts` — orchestrator and public API
 - `completion-items.ts` — item construction and filtering
 - `completion-stdlib.ts` — stdlib index loading and search
-- `completion-chain.ts` — chained call resolution
+- `completionReceiver.ts` — reads the receiver before `->` or `.` backwards from the caret
+- `completion-members.ts` — types that receiver and lists its members
+- `programMembers.ts` — every member of a class or file, by the rules Go to Definition finds one by
 - `completion-callArgs.ts` — argument-list completion
 - `completion-scopeAccess.ts` — `::` scope access completion
 - `completion-snippets.ts` — snippet generation helpers
@@ -146,7 +148,7 @@ Definition follows Pike's own binding order (ADR 0044, ADR 0045). A name never r
 - `accessTarget.ts` — the member in `expr->name` and `Module.name`
 - `expressionType.ts` — what an expression can be, read from the source; `macroArguments.ts` reads what a macro's parameter is from its calls
 - `nameBinding.ts` — one name in one place: each scope from the inside out (its own names and its headers', inherits, imports) → globals → module path
-- `occurrences.ts` — every use of a name, for references, rename, code lens and call hierarchy (ADR 0047); `overrideFamily.ts` finds the members that replace one another, `receiverText.ts` reads the receiver of an access without parsing the file
+- `occurrences.ts` — every use of a name, for references, rename, code lens and call hierarchy (ADR 0049); `overrideFamily.ts` finds the members that replace one another, `receiverText.ts` reads the receiver of an access without parsing the file
 - `programPaths.ts` — the inherits and imports of a file in textual order, with its headers expanded; every search goes through this list
 - `inheritPathBinding.ts` — the program an `inherit` path names: its first name bound through that list, the rest as members
 - `workspaceResolution.ts` — the search itself, and the members that come through an inherit

@@ -28,13 +28,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Rename keeps programs working, or says why it cannot** (ADR 0047, #282, #244). It edits every use or nothing. On the test corpus, 88 of 957 renames broke or changed a program; now none does.
+- **Rename keeps programs working, or says why it cannot** (ADR 0049, #282, #244). It edits every use or nothing. On the test corpus, 88 of 957 renames broke or changed a program; now none does.
   - The class name in `inherit X;`, `inherit M.X;` and `X::f()` is renamed with the class, and a rename can start there.
   - `Module.name` and `.Module.name` in other files are renamed with the function. A function of your own called `capitalize` no longer takes `String.capitalize` with it.
   - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
   - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, `x["name"]`, code that could not be read), the rename is refused and the message names the place. Headers are searched too, also when no file that includes them uses the name. Names that Pike calls itself, such as `create` and `main`, are refused too, and so are the names Roxen's loader registers with `add_constant()`, such as `report_debug`.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
+- **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
+  - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.
+  - `mixed f = Stdio.File();` offers the members of a file, not the functions of the module `Stdio`.
+  - It works while a condition or a call is still open, as in `if (id->`.
+  - A class that inherits `Stdio.File` or another library class also offers the members that come from C code.
+  - `Nest.A.Y y; y->` offers the members of the `Y` in `A`, not of the first class called `Y` in the file (#270).
+  - Library modules that are objects, such as `Crypto.SHA1`, offer their members from C code.
+  - Macros and the names of inherits are no longer offered as members: Pike cannot reach them with `->`.
+  - Measured over the accesses whose member Go to Definition finds: completion lacked it at 28 of 110 in the test corpus, now 0, and at 575 of 1,014 in a sample of Roxen 6.1, now 32. In 30 of those 32 the type of the receiver is not known, or its class does not declare the name, and Go to Definition answers with something else of that name (#312).
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
 - **"Extract to variable" no longer breaks the program** (#277). It worked on one line of text; it now works on the syntax tree, and every edit it offers on the test corpus compiles and leaves the program's output as it was.
   - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
