@@ -259,5 +259,21 @@ Both run in process by default. `--server server/dist/server.mjs` tests a build.
 
 What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may only
 get shorter: a new failure fails the test, and so does a listed one that passes.
-Delete the entry in the change that fixes it. Since ADR 0047 only `refused` has
+Delete the entry in the change that fixes it. Since ADR 0049 only `refused` has
 entries: renames that would break the program, or could.
+
+## Measuring what completion lacks
+
+`tools/lsp-audit/completion-parity-sweep.ts` visits `expr->name` and `expr.name`.
+Where Go to Definition finds `name`, completion must offer it right after the
+operator and after the first letter, in the finished file and with the rest of the
+line not yet typed. The corpus runs in the test suite and must have no miss. For
+Roxen, take the same sample of accesses with both builds (about a minute):
+
+```bash
+bun tools/lsp-audit/completion-parity-sweep.ts --root /path/to/roxen/server \
+  --server server/dist/server.mjs --sample 2000 --seed 280 --jobs 8 --out after.jsonl
+```
+
+A miss is not always completion's: Go to Definition guesses by name for some
+receivers of unknown type.

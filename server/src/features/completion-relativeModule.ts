@@ -15,16 +15,13 @@
 
 import { CompletionItem, CompletionItemKind } from "vscode-languageserver/node";
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { getDeclarationsInScope } from "./symbolTable";
 import { declToCompletionItem } from "./completion-items";
 import type { CompletionContext } from "./completionTrigger";
+import { moduleNamesIn } from "./moduleResolverInternal";
 import { uriToPath } from "../util/uri";
-
-/** Sibling directory entries read for one completion. */
-const SIBLING_ENTRIES_MAX = 2000;
 
 /**
  * True when the text before the cursor ends in a `.` that starts a name (with
@@ -66,28 +63,10 @@ export async function completeRelativeModule(ctx: CompletionContext): Promise<Co
       }
     }
   }
-  for (const name of await siblingModuleNames(directory)) {
+  for (const name of await moduleNamesIn(directory)) {
     if (seen.has(name)) continue;
     seen.add(name);
     items.push({ label: name, kind: CompletionItemKind.Module, detail: "module in this directory" });
   }
   return items;
-}
-
-/** `X` for each `X.pike` / `X.pmod` beside the file, `module.pmod` excluded. */
-async function siblingModuleNames(directory: string): Promise<string[]> {
-  let entries: string[];
-  try {
-    entries = await readdir(directory);
-  } catch {
-    // Unreadable directory: no siblings to offer, module.pmod names still are.
-    return [];
-  }
-  const names: string[] = [];
-  for (const entry of entries.slice(0, SIBLING_ENTRIES_MAX)) {
-    if (entry === "module.pmod") continue;
-    const match = /^(\w+)\.(pike|pmod)$/.exec(basename(entry));
-    if (match) names.push(match[1]);
-  }
-  return names;
 }

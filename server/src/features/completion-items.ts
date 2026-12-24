@@ -19,11 +19,8 @@ import {
   type Declaration,
   type DeclKind,
   getSymbolsInScope,
-  resolveTypeName,
   PRIMITIVE_TYPES,
 } from "./symbolTable";
-import { resolveType, collectClassMembers } from "./typeResolver";
-import type { CompletionContext } from "./completionTrigger";
 import {
   extractParamsFromType,
   extractParamsFromDecl,
@@ -194,107 +191,6 @@ export function findDeclarationForName(
   // Look for a declaration with this name in scope
   const symbols = getSymbolsInScope(table, line, character);
   return symbols.find(d => d.name === name) ?? null;
-}
-
-// ---------------------------------------------------------------------------
-// Type member resolution
-// ---------------------------------------------------------------------------
-
-/**
- * Whether a class member can be reached through `->` or `.`.
- *
- * Oracle (pike 8.0.1116, real .pike/.pmod programs — `pike -e` cannot express
- * these, they need class bodies): the indexing operators never expose a
- * protected or private member, in ANY context. Not from outside the class,
- * and not from inside it either:
- *
- *   - `this->prot()` inside a method of the declaring class throws
- *     "Attempt to call the NULL-value" — `this->prot` is 0, not the function.
- *   - `o->prot()` where `o` is another instance of the same class, called
- *     from a method of that class, fails identically.
- *   - `indices(this)` inside the declaring class lists the public members
- *     only; `prot` and `priv` are absent.
- *   - Inherited protected is no different: `this->prot()` in a subclass whose
- *     base declares it is also NULL, even though the bare call `prot()` works.
- *   - For `.` it is a compile error rather than a runtime 0, including
- *     self-reference: `M.prot` inside M.pmod is "Index 'prot' not present in
- *     module M", and `C.PK` for a protected constant fails in the very file
- *     that declares C.
- *
- * Lexical reach is the separate rule that does vary by position — a bare
- * `prot()` works inside the declaring class and in a subclass — but that path
- * is scope completion, not member access, and does not come through here.
- * `static` is Pike's legacy spelling of protected.
- */
-function memberVisibleFrom(member: Declaration): boolean {
-  const mods = member.modifiers;
-  if (!mods) return true;
-  return !mods.includes("private") && !mods.includes("protected") && !mods.includes("static");
-}
-
-/** Append the members of a class the cursor's context may index. */
-function addVisibleClassMembers(
-  items: CompletionItem[],
-  classDecl: Declaration,
-  ownerTable: SymbolTable,
-): void {
-  for (const cd of collectClassMembers(ownerTable, classDecl)) {
-    if (!memberVisibleFrom(cd)) continue;
-    items.push(declToCompletionItem(cd, 5, ownerTable));
-  }
-}
-
-/**
- * Try to resolve the members of a declared type.
- * For class types, find the class scope and enumerate its declarations,
- * filtered to what Pike lets the cursor's context index.
- */
-export async function resolveTypeMembers(
-  decl: Declaration,
-  table: SymbolTable,
-  ctx: CompletionContext,
-): Promise<CompletionItem[]> {
-  const items: CompletionItem[] = [];
-
-  // If the declaration is a class, collect its members
-  if (decl.kind === "class") {
-    addVisibleClassMembers(items, decl, table);
-  }
-
-  // If the declaration is a variable/parameter/function, resolve its type
-  // Functions have declaredType set to their return type
-  // Variables with assignedType use that when declaredType is absent/mixed
-  if (decl.kind === "variable" || decl.kind === "parameter" || decl.kind === "function") {
-    // Use assignedType when declaredType is absent or a primitive like 'mixed'
-    let typeName = resolveTypeName(decl);
-
-    // If static type resolution yields nothing, try runtime inference
-    if (!typeName && decl.name && ctx.typeInferrer) {
-      if (decl.kind === 'variable' || decl.kind === 'parameter') {
-        try {
-          typeName = await ctx.typeInferrer(decl.name);
-        } catch {
-          // Worker unavailable — proceed without inferred type
-        }
-      }
-    }
-
-    if (typeName) {
-      const typeCtx = {
-        table,
-        uri: ctx.uri,
-        index: ctx.index,
-        stdlibIndex: ctx.stdlibIndex,
-        typeInferrer: ctx.typeInferrer,
-      };
-      const result = await resolveType(typeName, typeCtx);
-      if (result?.decl.kind === "class") {
-        addVisibleClassMembers(items, result.decl, result.table);
-      }
-    }
-  }
-
-  return items;
 }
 
 // ---------------------------------------------------------------------------

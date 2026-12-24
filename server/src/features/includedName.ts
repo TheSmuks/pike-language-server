@@ -21,6 +21,17 @@ export const PATH_KINDS: ReadonlySet<string> = new Set(["inherit", "import", "in
 export async function findInIncludes(
   ctx: ResolutionContext, table: SymbolTable, uri: string, name: string,
 ): Promise<{ uri: string; decl: Declaration } | null> {
+  for await (const header of includedHeaders(ctx, table, uri)) {
+    const decl = topLevelName(header.table, name);
+    if (decl) return { uri: decl.sourceUri ?? header.uri, decl };
+  }
+  return null;
+}
+
+/** The headers a file includes, then the ones they include. */
+export async function* includedHeaders(
+  ctx: ResolutionContext, table: SymbolTable, uri: string,
+): AsyncGenerator<{ table: SymbolTable; uri: string }> {
   const visited = new Set([uri]);
   let frontier = [{ table, uri }];
   for (let depth = 0; depth < INCLUDE_DEPTH_MAX && frontier.length > 0; depth++) {
@@ -33,14 +44,12 @@ export async function findInIncludes(
         visited.add(headerUri);
         const header = await liveSymbolTable(ctx, headerUri);
         if (!header) continue;
-        const decl = topLevelName(header, name);
-        if (decl) return { uri: decl.sourceUri ?? headerUri, decl };
+        yield { table: header, uri: headerUri };
         next.push({ table: header, uri: headerUri });
       }
     }
     frontier = next;
   }
-  return null;
 }
 
 function topLevelName(table: SymbolTable, name: string): Declaration | null {

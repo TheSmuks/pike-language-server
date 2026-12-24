@@ -94,3 +94,14 @@ export function functionArguments(alternative: string): string[] | null {
   const args = splitTopLevel(splitTopLevel(signature, ":")[0], ",").map(type => type.trim());
   return args.filter(type => type !== "");
 }
+
+const MEMBERLESS_TYPE = /^(mapping|multiset|string|int|float|function|void|zero)\b/;
+
+/**
+ * Has a value of this type no declared members? For a mapping `->name` is a
+ * lookup, for the others it does not compile or fails (see receiverMembers.ts).
+ */
+export function isMemberlessType(alternative: string): boolean {
+  const element = arrayElement(alternative);
+  return element === null ? MEMBERLESS_TYPE.test(alternative) : typeAlternatives(element).every(isMemberlessType);
+}
