@@ -9,19 +9,24 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { assertPikeAllowed } from "./pikeTrust";
 
 export interface SpawnAttempt {
   proc?: ChildProcess;
   error?: unknown;
 }
 
-/** Spawn the worker, reporting a synchronous failure instead of throwing. */
+/**
+ * Spawn the worker, reporting a synchronous failure instead of throwing.
+ * Throws only when the trust gate is closed: that is not a failure to spawn.
+ */
 export function trySpawnWorker(
   cmd: string,
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): SpawnAttempt {
+  assertPikeAllowed();
   try {
     return { proc: spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"], cwd, env }) };
   } catch (error) {

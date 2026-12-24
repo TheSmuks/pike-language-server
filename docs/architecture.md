@@ -117,6 +117,8 @@ Manages the Pike compiler subprocess with priority queue, idle eviction, and SIG
 - `pikeWorkerProcess.ts` — subprocess lifecycle and communication
 - `pikeWorkerTypes.ts` — shared types
 
+With the initialization option `trust: "syntaxOnly"` no Pike process is ever started. `pikeTrust.ts` holds the gate; `pikeWorkerSpawn.ts` and `pikeDetection.ts` ask it and are the only files that start a process ([0046](decisions/0046-trust-gate-for-the-compiler.md)).
+
 ### Navigation (`navigation*.ts`, 7 modules)
 
 Go-to-definition, references, implementation, document highlights, call hierarchy, folding ranges, selection ranges, and document symbols. Cross-file resolution via inherit/import chains.

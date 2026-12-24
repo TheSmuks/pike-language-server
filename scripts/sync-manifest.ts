@@ -3,7 +3,8 @@
  * Keep the dev-layout manifest in sync with the shipped extension manifest.
  *
  * There are two package manifests, and they used to drift by hand:
- *   - extension.package.json — the SINGLE SOURCE OF TRUTH for `contributes`
+ *   - extension.package.json — the SINGLE SOURCE OF TRUTH for `capabilities`
+ *     (Workspace Trust, copied as is) and `contributes`
  *     (grammars, languages, semantic-token scopes, commands, keybindings, and
  *     the full configuration schema). This is what the VSIX ships.
  *   - package.json — the bun project manifest, which VSCode also reads as the
@@ -11,7 +12,7 @@
  *
  * The two `contributes` blocks are identical except that the dev layout keeps
  * the grammar and language-configuration files under client/, while the VSIX
- * copies them to the package root. This module copies `contributes` from the
+ * copies them to the package root. This module copies both keys from the
  * extension manifest into package.json, rewriting those two paths to the dev
  * layout, so the F5 experience always matches what ships.
  *
@@ -19,7 +20,7 @@
  *   bun run scripts/sync-manifest.ts          # write package.json in place
  *   bun run scripts/sync-manifest.ts --check  # exit non-zero if out of sync
  *
- * Edit `contributes` ONLY in extension.package.json; package.json is generated.
+ * Edit `capabilities` and `contributes` ONLY in extension.package.json; package.json is generated.
  * The `manifest stays in sync` test enforces this in CI.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -51,6 +52,7 @@ export function computeSyncedDevManifest(): { current: string; next: string } {
   const ext = JSON.parse(readFileSync(EXTENSION_MANIFEST_PATH, "utf8"));
   const current = readFileSync(DEV_MANIFEST_PATH, "utf8");
   const devManifest = JSON.parse(current);
+  devManifest.capabilities = ext.capabilities;
   devManifest.contributes = toDevLayout(ext.contributes);
   const next = JSON.stringify(devManifest, null, 2) + "\n";
   return { current, next };

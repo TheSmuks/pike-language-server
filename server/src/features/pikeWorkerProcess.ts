@@ -21,6 +21,7 @@ import {
 import { shouldEvictIdle, shouldForceRestart as checkForceRestart } from "./pikeWorkerLifecycle.js";
 import { processResponseBuffer } from "./pikeWorkerResponseParser.js";
 import { handlePikeStderr } from "./pikeWorkerStderr.js";
+import { assertPikeAllowed } from "./pikeTrust";
 import {
   buildSpawnCommand,
   assertPikeRuntimeReady,
@@ -104,6 +105,8 @@ export abstract class PikeWorkerProcess {
   start(): void {
     if (this.proc && !this.proc.killed) return;
 
+    // Before the runtime is looked up: a compiled binary writes it to disk.
+    assertPikeAllowed();
     assertPikeRuntimeReady();
 
     const { cmd, args, cwd, env } = buildSpawnCommand(

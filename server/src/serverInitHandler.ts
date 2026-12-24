@@ -20,6 +20,7 @@ import { logInfo, logWarn, logError, ErrorCategory, setLogPathRedactionEnabled, 
 import { readSource } from "./util/sourceDecoder.js";
 import { getPikePaths } from "./features/pikeDetection.js";
 import type { PikePathOverrides } from "./features/pikeDetection.js";
+import { isPikeAllowed, parsePikeTrust, setPikeTrust } from "./features/pikeTrust";
 import { getSymbolTable, type ServerContext } from "./serverContext";
 import { parseResourceConfig, type RawResourceSettings } from "./features/resourceConfiguration";
 import { getRoxenPaths } from "./features/roxenDetection.js";
@@ -32,6 +33,8 @@ import { SERVER_VERSION } from "./version.js";
 // ---------------------------------------------------------------------------
 
 interface InitOptions {
+  /** "full" (default) or "syntaxOnly": never start Pike (ADR 0046). */
+  trust?: string;
   diagnosticMode?: string;
   pikeBinaryPath?: string;
   diagnosticDebounceMs?: number;
@@ -117,6 +120,8 @@ async function handleInitialize(
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   applyLogOptions(initOpts);
+  // Before the workspace index, which runs `pike --show-paths`.
+  applyTrustOption(ctx, initOpts);
 
   logInfo(ctx.connection, `[init] step 6a: workspace root = ${rootPath || "(none)"}`);
 
@@ -140,6 +145,14 @@ async function handleInitialize(
 // ---------------------------------------------------------------------------
 // Sub-steps
 // ---------------------------------------------------------------------------
+
+function applyTrustOption(ctx: ServerContext, initOpts?: InitOptions): void {
+  const value: unknown = initOpts?.trust;
+  setPikeTrust(parsePikeTrust(value));
+  if (!isPikeAllowed() && value !== "syntaxOnly") {
+    logWarn(ctx.connection, `[init] trust: unknown value ${JSON.stringify(value)}, treated as "syntaxOnly" (expected "full" or "syntaxOnly")`);
+  }
+}
 
 async function applyWorkspaceIndex(
   ctx: ServerContext,

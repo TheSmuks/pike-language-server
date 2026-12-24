@@ -27,6 +27,22 @@ describe("VSCode configuration contributions", () => {
     }
   });
 
+  test("runs untrusted workspaces in limited mode, without their paths", () => {
+    const root = process.cwd();
+    for (const file of ["package.json", "extension.package.json"]) {
+      const manifest = readJson(join(root, file));
+      const untrusted = manifest.capabilities.untrustedWorkspaces;
+      expect(untrusted.supported).toBe("limited");
+      expect(untrusted.description).not.toBe("");
+      // Every path or binary setting is machine-overridable, and nothing else
+      // is: a new one must be withheld from an untrusted workspace too.
+      const properties = manifest.contributes.configuration.properties;
+      const paths = Object.keys(properties).filter((name) => properties[name].scope === "machine-overridable");
+      expect(paths).toContain("pike.languageServer.path");
+      expect([...untrusted.restrictedConfigurations].sort()).toEqual(paths.sort());
+    }
+  });
+
   test("defaults semantic highlighting OFF for Pike (gopls route) in both manifests", () => {
     const root = process.cwd();
     const manifests = [

@@ -101,6 +101,12 @@ function log(level: LogLevel, label: string, message: string): void {
   }
 }
 
+/** Say in the status bar why there are no compiler errors (ADR 0046). */
+function showTrustInStatusBar(): void {
+  if (vscode.workspace.isTrusted) return;
+  statusBarItem.text += " (compiler checks off: workspace not trusted)";
+}
+
 /** Update the status bar to reflect server state and optional error count. */
 function updateStatusBar(state: State, errorCount = 0): void {
   const errorSuffix = errorCount > 0 ? ` (${errorCount} error${errorCount === 1 ? "" : "s"})` : "";
@@ -134,6 +140,7 @@ function updateStatusBar(state: State, errorCount = 0): void {
       break;
     }
   }
+  showTrustInStatusBar();
 }
 
 /** Map the `pike.languageServer.trace.server` value to a vscode-languageclient Trace. */
@@ -200,6 +207,9 @@ function getSettings(): Record<string, unknown> {
   // the code being edited, not the server's own behaviour.
   const roxen = vscode.workspace.getConfiguration("pike.roxen");
   return {
+    // Compiling runs workspace code, so the server starts Pike only in a
+    // trusted workspace. Granting trust restarts it.
+    trust: vscode.workspace.isTrusted ? "full" : "syntaxOnly",
     pikeBinaryPath: config.get<string>("path", "pike"),
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
@@ -515,79 +525,87 @@ export function activate(context: vscode.ExtensionContext): void {
     if (label) {
       const metricLabel = resourceMetricsLabel(metrics);
       statusBarItem.text = `$(server) Pike LSP (${label})`;
+      showTrustInStatusBar();
       statusBarItem.tooltip = [detail, metricLabel].filter(Boolean).join("\n");
     }
   });
   context.subscriptions.push({ dispose: unsubscribeResource });
 
-  // Restart the server when settings change.
-  // Guard against rapid-fire config changes creating duplicate clients.
+  // Restart the server when settings change or the workspace becomes trusted.
+  // Guard against rapid-fire changes creating duplicate clients. None is lost:
+  // settings and trust are read after the old server has stopped, and nothing
+  // is awaited between that and the end of the guard.
   let restarting = false;
+  const restartServer = async (reason: string): Promise<void> => {
+    if (restarting) return;
+    restarting = true;
+    log("info", "EXT", `${reason} — restarting server...`);
+    try {
+      if (client) await stopClientForRestart(client);
+      client = new LanguageClient(
+        "pikeLanguageServer",
+        "Pike Language Server",
+        serverOptions,
+        {
+          ...clientOptions,
+          initializationOptions: getSettings(),
+          // Re-apply custom error handler after restart.
+          errorHandler: makeErrorHandler("SERVER"),
+          // Re-share the output channel.
+          outputChannel,
+        },
+      );
+      const stateDisposable = client.onDidChangeState(handleClientStateChange("restart"));
+      context.subscriptions.push(stateDisposable);
+
+      // Re-register notification handlers on the new client.
+      context.subscriptions.push(
+        client.onNotification(
+          "pike/errorCount",
+          (params: { count: number }) => {
+            setErrorCount(params.count);
+          },
+        ),
+      );
+      context.subscriptions.push(
+        client.onNotification(
+          "pike/resourceState",
+          (params: import("../server/src/features/resourceTypes").ResourceStateNotification) => {
+            setResourceState(params);
+          },
+        ),
+      );
+      context.subscriptions.push(
+        client.onNotification(
+          "pike/log",
+          (params: { level: string; lines: string[] }) => {
+            const level = params.level === "WARN" ? "warn"
+              : params.level === "ERROR" ? "error"
+              : params.level === "DEBUG" ? "debug"
+              : "info";
+            for (const line of params.lines) {
+              log(level, "SERVER", line);
+            }
+          },
+        ),
+      );
+
+      client.start();
+      applyTraceSetting(client);
+    } finally {
+      restarting = false;
+    }
+  };
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       // pike.roxen is watched alongside pike.languageServer: both are delivered
       // as initializationOptions, so both only take effect on a restart.
       if (event.affectsConfiguration("pike.languageServer") || event.affectsConfiguration("pike.roxen")) {
-        if (restarting) return;
-        restarting = true;
-        log("info", "EXT", "Settings changed — restarting server...");
-        const oldClient = client;
-        const stopPromise = oldClient ? stopClientForRestart(oldClient) : Promise.resolve();
-        stopPromise.then(() => {
-          client = new LanguageClient(
-            "pikeLanguageServer",
-            "Pike Language Server",
-            serverOptions,
-            {
-              ...clientOptions,
-              initializationOptions: getSettings(),
-              // Re-apply custom error handler after restart.
-              errorHandler: makeErrorHandler("SERVER"),
-              // Re-share the output channel.
-              outputChannel,
-            },
-          );
-          const stateDisposable = client.onDidChangeState(handleClientStateChange("restart"));
-          context.subscriptions.push(stateDisposable);
-
-          // Re-register notification handlers on the new client.
-          context.subscriptions.push(
-            client.onNotification(
-              "pike/errorCount",
-              (params: { count: number }) => {
-                setErrorCount(params.count);
-              },
-            ),
-          );
-          context.subscriptions.push(
-            client.onNotification(
-              "pike/resourceState",
-              (params: import("../server/src/features/resourceTypes").ResourceStateNotification) => {
-                setResourceState(params);
-              },
-            ),
-          );
-          context.subscriptions.push(
-            client.onNotification(
-              "pike/log",
-              (params: { level: string; lines: string[] }) => {
-                const level = params.level === "WARN" ? "warn"
-                  : params.level === "ERROR" ? "error"
-                  : params.level === "DEBUG" ? "debug"
-                  : "info";
-                for (const line of params.lines) {
-                  log(level, "SERVER", line);
-                }
-              },
-            ),
-          );
-
-          client.start();
-          applyTraceSetting(client);
-        }).finally(() => {
-          restarting = false;
-        });
+        void restartServer("Settings changed");
       }
+    }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      void restartServer("Workspace trusted");
     }),
   );
 

@@ -8,6 +8,7 @@
 import { join } from "node:path";
 import { stat, readdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { assertPikeAllowed } from "./pikeTrust";
 
 // ---------------------------------------------------------------------------
 // Types (re-exported from moduleResolver.ts)
@@ -65,6 +66,9 @@ const execFileAsync = (
   opts: { timeout: number }
 ): Promise<string> =>
   new Promise<string>((resolve, reject) => {
+    // Rejects when the trust gate is closed; detection then looks at the
+    // well-known directories, as it does when Pike is not on PATH.
+    assertPikeAllowed();
     // The environment is passed by name: PIKE_MODULE_PATH decides what Pike reports.
     execFile(cmd, args, { ...opts, encoding: "utf-8", env: process.env }, (err: Error | null, stdout: string, stderr: string) => {
       if (err) { reject(err); return; }

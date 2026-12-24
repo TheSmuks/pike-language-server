@@ -215,6 +215,7 @@ file — duplicate TOML tables make Helix reject the whole config.
 | Option | Values | Default |
 |--------|--------|---------|
 | `diagnosticMode` | `"realtime"`, `"saveOnly"`, `"off"` | `"realtime"` |
+| `trust` | `"full"`, or `"syntaxOnly"` to never start Pike ([why](other-editors.md#trust)) | `"full"` |
 | `diagnosticDebounceMs` | positive integer | `500` |
 | `maxNumberOfProblems` | positive integer | `100` |
 
