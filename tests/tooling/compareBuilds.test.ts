@@ -2,17 +2,16 @@
  * tools/perf/compare-builds.mjs fails on a real regression and not on noise.
  *
  * CI runs the comparison itself; here only its verdict is tested, on numbers
- * of the size the corpus session gives. The runs marked as noise were measured
- * on one build.
+ * one build gave when CI compared it with itself.
  */
 
 import { describe, test, expect } from "bun:test";
 import { compare, LIMITS, median } from "../../tools/perf/compare-builds.mjs";
 
-const run = (cpuMs: number, heapPeakMb = 49, heapRetainedMb = 28.6, rssPeakMb = 151) =>
+const run = (cpuMs: number, heapPeakMb: number, heapRetainedMb: number, rssPeakMb: number) =>
   ({ cpuMs, heapPeakMb, heapRetainedMb, rssPeakMb });
-const BASE = [run(1850, 48.9), run(1970, 49.7, 29.2), run(1830, 48.9), run(2340, 47.8), run(2380, 49.4, 29.2)];
-const NOISE = [run(1910, 48.7), run(2060, 48.8), run(1840, 48.7), run(2340, 49.4, 29.3), run(2270, 49.2, 29.2)];
+const BASE = [run(2120, 48.5, 28.6, 152), run(1920, 49.3, 29.2, 151), run(1930, 48.8, 28.6, 154), run(1940, 48.8, 28.5, 151), run(1930, 48.9, 28.5, 155)];
+const NOISE = [run(2030, 48.7, 28.5, 154), run(1960, 48.6, 28.6, 153), run(1900, 48.7, 28.6, 153), run(1920, 48.8, 28.6, 154), run(1920, 48.9, 28.5, 155)];
 
 const regressions = (head: typeof BASE) => compare(BASE, head).filter(row => row.isRegression).map(row => row.key);
 
@@ -23,13 +22,13 @@ describe("compare-builds", () => {
   });
 
   test("names the number that got worse", () => {
-    expect(regressions(NOISE.map(one => ({ ...one, cpuMs: one.cpuMs * 1.3 })))).toEqual(["cpuMs"]);
-    expect(regressions(NOISE.map(one => ({ ...one, heapRetainedMb: one.heapRetainedMb + 5 })))).toEqual(["heapRetainedMb"]);
-    expect(regressions(NOISE.map(one => ({ ...one, rssPeakMb: one.rssPeakMb * 1.4 })))).toEqual(["rssPeakMb"]);
+    expect(regressions(NOISE.map(one => ({ ...one, cpuMs: one.cpuMs * 1.15 })))).toEqual(["cpuMs"]);
+    expect(regressions(NOISE.map(one => ({ ...one, heapRetainedMb: one.heapRetainedMb + 2 })))).toEqual(["heapRetainedMb"]);
+    expect(regressions(NOISE.map(one => ({ ...one, rssPeakMb: one.rssPeakMb * 1.1 })))).toEqual(["rssPeakMb"]);
   });
 
   test("one slow run out of five is not a regression", () => {
-    expect(regressions([run(9000), ...NOISE.slice(1)])).toEqual([]);
+    expect(regressions([run(9000, 90, 60, 400), ...NOISE.slice(1)])).toEqual([]);
   });
 
   test("a build that got better passes", () => {

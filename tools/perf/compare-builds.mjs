@@ -19,12 +19,18 @@ import { fileURLToPath } from "node:url";
 const PROBE = join(dirname(fileURLToPath(import.meta.url)), "session-probe.mjs");
 const PAIRS_DEFAULT = 5;
 
-/** `ratioMax` is head divided by base, `slack` what a difference must also exceed. */
+/**
+ * How much of the base's median the head may use. Measured on GitHub's runners,
+ * ten comparisons of one build with itself (2026-12-25): the medians of five
+ * were at most 2.4% apart for CPU, 0.4% for both heaps and 1.3% for RSS. Each
+ * limit is at least four times that, so an unchanged build does not fail.
+ * A single run is up to 17% off, which is why it is a median of five.
+ */
 export const LIMITS = [
-  { key: "cpuMs", unit: "ms", ratioMax: 1.15, slack: 100 },
-  { key: "heapPeakMb", unit: "MB", ratioMax: 1.2, slack: 5 },
-  { key: "heapRetainedMb", unit: "MB", ratioMax: 1.1, slack: 2 },
-  { key: "rssPeakMb", unit: "MB", ratioMax: 1.15, slack: 10 },
+  { key: "cpuMs", unit: "ms", ratioMax: 1.1 },
+  { key: "heapPeakMb", unit: "MB", ratioMax: 1.05 },
+  { key: "heapRetainedMb", unit: "MB", ratioMax: 1.05 },
+  { key: "rssPeakMb", unit: "MB", ratioMax: 1.08 },
 ];
 
 export function median(values) {
@@ -36,11 +42,11 @@ export function median(values) {
 
 /** One row per number: both medians, their ratio, and whether it is a regression. */
 export function compare(baseRuns, headRuns) {
-  return LIMITS.map(({ key, unit, ratioMax, slack }) => {
+  return LIMITS.map(({ key, unit, ratioMax }) => {
     const [base, head] = [baseRuns, headRuns].map((runs) => median(runs.map((run) => run[key])));
     if (!(base > 0 && head > 0)) throw new Error(`${key} was not measured`);
-    const isRegression = head / base > ratioMax && head - base > slack;
-    return { key, unit, base, head, ratio: head / base, ratioMax, isRegression };
+    const ratio = head / base;
+    return { key, unit, base, head, ratio, ratioMax, isRegression: ratio > ratioMax };
   });
 }
 
