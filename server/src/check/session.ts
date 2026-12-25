@@ -123,7 +123,7 @@ export class CheckSession {
     const diagnostics = this.takePublished();
     this.uri = "";
     await this.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
-    if (this.failure !== null) return notChecked(file, `the server failed: ${this.failure}`);
+    if (this.failure !== null && outcome.kind !== "failed") return notChecked(file, `the server failed: ${this.failure}`);
     if (diagnostics === null) return notChecked(file, "the server published nothing");
     return withOutcome({ ...file, diagnostics }, outcome);
   }

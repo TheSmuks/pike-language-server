@@ -6,6 +6,7 @@
  * finding, and is never 0.
  */
 
+import { writeSync } from "node:fs";
 import { assertPikeAllowed, setPikeTrust } from "../features/pikeTrust";
 import { SERVER_VERSION } from "../version";
 import { filesToCheck } from "./files";
@@ -14,6 +15,7 @@ import { asJson, asText, countBySeverity, shownPath, type Report } from "./repor
 import { asSarif } from "./sarif";
 import { CheckSession, type CheckedFile } from "./session";
 
+const STDOUT = 1, STDERR = 2;
 const FOUND_NOTHING = 0, FOUND = 1, COULD_NOT_CHECK = 2;
 
 const NOT_TRUSTED = `Nothing was checked, and Pike was not started.
@@ -29,14 +31,32 @@ export async function runCheck(args: string[]): Promise<never> {
   // Node's own status for these is 1, which here means "found something".
   for (const event of ["uncaughtException", "unhandledRejection"]) process.on(event, endWith);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => endWith(new CannotCheck(`stopped by ${signal}`)));
-  process.stdout.on("error", endWith);
   try {
     const { status, output } = await check(args);
-    // A pipe takes 64 KB at a time, and process.exit() does not wait for it.
-    await new Promise<void>((done, fail) => { process.stdout.write(output, (error) => error ? fail(error) : done()); });
+    await writeAll(STDOUT, output);
     return end(status);
   } catch (error) {
     return endWith(error);
+  }
+}
+
+/**
+ * All of it, or an error. `process.stdout` is no help: a pipe takes 64 KB at a
+ * time, `process.exit()` does not wait for the rest, and Bun, which the native
+ * binary runs on, says nothing when the reader leaves before the end.
+ */
+async function writeAll(descriptor: number, text: string): Promise<void> {
+  const bytes = Buffer.from(text, "utf8");
+  let written = 0;
+  // Ends with the text, or with the error that the reader is gone.
+  while (written < bytes.length) {
+    try {
+      written += writeSync(descriptor, bytes, written);
+    } catch (error) {
+      // The pipe is full, and was opened by a program that does not want to wait on it.
+      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error;
+      await new Promise((next) => setTimeout(next, 10));
+    }
   }
 }
 
@@ -71,7 +91,7 @@ async function check(args: string[]): Promise<{ status: number; output: string }
   const report: Report = {
     cwd, root, files: checked, serverVersion: SERVER_VERSION, pikeVersion: session.pikeVersion, exitStatus: exitStatus(checked, options),
   };
-  process.stderr.write(summary(report, links, performance.now() - startedAt));
+  await writeAll(STDERR, summary(report, links, performance.now() - startedAt));
   return { status: report.exitStatus, output: RENDER[options.format](report) };
 }
 
