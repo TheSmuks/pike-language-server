@@ -14,7 +14,7 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { readDocument } from "./accessResolver";
 import { workspaceFiles } from "./backgroundIndex";
 import { getCSymbolPagesPath } from "./cachePaths";
-import { isIdentifier, isNameCharacter } from "./identifierText";
+import { isIdentifier, wordsIn } from "./identifierText";
 import { isLibraryFile } from "./libraryFiles";
 import { MacroPastes, type PastedPart } from "./macroPastes";
 import { dottedPathTo } from "./modulePathText";
@@ -151,13 +151,6 @@ async function moduleFile(ctx: ResolutionContext, path: string, fromUri: string,
   const entity = await bindModulePath(ctx, path, fromUri, new Map());
   if (entity?.kind !== "file") return null;
   return targetOf(entity, name)?.uri ?? null;
-}
-
-/** Where a name stands as a word. */
-export function* wordsIn(code: string, name: string): Generator<number> {
-  for (let at = code.indexOf(name); at >= 0; at = code.indexOf(name, at + 1)) {
-    if (!isNameCharacter(code[at - 1] ?? " ") && !isNameCharacter(code[at + name.length] ?? " ")) yield at;
-  }
 }
 
 /** A page that the server wrote for a symbol of C is no program. */

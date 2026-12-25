@@ -9,7 +9,7 @@
  */
 
 import type { Location } from "./symbolTable";
-import { NAME_CHARACTER } from "./identifierText";
+import { wordsIn } from "./identifierText";
 import type { ReceiverSource } from "./receiverText";
 import { stringLiterals, type StringLiteral } from "./stringLiterals";
 
@@ -119,15 +119,9 @@ export class FileName {
 
   /** `dog.pike` as a word: not that of `hotdog.pike` or `dog.pike2`. */
   readonly whole = lazy(() => new RegExp(`(?<![\\w.-])${this.word}\\${this.extension}(?![\\w-])`));
-  /** `dog` as a part of a path of files or modules: `plugins/dog`, `Zoo.Dog.Klass`. */
-  readonly part = lazy(() => new RegExp(`(?<=^|[./])${this.word}(?=$|[.:])`));
-  /** The same in a string that is a module path and nothing else. */
+  /** `Dog` in a string that is a module path and nothing else: `Zoo.Dog.Klass`. */
   readonly modulePath = lazy(() => new RegExp(`(?<=^(?:\\w*\\.)*)${this.word}(?=(?:\\.\\w+)*$)`));
   readonly listed = lazy(() => new RegExp(`(?<![\\w.-])${this.word}(?![\\w.-])`));
-  /** The name in a string that is code: `inherit Dog;`, `Dog()`, `Dog.age`. */
-  readonly coded = lazy(() => new RegExp(
-    `(?<=\\b(?:inherit|import)\\b[^;\\n]{0,200}?(?<!${NAME_CHARACTER}))${this.word}(?!${NAME_CHARACTER})|` +
-    `(?<!${NAME_CHARACTER})${this.word}(?=\\s*(?:\\(|\\.\\s*\\w|::|->))`, "u"));
 
   /** Where the name starts in a path that ends in the file, or -1. `inherit "dog"` finds `dog.pike`. */
   endOf(path: string, isProgramPath: boolean): number {
@@ -206,10 +200,14 @@ function possiblePath({ code }: ReceiverSource, { value, end }: StringLiteral, n
   return /^\s*\/(?![/*])/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX)) ? name.listed().exec(value)?.index ?? -1 : -1;
 }
 
-/** Where the name is in a string that a call around it makes a program or path of, or in one that is code in a file that compiles strings; or -1. */
+/**
+ * Where the name is in a string that a call around it makes a program or path
+ * of, or in any string of a file that compiles strings; or -1. Every word of it
+ * counts: code can name a module anywhere, as in `array(Dog) all;`.
+ */
 function readIn(source: ReceiverSource, { value }: StringLiteral, name: FileName, statement: string): number {
-  const part = READS_STRING.test(statement) ? name.part().exec(value) : null;
-  return (part ?? (source.hasCode(COMPILES) ? name.coded().exec(value) : null))?.index ?? -1;
+  if (!READS_STRING.test(statement) && !source.hasCode(COMPILES)) return -1;
+  return wordsIn(value, name.stem).next().value ?? -1;
 }
 
 /** Is the string only printed, or compared with or looked up in what names no file? Then it is certainly no path. */

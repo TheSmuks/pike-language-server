@@ -163,6 +163,19 @@ const AT_RUN_TIME: RenameProgram[] = [
     LOWER, { "main2.pike": COW }),
 ];
 
+/** The name in a string that holds Pike code. */
+const IN_COMPILED_STRINGS: RenameProgram[] = [
+  ...([
+    ["the type of a variable", "Dog d;"], ["the type of an argument", "int g(Dog d) { return d->v; }"], ["a part of a type", "array(Dog) d = ({});"],
+    ["a value", "program p = Dog;"], ["an element", "mixed q = ({ Dog, 1 });"], ["a result", "program g() { return Dog; }"], ["an inherit", "inherit Dog;"],
+    ["a call", "object o = Dog();"], ["the module of a class", "Dog.Klass k;"], ["a constant", "constant x = Dog;"],
+    ["what a program is compared with", "int g(object o) { return object_program(o) == Dog; }"], ["a condition", "#if constant(Dog)\\nint a;\\n#else\\n#error no\\n#endif"],
+  ] as const).map(([what, code]) => one("flagged", `${what}, in a string that is compiled`, prints(`!!compile_string("${code}")`), CAPITAL)),
+  one("flagged", "a variable for compile()", prints("!!compile(code)", "", 'string code = "Dog d;";'), CAPITAL),
+  one("flagged", "sprintf() for compile_string()", prints('!!compile_string(sprintf("%s d;", "Dog"))'), CAPITAL),
+  one("flagged", "a generated file", prints("!!compile_string(code, __FILE__)", "", 'string code = "class X { Dog pet; }";'), CAPITAL),
+];
+
 /** What the new name would mean where it stands already. */
 const NEW_NAME_IN_USE: RenameProgram[] = [
   one("declined", "asked for with a dot", prints("a", "#if constant(.Lynx)\nint a = 1;\n#else\nint a = 2;\n#endif"), ["Dog.pike", "Lynx.pike"]),
@@ -219,5 +232,5 @@ const MOVES: RenameProgram[] = [
 ];
 
 export const RENAME_PROGRAMS: readonly RenameProgram[] = [
-  ...MEANT_OTHERWISE, ...LABELS, ...WRITTEN_OTHERWISE, ...HEADERS, ...AT_RUN_TIME, ...NEW_NAME_IN_USE, ...FOLDERS, ...LINKS, ...MOVES,
+  ...MEANT_OTHERWISE, ...LABELS, ...WRITTEN_OTHERWISE, ...HEADERS, ...AT_RUN_TIME, ...IN_COMPILED_STRINGS, ...NEW_NAME_IN_USE, ...FOLDERS, ...LINKS, ...MOVES,
 ];
