@@ -61,12 +61,12 @@ The first version of this decision folded by a table of codes: a `Calling a void
 | Lines of Pike's output | printed | lost on `main` before | lost now | with one code off: lines of other codes | lost |
 |---|---|---|---|---|---|
 | `corpus/files` | 288 | 0 | 0 | 139 | 0 |
-| small programs with mistakes | 531 | 12 | 0 | 941 | 0 |
+| small programs with mistakes | 573 | 12 of 531 | 0 | 941 | 0 |
 | the same, code suppressed by a comment | | | | 911 | 0 |
 | the examples of the pages | 158 | not measured | 0 | 46 | 0 |
 | Pike's `lib/` | 111 | 0 | 0 | 161 | 0 |
 
-The 12 lines were the types of a mistake in an included file or a used module.
+The 12 lines were the types of a mistake in an included file or a used module. The number on `main` is from before three programs were added, whose `#warning` lines have the words of the compiler. Six of their 42 lines were lost here until the server left out only the heading `Function type:` and not every line that begins so.
 
 These are the numbers of Pike 8.0.1116. With 8.0.1956 they are the same, but for Pike's own `lib/`, which is another one: 105 lines, 0 lost, and 123 of other codes, 0 lost. No range has zero width with either.
 

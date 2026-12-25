@@ -203,11 +203,14 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-25 G2 diagnostics quality (#286, #230, [ADR 0053](../decisions/0053-one-mistake-is-one-diagnostic.md), [ADR 0054](../decisions/0054-settings-and-comments-switch-codes-off.md)). Replaces the stack #357, #361, #365, #367, #370, #374. Measured on `main` before (579e7af) and on the branch, same files, built servers over stdio:
   - Unused names with a zero-width range on the corpus: 171 of 171 → 0 of 171. Without the Unnecessary tag: 171 → 0.
   - Diagnostics published for the same lines of Pike, where each one less was a second entry for one mistake: corpus 239 → 229, Pike's `lib/` 98 → 71, 102 small programs with mistakes 429 → 234. A syntax error can still have several, because nothing proves that they are one mistake.
-  - Lines Pike prints that no diagnostic shows: corpus 0 of 288 → 0, `lib/` 0 of 111 → 0, small programs 12 of 531 → 0. The first version of the stack lost 6 and swallowed 45 of the 372 these programs printed then. With one code switched off, lines of another code that go with it: 0 of 1,287 by the setting, 0 of 911 by a comment. `bun run audit:diagnostics` and `tests/lsp/oneMistake.test.ts` print these.
+  - Lines Pike prints that no diagnostic shows: corpus 0 of 288 → 0, `lib/` 0 of 111 → 0, small programs 12 of 531 → 0 (0 of 573 with the three programs added in the review, for `#warning` lines in the words of the compiler, of which 6 were lost). The first version of the stack lost 6 and swallowed 45 of the 372 these programs printed then. With one code switched off, lines of another code that go with it: 0 of 1,287 by the setting, 0 of 911 by a comment. `bun run audit:diagnostics` and `tests/lsp/oneMistake.test.ts` print these.
   - Compiler messages with a zero-width range, unused names left out: corpus 51 of 68 → 0 of 58, `lib/` 80 of 98 → 0 of 71, small programs 291 of 422 → 0 of 227.
-  - With Pike 8.0.1956, the newest stable release: 8 failing tests → 0. Compiler messages with a zero-width range: corpus 7 → 0, small programs 10 → 0, its `lib/` 0. Lines that no diagnostic shows: 0 of 288, 0 of 531 and 0 of 105; with one code switched off 0 of 1,249. It names no token in a syntax error, so ADR 0053 has a second rule for the place and the join.
+  - With Pike 8.0.1956, the newest stable release: 8 failing tests → 0. Compiler messages with a zero-width range: corpus 7 → 0, small programs 10 → 0, its `lib/` 0. Lines that no diagnostic shows: 0 of 288, 0 of 573 and 0 of 105; with one code switched off 0 of 1,249. It names no token in a syntax error, so ADR 0053 has a second rule for the place and the join.
   - Codes that a setting can switch off or give another severity: 0 → all 97. Codes that a comment can suppress: 0 → 93 (`tests/lsp/diagnosticRules.test.ts` applies both quick fixes to the example of every page and compiles the result with `pike`).
   - Deprecated declarations marked in outline, workspace symbols and completion: `lib/` 0 → 95, uses marked 0 → 38 (measured in #370, not again).
+  - Finding the place of a message no longer blocks the server on lines with many messages: one index for each compile, and at most 250,000 nodes read, after which a message keeps Pike's place. Block time on `main`, before the fix round, and now: 100 strict types on a line 62, 1,326 and 63 ms; 500 on a line 1,064, 38,000 and 222 ms; 100 assignments 8, 4,039 and 18 ms; 100 deprecated uses 6, 1,517 and 21 ms. `tests/perf/analysisComplexity.test.ts` counts the nodes.
+  - "Diagnostics are being updated…" stayed in place of the compiler's messages after two saves in a row: 5 of 5 sessions on `main` → 0 of 5, and after a save together with a changed setting, 5 of 5 before the fix round → 0 of 5. A document has one diagnosis at a time (`tests/lsp/diagnosticsOfTheLatestText.test.ts`).
+  - Memory of a session on the corpus, `main` → branch: peak RSS 148 → 145 MB, heap after a collection 29.6 → 24.4 MB ([ADR 0059](../decisions/0059-indexes-beside-the-bundle.md)). It was 1.084 of `main` in CI before that.
   - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
 
 ## Surprises & Discoveries
@@ -284,10 +287,10 @@ From G7 (#392):
 - `pike/log`, `pike/errorCount` and `pike/resourceState` go to every client, not only to the VS Code extension.
 - `scripts/check-adr-prefixes.sh` checks `decisions/`, not `docs/decisions/`, where the ADRs are.
 - `indexing.maxFileSizeBytes` applies to the start-up scan only; on-demand searches ignore it on purpose.
-- A document closed and reopened with the same version number could get the older compile's answer. Read in the code, not reproduced.
+- **Fixed in #393.** A document closed and reopened with the same version number could get the older compile's answer (`tests/lsp/diagnosticsOfTheLatestText.test.ts`).
 - `restoreEmptyLiveEntries` seems to skip stale entries that have a table. Unverified.
 - VS Code restarts the server on every settings change, although most settings now apply live.
-- `diagnosticManager.ts` is at 500 lines, the gate's limit.
+- `diagnosticManager.ts` is at 484 lines after #393; the gate's limit is 500.
 - The flat outline has no `detail` (LSP has no such field there); Neovim on Linux reports no file changes until `dynamicRegistration = true` is set (`docs/other-editors.md` says how); #285's other two proposals (watching included files with other extensions, no hover on a stale position) were not done.
 - The message of commit 895b31a says no editor uses the 11 names; 3 of them were in use.
 - The Pike 8.0.1956 CI job builds Pike from source in every run, and its module download failed once with truncated tarballs five times in a row (#390's first run).
@@ -306,6 +309,22 @@ From G1/G2 (`feat/land-diagnostics`):
 - A suppression comment below an unterminated string is not recognised; at the top of the file, where the quick fix writes it, it works.
 - Hover on a name still shows the neighbouring function (#293).
 - `tests/lsp/roxenNeighbours.test.ts` fails with `TMPDIR` inside the checkout: `pike` prints a path below its working directory as a relative one, and `pikeSays` looks for the absolute one. The server is not affected.
+- From the review of #393, evidence in `~/work/pike-audit-prototypes/review-393.json`:
+  - A mistake in a sibling module (`.O` with `O.pmod`) is missing in the file that uses it when the folder is the workspace root. Otherwise it is gone after the first edit.
+  - `constant c = nope;` inside a function crashes Pike every time, and the error it printed first is lost. The same class as #349.
+  - `while (1) { break foo; }` makes Pike loop for ever. Only the notice about the time limit is shown.
+  - `class A { inherit B; } class B { inherit A; }` with an unknown member overflows the stack: no diagnostics, and code actions answer with an internal error.
+  - A mistake in a header or parent with the same file name as the program is shown at that line of the open file, and the other file is not named. With one code switched off this was the only case in which lines were lost for good.
+  - A module that changes on disk from good to broken is not noticed by the open file that uses it.
+  - After quick changes on disk, the old errors of a parent can stay.
+  - A missing Roxen name in an inherited file is a plain "Undefined identifier Roxen." under "Compilation failed". `main` showed the note about Roxen.
+  - An unclosed `/*` before 20,000 lines that each contain `/*` blocks for more than 20 s, on `main` too.
+  - 3,000 unused private variables block for 3.8 s (`main`: more than 20 s).
+  - `#line` directives give two "Parse error" entries, although Pike accepts them.
+  - With a code set to `hint`, what is beyond 1,000 hints is cut without a notice.
+  - A module whose initialiser throws shows nothing in the file that uses it.
+  - The edit fuzzer found one failure that is not on its list and that `main` has too (seeds from 700000).
+- 100 assignments or deprecated uses on one line take 18 and 21 ms to place, against 8 and 6 ms on `main`, which put them all at the start of the line.
 
 ## Outcomes & Retrospective
 
