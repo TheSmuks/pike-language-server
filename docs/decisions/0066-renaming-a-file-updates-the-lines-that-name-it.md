@@ -74,14 +74,14 @@ The second rule asks the whole workspace, because the string and the cast can be
 
 ## Measured
 
-`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 139 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
+`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 147 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
 
 | Workspace | Renames | Broken without the server | Broken without a word | Edited, flagged, declined, untouched |
 |---|---|---|---|---|
 | `corpus/files` | 87 | 13 | 0 | 11, 0, 2, 74 |
 | `tests/fixtures/rename`, two folders among them | 118 | 68 | 0 | 55, 6, 7, 50 |
 | `tests/fixtures/file-rename` | 29 | 18 | 0 | 15, 6, 1, 7 |
-| `tests/fixtures/file-rename-programs` | 139 | 129 | 0 (first version: 83) | 50, 44, 37, 8 |
+| `tests/fixtures/file-rename-programs` | 147 | 137 | 0 (first version: 83) | 50, 44, 45, 8 |
 
 The flagged and declined ones can break programs all the same, since the editor renames the file; the user has been told. Each rename of the workspaces is asked in four states, with every file open, one open without a cache, one open with a cache, and none open, and the answers are the same.
 
@@ -94,7 +94,7 @@ The flagged and declined ones can break programs all the same, since the editor 
 | Roxen 6.1, first version | 463 | 53 | 0 | 111 | 299 |
 | Roxen 6.1 | 463 | 40 | 71 | 188 | 164 |
 
-In Roxen 56 % of the renames now come with a message, against 24 %. Three of the 188 are declined (`module.pmod`); for the others the server found no line that is sure. Twice as many renames get edits, 111 against 53, because a doubt no longer cancels them. Roxen loads its modules by strings (`dump("base_server/x.pike")`, `(program)name`), so its short file names, `cache.pike`, `config.h`, are doubts wherever the word is a string. In 45 of these messages, drawn at random and read by hand, the first place named the file in 21. So about half of the messages on Roxen point at a line that is about something else. In a workspace that loads nothing by a string, like the corpus, the word alone is never a doubt.
+In Roxen 56 % of the renames now come with a message, against 24 %. Where anything is at stake, 188 of 299 renames (63 %) still get a message and no edit; before it was 111 of 164 (68 %). Three of the 188 are declined (`module.pmod`); for the others the server found no line that is sure. Twice as many renames get edits, 111 against 53, because a doubt no longer cancels them. Roxen loads its modules by strings (`dump("base_server/x.pike")`, `(program)name`), so its short file names, `cache.pike`, `config.h`, are doubts wherever the word is a string. In 45 of these messages, drawn at random and read by hand, the first place named the file in 21. So about half of the messages on Roxen point at a line that is about something else. In a workspace that loads nothing by a string, like the corpus, the word alone is never a doubt.
 
 Time to the answer: the corpus 40 ms (median) and 96 ms at most. Roxen: 559 ms, 95 % within 944 ms, and 5.6 s at most, soon after the start of a server without a cache.
 
