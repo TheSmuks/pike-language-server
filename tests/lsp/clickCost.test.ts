@@ -1,16 +1,15 @@
 /**
  * What a click must not do again, or at all.
  *
- * Roxen's files do not compile on their own, so every `args->name` in one cost
- * a compilation that failed like the last. And a name that led into another file
- * had all of it indexed, function bodies included. Counts are asserted, not times.
+ * A name that led into another file had all of it indexed, function bodies
+ * included. Counts are asserted, not times. What the Pike worker is asked again
+ * is in typeAt.test.ts.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PikeWorker } from "../../server/src/features/pikeWorker";
 import { FileOutlines } from "../../server/src/features/fileOutline";
 import { outlineText } from "../../server/src/features/outlineText";
 import { buildSymbolTable } from "../../server/src/features/symbolTable";
@@ -20,39 +19,6 @@ import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import { ModificationSource } from "../../server/src/features/workspaceTypes";
 import { click, writeProject } from "../helpers/definitionClicks";
 import { createTestServer } from "./helpers";
-import { pikeAvailable } from "../helpers/pikeAvailable";
-
-describe.skipIf(!pikeAvailable)("what the Pike worker could not answer", () => {
-  let worker: PikeWorker;
-  const broken = 'RequestID id;\nint main() { return 0; }\n'; // Pike: `Undefined identifier RequestID.`
-  const asked = (): number => worker.currentRequestCount;
-  beforeAll(() => { worker = new PikeWorker(); worker.start(); });
-  afterAll(() => { worker.stop(); });
-
-  test("is asked once for a source that does not compile", async () => {
-    const before = asked();
-    expect((await worker.typeof_(broken, "id")).error).toBeDefined();
-    // The expression, and whether the source itself is to blame.
-    expect(asked() - before).toBe(2);
-    expect((await worker.typeof_(broken, "id")).error).toBeDefined();
-    expect((await worker.typeof_(broken, "other")).error).toBeDefined();
-    expect(asked() - before).toBe(2);
-  });
-
-  test("does not condemn the other expressions of a source that compiles", async () => {
-    const source = "int known = 1;\n";
-    expect((await worker.typeof_(source, "unknown_name")).error).toBeDefined();
-    expect((await worker.typeof_(source, "known")).error).toBeUndefined();
-  });
-
-  test("is asked again after a diagnose, which can add module paths", async () => {
-    await worker.typeof_(broken, "id");
-    const before = asked();
-    await worker.diagnose("int x;\n", "x.pike");
-    await worker.typeof_(broken, "id");
-    expect(asked() - before).toBeGreaterThan(1);
-  });
-});
 
 describe("the outline of a file", () => {
   const text = [

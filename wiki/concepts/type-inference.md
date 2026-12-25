@@ -44,18 +44,11 @@ and stores it as `assignedType`.
 Single-step only — `a = b; b = Foo()` does **not** propagate the type through
 to `a`.
 
-### Layer 3: PikeWorker `typeof_()`
+### Layer 3: PikeWorker `typeAt()`
 
-The [[pike-worker]] provides an async `typeof_(source, expression)` method that
-evaluates `typeof()` in the Pike runtime. Used as a hover fallback for untyped
-variables.
-
-Eligibility: only `variable` or `parameter` declarations where `declaredType` is
-absent, `"mixed"`, or `"auto"`. Explicitly typed variables never trigger a
-runtime query.
-
-On success, hover displays `// inferred: <type>`. On failure (worker unavailable,
-timeout, returns `mixed`), the handler falls through silently.
+The [[pike-worker]] compiles the source with a probe where the expression stands
+and answers with the type the compiler gives it, and its members. The expression
+is typed and not run. See ADR 0051. It replaced `typeof_()`, which never answered.
 
 ### Layer 4: Depth Limits (`MAX_RESOLUTION_DEPTH = 5`)
 
@@ -74,8 +67,7 @@ hover from `declForHover`:
 1. **Tier 1**: Direct tree-sitter hover on the node
 2. **Tier 2**: Symbol table declaration lookup
 3. **Tier 3**: `declForHover` using `Declaration.declaredType`
-4. **Tier 4**: `PikeWorker.typeof_()` for untyped variables
-5. **Final**: `formatHover(declForHover(decl, uri))` — basic tree-sitter hover
+4. **Final**: `formatHover(declForHover(decl, uri))` — basic tree-sitter hover
 
 The `onHover` handler always returns a result or `null`; it never surfaces
 internal errors.
@@ -86,11 +78,10 @@ internal errors.
 |-----------|-------|-----------|
 | `MAX_RESOLUTION_DEPTH` | 5 | Prevents infinite recursion; real Pike codebases rarely exceed 3-4 levels |
 | `assignedType` scope | Single-step only | Chained assignments (`a = b; b = Foo()`) not tracked |
-| `typeof_()` gating | Only for untyped variables | Explicitly typed variables never trigger runtime queries |
 | `PRIMITIVE_TYPES` rejection | 15 types | `void`, `mixed`, `zero`, `int`, `float`, `string`, `array`, `mapping`, `multiset`, `object`, `function`, `program`, `bool`, `auto`, `any` |
 
 ## Related
 
 - [[tier-3-lsp]] — the overall scope within which type inference operates
-- [[pike-worker]] — provides the `typeof_()` runtime query
+- [[pike-worker]] — provides `typeAt()`
 - [[pike]] — the language runtime

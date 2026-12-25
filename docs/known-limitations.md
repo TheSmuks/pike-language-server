@@ -14,7 +14,6 @@ daily run reports issues that were closed by hand
 - After an edit to a header that is included through another header, names from it keep their old position: [#251](https://github.com/TheSmuks/pike-language-server/issues/251)
 - References list an included header's declaration in the file that includes it: [#250](https://github.com/TheSmuks/pike-language-server/issues/250)
 - A `#define` inside a function body is not found outside that block: [#253](https://github.com/TheSmuks/pike-language-server/issues/253)
-- Runtime type inference always answers `mixed`: [#233](https://github.com/TheSmuks/pike-language-server/issues/233)
 - Hover, completion and Go to Definition answer nothing for members of a receiver without a declared type (`object o`, `mapping args`): [#313](https://github.com/TheSmuks/pike-language-server/issues/313)
 - Hover and Go to Definition answer nothing for an operator function (``predef::`+``, `` `->``): [#323](https://github.com/TheSmuks/pike-language-server/issues/323)
 - `format.operatorSpacing` (off by default) can damage code: `return 1` becomes `return1`, and spaces in strings are removed: [#325](https://github.com/TheSmuks/pike-language-server/issues/325)

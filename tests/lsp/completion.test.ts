@@ -1,9 +1,9 @@
 import { pikeAvailable } from "../helpers/pikeAvailable";
 // ---------------------------------------------------------------------------
-// US-009: PikeWorker typeof integration for completion on mixed/untyped vars
+// US-009: completion on mixed/untyped variables
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!pikeAvailable)("US-009: typeof integration for completion on mixed/untyped variables", () => {
+describe.skipIf(!pikeAvailable)("US-009: completion on mixed/untyped variables", () => {
   let server: TestServer;
 
   beforeAll(async () => {
@@ -15,7 +15,7 @@ describe.skipIf(!pikeAvailable)("US-009: typeof integration for completion on mi
     await server.teardown();
   });
 
-  test("completion: mixed d = Dog(); d-> shows Dog members via PikeWorker.typeof_", async () => {
+  test("completion: mixed d = Dog(); d-> shows Dog members", async () => {
     const src = [
       'class Dog { void speak() {} void fetch(string item) {} }',
       'void test() {',
@@ -37,7 +37,7 @@ describe.skipIf(!pikeAvailable)("US-009: typeof integration for completion on mi
     expect(labels).toContain("fetch");
   });
 
-  test("completion: auto x = Stdio.File(); x-> shows File members via PikeWorker.typeof_", async () => {
+  test("completion: auto x = Stdio.File(); x-> shows File members", async () => {
     const src = [
       'void test() {',
       '  auto f = Stdio.File();',
@@ -70,12 +70,12 @@ describe.skipIf(!pikeAvailable)("US-009: typeof integration for completion on mi
       position: { line: 0, character: 17 },
     }) as { items: Array<{ label: string }> };
 
-    // mixed parameter with no initializer: no assignedType, typeof_() won't help
+    // mixed parameter with no initializer: nothing says what it is
     // The result may be empty or fall through to predef builtins
     expect(result).not.toBeNull();
   });
 
-  test("completion: definition: d->speak() resolves via PikeWorker typeof on mixed var with no initializer", async () => {
+  test("completion: definition: d->speak() resolves on a mixed variable", async () => {
     const src = [
       'class Dog { void speak() {} void fetch(string item) {} }',
       'void test() {',
