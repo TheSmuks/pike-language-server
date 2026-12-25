@@ -97,6 +97,11 @@ const PROGRAMS: [string, string, string][] = [
   ["the bracket that does not match", "missing-token", main("array a = ({ 1, 2 ‹)›;", "a;")],
   ["each bracket that does not match", "missing-token", main("array a = ({ 1 ‹)›; array b = ({ 2 ‹)›;", "a + b;")],
   ["the semicolon in a parenthesis", "missing-token", main("return (1‹;›")],
+  // Pike 8.0.1116 names these tokens, 8.0.1956 does not: the place is the same.
+  ["the semicolon in a parenthesis, where the parser stops", "syntax-error", main("return (1‹;›")],
+  ["the word after a missing parenthesis", "syntax-error", main("while ‹random›(2)) { }")],
+  ["the word below a missing semicolon", "syntax-error", main("int x = 1", "‹string› s;", "x;")],
+  ["the macro with the wrong text", "syntax-error", "#define PART ( 1 ; )\nint a = ‹PART›\n;\n"],
   ["a deprecated variable with a value", "deprecated", `__deprecated__ int ‹old_value› = 1;\n${main("return 0;")}`],
   ["two calls of a deprecated function", "deprecated", `__deprecated__ int old() { return 1; }\n${main("return ‹old›() + ‹old›();")}`],
   ["a deprecated create() beside another class", "deprecated", `class A { protected __deprecated__ void create(int x) { x++; } }\nclass B { protected void create(int x) { x++; } }\n${main("return !!({ B(1), ‹A›(1) });")}`],

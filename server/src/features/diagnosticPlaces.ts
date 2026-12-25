@@ -186,8 +186,17 @@ const TOKEN_NODES: Readonly<Record<string, string>> = {
   TOK_IDENTIFIER: "identifier", TOK_NUMBER: "integer_literal", TOK_FLOAT: "float_literal", TOK_STRING: "string_literal",
 };
 
-/** The token that "syntax error, unexpected TOK_INT_ID" names. */
+const TOKEN_TYPES: ReadonlySet<string> = new Set(Object.values(TOKEN_NODES));
+const namesNoToken = (message: string): boolean => message.trim() === "syntax error";
+const isToken = (node: Node): boolean =>
+  TOKEN_TYPES.has(node.type) || (node.childCount === 0 && node.endIndex > node.startIndex && !node.type.endsWith("comment"));
+
+/**
+ * The token that "syntax error, unexpected TOK_INT_ID" names. Pike 8.0.1956 says
+ * "syntax error" only: any token may be meant, and stoppedAt chooses.
+ */
 const unexpected: Rule = (node, { message }) => {
+  if (namesNoToken(message)) return isToken(node) ? span(node) : null;
   const [, quoted, token] = /unexpected (?:'(.+?)'|(TOK_\w+))/.exec(message) ?? [];
   const type = TOKEN_NODES[token];
   if (type !== undefined) return node.type === type ? span(node) : null;
@@ -336,7 +345,7 @@ export function candidatesFor(tree: Tree, row: number, line: string, code: strin
   const rule = RULES[code];
   if (!rule) return [];
   const found: Span[] = [];
-  const broken: Point[] = [];
+  const broken: Node[] = [];
   const whole = nodeOfRow(tree, row, line);
   const nodes: Node[] = [whole];
   // What the row is only a part of. Going down from the root would read each of the file's declarations.
@@ -348,7 +357,7 @@ export function candidatesFor(tree: Tree, row: number, line: string, code: strin
     const node = nodes.pop();
     if (!node) break;
     if (node.startPosition.row > row || node.endPosition.row < row) continue;
-    if (node.isError || node.isMissing) broken.push(node.startPosition);
+    if (node.isError || node.isMissing) broken.push(node);
     found.push(...[rule(node, diagnostic, row) ?? []].flat());
     for (const child of node.children) if (child) nodes.push(child);
   }
@@ -356,7 +365,10 @@ export function candidatesFor(tree: Tree, row: number, line: string, code: strin
   const starting = found.filter(({ start }) => start.row === row);
   const spans = (starting.length > 0 ? starting : found.filter(({ start, end }) => start.row < row && end.row === row))
     .sort((a, b) => before(a.start, b.start) ? -1 : before(b.start, a.start) ? 1 : 0);
-  if (code === "syntax-error") return firstAfter(spans, broken);
+  if (code === "syntax-error") {
+    const error = broken.reduce<Node | null>((first, one) => first && first.startIndex <= one.startIndex ? first : one, null);
+    return namesNoToken(diagnostic.message) ? stoppedAt(spans, error, row) : firstAfter(spans, error);
+  }
   const better = spans.filter(place => place.better);
   return fitting(better.length > 0 ? better : spans, diagnostic, tree);
 }
@@ -410,9 +422,26 @@ function declaredTypeOf(name: string, tree: Tree): string | undefined {
 export const before = (a: Point, b: Point): boolean => a.row < b.row || (a.row === b.row && a.column < b.column);
 
 /** Of several `;`, the one where the other parser, tree-sitter, met the same error. */
-function firstAfter(spans: Span[], broken: Point[]): Span[] {
-  if (broken.length === 0) return spans;
-  const error = broken.reduce((first, point) => before(point, first) ? point : first);
-  const after = spans.filter(({ start }) => !before(start, error));
+function firstAfter(spans: Span[], error: Node | null): Span[] {
+  if (!error) return spans;
+  const after = spans.filter(({ start }) => !before(start, error.startPosition));
   return after.length === 0 ? spans : [after.reduce((first, one) => before(one.start, first.start) ? one : first)];
+}
+
+/**
+ * The token of a "syntax error" that names none, from the first error of
+ * tree-sitter on the line. That error starts with a token Pike still takes, as
+ * the `1` of `int a = 1 return a;`, so Pike stops at the next one, or after
+ * the error when a bracket in it is open, as in `f(1;`. None when the error is
+ * not on this line. In damaged corpus files, three of four syntax errors get
+ * the token that Pike 8.0.1116 names.
+ */
+function stoppedAt(tokens: Span[], error: Node | null, row: number): Span[] {
+  if (!error || error.startPosition.row !== row) return [];
+  const inside = tokens.filter(({ node }) => node.startIndex >= error.startIndex && node.endIndex <= error.endIndex);
+  const count = (bracket: RegExp): number => inside.filter(({ node }) => bracket.test(node.text)).length;
+  const isOpen = count(/^[([{]$/) > count(/^[)\]}]$/);
+  const at = isOpen ? undefined : inside[1] ?? inside[0];
+  const token = at ?? tokens.find(({ node }) => node.startIndex >= error.endIndex) ?? tokens.at(-1);
+  return token ? [token] : [];
 }

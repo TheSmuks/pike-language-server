@@ -79,7 +79,7 @@ export class MessagePlaces {
     return unusedNameRange(this.tree, this.lines, diagnostic, this.unusedNames)
       ?? this.chosen(this.candidates(diagnostic, code, row), row, nth, same.length)
       ?? this.inText(diagnostic, code, row, nth)
-      ?? this.named(diagnostic, row, nth);
+      ?? this.named(diagnostic, code, row, nth);
   }
 
   /** The candidates without those that a message which follows from another is about. */
@@ -124,13 +124,18 @@ export class MessagePlaces {
     return code === "unexpected-end-of-file" || this.lines[row].trim() === "" ? this.token(row) : null;
   }
 
-  /** The name in the message, or the macro that it comes from, or a zero-width place at the first token. */
-  private named({ message }: PikeDiagnostic, row: number, nth: number): Range {
+  /**
+   * The name in the message, or the macro that it comes from. Then a zero-width
+   * place at the first token, or, for a syntax error, that token: the cause is
+   * above, and there Pike noticed.
+   */
+  private named({ message }: PikeDiagnostic, code: string, row: number, nth: number): Range {
     const { start, end } = messageAwareRange(this.tree, row, message, this.lines);
     if (end > start) return range(row, start, end);
     const uses = this.macros.on(row);
     const use = uses[Math.min(nth, uses.length - 1)];
-    return use ? range(row, use.start, use.end) : range(row, start, end);
+    if (use) return range(row, use.start, use.end);
+    return (code === "syntax-error" ? this.token(row) : null) ?? range(row, start, end);
   }
 
   private word(row: number, word: string): Range | null {
