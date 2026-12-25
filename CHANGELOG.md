@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The compiler can be kept off for code you do not trust** (ADR 0046). Compiling Pike runs code from the workspace, and the server compiles a file when it is opened. The README now says so.
   - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
-  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing.
+  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing. It is read at the top of `initializationOptions` only: a `trust` among the `pike` settings can switch the compiler off, never on.
 
 ### Added
 

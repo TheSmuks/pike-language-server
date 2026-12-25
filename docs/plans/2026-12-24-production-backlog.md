@@ -148,6 +148,13 @@ Asked once, when the rest is done. A recommendation is given for each.
 - **`.mmod`** (#290). Recommended: drop it; upstream Pike has no such files.
 - **Semantic highlighting is off by default for Pike** in VS Code, by an earlier decision. Recommended: keep until the token colours are reviewed.
 - **Contact hww3** before the debugger ships; he wrote the debugger branch in Pike and forked the older extension.
+- **Choices made in G7 (#392)**, each easy to turn around. Recommended: keep all six.
+  - Three VS Code settings that did nothing were removed (`worker.heartbeatIntervalMs`, `worker.watchdogTimeoutMs`, `hibernation.idleThresholdMs`), instead of building what they describe.
+  - A number out of range is moved into the range, and the mistake is reported once.
+  - The debounce minimum in the VS Code settings is 1 ms instead of 100, which the server already accepted.
+  - `trust` is read at the start only, from the top of `initializationOptions`; a wrong value means `syntaxOnly`, and a `trust` among the user's settings can restrict but never widen.
+  - Positions are UTF-16 only, also for a client that offers UTF-8.
+  - A changed path setting builds a new index at once instead of asking for a restart.
 
 ## Progress
 
@@ -220,6 +227,23 @@ Asked once, when the rest is done. A recommendation is given for each.
 What reviews and agents saw and did not fix, one line each, with where the
 evidence is. Nothing here blocks a landing. The list is triaged once, when the
 waves are done: each line is fixed, filed as an issue, or dropped with a reason.
+
+From G7 (#392):
+
+- Idle hibernation never runs: `handleInitialized` does not get the hibernation manager (ADR 0033). Read in the code.
+- The worker's heartbeat and watchdog are never started: nothing calls `startHeartbeat` (ADR 0032). Read in the code.
+- Two tests are sensitive to load: idle eviction in `tests/lsp/sharedServer.test.ts` failed once at load 35 and passes alone; "compiles once while the name is typed" in `completionCompilerFallback` is timed too. `continuous typing: monotonic diagnostic count` in `tests/lsp/diagnostics-verification.test.ts` did the same at load 36. See also #385.
+- The rename sweep test clashes with another test run in the same checkout (ENOENT when parts ran side by side); see #346.
+- `pike/log`, `pike/errorCount` and `pike/resourceState` go to every client, not only to the VS Code extension.
+- `scripts/check-adr-prefixes.sh` checks `decisions/`, not `docs/decisions/`, where the ADRs are.
+- `indexing.maxFileSizeBytes` applies to the start-up scan only; on-demand searches ignore it on purpose.
+- A document closed and reopened with the same version number could get the older compile's answer. Read in the code, not reproduced.
+- `restoreEmptyLiveEntries` seems to skip stale entries that have a table. Unverified.
+- VS Code restarts the server on every settings change, although most settings now apply live.
+- `diagnosticManager.ts` is at 500 lines, the gate's limit.
+- The flat outline has no `detail` (LSP has no such field there); Neovim on Linux reports no file changes until `dynamicRegistration = true` is set (`docs/other-editors.md` says how); #285's other two proposals (watching included files with other extensions, no hover on a stale position) were not done.
+- The message of commit 895b31a says no editor uses the 11 names; 3 of them were in use.
+- The Pike 8.0.1956 CI job builds Pike from source in every run, and its module download failed once with truncated tarballs five times in a row (#390's first run).
 
 ## Outcomes & Retrospective
 

@@ -150,7 +150,7 @@ const PROBLEMS_MAX = 20;
 
 export function readSettings(source: unknown, from: "initializationOptions" | "settings"): ReadSettings {
   const read: ReadSettings = { values: {}, startOptions: {}, problems: [] };
-  readObject(source, "", from, read);
+  readObject(source, "", from, false, read);
   read.problems.length = Math.min(read.problems.length, PROBLEMS_MAX);
   return read;
 }
@@ -166,7 +166,7 @@ export function ownSettings(settings: unknown): Record<string, unknown> | null {
   return own.length > 0 ? Object.fromEntries(own) : null;
 }
 
-function readObject(source: unknown, path: string, from: string, read: ReadSettings): void {
+function readObject(source: unknown, path: string, from: string, isUserSettings: boolean, read: ReadSettings): void {
   if (!isObject(source)) return;
   for (const [key, value] of Object.entries(source)) {
     const name = (path ? `${path}.${key}` : key).replace(/^pike\./, "");
@@ -174,19 +174,28 @@ function readObject(source: unknown, path: string, from: string, read: ReadSetti
     if (value === null || value === undefined || CLIENT_ONLY_SETTINGS.includes(name)) continue;
     const option = OPTION_BY_NAME.get(name);
     if (option) {
-      readValue(name, option, value, from, read);
+      readValue(name, option, value, from, isUserSettings, read);
     } else if (isObject(value) && name.split(".").length < DEPTH_MAX) {
-      readObject(value, name === "pike" ? "" : name, from, read);
+      // Below `pike` are the user's settings, also when a client sends them at the start.
+      readObject(value, name === "pike" ? "" : name, from, isUserSettings || name === "pike", read);
     } else {
       read.problems.push(`There is no setting "${name}". Accepted: ${acceptedNames()}.`);
     }
   }
 }
 
-function readValue(name: string, option: OptionName, value: unknown, from: string, read: ReadSettings): void {
+function readValue(name: string, option: OptionName, value: unknown, from: string, isUserSettings: boolean, read: ReadSettings): void {
   const isStartOption = option in START_OPTION_RULES;
   if (isStartOption && from !== "initializationOptions") {
     read.problems.push(`"${name}" is read from initializationOptions only, when the server starts.`);
+    return;
+  }
+  if (isStartOption && isUserSettings) {
+    // A workspace can write any key into the settings its editor sends on, so a
+    // start option in there must not undo what the client decided. It may only
+    // restrict: anything but "full" for `trust` still keeps Pike from starting.
+    read.problems.push(`"${name}" is not a setting: the client gives it at the top of initializationOptions.`);
+    if (option === "trust" && value !== "full") read.startOptions.trust = "syntaxOnly";
     return;
   }
   const rule = RULES[option];
@@ -196,6 +205,8 @@ function readValue(name: string, option: OptionName, value: unknown, from: strin
     read.problems.push(`"${name}" is ${JSON.stringify(value).slice(0, 100)}. Accepted: ${acceptedValues(rule)}. ${instead}.`);
   }
   if (used === undefined) return;
+  // Whatever the order of the keys: once restricted, nothing in the same message widens it.
+  if (option === "trust" && read.startOptions.trust === "syntaxOnly") return;
   Object.assign(isStartOption ? read.startOptions : read.values, { [option]: used });
 }
 

@@ -205,6 +205,23 @@ describe("trust gate", () => {
     expect(existsSync(join(cacheHome, "pike-lsp"))).toBe(false);
   }, TIMEOUT_MS * 2);
 
+  // The VS Code extension sends the user's `pike` settings along with its own
+  // `trust`. A repository can put any key into `.vscode/settings.json`, so a
+  // `pike.trust` in there must not undo what the extension said.
+  test("a trust among the settings cannot widen the trust the client gave", async () => {
+    await withServer({ trust: "syntaxOnly", pike: { trust: "full" } }, async ({ log }) => {
+      expect(log.join("\n")).toContain('"trust" is not a setting');
+    });
+    expect(evidence()).toEqual(NOTHING_RAN);
+  }, TIMEOUT_MS * 2);
+
+  test("a trust among the settings can still restrict, whatever the order", async () => {
+    await withServer({ pike: { trust: "syntaxOnly" } }, async () => {});
+    expect(evidence()).toEqual(NOTHING_RAN);
+    await withServer({ pike: { trust: "syntaxOnly" }, trust: "full" }, async () => {});
+    expect(evidence()).toEqual(NOTHING_RAN);
+  }, TIMEOUT_MS * 4);
+
   test("a misspelt trust value does not start Pike", async () => {
     await withServer({ trust: "syntaxonly" }, async ({ log }) => {
       expect(log.join("\n")).toContain('"trust" is "syntaxonly". Accepted: "full", "syntaxOnly". "syntaxOnly" is used.');
