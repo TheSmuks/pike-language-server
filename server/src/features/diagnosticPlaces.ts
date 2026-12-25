@@ -329,13 +329,17 @@ const RULES: Readonly<Record<string, Rule>> = {
 /** Bound on the nodes read for one message; a line of 500 characters has about 3,000. */
 const NODES_MAX = 20_000;
 
-/** The places on `row` this message can be about, from left to right. None when its code has no rule. */
-export function candidatesFor(tree: Tree, row: number, code: string, diagnostic: PikeDiagnostic): Span[] {
+/** The places on `row`, with the text `line`, this message can be about, from left to right. None when its code has no rule. */
+export function candidatesFor(tree: Tree, row: number, line: string, code: string, diagnostic: PikeDiagnostic): Span[] {
   const rule = RULES[code];
   if (!rule) return [];
   const found: Span[] = [];
   const broken: Point[] = [];
-  const nodes: Node[] = [tree.rootNode];
+  const whole = nodeOfRow(tree, row, line);
+  const nodes: Node[] = [whole];
+  // What the row is only a part of. Going down from the root would read each of the file's declarations.
+  // Bounded: each step moves to the parent in a finite syntax tree.
+  for (let around = whole.parent; around; around = around.parent) found.push(...[rule(around, diagnostic, row) ?? []].flat());
   for (let read = 0; read < NODES_MAX; read++) {
     const node = nodes.pop();
     if (!node) break;
@@ -351,6 +355,12 @@ export function candidatesFor(tree: Tree, row: number, code: string, diagnostic:
   if (code === "syntax-error") return firstAfter(spans, broken);
   const better = spans.filter(place => place.better);
   return fitting(better.length > 0 ? better : spans, diagnostic, tree);
+}
+
+/** The smallest node with everything on the row in it. */
+function nodeOfRow(tree: Tree, row: number, line: string): Node {
+  const start = { row, column: Math.max(0, line.search(/\S/)) };
+  return tree.rootNode.descendantForPosition(start, { row, column: line.trimEnd().length }) ?? tree.rootNode;
 }
 
 /** Of several places, those that agree with the types in the message. */

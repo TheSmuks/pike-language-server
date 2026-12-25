@@ -51,13 +51,15 @@ export class MessagePlaces {
   private readonly unusedNames = new Set<number>();
   /** The messages that need a place, by line and words. */
   private readonly same: ReadonlyMap<string, number[]>;
+  private readonly onLine: ReadonlyMap<number, number[]>;
 
   constructor(
     private readonly tree: Tree, lines: string[], private readonly messages: Message[],
     private readonly folding: Folding, private readonly macros: MacroUses,
   ) {
     this.lines = lines[0]?.endsWith("\r") ? lines.map(line => line.replace(/\r$/, "")) : lines;
-    this.same = byWords(messages, folding);
+    this.same = groupBy(messages, ({ diagnostic }, i) => folding.heads[i] === null ? wordsOf(diagnostic) : null);
+    this.onLine = groupBy(messages, ({ diagnostic }) => diagnostic.line);
   }
 
   /** The range of each message, in their order. What follows from a message has its range. */
@@ -82,9 +84,9 @@ export class MessagePlaces {
 
   /** The candidates without those that a message which follows from another is about. */
   private candidates(diagnostic: PikeDiagnostic, code: string, row: number): Span[] {
-    const spans = candidatesFor(this.tree, row, code, diagnostic);
-    this.messages.forEach((other, j) => {
-      const name = other.code === code && other.diagnostic.line === diagnostic.line && this.folding.names.get(firstHead(this.folding.heads, j));
+    const spans = candidatesFor(this.tree, row, this.lines[row], code, diagnostic);
+    this.onLine.get(diagnostic.line)?.forEach(j => {
+      const name = this.messages[j].code === code && this.folding.names.get(firstHead(this.folding.heads, j));
       if (!name) return;
       const about = spans.filter(({ start, end }) => !before(name.startPosition, start) && !before(end, name.endPosition));
       if (about.length > 0) spans.splice(spans.indexOf(about.at(-1)!), 1);
@@ -139,7 +141,7 @@ export class MessagePlaces {
   /** The token of a syntax error on the same line: that is where the parser goes on. */
   private syntaxErrorOn(row: number): Range | null {
     const error = this.messages.find(({ diagnostic, code }) => code === "syntax-error" && diagnostic.line - 1 === row);
-    return error ? this.chosen(candidatesFor(this.tree, row, error.code, error.diagnostic), row, 0, 1) : null;
+    return error ? this.chosen(candidatesFor(this.tree, row, this.lines[row], error.code, error.diagnostic), row, 0, 1) : null;
   }
 
   private code(): string[] {
@@ -176,16 +178,17 @@ const range = (line: number, start: number, end: number): Range =>
 const wordsOf = ({ line, severity, message, expected_type, actual_type }: PikeDiagnostic): string =>
   JSON.stringify([line, severity, message, expected_type, actual_type]);
 
-function byWords(messages: Message[], { heads }: Folding): Map<string, number[]> {
-  const same = new Map<string, number[]>();
-  messages.forEach(({ diagnostic }, i) => {
-    if (heads[i] !== null) return;
-    const words = wordsOf(diagnostic);
-    const others = same.get(words);
+/** The indexes of the messages with the same key; a message with none is left out. */
+function groupBy<Key>(messages: Message[], keyOf: (message: Message, i: number) => Key | null): Map<Key, number[]> {
+  const groups = new Map<Key, number[]>();
+  messages.forEach((message, i) => {
+    const key = keyOf(message, i);
+    if (key === null) return;
+    const others = groups.get(key);
     if (others) others.push(i);
-    else same.set(words, [i]);
+    else groups.set(key, [i]);
   });
-  return same;
+  return groups;
 }
 
 /** The statement or declaration around a node. */

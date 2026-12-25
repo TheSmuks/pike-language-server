@@ -12,6 +12,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Node, TreeCursor } from "web-tree-sitter";
 import { getParseDiagnostics } from "../../server/src/features/diagnostics";
+import { mergeDiagnostics } from "../../server/src/features/diagnosticUtils";
+import type { PikeDiagnostic } from "../../server/src/features/pikeWorkerTypes";
 import { runLintRules } from "../../server/src/features/lintRules";
 import { findScopeForNode } from "../../server/src/features/scope-helpers-lookup";
 import { buildSymbolTable, type BuildState, type SymbolTable } from "../../server/src/features/symbolTable";
@@ -110,6 +112,41 @@ describe("node visits from JS", () => {
     expect(steps).toBeLessThan(tree.rootNode.descendantCount * 0.25);
     tree.delete();
   });
+});
+
+/** The nodes that `children` hands to JS, summed over all calls in `run`. */
+function childrenRead(run: () => void): number {
+  const original = Object.getOwnPropertyDescriptor(Node.prototype, "children")!;
+  let read = 0;
+  Object.defineProperty(Node.prototype, "children", {
+    ...original,
+    get(this: Node) {
+      const children = original.get!.call(this) as Node["children"];
+      read += children.length;
+      return children;
+    },
+  });
+  try {
+    run();
+  } finally {
+    Object.defineProperty(Node.prototype, "children", original);
+  }
+  return read;
+}
+
+test("placing a compiler message reads the nodes of its line, not the declarations of the file", () => {
+  // Pike stops after some errors, but its warnings have no limit.
+  const messages = (count: number): PikeDiagnostic[] => Array.from({ length: count }, (_, i) =>
+    ({ line: 6 * i + 2, severity: "warning", message: "Bad type in assignment." }));
+  const perMessage = (count: number): number => {
+    const source = manyFunctions(count).replaceAll("}\nint f", "}\n\nint f");
+    const tree = parse(source);
+    const read = childrenRead(() => { mergeDiagnostics([], messages(count), tree, [], source.split("\n")); });
+    tree.delete();
+    return read / count;
+  };
+  expect(perMessage(1)).toBeGreaterThan(5);
+  expect(perMessage(FUNCTIONS)).toBeLessThan(perMessage(1) * 2);
 });
 
 describe("list scans", () => {
