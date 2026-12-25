@@ -102,7 +102,7 @@ The defaults work for most projects. These are the settings people change most, 
 | `pike.languageServer.modulePaths` | `[]` | Extra module folders, like `pike -M` |
 | `pike.languageServer.includePaths` | `[]` | Extra include folders, like `pike -I` |
 | `pike.languageServer.diagnosticMode` | `"realtime"` | `realtime`, `saveOnly` or `off` |
-| `pike.languageServer.indexing.mode` | `"openFiles"` | `openFiles` starts fastest, `full` indexes the workspace at startup, `auto` picks by project size |
+| `pike.languageServer.indexing.mode` | `"openFiles"` | `openFiles` starts fastest, `full` indexes up to 500 files at startup, `auto` does so only in a workspace of at most 500 files |
 | `pike.roxen.mode` | `"auto"` | `auto`, `on` or `off` |
 | `pike.roxen.path` | `""` | Your Roxen installation, if it is not found automatically |
 

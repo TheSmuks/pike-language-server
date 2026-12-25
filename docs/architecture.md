@@ -100,7 +100,7 @@ Type-aware: resolves `Dog("Rex",` to constructor `create()` params, and `d->bark
 
 ### Inlay Hints (`inlayHints.ts`)
 
-Two modes: (1) type hints for untyped variable declarations (G1), (2) parameter name labels at call sites with `comma_expr` unwrapping and method resolution (G2).
+Parameter name labels at call sites, with `comma_expr` unwrapping and method resolution. There are no type hints: every Pike declaration carries a type.
 
 ### Code Actions (`codeAction*.ts`, `quickFix*.ts`, `extractVariable*.ts`, `autodocTemplate.ts`, `getterSetter.ts`)
 

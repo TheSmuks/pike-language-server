@@ -309,8 +309,8 @@
           "enum": ["openFiles", "full", "auto"],
           "enumDescriptions": [
             "Index only open files and their dependency closure (fast startup)",
-            "Index the entire workspace on startup (immediate global features)",
-            "Index open files first, then background-scan the rest (balanced)"
+            "Index the workspace on startup, up to 500 files (immediate global features)",
+            "Index the whole workspace on startup if it has at most 500 files, otherwise as openFiles"
           ],
           "description": "Startup indexing strategy. 'openFiles' gives the fastest startup; 'full' provides immediate global features.",
           "scope": "window"

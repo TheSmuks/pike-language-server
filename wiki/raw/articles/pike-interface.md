@@ -1,7 +1,7 @@
 ---
 source_url: docs/pike-interface.md
-ingested: 2026-05-15
-sha256: 0e976b7a72a70e662472c27ade3e3fa4d877f3021d56fbe782b3206354a19455
+ingested: 2026-12-25
+sha256: 077963ae1fd8f7e02df48985dac5e5c910f9574b6a8a904e2755aa7a751b01a7
 ---
 
 # Pike Interface Reference
@@ -222,7 +222,7 @@ The type information gap means:
 pike -e 'compile_string(Stdio.read_file("PATH"), "PATH")' 2>&1
 ```
 
-This compiles the file without executing it, does not require `main()`, and produces the full set of type errors and warnings. It is the closest thing to a "check-only" mode that Pike offers.
+This compiles the file without calling `main()` or creating an instance, and produces the full set of type errors and warnings. It is the closest thing to a "check-only" mode that Pike offers. It can still run code from the file and its modules; see `compile_string` below.
 
 ### Caveats
 
@@ -267,7 +267,9 @@ Returns the names of an object's members as an array of strings.
 
 ### `compile_string(code)`
 
-Compiles a Pike code string without executing it. Throws on syntax or type errors. This is the programmatic gateway to syntax checking.
+Compiles a Pike code string and returns the program without creating an instance of it. Throws on syntax or type errors. This is the programmatic gateway to syntax checking.
+
+**Compiling can run code.** Compiling is not passive: calls in compile-time assertions are evaluated, and every module the source refers to is instantiated, so its variable initialisers and `create()` run (checked with Pike 8.0.1116). See [ADR 0046](decisions/0046-trust-gate-for-the-compiler.md).
 
 ```pike
 catch {
@@ -292,7 +294,7 @@ Accessed via `pike -x hilfe`. Supports:
 | MCP Tool | What it provides | LSP Feature Mapping |
 |----------|-------------------|---------------------|
 | `pike-evaluate` | Execute arbitrary Pike code and return results | Execute code for ad-hoc queries; not directly mapped to LSP features |
-| `pike-check-syntax` | Compile a file without executing; returns success/failure + errors | **Diagnostics** — primary tool for on-save/on-type checking |
+| `pike-check-syntax` | Compile a file without calling `main()`; returns success/failure + errors | **Diagnostics** — primary tool for on-save/on-type checking |
 | `pike-describe-symbol` | Runtime introspection of a symbol (type, value, documentation) | **Hover** — type and doc for symbols queryable at runtime |
 | `pike-list-modules` | List all installed Pike modules | **Completion** — top-level module name completion |
 | `pike-list-methods` | List methods of a class or module with signatures | **Completion** — method name and signature completion; **Hover** — signature display |

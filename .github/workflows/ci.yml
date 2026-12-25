@@ -22,12 +22,20 @@ jobs:
   repository-guards:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
       - run: bash scripts/check-adr-prefixes.sh
       - run: node scripts/check-phantom-deps.mjs
+      - name: Listed limitations have an open issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/check-known-limitations.ts
 
   typecheck:
     name: typecheck (${{ matrix.os }})
