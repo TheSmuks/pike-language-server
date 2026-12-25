@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "Compilation timed out" now means that the file took 5 seconds to compile, not that it waited for others. Only that file is given up on.
   - The Pike process is still replaced after 100 requests, but no request gets lost with it: a hover or a completion could be empty for that reason.
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
+- **Hover keeps showing your own doc comments while you edit and after you save.** The documentation of an open file disappeared from hover after its second change, and again when the editor reported a save, until the next save.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
   - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.
