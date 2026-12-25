@@ -91,6 +91,8 @@ export interface DiagnoseResult {
   timedOut?: boolean;
   /** Pike gave up after its limit of errors: there may be more. */
   truncated?: boolean;
+  /** Pike was not asked, and why. The list above is empty then, which says nothing about the file. */
+  notAsked?: string;
 }
 
 export interface AutodocResult {

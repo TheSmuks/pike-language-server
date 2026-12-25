@@ -39,7 +39,7 @@ import {
   computeContentHash, mergeDiagnostics, publishable,
   buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
-import type { DiagnosticRun, FileDiagnosticState } from "./diagnosticTypes";
+import { outcomeOf, type CompilerOutcome, type DiagnosticRun, type FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
 // Re-export utilities for backward compatibility
@@ -296,6 +296,11 @@ export class DiagnosticManager {
     return this.pikeCache.get(uri)?.timestamp ?? 0;
   }
 
+  /** What became of the last compile of an open document. */
+  compilerOutcome(uri: string): CompilerOutcome | null {
+    return this.fileStates.get(uri)?.outcome ?? null;
+  }
+
   /** Compile a text as the document at `uri`, with its paths and unsaved dependencies. */
   compile(uri: string, source: string) {
     return this.worker.diagnose(source, uriToPath(uri), {
@@ -356,7 +361,10 @@ export class DiagnosticManager {
     const origin = await this.compilerChecks.origin(uri, source);
     if (!this.documents.get(uri) || this.fileStates.get(uri) !== state) return; // Closed meanwhile.
     this.compilerChecks.report(uri, origin === "own");
-    if (origin === "own") return this.publishParseAndLintDiagnostics(run);
+    if (origin === "own") {
+      state.outcome = { kind: "roxen" };
+      return this.publishParseAndLintDiagnostics(run);
+    }
 
     state.lastDiagnostics = [];
     state.staleTimer = setTimeout(() => {
@@ -367,6 +375,7 @@ export class DiagnosticManager {
     try {
       await this.diagnoseWithPike(run, origin);
     } catch (err) {
+      state.outcome = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
       this.clearStaleTimer(state);
       if (!this.disposed && !isPikeUnavailable(err)) {
         logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.diagnoseText(${uri})`, err);
@@ -380,6 +389,7 @@ export class DiagnosticManager {
     const { uri, source, contentHash } = run;
     const result = await this.compile(uri, source);
     this.clearStaleTimer(run.state);
+    run.state.outcome = outcomeOf(result);
 
     if (result.timedOut) {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
@@ -432,6 +442,7 @@ export class DiagnosticManager {
         lastDiagnostics: [],
         propagationChain: null,
         saidLookupLimit: false,
+        outcome: null,
       };
       this.fileStates.set(uri, state);
     }

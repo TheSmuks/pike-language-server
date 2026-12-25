@@ -5,6 +5,7 @@
  */
 
 import type { Diagnostic } from "vscode-languageserver/node";
+import type { DiagnoseResult } from "./pikeWorkerTypes";
 
 // ---------------------------------------------------------------------------
 // Per-file state
@@ -32,8 +33,28 @@ export interface FileDiagnosticState {
    * cycle would otherwise ping-pong forever.
    */
   propagationChain: Set<string> | null;
+  /** What the last compile came to, null before the first has ended. */
+  outcome: CompilerOutcome | null;
   /** The log says that some names of this file were not looked up. */
   saidLookupLimit: boolean;
+}
+
+/**
+ * What became of the compile of a document. The published diagnostics alone do
+ * not tell a file without mistakes from one that nobody looked at.
+ */
+export type CompilerOutcome =
+  | { kind: "compiled"; /** Pike stopped at its limit of errors: there may be more. */ truncated: boolean }
+  /** Roxen code, which stock Pike cannot compile (ADR 0050). */
+  | { kind: "roxen" }
+  | { kind: "failed"; reason: string };
+
+export function outcomeOf(result: DiagnoseResult): CompilerOutcome {
+  if (result.timedOut) return { kind: "failed", reason: "Pike did not finish in time" };
+  if (result.notAsked !== undefined) return { kind: "failed", reason: result.notAsked };
+  const saysWhy = result.diagnostics.some(({ severity }) => severity === "error");
+  if (result.exit_code !== 0 && !saysWhy) return { kind: "failed", reason: "Pike gave up without an error message" };
+  return { kind: "compiled", truncated: result.truncated === true };
 }
 
 /** One text of a document on its way through the compiler. */

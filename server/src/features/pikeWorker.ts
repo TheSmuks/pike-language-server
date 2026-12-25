@@ -228,6 +228,7 @@ export class PikeWorker extends PikeWorkerProcess {
           diagnostics: [],
           exit_code: 1,
           timedOut: false,
+          notAsked: (err as Error).message,
         };
       }
       throw err;

@@ -279,7 +279,13 @@ function hasNewDependency(ctx: ServerContext, uri: string, followed: ReadonlySet
  * dependencies.
  */
 function indexDependencies(ctx: ServerContext, uri: string, included: ReadonlySet<string>): void {
-  void indexDependencyClosure(ctx, uri, included)
+  const walk = indexDependencyClosure(ctx, uri, included);
+  // Its failure is logged below; whoever waits here wants to know only that it is over.
+  const over = walk.then(() => {}, () => {}).then(() => {
+    if (ctx.dependenciesInFlight.get(uri) === over) ctx.dependenciesInFlight.delete(uri);
+  });
+  ctx.dependenciesInFlight.set(uri, over);
+  void walk
     .then(() => requestIndexRepair(ctx))
     .then(() => markInheritedDeprecations(ctx, uri))
     .catch((err) => {
