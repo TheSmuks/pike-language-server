@@ -12,9 +12,10 @@
 
 import { describe, test, expect } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { resolve, dirname } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BIN = resolve(ROOT, "bin", "pike-language-server");
@@ -68,12 +69,39 @@ function runWithOpenStdin(args: string[], env: Record<string, string | undefined
   });
 }
 
+describe("bin/pike-language-server: check", () => {
+  /** The launcher beside a server that is a script of the test. */
+  function launch(server: string | null) {
+    const folder = mkdtempSync(join(tmpdir(), "launcher-"));
+    cpSync(resolve(ROOT, "bin"), join(folder, "bin"), { recursive: true });
+    writeFileSync(join(folder, "package.json"), '{ "type": "module" }');
+    mkdirSync(join(folder, "standalone"));
+    if (server !== null) writeFileSync(join(folder, "standalone", "server.js"), server);
+    // Node, as in the npm package: it runs the server in a second process.
+    return spawnSync("node", [join(folder, "bin", "pike-language-server"), "check", "--trust"], { encoding: "utf8", timeout: 10_000 });
+  }
+
+  test("the server gets the arguments as they are, and its status comes back", () => {
+    const { status, stdout } = launch('console.log(process.argv.slice(2).join(" "), process.env.PIKE_LSP_STDIO); process.exit(1);');
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "check --trust undefined\n" });
+  });
+
+  test("a server that is killed, or is not there, is no success", () => {
+    const killed = launch('process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 5_000);');
+    expect(killed.status).toBe(2);
+    expect(launch(null).status).toBe(2);
+  });
+});
+
 describe("the server entry point: --version and --help", () => {
   const MAIN = resolve(ROOT, "server", "src", "main.ts");
 
   test("--help prints what the launcher prints and exits 0", async () => {
     const result = await runWithOpenStdin([MAIN, "--help"]);
     expect(result).toEqual({ code: 0, stdout: runBin(["--help"]).stdout });
+    const ofCheck = await runWithOpenStdin([MAIN, "check", "--help"]);
+    expect(ofCheck).toEqual({ code: 0, stdout: runBin(["check", "--help"]).stdout });
+    expect(ofCheck.stdout).not.toBe(result.stdout);
   }, 15_000);
 
   test("the flags win over --stdio and PIKE_LSP_STDIO", async () => {

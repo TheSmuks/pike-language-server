@@ -62,16 +62,19 @@ export interface PublishOptions {
   client: Pick<ClientFeatures, "diagnosticRelatedInformation" | "diagnosticCodeDescription" | "diagnosticTags">;
   /** The severities the user has set. */
   rules: DiagnosticRules;
+  /** Gets each list as it is before the cap. */
+  onFound?: (uri: string, found: Finding[]) => void;
 }
 
 /** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
-export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules }: PublishOptions): Diagnostic[] {
+export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules, onFound }: PublishOptions): Diagnostic[] {
   const isPreview = ({ source }: Finding): boolean => source === PREVIEW_SOURCE;
-  const wanted = rules.apply(findings);
+  const found = rules.apply(findings);
+  onFound?.(uri, found);
   // The preview has a cap of its own: a long one must not push a real problem out.
   const capped = [
-    ...capDiagnostics(wanted.filter(finding => !isPreview(finding)), maxProblems),
-    ...capDiagnostics(wanted.filter(isPreview), maxProblems, "strict_types messages"),
+    ...capDiagnostics(found.filter(finding => !isPreview(finding)), maxProblems),
+    ...capDiagnostics(found.filter(isPreview), maxProblems, "strict_types messages"),
   ];
   // Again after the cap, which adds a notice with a code of its own.
   return rules.apply(capped).map(finding => {
