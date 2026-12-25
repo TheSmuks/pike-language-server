@@ -12,6 +12,7 @@
  */
 
 import type {
+  CancellationToken,
   CodeLens,
 } from "vscode-languageserver/node";
 import type { SymbolTable } from "./symbolTable";
@@ -93,11 +94,12 @@ export async function resolveCodeLens(
   lens: CodeLens,
   workspaceIndex: WorkspaceIndex,
   clientOpensReferences: boolean,
+  token?: CancellationToken,
 ): Promise<CodeLens> {
   if (!isCodeLensData(lens.data)) return lens;
   const { uri, line, character } = lens.data;
 
-  const count = await countReferences(uri, line, character, workspaceIndex);
+  const count = await countReferences(uri, line, character, workspaceIndex, token);
 
   const title = `${count} reference${count !== 1 ? "s" : ""}`;
   lens.command = clientOpensReferences && count > 0
@@ -119,10 +121,11 @@ async function countReferences(
   line: number,
   character: number,
   workspaceIndex: WorkspaceIndex,
+  token: CancellationToken | undefined,
 ): Promise<number> {
   let count = 0;
 
-  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character);
+  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character, token);
   for (const { uri: refUri, ref } of refs) {
     // Skip only the declaration's OWN occurrence, which by definition lives in
     // the lens's file. Without the URI test, a reference that happens to sit at

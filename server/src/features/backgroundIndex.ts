@@ -60,7 +60,13 @@ export interface BackgroundIndexOptions {
    * name cannot hold one, and building its symbol table is wasted work.
    */
   contentMustInclude?: string;
+  /** The files to look at. Default: programs, without headers. */
+  extensions?: readonly string[];
 }
+
+export const PROGRAM_EXTENSIONS: readonly string[] = [".pike", ".pmod"];
+/** Files that are only ever part of the ones that `#include` them. */
+export const HEADER_EXTENSIONS: readonly string[] = [".h", ".inc"];
 
 /** Parsed file ready for insertion into the index. */
 interface ParsedFile {
@@ -176,6 +182,11 @@ function upsertParsedBatch(
 
   for (const file of parsed) {
     if (!file || !file.tree) continue;
+    // Opened since the scan listed it: its text in the editor counts.
+    if (index.documents.get(file.uri)) {
+      file.tree.delete();
+      continue;
+    }
 
     try {
       index.upsertBackgroundFile(
@@ -256,6 +267,17 @@ async function processBatches(
   return { indexed, errors, cancelled: false };
 }
 
+/** Leave out what is too large, or does not spell the name that is asked about. */
+async function withoutUnwanted(
+  files: string[], { connection, maxFileSizeBytes = 0, contentMustInclude }: BackgroundIndexOptions,
+): Promise<string[]> {
+  const small = maxFileSizeBytes > 0 ? await filterByFileSize(files, maxFileSizeBytes, connection) : files;
+  if (contentMustInclude === undefined) return small;
+  const wanted = await filterByContent(small, contentMustInclude, connection);
+  logInfo(connection, `${wanted.length} of ${small.length} unindexed files mention "${contentMustInclude}"`);
+  return wanted;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -283,7 +305,6 @@ export async function indexWorkspaceFiles(
   const onFileIndexed = options.onFileIndexed;
   const mode = options.indexingMode ?? "openFiles";
   const ignoreGlobs = options.ignoreGlobs;
-  const maxFileSizeBytes = options.maxFileSizeBytes ?? 0;
   const fullScanFileLimit = options.fullScanFileLimit ?? 0;
 
   if (!workspaceRoot || mode === "openFiles") {
@@ -296,27 +317,24 @@ export async function indexWorkspaceFiles(
     return;
   }
 
-  const files = await discoverAndFilterFiles(
-    connection, workspaceRoot, ignoreGlobs, mode, fullScanFileLimit,
-  );
+  const extensions = options.extensions ?? PROGRAM_EXTENSIONS;
+  const files = await index.filesOnDisk.list([mode, fullScanFileLimit, ...extensions, ...ignoreGlobs ?? []].join("\n"), () =>
+    discoverAndFilterFiles(connection, workspaceRoot, ignoreGlobs, mode, fullScanFileLimit, extensions));
   if (files === null) {
     stopSpan("backgroundIndex");
     return;
   }
 
-  logInfo(connection, `indexing ${files.length} workspace files (batch size ${batchSize})`);
+  const missing = files.filter(fp => !index.hasFile(index.filesOnDisk.uriOf(fp)));
+  // Most queries by name: nothing to say, and nothing to show progress of.
+  if (missing.length === 0) {
+    stopSpan("backgroundIndex");
+    return;
+  }
+  logInfo(connection, `indexing ${missing.length} of ${files.length} workspace files (batch size ${batchSize})`);
   const progress = await beginProgress(connection, files.length);
 
-  let pending = files.filter(fp => !index.getFile(pathToFileURL(fp).href));
-  if (maxFileSizeBytes > 0) {
-    pending = await filterByFileSize(pending, maxFileSizeBytes, connection);
-  }
-  if (options.contentMustInclude !== undefined) {
-    const before = pending.length;
-    pending = await filterByContent(pending, options.contentMustInclude, connection);
-    logInfo(connection, `${pending.length} of ${before} unindexed files mention "${options.contentMustInclude}"`);
-  }
-
+  const pending = await withoutUnwanted(missing, options);
   const { indexed, errors } = await processBatches(
     connection, index, pending, batchSize, progress, files.length,
     options.cancellationToken, onFileIndexed,
@@ -338,11 +356,12 @@ async function discoverAndFilterFiles(
   ignoreGlobs: string[] | undefined,
   mode: string,
   fullScanFileLimit: number,
+  extensions: readonly string[],
 ): Promise<string[] | null> {
   const files: string[] = [];
   try {
     await measureAsync("discoverFiles", () =>
-      discoverFiles(workspaceRoot, files, workspaceRoot, ignoreGlobs),
+      discoverFiles(workspaceRoot, files, workspaceRoot, ignoreGlobs, extensions),
     );
   } catch (err) {
     logError(connection, ErrorCategory.Index, `indexWorkspaceFiles:discoverFiles(${workspaceRoot})`, err);
@@ -350,7 +369,7 @@ async function discoverAndFilterFiles(
   }
 
   if (files.length === 0) {
-    logInfo(connection, "no .pike/.pmod files found in workspace");
+    logInfo(connection, `no ${extensions.join("/")} files found in workspace`);
     return null;
   }
 
@@ -376,14 +395,15 @@ async function discoverAndFilterFiles(
 }
 
 /**
- * Recursively discover .pike and .pmod files in a directory.
+ * Recursively discover the files with one of the extensions in a directory.
  * Skip dot-files, dot-directories, and paths matching ignoreGlobs.
  */
 async function discoverFiles(
   dir: string,
   results: string[],
   workspaceRoot: string,
-  ignoreGlobs?: string[],
+  ignoreGlobs: string[] | undefined,
+  extensions: readonly string[],
 ): Promise<void> {
   let entries;
   try {
@@ -401,10 +421,9 @@ async function discoverFiles(
 
     if (entry.isDirectory()) {
       if (isIgnored(relPath, ignoreGlobs)) continue;
-      await discoverFiles(fullPath, results, workspaceRoot, ignoreGlobs);
+      await discoverFiles(fullPath, results, workspaceRoot, ignoreGlobs, extensions);
     } else if (entry.isFile()) {
-      const ext = extname(entry.name);
-      if (ext !== ".pike" && ext !== ".pmod") continue;
+      if (!extensions.includes(extname(entry.name))) continue;
       if (isIgnored(relPath, ignoreGlobs)) continue;
       results.push(fullPath);
     }

@@ -15,7 +15,7 @@ export function lineText(doc: Pick<TextDocument, "getText">, line: number): stri
  * A module path as it appears on the LHS of a dot access: an optional
  * leading dot (relative module) followed by dot-separated identifiers.
  */
-export const MODULE_PATH_RE = /^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+const MODULE_PATH_RE = /^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
 const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
 
@@ -25,7 +25,7 @@ const IDENT_CHAR_RE = /[A-Za-z0-9_]/;
  * "Stdio.File"; on `Stdio` it returns "Stdio"; for `.Util.double_it` on
  * `Util` it returns ".Util" (Pike's relative-module form). Pure text scan —
  * works the same in type positions, expressions, and inherit paths.
- * Returns null when the cursor is not on an identifier.
+ * Returns null when the cursor is not on an identifier, or on a member.
  */
 export function modulePathAtPosition(
   text: string,
@@ -51,12 +51,16 @@ export function modulePathAtPosition(
       // not itself preceded by an identifier or another dot (a chained
       // member access like `a().b` must not swallow the dot).
       const before = segStart > 0 ? text[segStart - 1] : "";
-      if (before === "." || IDENT_CHAR_RE.test(before) || before === ")") break;
+      if (before === "." || IDENT_CHAR_RE.test(before) || before === ")" || before === "]") break;
       pathStart = segStart;
       break;
     }
     pathStart = segStart;
   }
+
+  // `args->scale` and `f().scale` ask a value for a member. A module file called
+  // `scale` says nothing about it.
+  if (/(?:->\??|\?->|[)\]]\s*\.)\s*$/.test(text.slice(0, pathStart))) return null;
 
   const path = text.slice(pathStart, end);
   return MODULE_PATH_RE.test(path) ? path : null;

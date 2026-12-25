@@ -17,6 +17,7 @@
 
 import type { Tree, Node } from "web-tree-sitter";
 import type {
+  CancellationToken,
   CallHierarchyItem,
   CallHierarchyIncomingCall,
   CallHierarchyOutgoingCall,
@@ -109,13 +110,14 @@ function findEnclosingFunction(
 export async function getIncomingCalls(
   item: CallHierarchyItem,
   workspaceIndex: WorkspaceIndex,
+  token?: CancellationToken,
 ): Promise<CallHierarchyIncomingCall[]> {
   const uri = item.uri;
   const line = item.selectionRange.start.line;
   const character = item.selectionRange.start.character;
 
   // Get all references to this function across the workspace
-  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character);
+  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character, token);
   if (refs.length === 0) return [];
 
   // Group references by calling function (by URI + approximate range)

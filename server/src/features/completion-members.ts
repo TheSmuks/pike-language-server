@@ -16,7 +16,8 @@ import { finishedSource, type MemberAccess } from "./completionReceiver";
 import { declToCompletionItem } from "./completion-items";
 import { getStdlibTopLevel } from "./completion-stdlib";
 import { addResolvedMembers, addStdlibMembersByType } from "./completion-stdlib-members";
-import { ExpressionTyper, type Program } from "./expressionType";
+import { ExpressionTyper } from "./expressionType";
+import type { Program } from "./expressionValue";
 import { libraryPathOf } from "./libraryPath";
 import { scopeAt } from "./nameBinding";
 import { outlineText } from "./outlineText";
@@ -99,7 +100,7 @@ async function membersAt(
   const items: CompletionItem[] = [];
   try {
     // Read whole before the typer needs it: a local's value is in a function body.
-    await typer.treeOf(ctx.uri, source === ctx.source ? undefined : text => text);
+    await typer.sources.treeOf(ctx.uri, ctx.uri, source === ctx.source ? undefined : text => parse(text));
     const place = { table, uri: ctx.uri, scopeId: scopeAt(table, at), at };
     const seenNames = new Set<string>();
     for (const program of await typer.programsOf(await typer.written(receiver, place))) {

@@ -1,7 +1,7 @@
 # Decision 0016: Rename Provider
 
 **Date:** 2026-04-28
-**Status:** Accepted (amended — protected symbol rejection added)
+**Status:** Accepted (amended — protected symbol rejection added). How the places are found, and when a rename is refused, is now [ADR 0049](../docs/decisions/0049-one-search-for-the-uses-of-a-name.md).
 
 ## Context
 

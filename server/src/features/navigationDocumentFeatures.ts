@@ -1,6 +1,6 @@
 /**
  * Document feature handlers — documentSymbol, selectionRange, semanticTokens,
- * documentHighlight, foldingRange, signatureHelp, inlayHint.
+ * foldingRange, signatureHelp, inlayHint. Registers documentHighlight too.
  *
  * Extracted from navigationHandler.ts to keep file sizes under 500 lines.
  */
@@ -8,9 +8,7 @@
 import {
   type Connection,
   type CancellationToken,
-  type DocumentHighlight,
   type Position,
-  DocumentHighlightKind,
   ResponseError,
 } from "vscode-languageserver/node";
 import { LSPErrorCodes, SemanticTokensDeltaRequest } from "vscode-languageserver/node";
@@ -18,15 +16,8 @@ import type { NavigationContext } from "./navigationHandler";
 import { initParser, isParserReady, parse } from "../parser";
 import { getDocumentSymbols, markDeprecatedSymbols } from "./documentSymbol";
 import { deprecatedFieldsRead } from "./deprecation";
-import {
-  getLocalDeclarationAt,
-  declOccurrenceRangeAt,
-  getDefinitionAt,
-  getReferencesTo,
-  type SymbolTable,
-} from "./symbolTable";
-import { buildSymbolTable } from "./symbolTable";
-import { isWrittenInFile } from "./query";
+import { buildSymbolTable, type SymbolTable } from "./symbolTable";
+import { handleDocumentHighlight } from "./documentHighlight";
 import {
   produceSemanticTokens,
   deltaEncodeTokens,
@@ -314,108 +305,6 @@ function throwSemanticTokensContentModified(): never {
 
 function throwSemanticTokensCancelled(): never {
   throw new ResponseError(LSPErrorCodes.RequestCancelled, "request cancelled");
-}
-
-/** Handle textDocument/documentHighlight requests. */
-async function handleDocumentHighlight(
-  ctx: NavigationContext,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
-  token: CancellationToken,
-) {
-  if (token.isCancellationRequested) return null;
-  const table = await ctx.getSymbolTable(params.textDocument.uri);
-  if (!table || token.isCancellationRequested) return null;
-  const source = ctx.documents.get(params.textDocument.uri)?.getText();
-  if (!source) return null;
-
-  // No early return on an empty ref list: a declaration with no other uses is
-  // still one occurrence, and LSP asks for every highlight at the position.
-  // buildDocumentHighlights already yields null when nothing is found, so the
-  // guard that used to sit here only ever suppressed the lone-declaration case.
-  const refs = getReferencesTo(table, params.position.line, params.position.character);
-  // getDefinitionAt answers null on an inherit or import naming another file,
-  // which is right for navigation and wrong here: the module name under the
-  // cursor is itself an occurrence in this document.
-  const localDecl = getLocalDeclarationAt(
-    table, params.position.line, params.position.character,
-  );
-  const targetDecl = getDefinitionAt(table, params.position.line, params.position.character)
-    ?? localDecl;
-
-  // A renamed inherit is written twice — the path and the alias. Highlight the
-  // one the cursor is on, not whichever the declaration happens to record as
-  // its name.
-  //
-  // A declaration cloned from an inherited or #include'd file carries THAT
-  // file's coordinates, so its range is not a range in this document: it
-  // painted a six-character highlight onto a blank line here. The references
-  // below still cover every occurrence written in this file.
-  const declRange = targetDecl && isWrittenInFile(table, targetDecl)
-    ? declOccurrenceRangeAt(targetDecl, params.position.line, params.position.character)
-      ?? targetDecl.nameRange
-    : null;
-
-  // The word under the cursor is always an occurrence. For `inherit Animal;`
-  // where Animal is declared in the SAME file, getDefinitionAt resolves through
-  // to the class, so declRange became the class's own name on another line and
-  // the clause the user clicked was left unpainted.
-  const cursorRange = localDecl
-    ? declOccurrenceRangeAt(localDecl, params.position.line, params.position.character)
-    : null;
-
-  return buildDocumentHighlights(declRange, refs, cursorRange, source);
-}
-
-/** Build DocumentHighlight[] from references and the declaration's own range. */
-function buildDocumentHighlights(
-  declRange: import("./symbolTable").Declaration["nameRange"] | null,
-  refs: Array<{ loc: { line: number; character: number }; name: string }>,
-  cursorRange?: import("./symbolTable").Declaration["nameRange"] | null,
-  source = "",
-): DocumentHighlight[] | null {
-  const highlights: DocumentHighlight[] = [];
-  const emitted = new Set<string>();
-
-  const pushWrite = (range: import("./symbolTable").Declaration["nameRange"]): void => {
-    const key = `${range.start.line}:${range.start.character}`;
-    if (emitted.has(key)) return;
-    emitted.add(key);
-    highlights.push({
-      range: {
-        start: { line: range.start.line, character: range.start.character },
-        end: { line: range.end.line, character: range.end.character },
-      },
-      kind: DocumentHighlightKind.Write,
-    });
-  };
-
-  if (declRange) pushWrite(declRange);
-  if (cursorRange) pushWrite(cursorRange);
-
-  const lines = source.split("\n");
-  for (const ref of refs) {
-    if (emitted.has(`${ref.loc.line}:${ref.loc.character}`)) continue;
-    highlights.push({
-      range: {
-        start: { line: ref.loc.line, character: ref.loc.character },
-        end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
-      },
-      kind: isAssignmentTarget(ref, lines) ? DocumentHighlightKind.Write : DocumentHighlightKind.Read,
-    });
-  }
-
-  return highlights.length > 0 ? highlights : null;
-}
-
-/** An occurrence followed by a lone assignment operator is a write. */
-function isAssignmentTarget(
-  ref: { loc: { line: number; character: number }; name: string },
-  lines: string[],
-): boolean {
-  const line = lines[ref.loc.line];
-  if (!line) return false;
-  const afterName = line.slice(ref.loc.character + ref.name.length);
-  return /^\s*=(?!=)/.test(afterName);
 }
 
 /** Handle textDocument/foldingRange requests. */

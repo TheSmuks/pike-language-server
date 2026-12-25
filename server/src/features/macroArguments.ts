@@ -15,7 +15,7 @@ const ARGUMENT_CHARACTERS_MAX = 2_000;
 
 /** The argument for `parameter` at each call of its macro in this file. */
 export function macroArguments(
-  table: SymbolTable, text: string, parameter: Declaration,
+  table: SymbolTable, lines: readonly string[], parameter: Declaration,
 ): { text: string; at: Location }[] {
   const macro = table.declarations.find(d =>
     d.kind === "macro" && d.sourceUri === undefined && contains(d, parameter.nameRange.start));
@@ -23,7 +23,6 @@ export function macroArguments(
   const index = table.declarations
     .filter(d => d.kind === "macro_parameter" && d.scopeId === parameter.scopeId)
     .findIndex(d => d.id === parameter.id);
-  const lines = text.split("\n");
   return table.references
     .filter(ref => ref.name === macro.name)
     .slice(0, CALLS_MAX)
@@ -55,4 +54,26 @@ function splitArguments(text: string): string[] {
     parts[parts.length - 1] += token;
   }
   return [];
+}
+
+/** The rest of a `#define` from a position on, its continued lines joined. */
+export function definitionText(lines: readonly string[], line: number, character: number): string {
+  let text = lines[line]?.slice(character) ?? "";
+  for (let next = line + 1; /\\\r?$/.test(text) && next < lines.length; next++) {
+    text = `${text.replace(/\\\r?$/, "")} ${lines[next]}`;
+  }
+  return text;
+}
+
+/**
+ * Does the macro use its argument as a name, and not as a value? With
+ * `#define GET(o, n) ((o)->n)`, `GET(x, size)` names a member of `x`, whatever
+ * `size` is where the call stands. The same goes for `#n` and `get_##n`.
+ */
+export function takesName(definition: string, argument: number): boolean {
+  const parameters = splitArguments(definition);
+  const name = parameters[argument]?.trim();
+  if (!name || !/^\w+$/.test(name)) return false;
+  const body = definition.slice(definition.indexOf(")") + 1);
+  return new RegExp(`(?:->\\??|\\.|::|#)\\s*${name}\\b|\\b${name}\\s*##`).test(body);
 }

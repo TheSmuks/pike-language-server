@@ -18,6 +18,9 @@ import {
   declOccurrenceRangeAt,
   getDefinitionAt,
   getReferencesTo,
+  type Declaration,
+  type Location as Position,
+  type SymbolTable,
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import { crossFileTarget, ownDefinitionAt } from "./crossFileDefinition";
@@ -30,9 +33,16 @@ import { resolveIncludeTarget } from "./navigationInclude";
 import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
-import { followInheritName, targetLocations } from "./navigationInheritTarget";
+import { occurrencesAt } from "./occurrences";
+import { writtenName } from "./renameText";
+import { listedUses } from "./crossFileReferences";
+import { inheritNameTarget, targetLocations } from "./navigationInheritTarget";
+import { nameAtCaret } from "./identifierText";
+import { referencesAt } from "./tableLookup";
 import { normalizeUri } from "../util/uri";
 import { logInfo } from "../util/errorLog.js";
+
+interface NamePosition { textDocument: { uri: string }; position: Position }
 
 /**
  * Register go-to navigation handlers on the connection.
@@ -79,7 +89,7 @@ export function registerGoToHandlers(
  */
 async function handleTypeDefinition(
   ctx: NavigationContext,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  params: NamePosition,
   token: CancellationToken,
 ): Promise<LspLocation | null> {
   if (token.isCancellationRequested) return null;
@@ -127,7 +137,7 @@ async function handleDefinition(
   _connection: Connection,
   ctx: NavigationContext,
   resolutionCtx: ResolutionContext,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  params: NamePosition,
   token: CancellationToken,
 ): Promise<LspLocation | LspLocation[] | null> {
   if (token.isCancellationRequested) return null;
@@ -148,7 +158,12 @@ async function handleDefinition(
   const { uri } = params.textDocument;
   const decl = await ownDefinitionAt(
     ctx.index.resolutionCtx(), table, uri, params.position.line, params.position.character);
-  if (decl) return await followInheritName(ctx, table, decl, params) ?? resolveDeclLocation(decl, table, params);
+  if (decl) {
+    const named = await inheritNameTarget(ctx.index.resolutionCtx(), table, uri, decl, params.position);
+    if (named) return await targetLocations(named);
+    if (!isOnItsName(decl, table, params.position)) return declToLspLocation(decl.sourceUri ?? table.uri, decl);
+    return await withSweepableIndex(ctx, () => usesOfDeclaration(ctx, decl, params, token));
+  }
 
   // The type-driven resolver runs FIRST. `resolveCrossFileDefinition` searches
   // the inherit chain by bare NAME with no knowledge of the receiver, so with
@@ -165,54 +180,49 @@ async function handleDefinition(
   if (token.isCancellationRequested) return null;
   if (crossFile) return await targetLocations(crossFile);
 
-  const modulePathResult = await resolveModulePathTarget(ctx, table, includeDoc, params);
-  if (modulePathResult) return modulePathResult;
+  return await resolveModulePathTarget(ctx, table, includeDoc, params) ?? ownNameLocation(table, params.position);
+}
 
-  // Nothing above found a target, and the cursor is on a declaration's own
+/** The declaration whose own name is at the position, for when it leads nowhere. */
+function ownNameLocation(
+  table: SymbolTable, { line, character }: Position,
+): LspLocation | null {
+  // Nothing else found a target, and the cursor is on a declaration's own
   // name. That happens on an inherit or import whose target does not resolve —
   // and the server hands out exactly this location as the definition when
   // asked from anywhere else in the file, so answering nothing here is only an
   // inconsistency with itself.
-  const local = getLocalDeclarationAt(table, params.position.line, params.position.character);
+  const local = getLocalDeclarationAt(table, line, character);
   if (!local) return null;
-  const occurrence = declOccurrenceRangeAt(local, params.position.line, params.position.character);
+  const occurrence = declOccurrenceRangeAt(local, line, character);
   return declToLspLocation(table.uri, occurrence ? { nameRange: occurrence } : local);
 }
 
-/** Resolve a local declaration to its LSP location(s). */
-function resolveDeclLocation(
-  decl: import("./symbolTable").Declaration,
-  table: import("./symbolTable").SymbolTable,
-  params: { position: { line: number; character: number } },
-): LspLocation | LspLocation[] {
-  const nr = decl.nameRange;
+function isOnItsName(decl: Declaration, table: SymbolTable, { line, character }: Position): boolean {
+  const { start, end } = decl.nameRange;
   // A copy from another file has that file's coordinates, which may be the cursor's by chance.
-  const cursorOnDeclName = isWrittenInFile(table, decl) && nr.start.line === params.position.line &&
-    params.position.character >= nr.start.character &&
-    params.position.character < nr.end.character;
+  return isWrittenInFile(table, decl) && decl.kind !== "inherit" && decl.kind !== "import" &&
+    start.line === line && character >= start.character && character < end.character;
+}
 
-  if (cursorOnDeclName && decl.kind !== "inherit" && decl.kind !== "import") {
-    const refs = getReferencesTo(table, params.position.line, params.position.character);
-    if (refs.length > 0) {
-      return refs.map(ref => ({
-        uri: table.uri,
-        range: {
-          start: { line: ref.loc.line, character: ref.loc.character },
-          end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
-        },
-      }));
-    }
-  }
-
-  return declToLspLocation(decl.sourceUri ?? table.uri, decl);
+/** On a declaration there is nowhere to go: what names it is listed, as Find References does. */
+async function usesOfDeclaration(
+  ctx: NavigationContext, { nameRange }: Declaration, params: NamePosition, token: CancellationToken,
+): Promise<LspLocation | LspLocation[]> {
+  const { uri } = params.textDocument;
+  const { start } = nameRange;
+  const listed = await handleReferences(ctx, { ...params, context: { includeDeclaration: true } }, token);
+  const others = listed.filter(({ uri: other, range }) => normalizeUri(other) !== normalizeUri(uri) ||
+    range.start.line !== start.line || range.start.character !== start.character);
+  return others.length > 0 ? others : declToLspLocation(uri, { nameRange });
 }
 
 /** Try arrow/dot access resolution for go-to-definition. */
 async function resolveAccessForDefinition(
   ctx: NavigationContext,
   resolutionCtx: ResolutionContext,
-  table: import("./symbolTable").SymbolTable,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  table: SymbolTable,
+  params: NamePosition,
 ): Promise<LspLocation | null> {
   const doc = ctx.documents.get(params.textDocument.uri);
   if (!doc) {
@@ -241,89 +251,34 @@ async function handleReferences(
   if (token.isCancellationRequested) return [];
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return [];
-  const name = referenceQueryName(ctx, table, params);
+  const { at, name } = nameQueryAt(ctx, table, params);
 
   // In openFiles mode this scans the workspace with progress and cancellation
   // support (contracts/lsp-resource-state.md).
   if (!await prepareNameQuery(ctx, name, token)) return [];
 
   const includeDeclaration = params.context?.includeDeclaration === true;
-
-  const crossFileRefs = await ctx.index.getCrossFileReferences(
-    params.textDocument.uri, params.position.line, params.position.character,
-  );
-  if (crossFileRefs.length > 0) {
-    return buildCrossFileRefResults(crossFileRefs, table, params, includeDeclaration);
-  }
-
-  // Fallback: for unresolved symbols in freshly-opened files, ask async cross-file
-  // definition resolution (which can trigger on-demand indexing) then re-run
-  // reference lookup anchored at the resolved declaration position.
-  const crossFileDecl = await ctx.index.resolveCrossFileDefinition(
-    params.textDocument.uri,
-    params.position.line,
-    params.position.character,
-  );
-  if (crossFileDecl) {
-    const anchoredRefs = await ctx.index.getCrossFileReferences(
-      crossFileDecl.uri,
-      crossFileDecl.decl.nameRange.start.line,
-      crossFileDecl.decl.nameRange.start.character,
-    );
-    if (ctx.debugTelemetry) {
-      logInfo(
-        ctx.connection,
-        `[telemetry] references cross-file-fallback uri=${params.textDocument.uri} targetUri=${crossFileDecl.uri} refs=${anchoredRefs.length}`,
-      );
-    }
-    if (anchoredRefs.length > 0) {
-      let results = anchoredRefs.map(({ uri, ref }) => ({
-        uri,
-        range: {
-          start: { line: ref.loc.line, character: ref.loc.character },
-          end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
-        },
-      }));
-      if (includeDeclaration) {
-        const declLoc = declToLspLocation(crossFileDecl.uri, crossFileDecl.decl);
-        const duplicateDecl = results.some(
-          r => r.uri === declLoc.uri &&
-            r.range.start.line === declLoc.range.start.line &&
-            r.range.start.character === declLoc.range.start.character,
-        );
-        if (!duplicateDecl) results.unshift(declLoc);
-      }
-      return results;
-    }
-  }
-
-  return buildSameFileRefResults(table, params, includeDeclaration);
-}
-
-/** Build reference results from cross-file references. */
-function buildCrossFileRefResults(
-  crossFileRefs: Array<{ uri: string; ref: { loc: { line: number; character: number }; name: string } }>,
-  table: import("./symbolTable").SymbolTable,
-  params: { position: { line: number; character: number } },
-  includeDeclaration: boolean,
-): LspLocation[] {
-  let results = crossFileRefs.map(({ uri, ref }) => ({
+  const found = await occurrencesAt(ctx.index, params.textDocument.uri, at, { token });
+  if (!found) return buildSameFileRefResults(table, { position: at }, includeDeclaration);
+  const uses = listedUses(ctx.index, found).map(({ uri, ref }) => ({
     uri,
     range: {
       start: { line: ref.loc.line, character: ref.loc.character },
       end: { line: ref.loc.line, character: ref.loc.character + ref.name.length },
     },
   }));
-  if (includeDeclaration) {
-    results = prependDeclIfNotDuplicate(results, table, params);
-  }
-  return results;
+  if (!includeDeclaration) return uses;
+  const isUse = (location: LspLocation): boolean => uses.some(use =>
+    use.uri === location.uri && use.range.start.line === location.range.start.line &&
+    use.range.start.character === location.range.start.character);
+  const declarations = found.declarations.map(({ uri, decl }) => declToLspLocation(uri, { nameRange: writtenName(decl) }));
+  return [...declarations.filter(location => !isUse(location)), ...uses];
 }
 
 /** Build reference results from same-file references. */
 function buildSameFileRefResults(
-  table: import("./symbolTable").SymbolTable,
-  params: { position: { line: number; character: number } },
+  table: SymbolTable,
+  params: Pick<NamePosition, "position">,
   includeDeclaration: boolean,
 ): LspLocation[] {
   const refs = getReferencesTo(table, params.position.line, params.position.character);
@@ -343,8 +298,8 @@ function buildSameFileRefResults(
 /** Prepend the declaration location to results if it's not already present. */
 function prependDeclIfNotDuplicate(
   results: LspLocation[],
-  table: import("./symbolTable").SymbolTable,
-  params: { position: { line: number; character: number } },
+  table: SymbolTable,
+  params: Pick<NamePosition, "position">,
 ): LspLocation[] {
   // The cross-file inherit/import case answers null here — see
   // getLocalDeclarationAt. `includeDeclaration` still has a declaration to
@@ -364,38 +319,39 @@ function prependDeclIfNotDuplicate(
   return results;
 }
 
+interface NameQuery {
+  /** Where the name at the caret, or right before it, starts. */
+  at: { line: number; character: number };
+  /** The name whose files must be indexed. Undefined for no name in particular: then it is all of them. */
+  name: string | undefined;
+}
+
 /**
- * The name a references query at this position matches on, or undefined when
- * there is no plain identifier to match (the scan then covers every file).
- * The declaration's own name when the cursor resolves locally; otherwise the
- * identifier under the cursor, which is the name the cross-file fallback
- * resolves and then matches.
+ * The name a query about a position is about. It is what is written there: the
+ * `doc` of `inherit Doc : doc;` and the `Doc` are two names. Only `this`
+ * stands for another one, that of its class.
  */
-export function referenceQueryName(
+export function nameQueryAt(
   ctx: NavigationContext,
-  table: import("./symbolTable").SymbolTable,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
-): string | undefined {
-  const decl = getDefinitionAt(table, params.position.line, params.position.character);
-  if (decl) return decl.name.length > 0 ? decl.name : undefined;
+  table: SymbolTable,
+  params: NamePosition,
+): NameQuery {
+  const { line, character } = params.position;
   const lineText = ctx.documents.get(params.textDocument.uri)?.getText({
-    start: { line: params.position.line, character: 0 },
-    end: { line: params.position.line + 1, character: 0 },
+    start: { line, character: 0 }, end: { line: line + 1, character: 0 },
   });
-  if (lineText === undefined) return undefined;
-  for (const match of lineText.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-    const start = match.index;
-    if (start <= params.position.character && params.position.character < start + match[0].length) {
-      return match[0];
-    }
-  }
-  return undefined;
+  const written = nameAtCaret(lineText ?? "", character);
+  if (!written) return { at: params.position, name: undefined };
+  const at = { line, character: written.start };
+  const isThis = referencesAt(table, line, written.start).some(ref => ref.kind === "this_ref");
+  const name = isThis ? getDefinitionAt(table, line, written.start)?.name : written.name;
+  return { at, name };
 }
 
 /** Handle textDocument/implementation requests. */
 async function handleImplementation(
   ctx: NavigationContext,
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  params: NamePosition,
   token: CancellationToken,
 ): Promise<Array<{ uri: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } }>> {
   if (token.isCancellationRequested) return [];

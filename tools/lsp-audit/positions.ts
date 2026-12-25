@@ -28,7 +28,8 @@ const KEYWORDS = new Set([
   "string", "switch", "typedef", "typeof", "variant", "void", "while", "zero",
 ]);
 
-const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
+/** Pike takes letters and digits beyond ASCII too: `int größe = 3;` runs. */
+const IDENTIFIER = /[\p{L}_][\p{L}\p{N}_]*/gu;
 
 /** Every identifier in source order, keywords removed, duplicates kept. */
 export function lexicalIdentifiers(text: string): string[] {
@@ -133,7 +134,7 @@ export function derivePositions(
   const masked = commentAndLiteralMask(text);
 
   for (const name of names) {
-    const pattern = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(name)}(?![A-Za-z0-9_])`, "g");
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, "gu");
     let seen = 0;
     for (const match of text.matchAll(pattern)) {
       // Checked before `seen` moves, so prose occurrences do not consume the

@@ -145,7 +145,7 @@ describe.skipIf(!pikeAvailable)("an expression that the syntax tree cannot type"
     ["map(m[s], lambda(Conf c) { return c; }|~)[0]->port;", "map(m[s], lambda(Conf c) { return c; })"],
     ["m|~[s][0];", "m[s]"],
     ["m->|~a;", "m->a"],
-    ["m->a->|~port;", "m->a->port"],
+    ["(m + m)->a->|~port;", "(m + m)->a->port"],
     ["(argv + argv|~)[0];", "(argv + argv)"],
     ['argv[0] |~/ ",";', 'argv[0] / ","'],
     ["({ make() })[0]->|~port;", "({ make() })[0]->port"],

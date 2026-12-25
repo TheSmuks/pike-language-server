@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 export type Failures = Record<string, string>;
 
 export interface Comparison {
-  /** Failures nobody has listed: something broke. */
+  /** Failures nobody has listed, or that fail in another way than listed: something broke. */
   unlisted: Failures;
   /** Listed failures that pass now: delete them from the list. */
   passing: string[];
@@ -17,7 +17,7 @@ export interface Comparison {
 
 export function compareFailures(found: Failures, known: Failures): Comparison {
   return {
-    unlisted: Object.fromEntries(Object.entries(found).filter(([key]) => !(key in known))),
+    unlisted: Object.fromEntries(Object.entries(found).filter(([key, how]) => known[key] !== how)),
     passing: Object.keys(known).filter(key => !(key in found)),
   };
 }

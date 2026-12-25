@@ -9,9 +9,10 @@
  */
 
 import { describe, test, expect, beforeAll } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createTestServer } from "./helpers";
 import { coldClick, writeProject } from "../helpers/definitionClicks";
 import { roxenHome } from "../helpers/roxenAvailable";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
@@ -19,7 +20,7 @@ import { ModificationSource } from "../../server/src/features/workspaceTypes";
 import { initParser, parse } from "../../server/src/parser";
 import { resolveGlobalName } from "../../server/src/features/globalNames";
 import { liveSymbolTable } from "../../server/src/features/liveSymbolTable";
-import { LOADER_GLOBAL_NAMES } from "../../server/src/features/roxenLoaderGlobals";
+import { LOADER_GLOBAL_NAMES, LOADER_LEFT_OUT } from "../../server/src/features/roxenLoaderGlobals";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { uriToPath } from "../../server/src/util/uri";
 
@@ -107,6 +108,52 @@ describe("a module in a Roxen tree", () => {
   // and prototypes.pike's protected class are visible to nobody else.
   test.each([["// builtin", "rm"], ["// c code", "destruct"], ["// protected", "Hidden"], ["// key", "not_query"]])(
     "%s answers nothing", async (marker, name) => { expect(await click(marker, name)).toBeNull(); });
+  test("references on a name the loader gives a value in place are the same from a use and from the call", async () => {
+    const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      const files = ["server/modules/test.pike", "server/base_server/roxenloader.pike"];
+      const answers: string[][] = [];
+      for (const file of files) {
+        const uri = pathToFileURL(join(root, file)).href;
+        const text = readFileSync(join(root, file), "utf8");
+        server.openDoc(uri, text);
+        const before = text.slice(0, text.indexOf("roxenp") + 2).split("\n");
+        const position = { line: before.length - 1, character: before[before.length - 1].length };
+        const listed = await server.client.sendRequest("textDocument/references", {
+          textDocument: { uri }, position, context: { includeDeclaration: true },
+        }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
+        answers.push(listed.map(({ uri: at, range: { start } }) => `${uriToPath(at).slice(root.length + 1)}:${start.line + 1}:${start.character + 1}`));
+      }
+      expect(answers[0]).toEqual(["server/base_server/roxenloader.pike:8:17", "server/modules/test.pike:10:3"]);
+      expect(answers[1]).toEqual(answers[0]);
+    } finally {
+      await server.teardown();
+    }
+  });
+  // add_constant("report_debug", report_debug) keeps its string: after a rename
+  // Pike says "Undefined identifier" in every other file.
+  test.each([
+    ["server/modules/test.pike", "report_debug"], ["server/base_server/roxenloader.pike", "report_debug"],
+    ["server/modules/test.pike", "werror"], ["server/base_server/roxenloader.pike", "roxen_perror"],
+    ["server/modules/test.pike", "roxenp"], ["server/base_server/roxenloader.pike", "roxenp"],
+  ])("a rename in %s of %s, which the loader registers, is refused", async (file, name) => {
+    const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      const uri = pathToFileURL(join(root, file)).href;
+      const text = readFileSync(join(root, file), "utf8");
+      server.openDoc(uri, text);
+      const before = text.slice(0, text.indexOf(name) + 2).split("\n");
+      const position = { line: before.length - 1, character: before[before.length - 1].length };
+      for (const [method, more] of [["prepareRename", {}], ["rename", { newName: "zqRenamed" }]] as const) {
+        // Not `expect(…).rejects`: it blocks the event loop the server runs on.
+        const answer = await server.client.sendRequest(`textDocument/${method}`, { textDocument: { uri }, position, ...more })
+          .catch((error: Error) => error.message);
+        expect(answer).toContain(`"${name}" is registered with add_constant()`);
+      }
+    } finally {
+      await server.teardown();
+    }
+  });
   test("a script that runs without the loader does not see its names", async () => {
     expect(await coldClick(root, "server/bin/tool.pike", "main", "report_debug")).toBeNull();
   });
@@ -137,6 +184,24 @@ describe.skipIf(roxenHome === null)("the loader's names in a real Roxen tree", (
     expect(LOADER_GLOBAL_NAMES.length).toBeGreaterThan(80);
     expect(lost).toEqual([]);
   }, 60_000);
+
+  test("each name Roxen registers is in the table, or left out for a reason", () => {
+    const registered = new Set<string>();
+    // The Windows starter and the modules that compile a user's code register for themselves.
+    for (const directory of ["base_server", "etc"]) {
+      for (const file of readdirSync(join(server, directory), { recursive: true, encoding: "utf8" })) {
+        if (!/\.(pike|pmod)$/.test(file) || statSync(join(server, directory, file)).isDirectory()) continue;
+        const { text } = decodeSource(readFileSync(join(server, directory, file)));
+        for (const [, name] of text.matchAll(/^(?!\s*\/\/).*\badd_constant\s*\(\s*"([^"]+)"\s*,/gm)) registered.add(name);
+      }
+    }
+    // `Roxen.set_locale` is a path, which Pike asks its master for.
+    const names = [...registered].filter(name => !name.includes("."));
+    const known = new Set([...LOADER_GLOBAL_NAMES, ...Object.keys(LOADER_LEFT_OUT)]);
+    expect(names.length).toBeGreaterThan(100);
+    expect(names.filter(name => !known.has(name))).toEqual([]);
+    expect(Object.keys(LOADER_LEFT_OUT).filter(name => !registered.has(name))).toEqual([]);
+  });
 
   test.each([
     ["modules/filesystems/filesystem.pike", "RequestID id", "RequestID", "base_server/prototypes.pike: class RequestID"],

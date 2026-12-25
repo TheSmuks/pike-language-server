@@ -15,6 +15,7 @@ import { resolveScoped, collectScopeQualifierRef } from './scopeRefs';
 import { scopeQualifierText } from './scopeQualifier';
 import { macroReceiver, namesOwnMember } from './preprocMacros';
 import { PIKE_KEYWORDS } from './pikeKeywords';
+import { propertyNameOf } from './identifierText';
 
 // ---------------------------------------------------------------------------
 // Reference collection and resolution
@@ -99,6 +100,7 @@ function dispatchReferences(type: string, node: Node, state: BuildState, callees
       // Collect return type references for rename-through-return-types.
       // When renaming class Dog → Cat, `Dog f()` should also be renamed.
       collectFunctionReturnTypeRefs(node, state);
+      collectSecondAccessorRef(node, state);
       break;
     case 'preproc_define':
       collectPreprocDefineRefs(node, state);
@@ -118,6 +120,26 @@ function dispatchReferences(type: string, node: Node, state: BuildState, callees
     default:
       break;
   }
+}
+
+/**
+ * `` void `total=(int v) `` after `` int `total() ``: the two are one member,
+ * declared by the first (`propertyNameOf`), so the second is a place that
+ * names it.
+ */
+function collectSecondAccessorRef(node: Node, state: BuildState): void {
+  const nameNode = node.childForFieldName('name');
+  const name = nameNode && propertyNameOf(nameNode.text);
+  if (!name) return;
+  const declId = resolveName(name, node, state);
+  const decl = declId === null ? undefined : state.declMap.get(declId);
+  const start = toLoc(nameNode.startPosition);
+  const isDeclaredElsewhere = decl !== undefined && decl.sourceUri === undefined &&
+    (decl.nameRange.start.line !== start.line || decl.nameRange.start.character !== start.character);
+  if (!isDeclaredElsewhere) return;
+  state.references.push({
+    name, loc: { ...start, character: start.character + 1 }, kind: 'identifier', resolvesTo: declId, confidence: 'high',
+  });
 }
 
 // ---------------------------------------------------------------------------

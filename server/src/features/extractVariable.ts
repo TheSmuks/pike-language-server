@@ -11,7 +11,7 @@ import type { Range, TextEdit } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
-import type { ReadText } from "./expressionType";
+import type { ReadText } from "./expressionSources";
 import { keepsItsValue, writesVariable } from "./extractVariableOrder";
 import { extractionPlace, isMemberName, pathUp, type ExtractionPlace } from "./extractVariablePlace";
 import { declaredTypeOf } from "./extractVariableType";

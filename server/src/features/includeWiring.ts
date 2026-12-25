@@ -17,8 +17,8 @@ const MERGEABLE_INCLUDE_KINDS: ReadonlySet<DeclKind> = new Set<DeclKind>([
 ]);
 
 /**
- * Merge the top-level symbols of each `#include`d file into this file's file
- * scope.
+ * Merge the top-level symbols of each `#include`d file into the program that
+ * includes it: this file, or a class in it.
  *
  * Each included file's own table was built with its includes already merged, so
  * merging one level deep yields transitive symbols. A per-target guard avoids
@@ -32,10 +32,15 @@ export function wireIncludes(
 ): void {
   if (!index || !uri) return;
 
-  const fileScope = table.scopes.find(s => s.kind === 'file');
-  if (!fileScope) return;
+  for (const scope of table.scopes) {
+    if (scope.kind !== 'file' && scope.kind !== 'class') continue;
+    if (scope.sourceUri === undefined) wireIncludesOf(table, scope, index, uri);
+  }
+}
 
-  const includeDecls = fileScope.declarations
+/** The headers a program includes in its own body: a file, or `class One {\n#include "val.h"\n}`. */
+function wireIncludesOf(table: SymbolTable, program: Scope, index: BuildIndex, uri: string): void {
+  const includeDecls = program.declarations
     .map(id => table.declById.get(id))
     .filter((d): d is Declaration => d?.kind === 'include');
   if (includeDecls.length === 0) return;
@@ -53,18 +58,18 @@ export function wireIncludes(
     const targetTable = index.getSymbolTable(targetUri);
     if (!targetTable) continue;
 
-    nextId = mergeIncludedDeclarations(table, fileScope, targetTable, targetUri, seen, nextId);
+    nextId = mergeIncludedDeclarations(table, program, targetTable, targetUri, seen, nextId);
   }
 }
 
 /**
  * Clone the mergeable top-level declarations of one included file into the
- * includer's file scope. Returns the next free synthetic ID. `seen` dedups the
+ * including program's scope. Returns the next free synthetic ID. `seen` dedups the
  * diamond case across multiple includes.
  */
 function mergeIncludedDeclarations(
   table: SymbolTable,
-  fileScope: Scope,
+  program: Scope,
   targetTable: SymbolTable,
   targetUri: string,
   seen: Set<string>,
@@ -91,7 +96,7 @@ function mergeIncludedDeclarations(
       kind: remote.kind,
       nameRange: remote.nameRange,
       range: remote.range,
-      scopeId: fileScope.id,
+      scopeId: program.id,
       declaredType: remote.declaredType,
       assignedType: remote.assignedType,
       functionLike: remote.functionLike,
@@ -101,7 +106,7 @@ function mergeIncludedDeclarations(
     };
     table.declarations.push(d);
     table.declById.set(nextId, d);
-    fileScope.declarations.push(nextId);
+    program.declarations.push(nextId);
     nextId++;
   }
   return nextId;

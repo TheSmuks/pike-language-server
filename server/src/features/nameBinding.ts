@@ -20,11 +20,13 @@ import {
 import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { isDeclaredAt } from "./localVisibility";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
 import { containsRange } from "./scope-helpers";
 import { resolveSubModule } from "./moduleResolverInternal";
+import { memoize } from "../util/memoize";
 import { uriToPath } from "../util/uri";
 
 /** A position whose surrounding scopes decide what a name means. */
@@ -36,12 +38,14 @@ export type Entity =
   /** What a whole file compiles to: an object for a module, else a program. */
   | { kind: "file"; uri: string; isObject: boolean };
 
+export type DeclarationEntity = Extract<Entity, { kind: "declaration" }>;
+
 export function fileEntity(uri: string): Entity {
   return { kind: "file", uri, isObject: !uri.endsWith(".pike") };
 }
 
 /** The place a declaration is written at: where the names in its type bind. */
-export function placeOf(entity: Extract<Entity, { kind: "declaration" }>): Place {
+export function placeOf(entity: DeclarationEntity): Place {
   const { table, uri, decl } = entity;
   return { table, uri, scopeId: decl.scopeId, at: decl.nameRange.start };
 }
@@ -65,9 +69,14 @@ export function writtenAt(ref: Reference): Location {
   return ref.inMacro ? FILE_END : ref.loc;
 }
 
+/** Asked several times for each candidate of a query, against all scopes of a large file. */
+const scopeOfReference = new WeakMap<Reference, number | null>();
+
 /** The place a reference is written at. */
 export function placeOfReference(table: SymbolTable, uri: string, ref: Reference): Place {
-  return { table, uri, scopeId: scopeAt(table, ref.loc), at: writtenAt(ref) };
+  let scopeId = scopeOfReference.get(ref);
+  if (scopeId === undefined) scopeOfReference.set(ref, scopeId = scopeAt(table, ref.loc));
+  return { table, uri, scopeId, at: writtenAt(ref) };
 }
 
 /** The innermost scope of this file's own text around a position. */
@@ -119,7 +128,7 @@ export async function bindInScopes(ctx: ResolutionContext, place: Place, name: s
   for (const scope of scopeChain(table, place.scopeId)) {
     const own = ownDeclaration(table, scope, name, place.at);
     if (own) return await entityOf(ctx, uri, own);
-    const included = scope.kind === "file" ? await findInIncludes(ctx, table, uri, name) : null;
+    const included = await findInIncludes(ctx, table, uri, name, [scope]);
     if (included) return await entityOf(ctx, included.uri, included.decl);
     // A block has paths too: `int main() { import M; … }`.
     const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs, place.at);
@@ -133,9 +142,8 @@ function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Loca
   const isProgram = scope.kind === "class" || scope.kind === "file";
   for (const decl of scopeDeclarationsNamed(table, scope, name)) {
     if (PATH_KINDS.has(decl.kind)) continue;
-    if (isProgram || decl.kind === "parameter") return decl;
-    const start = decl.range.start;
-    if (start.line < at.line || (start.line === at.line && start.character <= at.character)) return decl;
+    if (isProgram) return decl;
+    if (isDeclaredAt(decl, at, () => scope.declarations.map(id => table.declById.get(id)))) return decl;
   }
   return null;
 }
@@ -198,6 +206,15 @@ export async function programScope(
   return table && scope ? { table, uri: entity.uri, scope } : null;
 }
 
+/** Looked up on disk once per request. */
+const submodules = new WeakMap<ResolutionContext, typeof resolveSubModule>();
+
+function submodulesOf(ctx: ResolutionContext): typeof resolveSubModule {
+  let find = submodules.get(ctx);
+  if (!find) submodules.set(ctx, find = memoize(resolveSubModule));
+  return find;
+}
+
 /** The member `name` of a class or file: its own, else an inherited one. */
 export async function memberOf(
   ctx: ResolutionContext, entity: Entity, name: string, programs: ResolvedPrograms = new Map(),
@@ -217,7 +234,7 @@ export async function memberOf(
   }
   // A directory module also has the files beside its module.pmod, and
   // `RXML.PXml` is PXml.pike although module.pmod has a protected PXml.
-  const submodule = entity.kind === "file" ? await resolveSubModule(entity.uri, name) : null;
+  const submodule = entity.kind === "file" ? await submodulesOf(ctx)(entity.uri, name) : null;
   if (submodule) return fileEntity(submodule);
   // Indexing cannot reach a protected member, but it is what the code means.
   return program && hidden ? await entityOf(ctx, program.uri, hidden) : null;

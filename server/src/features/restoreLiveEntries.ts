@@ -11,16 +11,20 @@ import { uriToPath } from "../util/uri";
  * time). It stays empty and stale; the on-demand path rebuilds it when asked.
  */
 export interface RestoreNameFilter {
-  name: string;
+  names: readonly string[];
   /** The open buffer's text, which wins over the disk copy. */
   openText: (uri: string) => string | undefined;
 }
 
+/** Restoring wires the files up, and what is wired is not emptied again: two rounds have been enough. */
+const RESTORE_ROUNDS_MAX = 5;
+
 async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean> {
   const open = filter.openText(uri);
-  if (open !== undefined) return open.includes(filter.name);
+  if (open !== undefined) return filter.names.some(name => open.includes(name));
   try {
-    return (await readSource(uriToPath(uri))).includes(filter.name);
+    const text = await readSource(uriToPath(uri));
+    return filter.names.some(name => text.includes(name));
   } catch {
     // Unreadable: keep it, so the rebuild reports the failure as it always has.
     return true;
@@ -49,27 +53,38 @@ async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean
  * demotion (`withSweepableIndex`) across this and the sweep, or the
  * governor's next tick empties what was just restored.
  *
+ * A stub is a file an earlier session cached: edges, and no table either. The
+ * scan skips it for the same reason, so a second session renamed half of the
+ * uses, or did not see the place for which the first one refused.
+ *
  * Restoring the emptied entries before such a sweep is bounded by how many were
- * invalidated or demoted, and each one is a file the on-demand indexer would
- * have rebuilt the moment it was asked for it.
+ * invalidated, demoted or cached, and each one is a file the on-demand indexer
+ * would have rebuilt the moment it was asked for it.
  */
 export async function restoreEmptyLiveEntries(
   index: WorkspaceIndex,
   filter?: RestoreNameFilter,
 ): Promise<void> {
-  const emptied: string[] = [];
-  for (const entry of index.getAllEntries()) {
-    if (entry.symbolTable) continue;
-    if (entry.stale || entry.lifecycle === "demoted") emptied.push(entry.uri);
-  }
-  for (const uri of emptied) {
-    if (filter !== undefined && !(await mentions(uri, filter))) continue;
-    try {
-      await index.getOrIndexSymbolTable(uri);
-    } catch {
-      // A file that cannot be re-indexed stays out of the results, which is
-      // what it would have done anyway.
+  // Without the name, or impossible to index: left out of the answer.
+  const skipped = new Set<string>();
+  // Indexing one file can empty another, also one restored a moment ago.
+  for (let round = 0; round < RESTORE_ROUNDS_MAX; round++) {
+    const emptied = [...index.getAllEntries()].filter(({ uri, symbolTable, stale, lifecycle }) =>
+      !symbolTable && !skipped.has(uri) && (stale || lifecycle === "demoted" || lifecycle === "stub"));
+    if (emptied.length === 0) return;
+    for (const { uri } of emptied) {
+      const isWanted = filter === undefined || await mentions(uri, filter);
+      if (!isWanted || !await isRestored(index, uri)) skipped.add(uri);
     }
+  }
+}
+
+async function isRestored(index: WorkspaceIndex, uri: string): Promise<boolean> {
+  try {
+    return await index.getOrIndexSymbolTable(uri) !== null;
+  } catch {
+    // It stays out of the results, which is what it would have done anyway.
+    return false;
   }
 }
 
