@@ -236,7 +236,7 @@ are only comparable between runs with the same `--jobs`.
 
 ## Checking rename and references
 
-Three sweeps judge rename and Find References on a whole workspace. The test suite
+Four sweeps judge rename and Find References on a whole workspace. The test suite
 runs them on `corpus/files` and on the small workspaces of `tests/fixtures/rename`
 (`tests/tooling/rename-reference-sweeps.test.ts`), each time in three states: every
 file open, one file open without a cache, and one file open on the cache that an
@@ -246,6 +246,8 @@ earlier session left.
 bun run audit:rename                      # 2,054 names in three states
 bun run audit:rename --fixtures tests/fixtures/rename   # 41 programs of their own
 bun run audit:rename-used --sample 2000   # the same renames, to names in use
+bun run audit:file-rename                 # every file of the corpus, to a new name
+bun run audit:file-rename --fixtures tests/fixtures/file-rename
 bun run audit:references                  # 819 uses in three states
 bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.json --missing missing.tsv
 ```
@@ -264,12 +266,19 @@ bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.j
   refusals of edits that Pike says change nothing. Some of those are right all the
   same, because no program runs the place. The test suite takes a sample of both
   workspaces and allows no broken one. `--state` picks one of the three states.
+- **`audit:file-rename`** renames every file as an editor does: it asks
+  `workspace/willRenameFiles`, applies the answer to a copy, renames the file, and
+  runs the programs with `pike` before and after. `broken` are programs that changed
+  without a word from the server, and there may be none. `declined` are renames that
+  got a message and no edits. `--no-edits` shows what breaks without the server,
+  `--used` takes names that the workspace has already. The test suite runs it in
+  `tests/tooling/file-rename-sweep.test.ts`.
 - **`audit:references`** asks for the definition of every identifier, and then
   checks that the references of each declaration contain its uses. On Roxen most
   of the time goes into the definitions; `--uses` keeps them for the next run and
   compares two builds on the same uses.
 
-All three run in process by default. `--server server/dist/server.mjs` tests a build.
+All four run in process by default. `--server server/dist/server.mjs` tests a build.
 
 What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may only
 get shorter: a new failure fails the test, and so does a listed one that passes.

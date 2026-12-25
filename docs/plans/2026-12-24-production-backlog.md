@@ -259,6 +259,13 @@ Asked once, when the rest is done. A recommendation is given for each.
   - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
   - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
   - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
+- [x] 2026-12-25 **G8** renaming a file updates the lines that name it ([ADR 0066](../decisions/0066-renaming-a-file-updates-the-lines-that-name-it.md), [guide](../other-editors.md#renaming-a-file)). The instrument is `bun run audit:file-rename`: every file renamed in its place, and `pike` run before and after.
+  - Renames that break a program without a word: corpus 13 of 87 → 0, `tests/fixtures/rename` with the two-folder fixtures of #399 68 of 118 → 0, `tests/fixtures/file-rename` 18 of 29 → 0. Programs broken: 15, 90 and 27 → 0.
+  - Declined with a message, and not fixed: 2, 13 and 7. The two of the corpus are `module.pmod` files, which have the name of their folder.
+  - To names that the workspace has already (`--used`): 1,440 renames on the fixtures, 131 with edits, 148 declined, 0 broken.
+  - Time to the answer: corpus 34 ms (median), 120 ms at most; Roxen 6.1 507 ms, 95 % within 841 ms, 5.3 s at most, in a new server without a cache. After 15 s the server declines.
+  - Rename and references: the numbers of `main`. In VS Code: 35 → 37 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.977, heap after a collection 1.004, peak RSS 1.014.
+  - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart.
 
 ## Surprises & Discoveries
 
@@ -297,6 +304,8 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 G6: the worker's answer has a limit of 1 MB, and one library file has 11,000 messages more under the pragma. The first version lost the real messages of that file with the preview.
 - 2026-12-25 G9: VS Code and Neovim keep what they pull and what they are pushed in two lists, and show both. A server that starts to answer pulls and goes on pushing shows every problem twice.
 - 2026-12-25 G9: the engine of `check` cannot run inside the server: the trust gate, the index cache switch and the unpacked Pike files belong to a process. A second process also gives its memory back.
+- 2026-12-25 G8: Pike's master lists a module folder once. A module file created later is "undefined" for the process that listed it.
+- 2026-12-25 G8: `inherit "x"` and `.X` in a header start at the header, not at the file that includes it, in both Pike versions. A file called `this.pike` on the module path breaks every program that says `this`.
 
 ## Decision Log
 
@@ -489,6 +498,14 @@ From G16 (`feat/definition-c-symbols`):
 - Go to Definition on `h["read"]` has no page for the string, only `h->read` has.
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
 - A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
+
+From G8 (`feat/file-rename`):
+
+- A move to another folder, another extension and a rename of a module folder are declined with a message. Each needs its own search: the file's own relative lines change too, and a module can leave the module path.
+- F2 on the name of a module could rename the file (`RenameFile` in the edit), on the same search. Today it says to rename the file.
+- A folder that is not a module, `lib/` in `inherit "lib/dog.pike"`, can be renamed without a word: the server asks to be told of Pike files, headers and `.pmod` folders only.
+- A name that the program builds from pieces none of which is the file's name, or that reaches `resolv()` or a cast through a variable, is not seen. A module named in a Roxen configuration file is not either.
+- When a file that is closed and excluded by the settings names the renamed file, nothing is said: such files are not searched, and the guide says so.
 
 ## Outcomes & Retrospective
 

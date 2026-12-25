@@ -469,6 +469,49 @@ vim.api.nvim_create_user_command("PikeClearCache", function()
 end, {})
 ```
 
+## Renaming a file
+
+An editor that renames a file asks the server first (`workspace/willRenameFiles`).
+The server answers with the edits for every line that names the file, the editor
+applies them, and then it renames the file. Pike files, module files (`.pmod`) and
+headers count, and so do these ways to name one:
+
+| In the program | Edited when it leads to the renamed file |
+|---|---|
+| `inherit "dog.pike";`, `inherit "dog";`, `(program)"dog.pike"` | the name in the path |
+| `#include "defs.h"`, `#include <defs.h>`, `#string "defs.h"` | the name in the path |
+| `inherit Dog;`, `inherit .Dog;`, `import Shapes;`, `import .Shapes;` | the name |
+| `Shapes.count()`, `.Shapes.count()`, `Dog()`, `program p = Dog;`, `Shapes.Box b;` | the name |
+
+The server looks where each name leads, as Go to Definition does. A string or a
+comment that only contains the name stays as it is.
+
+**Every line or none.** When one place is in doubt, the server gives no edits and
+says why with `window/showMessage`: "The lines that name dog.pike were not updated."
+and the reason. The editor renames the file all the same, because a server cannot
+stop it. Undo the rename, or change the lines by hand. That happens when something
+names the file, and
+
+- it moves to another folder, gets another extension, or several files are renamed at once;
+- it is a module folder (`Foo.pmod/`) or its `module.pmod`;
+- the new name is taken, by a file beside it, a module on the module path or one of
+  Pike's own, or means something else at a place that would get it;
+- code names the file, and the new name is no Pike identifier or is a builtin of Pike;
+- a program puts the name together or passes it on as text, such as
+  `compile_file(dir + "/dog.pike")` or `master()->resolv("Dog")`;
+- two folders of the workspace have a module of that name, and programs mean both;
+- the line is in an open file outside the workspace, or in an open one that
+  `indexIgnoreGlobs` leaves out. Such files are not searched while they are closed;
+- the search takes longer than 15 seconds. On a project of 460 files it takes about
+  half a second, and up to 5 seconds as the first request after a start without a cache.
+
+A new name that hides a module of the module path, such as `Gmp.pmod`, is reported
+also when nothing names the file: "Renaming My.pmod can break programs."
+
+The editor has to announce `workspace.fileOperations.willRename`. VS Code does, for
+renames in the Explorer. No other editor was tried. Without it nothing changes: the
+lines stay as they are, and a rename of the name itself is refused.
+
 ## Troubleshooting
 
 **The server does not start.** Run `pike-language-server --version` in the
