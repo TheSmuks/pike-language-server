@@ -119,6 +119,9 @@ function some(value: any, matches: (value: any, key: string) => boolean, key = "
 const markdownIn = (method: string): Check => holding((value) => value?.kind === "markdown", method);
 const completionMarkdown: Check = (run) => [...markdownIn("textDocument/completion")(run), ...markdownIn("completionItem")(run)];
 const asked = (method: string): Check => (run) => run.asked.filter((message) => message.method === method).slice(0, 1).map(() => method);
+const registered = (method: string): Check => (run) => run.asked
+  .filter((message) => message.method === "client/registerCapability")
+  .flatMap(({ params }) => params.registrations.map((each: { method: string }) => each.method)).filter((each) => each === method);
 const has = (name: string, only = ""): Check => holding((_, key) => key === name, only);
 const PLACEHOLDER = /\$\d|\$\{\d/;
 
@@ -159,7 +162,9 @@ const ROWS: Row[] = [
   { off: "textDocument.documentLink.tooltipSupport", check: has("tooltip", "textDocument/documentLink"), unused: true },
   { off: "window.workDoneProgress", check: asked("window/workDoneProgress/create") },
   { off: "workspace.semanticTokens.refreshSupport", check: asked("workspace/semanticTokens/refresh") },
-  { off: "workspace.didChangeWatchedFiles.dynamicRegistration", check: asked("client/registerCapability") },
+  { off: "workspace.didChangeWatchedFiles.dynamicRegistration", check: registered("workspace/didChangeWatchedFiles") },
+  { off: "workspace.didChangeConfiguration.dynamicRegistration", check: registered("workspace/didChangeConfiguration") },
+  { off: "workspace.configuration", check: asked("workspace/configuration") },
 ];
 
 /** Everything, except that `path` is missing, or `value`. */

@@ -79,8 +79,9 @@ const user = (include: string): string => `#include "${include}"\nint main() { r
 describe("a header that changes on disk", () => {
   test("is watched, whatever its extension", async () => {
     const { server } = await start({});
-    const { params } = await server.message(({ method }) => method === "client/registerCapability");
-    const patterns = params.registrations.flatMap(({ registerOptions }: any) => registerOptions.watchers ?? [])
+    const { params } = await server.message(({ method, params: { registrations } }) =>
+      method === "client/registerCapability" && registrations[0].method === "workspace/didChangeWatchedFiles");
+    const patterns = params.registrations.flatMap(({ registerOptions }: any) => registerOptions.watchers)
       .map(({ globPattern }: any) => globPattern);
     expect(patterns.sort()).toEqual(["**/*.h", "**/*.inc", "**/*.pike", "**/*.pmod"]);
   });
