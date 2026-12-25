@@ -4,19 +4,20 @@
 Calling a void expression.
 ```
 
-What is called has no value. Often the name before it is undefined, which is reported on the same line.
+What is called has no value. After an undefined name Pike says this too; it is then part of that message.
 
 ## Example
 
 ```pike
-int main() { return coutner(); }
+void reset() { }
+int main() { reset()(); return 0; }
 ```
 
 ## What to do
 
-Correct the name.
+Call the function once, or return a function from it.
 
 ```pike
-int counter() { return 1; }
-int main() { return counter(); }
+void reset() { }
+int main() { reset(); return 0; }
 ```

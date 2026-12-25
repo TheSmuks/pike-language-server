@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A compiler message is marked on what it is about, not on the first word of the line** (#230). "Bad type in assignment." is on the assignment, "Bad argument 2 to f." on the second argument, "Wrong return type." on the returned value, a syntax error on the token Pike names, "Couldn't read include file" on the file name. An error at the end of the file is on the last token instead of on an empty line.
 - **One mistake is one entry in the Problems panel** (ADR 0053). A call of an unknown function used to give "Undefined identifier foo." and "Calling a void expression."; an unclosed brace gave up to nine messages. What the compiler adds about the same mistake is now related information of the first message, or more lines of it in an editor that does not show related information. "Opening '{' was here." links to the brace; the compiler names a wrong line.
 - **An unused name is marked once, on the name, and faded** (#286). The compiler's "Unused local variable x." used to stand at the start of the line and to replace the server's more precise message. "x is private but not used anywhere." stood on the closing brace of the class, beside a second message on the name. Both are now on the declared name.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.

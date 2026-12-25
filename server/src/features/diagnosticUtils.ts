@@ -93,7 +93,7 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 import type { PikeDiagnostic } from "./pikeWorker";
 import { foldFollowUps, openingBrace, pikeMessageText, relatedAsText } from "./diagnosticFolding";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
-import { messageAwareRange, unusedNameRange } from "./diagnosticRanges";
+import { compilerRange, unusedNameRange } from "./diagnosticRanges";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
@@ -264,22 +264,12 @@ function buildPikeDiagnostic(
   // end produces a range no client can render.
   const lastLine = lines && lines.length > 0 ? lines.length - 1 : Number.MAX_SAFE_INTEGER;
   const line = Math.min(Math.max(0, pd.line - 1), lastLine);
-  // NOTE: messageAwareRange/lineToColumn expect an already-0-based line.
-  // Passing the raw (1-based) pd.line here would look up the wrong source
-  // line entirely — a real off-by-one that was masked in earlier tests
-  // because the wrong line often happened to share the same indentation
-  // (and thus the same fallback column) as the right one.
-  const { start, end } = tree
-    ? messageAwareRange(tree, line, pd.message, lines)
-    : { start: 0, end: 0 };
-
   const code = codeOf(pd);
-  const range = tree && lines ? unusedNameRange(tree, lines, pd, taken) : null;
+  const range = tree && lines
+    ? unusedNameRange(tree, lines, pd, taken) ?? compilerRange(tree, lines, pd, code)
+    : { start: { line, character: 0 }, end: { line, character: 0 } };
   return {
-    range: range ?? {
-      start: { line, character: start },
-      end: { line, character: end },
-    },
+    range,
     ...severityAndSource(pd),
     message: pikeMessageText(pd),
     code,

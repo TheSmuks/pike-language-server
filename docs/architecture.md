@@ -187,7 +187,7 @@ The LSP uses a two-speed diagnostic architecture:
 | Fast | tree-sitter lint | <5ms | Every keystroke | Structural issues |
 | Slow | Pike compiler | ~500ms | Debounced | Semantic issues |
 
-A lint finding is left out where Pike reports the same thing in the same place, and on lines with a compiler error, preventing duplicate or conflicting messages. Pike reports a line only; `diagnosticRanges.ts` finds the place on it. `diagnosticFolding.ts` joins the messages that follow from another one ([0053](decisions/0053-one-mistake-is-one-diagnostic.md)).
+A lint finding is left out where Pike reports the same thing in the same place, and on lines with a compiler error, preventing duplicate or conflicting messages. Pike reports a line only; `diagnosticRanges.ts` finds the place on it, with a rule per code in `diagnosticPlaces.ts`. `diagnosticFolding.ts` joins the messages that follow from another one ([0053](decisions/0053-one-mistake-is-one-diagnostic.md)).
 
 ## External Integrations
 

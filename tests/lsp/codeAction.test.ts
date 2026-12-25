@@ -47,7 +47,8 @@ describe.skipIf(!pikeAvailable)("US-018: textDocument/codeAction", () => {
   test("a message without a fix offers nothing", async () => {
     const { diagnostics, actions } = await actionsOn("nofix", 'int main() {\n  return "a";\n}');
     expect(diagnostics.length).toBeGreaterThan(0);
-    expect(actions).toEqual([]);
+    // The message stands on the returned value, which "Extract to variable" takes.
+    expect(actions.filter(({ kind }) => !kind?.startsWith("refactor"))).toEqual([]);
   });
 
   test("a clean file offers nothing", async () => {

@@ -10,7 +10,7 @@ There is no value to cast, or the cast is to `void`.
 
 ```pike
 void reset() { }
-int main() { int done = (int) reset(); return done; }
+int main() { (int) reset(); return 0; }
 ```
 
 ## What to do
@@ -18,6 +18,6 @@ int main() { int done = (int) reset(); return done; }
 Remove the cast.
 
 ```pike
-int reset() { return 1; }
-int main() { int done = reset(); return done; }
+void reset() { }
+int main() { reset(); return 0; }
 ```
