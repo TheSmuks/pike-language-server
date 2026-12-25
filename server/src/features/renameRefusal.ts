@@ -41,20 +41,21 @@ const DOUBTS: Record<Doubt, string> = {
   string: "it is written in a string",
   header: "a header can use names of the file that includes it",
   path: "nothing declares it, and an inherit or import there leads nowhere",
+  undeclared: "nothing the server finds declares it, and a program with another module path can find the file",
   macro: "it is written in or for a macro, and what it names depends on that",
 };
 const UNTYPED: ReadonlySet<Doubt> = new Set(["receiver", "guessed", "elsewhere"]);
 
 /** Why the new name would not reach everything that needs it, or null. */
 export async function refusal(
-  index: WorkspaceIndex, found: Occurrences, places: readonly Spelling[], protectedNames: ProtectedNames,
+  index: WorkspaceIndex, found: Occurrences, places: readonly Spelling[], protectedNames: ProtectedNames, linesFollowFile: boolean,
 ): Promise<string | null> {
-  return ruleRefusal(index, found) ?? await doubtRefusal(index, found, protectedNames) ??
+  return ruleRefusal(index, found, linesFollowFile) ?? await doubtRefusal(index, found, protectedNames) ??
     lookupRefusal(index, found) ?? await textRefusal(index, found, places);
 }
 
 /** What the declarations alone say. */
-function ruleRefusal(index: WorkspaceIndex, found: Occurrences): string | null {
+function ruleRefusal(index: WorkspaceIndex, found: Occurrences, linesFollowFile: boolean): string | null {
   const { name, declarations, library, tooDeep } = found;
   // What `add_constant("name", …)` declares is in no scope.
   if (declarations.some(({ decl }) => decl.scopeId === -1 && !isFile(decl)) || isRegistered(index, found)) {
@@ -62,7 +63,12 @@ function ruleRefusal(index: WorkspaceIndex, found: Occurrences): string | null {
   }
   const foreign = declarations.find(({ uri }) => isLibraryFile(index.resolutionCtx(), uri));
   if (foreign) return `"${name}" is declared outside the workspace, in ${uriToPath(foreign.uri)}.`;
-  if (declarations.some(({ decl }) => isFile(decl))) return `"${name}" is the name of a file. Rename the file instead.`;
+  const file = declarations.find(({ decl }) => isFile(decl));
+  if (file) {
+    // Only an editor that asks before it renames a file gets the lines changed, and not for a folder (ADR 0066).
+    const isUpdated = linesFollowFile && !file.uri.endsWith("/module.pmod");
+    return `"${name}" is the name of a file. Rename the file instead${isUpdated ? ": the lines that name it are then updated" : ""}.`;
+  }
   if (isCalledByPike(found.files, found)) {
     return `Pike itself calls "${name}" by this name, and would no longer find it.`;
   }
@@ -93,14 +99,18 @@ async function doubtRefusal(
   const doubts: Occurrences["doubts"] = [];
   for (const doubt of found.doubts) if (!isBuiltin || !await isBuiltinUse(index, found, doubt)) doubts.push(doubt);
   if (doubts.length === 0) return null;
-  const [first, ...others] = doubts;
+  return `${doubtfulPlaces(index, found.name, doubts)} ` +
+    `Renaming could break ${doubts.length > 1 ? "these places" : "that place"}, ${NOTHING_CHANGED}`;
+}
+
+/** The places that may mean the name, and why that is not known. */
+export function doubtfulPlaces(index: WorkspaceIndex, name: string, [first, ...others]: Occurrences["doubts"]): string {
   const places = others.slice(0, PLACES_MAX - 1).map(({ uri, ref }) => placeOfUse(index, uri, ref.loc));
   const rest = others.length - places.length;
   return [
-    `${placeOfUse(index, first.uri, first.ref.loc)} may name this "${found.name}" too: ${DOUBTS[first.doubt]}.`,
+    `${placeOfUse(index, first.uri, first.ref.loc)} may name this "${name}" too: ${DOUBTS[first.doubt]}.`,
     ...(places.length > 0 ? [`So may ${places.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`] : []),
-    ...(doubts.every(({ doubt }) => UNTYPED.has(doubt)) ? [DECLARE_TYPE] : []),
-    `Renaming could break ${others.length > 0 ? "these places" : "that place"}, ${NOTHING_CHANGED}`,
+    ...([first, ...others].every(({ doubt }) => UNTYPED.has(doubt)) ? [DECLARE_TYPE] : []),
   ].join(" ");
 }
 

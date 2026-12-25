@@ -401,6 +401,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache`, `pike.checkWorkspace` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
+| [Renaming a file](#renaming-a-file) updates the lines that name it | `workspace/willRenameFiles` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server for every file that the client does not ask about. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->

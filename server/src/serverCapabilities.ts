@@ -68,20 +68,19 @@ function buildCodeActionProvider(): object {
   };
 }
 
-function buildWorkspaceCapabilities(): object {
+function buildWorkspaceCapabilities(willRename: boolean): object {
+  const renamed = {
+    filters: [
+      ...PIKE_FILE_GLOBS.map((glob) => ({
+        scheme: "file", pattern: { glob, matches: FileOperationPatternKind.file },
+      })),
+      // A folder may be a module, and its new name is the module's.
+      { scheme: "file", pattern: { glob: "**/*.pmod", matches: FileOperationPatternKind.folder } },
+    ],
+  };
   return {
     workspaceFolders: { supported: true, changeNotifications: true },
-    fileOperations: {
-      didRename: {
-        filters: [
-          ...PIKE_FILE_GLOBS.map((glob) => ({
-            scheme: "file", pattern: { glob, matches: FileOperationPatternKind.file },
-          })),
-          // A folder may be a module, and its new name is the module's.
-          { scheme: "file", pattern: { glob: "**/*.pmod", matches: FileOperationPatternKind.folder } },
-        ],
-      },
-    },
+    fileOperations: { didRename: renamed, ...(willRename && { willRename: renamed }) },
   };
 }
 
@@ -95,8 +94,8 @@ function buildWorkspaceCapabilities(): object {
  * server offers to one that can do everything.
  */
 export function buildServerCapabilities(
-  client: Pick<ClientFeatures, "codeActionLiterals" | "renamePrepare" | "diagnosticPull"> =
-  { codeActionLiterals: true, renamePrepare: true, diagnosticPull: true },
+  client: Pick<ClientFeatures, "codeActionLiterals" | "renamePrepare" | "diagnosticPull" | "fileWillRename"> =
+  { codeActionLiterals: true, renamePrepare: true, diagnosticPull: true, fileWillRename: true },
 ): InitializeResult {
   return {
     capabilities: {
@@ -138,7 +137,7 @@ export function buildServerCapabilities(
       codeLensProvider: { resolveProvider: true },
       implementationProvider: true,
       executeCommandProvider: { commands: [...SERVER_COMMANDS] },
-      workspace: buildWorkspaceCapabilities(),
+      workspace: buildWorkspaceCapabilities(client.fileWillRename),
     },
   } satisfies InitializeResult;
 }

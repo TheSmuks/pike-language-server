@@ -1,0 +1,8 @@
+{
+  "broken": {},
+  "declined": {
+    "cross_pmod_dir.pmod/module.pmod": "The lines that name module.pmod were not updated. A module.pmod has the name of its folder. [breaks 1]",
+    "my_module.pmod/module.pmod": "The lines that name module.pmod were not updated. A module.pmod has the name of its folder. [breaks 1]"
+  },
+  "disagrees": {}
+}

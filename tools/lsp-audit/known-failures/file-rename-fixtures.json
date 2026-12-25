@@ -1,0 +1,13 @@
+{
+  "broken": {},
+  "declined": {
+    "module-folder/Zoo.pmod/module.pmod": "The lines that name module.pmod were not updated. A module.pmod has the name of its folder. [breaks 1]",
+    "paths-at-run-time/coded.pike": "The lines that name coded.pike were not updated. main.pike:9:43 has \"coded\" in a string that becomes a program or a path when the program runs. [breaks 1]",
+    "paths-at-run-time/joined.pike": "The lines that name joined.pike were not updated. main.pike:8:29 has \"joined\" in a string that becomes a program or a path when the program runs. [breaks 1]",
+    "paths-at-run-time/listed.pike": "The lines that name listed.pike were not updated. main.pike:3:24 has \"listed.pike\" in a string, and what the program does with it is not known. [breaks 1]",
+    "paths-at-run-time/macro.h": "The lines that name macro.h were not updated. main.pike:1:17 has \"macro.h\" in a string, and what the program does with it is not known. [breaks 1]",
+    "paths-at-run-time/Named.pmod": "The lines that name Named.pmod were not updated. main.pike:7:35 has \"Named\" in a string that becomes a program or a path when the program runs. [breaks 1]",
+    "paths-at-run-time/plugin.pike": "The lines that name plugin.pike were not updated. main.pike:5:42 has \"plugin.pike\" in a string, and what the program does with it is not known. [breaks 1]"
+  },
+  "disagrees": {}
+}

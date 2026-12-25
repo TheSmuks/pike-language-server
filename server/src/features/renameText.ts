@@ -32,8 +32,10 @@ export function writtenName(decl: Declaration): Range {
   return { start: { line, character: character + 1 }, end: { line, character: character + 1 + decl.name.length } };
 }
 
-/** A place that spells the name and is in no table, or null. */
-export async function unrecordedSpelling(index: WorkspaceIndex, found: Occurrences): Promise<Spelling | null> {
+/** A place that spells the name and is in no table, or null. `isKnown` tells of those that something else has read. */
+export async function unrecordedSpelling(
+  index: WorkspaceIndex, found: Occurrences, isKnown: (place: Spelling) => boolean = () => false,
+): Promise<Spelling | null> {
   // `` `total `` is the getter's own name, or another class's.
   const before = found.declarations.some(({ decl }) => isAccessor(decl)) ? "" : "`";
   const word = new RegExp(`(?<![${before}\\p{L}\\p{M}\\p{N}_])${found.name}(?!${NAME_CHARACTER})`, "gu");
@@ -45,7 +47,7 @@ export async function unrecordedSpelling(index: WorkspaceIndex, found: Occurrenc
     for (const [line, code] of lines.entries()) {
       if (!code.includes(found.name) || TEXT_DIRECTIVE.test(code)) continue;
       for (const { index: character } of code.matchAll(word)) {
-        if (!recorded(line, character)) return { uri, line, character };
+        if (!recorded(line, character) && !isKnown({ uri, line, character })) return { uri, line, character };
       }
     }
   }

@@ -98,7 +98,7 @@ function buildStdlibModules(
   return modules;
 }
 
-const stdlibModules: Set<string> = buildStdlibModules(
+export const stdlibModules: Set<string> = buildStdlibModules(
   stdlibAutodocValidated,
 );
 
@@ -197,5 +197,7 @@ async function planAt(
   // The new name matters where it is in use already.
   if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token, newName)) return null;
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, { newName, token });
+  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
+    newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,
+  });
 }

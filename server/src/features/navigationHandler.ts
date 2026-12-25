@@ -23,6 +23,7 @@ import type { DiagnosticManager } from "./diagnosticManager";
 
 import { registerDocumentFeatureHandlers } from "./navigationDocumentFeatures";
 import { registerGoToHandlers } from "./navigationGoTo";
+import { registerFileRenameHandler } from "./fileRename";
 import { registerRefactoringHandlers } from "./navigationRefactoring";
 import { registerCompletionHandlers } from "./navigationCompletion";
 import { registerAdvancedHandlers } from "./navigationAdvanced";
@@ -76,6 +77,7 @@ export function registerNavigationHandlers(
   registerDocumentFeatureHandlers(connection, ctx);
   registerGoToHandlers(connection, ctx);
   registerRefactoringHandlers(connection, ctx);
+  registerFileRenameHandler(connection, ctx);
   registerCompletionHandlers(connection, ctx);
   registerAdvancedHandlers(connection, ctx);
 }

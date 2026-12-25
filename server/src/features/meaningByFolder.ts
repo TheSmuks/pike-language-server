@@ -23,7 +23,8 @@ import { readDocument } from "./accessResolver";
 import { NAME_CHARACTER } from "./identifierText";
 import { isLibraryFile } from "./libraryFiles";
 import { isHeader } from "./nameReach";
-import { receiverSourceOf, type ReceiverSource } from "./receiverText";
+import { BEFORE_PATH, BEFORE_PATH_CHARS_MAX, INCLUDE, stringsOf } from "./pathsInText";
+import { receiverSourceOf } from "./receiverText";
 import type { ResolutionContext } from "./workspaceResolution";
 import { memoize } from "../util/memoize";
 import { normalizeUri, uriToPath } from "../util/uri";
@@ -31,11 +32,6 @@ import { folderOf, foldersOf, isInside, shownPath } from "../util/workspaceFolde
 
 /** A module path in code: `Util.Box`, `.Near`. Not what stands after `->`, `.` or `::`. */
 const MODULE_PATH = /(?<![\p{L}\p{M}\p{N}_.:]|->\s*)\.?[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\s*\.\s*[\p{L}_][\p{L}\p{M}\p{N}_]*)*/gu;
-const INCLUDE = /^[ \t]*#[ \t]*include[ \t]+(?:<([^>\n]+)>|"([^"\n]+)")/gm;
-const STRING = /"((?:\\.|[^"\\])*)"/g;
-/** What makes the string after it the path of a program or folder, whatever its extension. */
-const BEFORE_PATH = /(?:\binherit|\bimport|\(\s*program\s*\))\s*$/;
-const BEFORE_PATH_CHARS_MAX = 40;
 
 /** A name in `file` that leads to a file for programs of the file's own folder, and to a file for those of `folder`. */
 interface Meaning { file: string; inOwnFolder: string | null; forOthers: string | null; folder: string }
@@ -57,18 +53,27 @@ export async function otherFolderRefusal(index: WorkspaceIndex, found: Occurrenc
   return null;
 }
 
-function messageFor({ workspaceRoot }: WorkspaceIndex, name: string, { file, inOwnFolder, forOthers, folder }: Meaning): string {
+/** Why programs of two folders take a name for two files of which `uri` is one, or null. */
+export async function fileOfOneFolder(index: WorkspaceIndex, uri: string): Promise<string | null> {
+  if (foldersOf(index.workspaceRoot).length < 2) return null;
+  const reader = new FolderReader(index, await moduleNames(index));
+  for (const folder of await reader.folders()) {
+    for (const meaning of (await reader.ambiguousFor(folder)).keys()) {
+      if (meaning.inOwnFolder === uri || meaning.forOthers === uri) return twoMeanings(index, meaning);
+    }
+  }
+  return null;
+}
+
+function messageFor(index: WorkspaceIndex, name: string, meaning: Meaning): string {
+  return `${twoMeanings(index, meaning)} "${name}" can be the one or the other there, so nothing was changed. Rename one of these files first.`;
+}
+
+function twoMeanings({ workspaceRoot }: WorkspaceIndex, { file, inOwnFolder, forOthers, folder }: Meaning): string {
   const shown = (uri: string | null): string => uri === null ? "nothing" : shownPath(workspaceRoot, uriToPath(uri));
   const programs = (of: string): string => of === "" ? "programs outside the workspace" : `programs in ${basename(of)}`;
   return `Folders of the workspace have files of the same name: what ${shown(file)} names is ${shown(inOwnFolder)} for ` +
-    `${programs(folderOf(workspaceRoot, uriToPath(file)) ?? "")}, and ${shown(forOthers)} for ${programs(folder)}. ` +
-    `"${name}" can be the one or the other there, so nothing was changed. Rename one of these files first.`;
-}
-
-/** Every string on one line, with its quotes, and where it starts. The masked code tells it from quotes in a comment. */
-function stringsOf({ text, code }: ReceiverSource): Array<{ at: number; quoted: string; string: string }> {
-  return [...code.matchAll(/0+/g)].flatMap(({ index: start, 0: { length } }) =>
-    [...text.slice(start, start + length).matchAll(STRING)].map(({ index, 0: quoted, 1: string }) => ({ at: start + index, quoted, string })));
+    `${programs(folderOf(workspaceRoot, uriToPath(file)) ?? "")}, and ${shown(forOthers)} for ${programs(folder)}.`;
 }
 
 /** The first part of every module that is not Pike's own. */
