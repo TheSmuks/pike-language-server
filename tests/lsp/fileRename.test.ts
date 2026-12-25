@@ -264,4 +264,18 @@ describe("after the rename", () => {
     expect(known).not.toContain(uri("Dog.pike"));
     await later.teardown();
   });
+
+  test.skipIf(!pikeAvailable)("a file that names a module in code is right as soon as the module is there", async () => {
+    const { published, open, server, uri, root } = await start({ "main.pike": "int main() { return Late.age + .Late.age; }\n" },
+      { initializationOptions: { diagnosticDebounceMs: 1 } });
+    open("main.pike");
+    await poll(() => published.get("main.pike")?.some(each => each.includes("Late")) || null);
+    writeFileSync(join(root, "Late.pmod"), DOG);
+    void server.client.sendNotification("workspace/didChangeWatchedFiles", { changes: [{ uri: uri("Late.pmod"), type: 1 }] });
+    await poll(() => published.get("main.pike")?.length === 0 || null);
+    // And wrong again when it is gone.
+    rmSync(join(root, "Late.pmod"));
+    void server.client.sendNotification("workspace/didChangeWatchedFiles", { changes: [{ uri: uri("Late.pmod"), type: 3 }] });
+    await poll(() => published.get("main.pike")?.some(each => each.includes("Late")) || null);
+  });
 });

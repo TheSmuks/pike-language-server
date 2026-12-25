@@ -124,6 +124,8 @@ export class PikeWorker extends PikeWorkerProcess {
 
   /** Counts the changes of files on disk: the worker keeps what it compiled of them until the next. */
   private filesVersion = 1;
+  /** Counts the files that came or went: Pike lists a module folder once. */
+  private foldersVersion = 1;
 
   /** The workspace's folders. A file is compiled with the paths in its own first, as names are looked up. */
   workspaceRoot: WorkspaceRoot = "";
@@ -136,6 +138,7 @@ export class PikeWorker extends PikeWorkerProcess {
       include_paths: asSeenFrom(environment?.includePaths),
       program_paths: asSeenFrom(environment?.programPaths),
       dependencies: environment?.dependencies ?? [],
+      folders_version: this.foldersVersion,
     };
   }
 
@@ -144,6 +147,12 @@ export class PikeWorker extends PikeWorkerProcess {
     this.filesVersion++;
     this.types.clear();
     this.failures.clear();
+  }
+
+  /** The same, and list the module folders again: a file is there that was not, or is gone. */
+  forgetFolders(): void {
+    this.foldersVersion++;
+    this.forgetAnswers();
   }
 
   private rememberFailure(symbol: string): void {
