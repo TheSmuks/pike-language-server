@@ -11,7 +11,7 @@ import type { Node, Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "../parser";
 import { ErrorCategory, logError } from "../util/errorLog.js";
 import { receiverTypeAt, type ResolutionContext } from "./accessResolver";
-import { renderPage, splitHover, writePage } from "./cSymbolPage";
+import { renderPage, splitHover, writePage, type HoverText } from "./cSymbolPage";
 import { loadCSymbol } from "./cSymbols";
 import { isAccessOperator } from "./expressionType";
 import { handleHover } from "./hoverHandler";
@@ -44,7 +44,7 @@ export async function cSymbolDefinition(
   const text = renderPage({
     symbol, version,
     holder: symbol.positions.size === 0 && cut > 0 ? await loadCSymbol(symbol.path.slice(0, cut)) : null,
-    hover: hover && MarkupContent.is(hover.contents) ? splitHover(hover.contents.value) : null,
+    hover: hover && MarkupContent.is(hover.contents) ? hoverOfSymbol(hover.contents.value) : null,
   });
   try {
     const uri = pathToFileURL(await writePage(symbol, version, text)).href;
@@ -53,6 +53,12 @@ export async function cSymbolDefinition(
     logError(ctx.connection, ErrorCategory.System, `could not write the page of ${symbol.path}`, error);
     return null;
   }
+}
+
+/** What hover says about the symbol, and not how the file names it (`import Nettle`): the page is the same from everywhere. */
+function hoverOfSymbol(markdown: string): HoverText | null {
+  const hover = splitHover(markdown);
+  return hover && /^(?:import|inherit) /.test(hover.signature) ? null : hover;
 }
 
 /** The dotted path of the name at the position: of a member, below the type of what has it. */

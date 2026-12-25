@@ -43,6 +43,7 @@ import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
 import { canAskCompiler } from "./compilerType";
 import { isAccessOperator } from "./expressionType";
+import { isCSymbol } from "./cSymbols";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
@@ -331,7 +332,11 @@ async function hoverFromTree(
   if (memberOfMemberlessReceiver(table, params)) return null;
 
   const builtinHover = resolveHoverBuiltin(ctx, hoverTree, params);
-  if (builtinHover) return builtinHover;
+  // `fd->write` of a `_Stdio.Fd` is not the global `write`.
+  const member = builtinHover && await resolveAccessQualifiedType(
+    resolutionCtx, table, params.textDocument.uri, params.position.line, params.position.character, hoverTree,
+  );
+  if (builtinHover && !(member && await isCSymbol(`${member.typeName}.${member.memberName}`))) return builtinHover;
 
   // A bare member of a class this one inherits, where that class is known
   // only to the bundled index — the symbol table has no scope to search.

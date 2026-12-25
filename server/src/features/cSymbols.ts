@@ -75,6 +75,10 @@ export function findCSymbolPath(index: CSymbolsIndex, path: string, step = 0): s
   return null;
 }
 
+export async function isCSymbol(path: string): Promise<boolean> {
+  return findCSymbolPath(await cSymbols(), path) !== null;
+}
+
 /** The symbol `path` names, or null when Pike does not implement it in C. */
 export async function loadCSymbol(path: string): Promise<CSymbol | null> {
   const index = await cSymbols();
