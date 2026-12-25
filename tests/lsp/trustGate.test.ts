@@ -222,6 +222,21 @@ describe("trust gate", () => {
     expect(evidence()).toEqual(NOTHING_RAN);
   }, TIMEOUT_MS * 4);
 
+  test.each(["off", "hint", "warning"])("syntaxOnly: the strict types preview does not start Pike either (%s)", async (strictTypesPreview) => {
+    await withServer({ trust: "syntaxOnly", strictTypesPreview }, async ({ connection, log }) => {
+      const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+      const request = { textDocument: { uri: assertionUri }, range, context: { diagnostics: [], only: ["source"] } };
+      const actions = await connection.sendRequest("textDocument/codeAction", request) as Array<{ kind?: string }> | null;
+      expect((actions ?? []).filter(({ kind }) => kind === "source.insertStrictTypes")).toEqual([]);
+      // The setting was understood, and did not start the compiler.
+      expect(log.filter((line) => line.includes("strictTypesPreview"))).toEqual([]);
+      expect(evidence()).toEqual(NOTHING_RAN);
+      await connection.sendNotification("workspace/didChangeConfiguration", { settings: { pike: { languageServer: { strictTypesPreview: "warning" } } } });
+      await connection.sendRequest("textDocument/documentSymbol", { textDocument: { uri: assertionUri } });
+    });
+    expect(evidence()).toEqual(NOTHING_RAN);
+  }, TIMEOUT_MS * 2);
+
   test("a misspelt trust value does not start Pike", async () => {
     await withServer({ trust: "syntaxonly" }, async ({ log }) => {
       expect(log.join("\n")).toContain('"trust" is "syntaxonly". Accepted: "full", "syntaxOnly". "syntaxOnly" is used.');

@@ -138,7 +138,7 @@ async function withServer(
   }
 }
 
-/** Every row at once: starting a server for each of 29 rows would show nothing more. */
+/** Every row at once: starting a server for each of 30 rows would show nothing more. */
 async function expectEveryRow(server: PikeServer): Promise<void> {
   await poll(() => server.context.settings.current.pikeBinaryPath === "/nowhere/pike" || null);
   await server.context.settings.update;

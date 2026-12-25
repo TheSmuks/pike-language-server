@@ -124,6 +124,7 @@ All names below start with `pike.languageServer.` The server says in its log whe
 | `diagnosticDebounceMs` | `500` | Wait this long after a keystroke before checking (ms) |
 | `maxNumberOfProblems` | `100` | Most problems shown per file, worst first; hints are not counted |
 | `diagnosticSeverity` | `{}` | Severity of single [kinds of problem](docs/diagnostics/README.md), such as `{ "unused-parameter": "off" }`: `off`, `hint`, `information`, `warning` or `error` |
+| `strictTypesPreview` | `"off"` | Show what Pike would report more with `#pragma strict_types`, in files that do not have it: `off`, `hint` or `warning` |
 | `format.insertFinalNewline` | `true` | End formatted files with a newline |
 | `format.operatorSpacing` | `false` | Add spaces around operators; [can damage `#define` lines](https://github.com/TheSmuks/pike-fmt/issues/30) |
 | `indexing.ignoreGlobs` | `[]` | Files to leave out of the index |
