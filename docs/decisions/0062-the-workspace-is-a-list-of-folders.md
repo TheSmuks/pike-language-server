@@ -21,7 +21,7 @@ A client sends the folders it has open as `workspaceFolders`, and says when one 
 
 **An open file of a removed folder** loses its diagnostics at once. It is then checked again as any open file outside the workspace is, which is what a new session would show. Its folder's other files leave the index.
 
-**The cache belongs to the list.** One folder has the cache directory it always had, so nobody starts cold after an update. Several have a directory named after a hash of the whole list in its order. A session with `ws` alone never starts from a cache written with `ws` and `ws2`, nor the other way round: the cache holds which file each name led to. A folder added during the session therefore starts without a cache of the new list, unless there is one from before.
+**The cache belongs to the list.** One folder has the cache directory it always had, so nobody starts cold after an update. Several have a directory named after a hash of the whole list in its order. A session with `ws` alone never starts from a cache written with `ws` and `ws2`, nor the other way round: the cache holds which file each name led to. A change of the list during the session starts from an empty index and does not load the cache of the new list. What the new index holds at the end of the session is written to that cache.
 
 **Limits.** 32 folders are searched, the first ones of the client's list. Each is three more paths in every request to Pike, and one more place to look for every name. A client that has more is told in a message, and the next folder moves up when one is removed. `indexing.fullScanFileLimit` and the other limits hold for all folders together, and a folder that lies in another one is counted once.
 
