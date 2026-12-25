@@ -12,7 +12,7 @@ daily run reports issues that were closed by hand
 - The first outgoing calls or workspace symbol request indexes the whole workspace (about 5 s on Roxen): [#246](https://github.com/TheSmuks/pike-language-server/issues/246)
 - A `#define` inside a function body is not found outside that block: [#253](https://github.com/TheSmuks/pike-language-server/issues/253)
 - Hover, completion and Go to Definition answer nothing for members of a receiver that has no declared type, no value with a type assigned above in the same function and no `@decl` (`object o`, `mapping args`): [#313](https://github.com/TheSmuks/pike-language-server/issues/313)
-- Hover and Go to Definition answer nothing for an operator function (``predef::`+``, `` `->``): [#323](https://github.com/TheSmuks/pike-language-server/issues/323)
+- Go to Definition answers nothing for an operator function (``predef::`+``, `` `->``): [#323](https://github.com/TheSmuks/pike-language-server/issues/323)
 - `format.operatorSpacing` (off by default) can damage code: `return 1` becomes `return1`, and spaces in strings are removed: [#325](https://github.com/TheSmuks/pike-language-server/issues/325)
 - Members that come through an inherited constant or typedef (`constant Alias = Second; inherit Alias;`) have no answer: [#264](https://github.com/TheSmuks/pike-language-server/issues/264)
 - Completion of a plain name does not offer the names of an inherited file (`inherit "b";`). Inside a class that inherits an imported name it can offer the members of another import's class: [#265](https://github.com/TheSmuks/pike-language-server/issues/265)
