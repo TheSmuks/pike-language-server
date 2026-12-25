@@ -11,10 +11,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { getCachePath } from "../../server/src/features/cachePaths";
+import { getCachePath, migrateLegacyCache } from "../../server/src/features/cachePaths";
 import { indexWorkspaceFiles } from "../../server/src/features/backgroundIndex";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import { clearRoxenActivationCache, roxenOrigin } from "../../server/src/features/roxenActivation";
+import { detectRoxenPaths } from "../../server/src/features/roxenDetection";
 import {
   changedFolders, folderOf, initialFolders, ownFolderFirst, searchedFolders, shownPath, WORKSPACE_FOLDERS_MAX,
 } from "../../server/src/util/workspaceFolders";
@@ -120,6 +121,17 @@ describe("the index cache", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
+  test("an old cache inside a folder is taken over by that folder alone, not by a list with it", async () => {
+    const base = mkdtempSync(join(tmpdir(), "folders-legacy-"));
+    const old = join(base, "ws/.pike-lsp");
+    mkdirSync(old, { recursive: true });
+    await migrateLegacyCache([join(base, "ws"), join(base, "ws2")], join(base, "of-two"));
+    expect([existsSync(old), existsSync(join(base, "of-two"))]).toEqual([true, false]);
+    await migrateLegacyCache([join(base, "ws")], join(base, "of-one"));
+    expect([existsSync(old), existsSync(join(base, "of-one"))]).toEqual([false, true]);
+    rmSync(base, { recursive: true });
+  });
+
   const session = async (cacheHome: string, names: string[]): Promise<{ log: string; found: number }> => {
     const server = await startStdioServer({ cacheHome, initialize: { workspaceFolders: folders(...names).map(asWorkspaceFolder) } });
     const loaded = (): string => server.notifications.filter(({ method }) => method === "pike/log")
@@ -163,13 +175,21 @@ describe("settings and limits hold for all folders together", () => {
   });
 
   /** The files that a full scan of these folders reads, below the root. */
-  const scanned = async (workspaceRoot: string[], fullScanFileLimit: number): Promise<string[]> => {
+  const scanned = async (workspaceRoot: string[], fullScanFileLimit: number, ignoreGlobs: string[] = []): Promise<string[]> => {
     const server = await createTestServer();
     const index = new WorkspaceIndex({ workspaceRoot });
-    await indexWorkspaceFiles({ connection: server.server.connection, index, workspaceRoot, indexingMode: "full", fullScanFileLimit });
+    await indexWorkspaceFiles({ connection: server.server.connection, index, workspaceRoot, indexingMode: "full", fullScanFileLimit, ignoreGlobs });
     await server.teardown();
     return index.getAllUris().map((uri) => fileOf(root, uri));
   };
+
+  test("a pattern of files to leave out is matched below each folder", async () => {
+    const all = await scanned(folders("ws", "ws2"), 0);
+    const [out, kept] = [["ws/Alpha.pmod", "ws2/Beta.pmod"], ["ws/use_beta.pike"]];
+    expect(all).toEqual(expect.arrayContaining([...out, ...kept]));
+    const rest = await scanned(folders("ws", "ws2"), 0, ["{Alpha,Beta}.pmod"]);
+    expect(all.filter((file) => !rest.includes(file)).sort()).toEqual(out);
+  });
 
   test("the limit of a full scan is on the files of all folders", async () => {
     const inFirst = await scanned(folders("ws"), 0);
@@ -289,6 +309,25 @@ describe("Roxen code in one folder", () => {
       rmSync(base, { recursive: true });
     }
   };
+
+  test("the installation is found through any folder", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "folders-roxen-home-")));
+    const home = join(base, "roxen");
+    for (const file of ["server/base_server/roxen.pike", "server/etc/include/module.h"]) {
+      mkdirSync(dirname(join(home, file)), { recursive: true });
+      writeFileSync(join(home, file), "");
+    }
+    for (const name of ["ws", "ws2"]) mkdirSync(join(base, name));
+    writeFileSync(join(base, "ws2/pike.json"), JSON.stringify({ roxen: "../roxen" }));
+    const found = async (...workspace: string[]): Promise<[string | undefined, string]> => {
+      const { paths, source } = await detectRoxenPaths(workspace.map((name) => join(base, name)), { discoveryRoots: [] });
+      return [paths?.roxenHome, source];
+    };
+    expect(await found("ws")).toEqual([undefined, "absent"]);
+    expect(await found("ws", "ws2")).toEqual([home, "pike_json"]);
+    expect(await found("ws", "roxen/server/base_server")).toEqual([home, "workspace_ancestor"]);
+    rmSync(base, { recursive: true });
+  });
 
   for (const [marked, other] of [["ws2", "ws"], ["ws", "ws2"]]) {
     test(`in ${marked} says nothing about ${other}`, async () => {

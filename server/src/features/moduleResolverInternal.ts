@@ -170,6 +170,9 @@ export async function findModuleInPath(name: string, searchPath: string): Promis
   return null;
 }
 
+/** A module folder comes with a separator at its end, the platform's or the one of a URI. */
+const isDirectoryPath = (path: string): boolean => path.endsWith(sep) || path.endsWith("/");
+
 /**
  * Resolve a sub-module within a resolved module.
  * If parent is a .pmod directory, look for child.pike, child.pmod, child.pmod/module.pmod.
@@ -179,7 +182,7 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   const parentPath = fileURLToPath(parentUri);
 
   // If parent is a directory module, search inside it
-  if (parentPath.endsWith(sep) || parentPath.endsWith("/")) {
+  if (isDirectoryPath(parentPath)) {
     return findModuleInPath(segment, parentPath);
   }
 
@@ -206,8 +209,8 @@ export function joinedModuleFolders(
 ): string[] {
   if (folders.length < 2) return [moduleUri];
   const path = fileURLToPath(moduleUri);
-  const directory = path.endsWith("/") ? path : dirname(path);
-  if (!path.endsWith("/") && basename(path) !== "module.pmod") return [moduleUri];
+  const directory = isDirectoryPath(path) ? path : dirname(path);
+  if (!isDirectoryPath(path) && basename(path) !== "module.pmod") return [moduleUri];
   const foundIn = moduleTreeRoot(join(directory, "module.pmod"));
   if (foundIn === null || !modulePaths.includes(foundIn)) return [moduleUri];
   const elsewhere = modulePaths.filter((other) => other !== foundIn && folderOf(folders, other) !== undefined);
@@ -218,7 +221,7 @@ export function joinedModuleFolders(
 /** The names `resolveSubModule` finds something for. */
 export async function subModuleNames(parentUri: string): Promise<string[]> {
   const parentPath = fileURLToPath(parentUri);
-  if (parentPath.endsWith("/")) return await moduleNamesIn(parentPath);
+  if (isDirectoryPath(parentPath)) return await moduleNamesIn(parentPath);
   return basename(parentPath) === "module.pmod" ? await moduleNamesIn(dirname(parentPath)) : [];
 }
 

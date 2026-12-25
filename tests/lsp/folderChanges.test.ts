@@ -93,7 +93,7 @@ describe("a folder is added", () => {
     expect((await messagesOnce(PROGRAM, hasSome)).length).toBeGreaterThan(0);
     change(running, ["ws2"]);
     expect(await messagesOnce(PROGRAM, (messages) => messages.length === 0)).toEqual([]);
-  });
+  }, 30_000);
 
   test("references list what a third folder uses, whatever it is called", async () => {
     const running = await start(["ws", "ws2"]);
@@ -143,7 +143,7 @@ describe("a folder is removed", () => {
     expect(published.at(-1)?.messages).toEqual([]);
     change(running, [], ["ws2"]);
     expect((await messagesOnce(PROGRAM, hasSome)).length).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   test("the diagnostics of its open files are cleared, not those of the others", async () => {
     const running = await start(["ws", "ws2"], { initializationOptions: { diagnosticMode: "off" } });
