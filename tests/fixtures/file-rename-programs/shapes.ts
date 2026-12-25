@@ -57,6 +57,39 @@ const MEANT_OTHERWISE: RenameProgram[] = [
   one("edited", "the parameter of a macro", prints("MK(4) + Dog()->f()", "#define MK(Dog) (Dog + 1)"), CAPITAL),
 ];
 
+const OTHER = "class A { int f() { return 26; } }\n";
+/** An `inherit` gives its program a label for `label::f()`: the module's name, or the string when it is a name, as in `"dog"`. */
+const LABELS: RenameProgram[] = [
+  one("edited", "label of a path", prints("dog::f()", 'inherit "dog";')),
+  one("flagged", "label of a path in pieces", prints("dog::f()", 'inherit "do" "g";')),
+  one("edited", "label of a module", prints("Dog::f()", "inherit Dog;"), CAPITAL),
+  one("edited", "label of a module beside the file", prints("Dog::f()", "inherit .Dog;"), CAPITAL),
+  one("edited", "label of a module folder's member", prints("Dog::f()", "inherit Zoo.Dog;"), ["Zoo.pmod/Dog.pike", "Zoo.pmod/Cat.pike"]),
+  one("edited", "label from a class inside", prints("K()->g()", 'inherit "dog";\nclass K { int g() { return dog::f(); } }')),
+  one("edited", "label of what a class inherits", prints("B()->g()", 'class A { inherit "dog"; }\nclass B { inherit A; int g() { return dog::f(); } }')),
+  one("edited", "label of what a class inherits, by both", prints("B()->g()", "class A { inherit Dog; }\nclass B { inherit A; int g() { return A::Dog::f(); } }"), CAPITAL),
+  one("edited", "label of its own", prints("dog::f()", 'inherit "dog" : dog;')),
+  one("edited", "label of another program, and the file with its extension", prints("dog::f()", `${OTHER}inherit A : dog;\ninherit "dog.pike";`)),
+  one("edited", "label of a constant", prints("P::f()", 'constant P = (program)"dog";\ninherit P;')),
+  one("edited", "new name is a label, and the file has none", prints("cat::f()", `${OTHER}inherit A : cat;\ninherit "dog.pike";`)),
+  one("edited", "new name is a label, and the file has its own", prints("cat::f()", `${OTHER}inherit A : cat;\ninherit "dog" : d;`)),
+  one("declined", "new name is a label, before", prints("cat::f()", `${OTHER}inherit A : cat;\ninherit "dog";`)),
+  one("declined", "new name is a label, after", prints("dog::f() + cat::f()", `${OTHER}inherit "dog";\ninherit A : cat;`)),
+  one("declined", "new name is a label after that of the file", prints("dog::f()", `${OTHER}inherit "dog";\ninherit A : cat;`)),
+  one("declined", "new name is a label after that of a module", prints("Dog::f()", `${OTHER}inherit Dog;\ninherit A : Cat;`), CAPITAL),
+  one("edited", "new name is a label, and nothing asks for either", prints("f()", `${OTHER}inherit "dog";\ninherit A : cat;`)),
+  one("edited", "label that a later inherit has too", prints("dog::f()", `${OTHER}inherit "dog";\ninherit A : dog;`)),
+  one("edited", "label that an earlier inherit has too", prints("dog::f()", `${OTHER}inherit A : dog;\ninherit "dog";`)),
+  one("flagged", "label as a string", prints('"dog"::f()', 'inherit "dog";')),
+  one("flagged", "label as a string, with the extension", prints('"dog.pike"::f()', 'inherit "dog.pike";')),
+  one("edited", "path in a folder has no short label", prints("dog::f()", `${OTHER}inherit A : dog;\ninherit "lib/dog";`), ["lib/dog.pike", "lib/cat.pike"]),
+  one("declined", "new name is the label beside a module", prints("Cat::f()", `${OTHER}inherit A : Cat;\ninherit Dog;`), CAPITAL),
+  one("declined", "new name is the label of a member of the file", prints("Cat::k", "inherit Dog.Klass : Cat;\ninherit .Dog;"), ["Dog.pmod", "Cat.pmod"]),
+  one("declined", "new name is a label of what the file is inherited with", prints("cat::f()", 'inherit "base.pike";\ninherit "dog";'), LOWER, { "base.pike": `${OTHER}inherit A : cat;\n` }),
+  one("declined", "new name is a label, and a header inherits the file", prints("cat::f()", `${OTHER}inherit A : cat;\n#include "h.h"`), LOWER, { "h.h": 'inherit "dog";\n' }),
+  one("declined", "new name is a class around the file's label", prints("cat()->g()", 'class cat { inherit "dog"; int f() { return 1; } int g() { return dog::f() + cat::f(); } }')),
+];
+
 /** Paths that are more than one plain string. */
 const WRITTEN_OTHERWISE: RenameProgram[] = [
   one("edited", "an escape beside the name", prints("f()", 'inherit "dog\\56pike";')),
@@ -180,5 +213,5 @@ const MOVES: RenameProgram[] = [
 ];
 
 export const RENAME_PROGRAMS: readonly RenameProgram[] = [
-  ...MEANT_OTHERWISE, ...WRITTEN_OTHERWISE, ...HEADERS, ...AT_RUN_TIME, ...NEW_NAME_IN_USE, ...FOLDERS, ...LINKS, ...MOVES,
+  ...MEANT_OTHERWISE, ...LABELS, ...WRITTEN_OTHERWISE, ...HEADERS, ...AT_RUN_TIME, ...NEW_NAME_IN_USE, ...FOLDERS, ...LINKS, ...MOVES,
 ];

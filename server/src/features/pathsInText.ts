@@ -57,6 +57,8 @@ const DOUBTS_MAX = 1000;
 /** `x["dog"]`, but not `x["dog"] = 1`, which makes a key that a loop can take. */
 const INDEX_BEFORE = /[\w)\]]\s*\[\s*$/;
 const INDEX_AFTER = /^\s*\](?!\s*=(?!=))/;
+/** `"dog"::f()` asks the program of `inherit "dog";`. */
+const LABEL_AFTER = /^\s*::/;
 /** How the text uses what has the name of a file. */
 export type PathUse =
   /** `#include "x"` or `#string "x"`. */
@@ -174,6 +176,8 @@ function inLiteral(source: ReceiverSource, literal: StringLiteral, name: FileNam
     }
   }
   if (reach === null) return null;
+  const label = LABEL_AFTER.test(source.code.slice(literal.end, literal.end + BEFORE_PATH_CHARS_MAX)) ? name.endOf(value, true) : -1;
+  if (label >= 0) return written(label, value, "unknown");
   const whole = name.whole().exec(value);
   if (isNoPath(source, literal, whole !== null || reach.indexesFolder)) return null;
   if (whole) return written(whole.index, whole[0], "unknown");

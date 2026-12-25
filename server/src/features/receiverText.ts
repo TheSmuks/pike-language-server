@@ -162,7 +162,7 @@ export class ReceiverSource {
     return /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
   }
 
-  private offsetOf({ line, character }: Location): number {
+  offsetOf({ line, character }: Location): number {
     return (this.lineStarts[line] ?? 0) + character;
   }
 

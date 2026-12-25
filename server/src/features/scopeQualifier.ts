@@ -67,23 +67,17 @@ function unquote(text: string): string {
  * is how `Session::timeout` in Roxen's `HTTPClient.pmod` came back pointing at
  * `Protocols.HTTP.Query`, a class the expression does not name.
  *
- * For an unaliased inherit the path as written and its last segment both work,
- * so `inherit "etc/foo";` answers to `foo::`. A file extension is not part of
- * the name.
+ * Without an alias, a module path answers to its last name: `inherit .mm.Session;`
+ * to `Session::`. A string answers to itself alone: `inherit "foo";` to `foo::`,
+ * but neither `"etc/foo"` nor `"foo.pike"` does. Seen with 8.0.1116 and 8.0.1956.
  */
 export function inheritQualifierNames(decl: Declaration): string[] {
   if (decl.alias) return [decl.alias];
 
   const path = unquote(decl.name);
-  const names = [path];
-
-  // The extension goes before the split, or `"base.pike"` yields the segment
-  // `pike` as its own name.
-  const tail = path.replace(/\.(pike|pmod)$/, '')
-    .split(/[./]/).filter(segment => segment.length > 0).pop();
-  if (tail) names.push(tail);
-
-  return names;
+  if (path !== decl.name) return [path];
+  const tail = path.split('.').filter(segment => segment.length > 0).pop();
+  return tail ? [path, tail] : [path];
 }
 
 /** True when `decl` is the inherit a qualified `::` names. */

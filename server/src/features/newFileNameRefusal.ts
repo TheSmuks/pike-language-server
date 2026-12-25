@@ -32,8 +32,10 @@ import { isInside, shownPath } from "../util/workspaceFolders";
 interface Move { index: WorkspaceIndex; texts: WorkspaceTexts; from: string; to: string }
 interface Check extends Move { mentions: FileMentions }
 
-/** How far before a name an arrow stands. */
-const BEFORE_CHARS_MAX = 40;
+/** How far around a name an arrow or `::` stands. */
+const AROUND_CHARS_MAX = 40;
+/** How far before a label its `inherit` stands. */
+const INHERIT_CHARS_MAX = 500;
 /** Only what a string says where it is: `resolv("Lynx")`. */
 const NO_REACH: Reach = { loads: false, indexesFolder: false, includesMacro: false };
 const isMember = (path: string): boolean => dirname(path).endsWith(".pmod");
@@ -46,7 +48,7 @@ export async function newFileNameRefusal(check: Check, token?: CancellationToken
     (namesFile(check.mentions) ? unreadable(check) : null) ??
     (found && found.uses.length > 0 ? await notInCode(check, found) : null) ??
     (found && hasModuleName(to) && (found.uses.length > 0 || isMember(from)) ? await newNameRefusal(index, found, stemOf(to), token) : null) ??
-    await otherFileAt(check, paths) ?? await foundBySomething(check, token);
+    await takenAsLabel(check, token) ?? await otherFileAt(check, paths) ?? await foundBySomething(check, token);
 }
 
 /** Why the place that a file or folder gets, which nothing names, does not fit: in another folder, or with another extension. */
@@ -119,6 +121,57 @@ async function notInCode({ index, to }: Check, { files, uses }: Occurrences): Pr
   return null;
 }
 
+/**
+ * `inherit "dog";` and `inherit Dog;` make the file `dog::` and `Dog::` too,
+ * and Pike takes the last of two inherits with one label. So neither may the
+ * file take a `cat::` that is asked for, nor another `cat` what `dog::` asks for.
+ */
+async function takenAsLabel(check: Check, token?: CancellationToken): Promise<string | null> {
+  const { index, texts, from, to } = check;
+  const turn = new RequestTurn(token);
+  if (!hasModuleName(to) || !await isLabel(check, turn)) return null;
+  const [old, name] = [stemOf(from), stemOf(to)];
+  let isAsked = false;
+  let other: Spelling | null = null;
+  for (const uri of texts.files) {
+    await turn.next();
+    const text = await texts.read(uri);
+    if (!text.includes(name) && !text.includes(old)) continue;
+    const source = await texts.sourceOf(uri);
+    const { code } = source;
+    isAsked ||= isWordBefore(code, old, /^\s*::/);
+    for (const offset of wordsIn(code, name)) {
+      await turn.next();
+      const place = { uri, ...source.locationOf(offset) };
+      if (/^\s*::/.test(after(code, offset, name))) return usedAlready(index, to, place);
+      if (/^\s*;/.test(after(code, offset, name)) && /\binherit\b[^;{}]*$/.test(code.slice(Math.max(0, offset - INHERIT_CHARS_MAX), offset))) other ??= place;
+    }
+  }
+  return isAsked && other ? `"${name}" is the name of another inherit already, at ${placeOfUse(index, other.uri, other)}.` : null;
+}
+
+const after = (code: string, offset: number, name: string): string => code.slice(offset + name.length, offset + name.length + AROUND_CHARS_MAX);
+
+function isWordBefore(code: string, name: string, what: RegExp): boolean {
+  // Bounded: each word is a part of the text.
+  for (const offset of wordsIn(code, name)) if (what.test(after(code, offset, name))) return true;
+  return false;
+}
+
+/** Does an `inherit` give the file its own name as the label? One with another, `inherit Dog : d;`, does not; what a macro does is not known. */
+async function isLabel({ texts, from, mentions: { found, paths } }: Check, turn: RequestTurn): Promise<boolean> {
+  const name = stemOf(from);
+  const uses = found?.uses ?? [];
+  if (uses.some(({ ref }) => ref.inMacro)) return true;
+  for (const { uri, at } of [...paths.filter(({ path }) => path === name), ...uses.map(({ uri, ref }) => ({ uri, at: ref.loc }))]) {
+    await turn.next();
+    const source = await texts.sourceOf(uri);
+    // The quote after a path is masked with it.
+    if (/^0?\s*;/.test(after(source.code, source.offsetOf(at), name))) return true;
+  }
+  return false;
+}
+
 /** Code that has the name already, where nothing declares it: `#if constant(Shapes)`. */
 async function usedInCode({ index, from, to }: Move, token?: CancellationToken): Promise<string | null> {
   if (!hasModuleName(to) || !(isMember(to) || isOnModulePath(index, to))) return null;
@@ -146,7 +199,7 @@ async function usedAroundFolder({ index, texts, to }: Move, token?: Cancellation
     for (const offset of wordsIn(source.code, name)) {
       await turn.next();
       const path = dottedPathTo(source.code, offset, name);
-      const isBare = !/(?:->\??|\?->|::|\.)\s*$/.test(source.code.slice(Math.max(0, offset - BEFORE_CHARS_MAX), offset));
+      const isBare = !/(?:->\??|\?->|::|\.)\s*$/.test(source.code.slice(Math.max(0, offset - AROUND_CHARS_MAX), offset));
       const isUsed = path?.includes(".") ? await isFolder(index, uri, path.slice(0, -name.length - 1), dirname(to)) : isBare && importsFolder(uri);
       if (isUsed) return usedAlready(index, to, { uri, ...source.locationOf(offset) });
     }
