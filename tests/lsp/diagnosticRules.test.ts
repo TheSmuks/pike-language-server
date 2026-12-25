@@ -39,7 +39,7 @@ const LEFT: [string, string, string, string[]][] = [
 async function start(options: Record<string, unknown> = {}): Promise<{ server: TestServer; live: LiveDiagnostics; log: string[] }> {
   const server = await createTestServer({ initializationOptions: { diagnosticDebounceMs: 1, ...options } });
   const log: string[] = [];
-  server.client.onNotification("pike/log", ({ lines }: { lines: string[] }) => { log.push(lines.join("\n")); });
+  server.client.onNotification("window/logMessage", ({ message }: { message: string }) => { log.push(message); });
   return { server, live: new LiveDiagnostics(server, everything), log };
 }
 
@@ -55,7 +55,7 @@ describe("the setting, by itself", () => {
   test("mistakes in it are logged once and the rest holds", () => {
     const logged: string[] = [];
     const rules = new DiagnosticRules({
-      sendNotification: (_method: string, { lines }: { lines: string[] }) => { logged.push(lines.join("\n")); },
+      console: { warn: (line: string) => { logged.push(line); } },
     } as never);
     const setting = { "unused-lokal": "off", "missing-return": "loud", "unused-local": "error", "toString": "off", "unused-private": "toString" };
     expect(rules.configure(setting)).toBe(true);

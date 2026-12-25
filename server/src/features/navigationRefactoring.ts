@@ -20,6 +20,7 @@ import {
   validateRenameName,
 } from "./rename";
 import { readDocument } from "./accessResolver";
+import { deprecatedFieldsRead } from "./deprecation";
 import { produceCodeActions } from "./codeAction";
 import { QuickFixCompiler } from "./quickFixCompile";
 import { logError, ErrorCategory } from "../util/errorLog.js";
@@ -129,7 +130,7 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       table: await ctx.getSymbolTable(document.uri),
       stdlibIndex: ctx.stdlibIndex,
       predefBuiltins: ctx.predefBuiltins,
-      snippetEdits: ctx.clientSupportsSnippetEdits,
+      snippetEdits: ctx.clientFeatures.editSnippets,
       compile: compiler.inPlaceOf(document),
       names: { resolution: ctx.index.resolutionCtx(), readText: uri => readDocument(ctx, uri) },
       token,
@@ -144,7 +145,7 @@ function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationC
     if (token.isCancellationRequested) return [];
     // Sweeps the index: hold demotion, see withSweepableIndex (#205).
     return withSweepableIndex(ctx, () => searchWorkspaceSymbolsLazy(
-      params.query ?? "", ctx.index, ctx.connection, ctx.deprecatedFields.workspaceSymbol, token, params.workDoneToken,
+      params.query ?? "", ctx.index, ctx.connection, deprecatedFieldsRead(ctx.clientFeatures).workspaceSymbol, token, params.workDoneToken,
     ));
   });
 }

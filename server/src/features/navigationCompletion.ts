@@ -16,7 +16,7 @@ import { canAskCompiler, compilerTypeAt } from "./compilerType";
 import { getCompletions } from "./completion";
 import type { AskCompiler } from "./completion-compiler";
 import { findIdentifierPrefixRange } from "./completion-items";
-import { entryDeprecatedBy } from "./deprecation";
+import { deprecatedFieldsRead, entryDeprecatedBy } from "./deprecation";
 import { parse, withBorrowedTree } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 
@@ -40,12 +40,13 @@ function attachPrefixTextEdits(
 
 /** Tag what the library's documentation calls deprecated too, and say it the way the client reads it. */
 function markDeprecatedItems(ctx: NavigationContext, items: CompletionItem[]): void {
+  const fields = deprecatedFieldsRead(ctx.clientFeatures).completion;
   for (const item of items) {
     const { fqn } = (item.data as CompletionResolveData | undefined) ?? {};
     const entry = fqn === undefined ? undefined : ctx.stdlibIndex[fqn];
     if (item.tags === undefined && !(entry && entryDeprecatedBy(entry))) continue;
     delete item.tags;
-    Object.assign(item, ctx.deprecatedFields.completion);
+    Object.assign(item, fields);
   }
 }
 

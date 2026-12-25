@@ -103,8 +103,7 @@ export type HibernationStateValue = "awake" | "idle" | "hibernating" | "hibernat
 /**
  * Complete resource-resilience configuration.
  *
- * Parsed from initialization options and workspace/didChangeConfiguration settings.
- * See contracts/configuration.md for the schema.
+ * Set from the client's settings: see settings.ts for names, bounds and defaults.
  */
 export interface ResourceConfiguration {
   indexing: {
@@ -119,19 +118,4 @@ export interface ResourceConfiguration {
     fullScanFileLimit: number;
   };
   memory: MemoryBudget;
-  worker: {
-    requestTimeoutMs: number;
-    heartbeatIntervalMs: number;
-    watchdogTimeoutMs: number;
-    idleEvictionMs: number;
-    healthCheckIntervalMs: number;
-    maxConsecutiveFailures: number;
-    backoffInitialMs: number;
-    backoffMaxMs: number;
-  };
-  hibernation: {
-    idleThresholdMs: number;
-    /** Sustained activity duration before full/auto reindex resumes. */
-    sustainedActivityMs: number;
-  };
 }

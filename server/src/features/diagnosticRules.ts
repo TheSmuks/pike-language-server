@@ -6,7 +6,6 @@
 import { DiagnosticSeverity, type Connection } from "vscode-languageserver/node";
 import { DIAGNOSTIC_CODES } from "./diagnosticCodes";
 import { changeMessages, type Finding } from "./diagnosticFindings";
-import { logWarn } from "../util/errorLog";
 
 const SEVERITIES: Readonly<Record<string, DiagnosticSeverity | null>> = {
   off: null,
@@ -61,6 +60,7 @@ export class DiagnosticRules {
   private warn(message: string): void {
     if (this.warned.includes(message)) return;
     this.warned = [...this.warned.slice(1 - WARNED_MAX), message];
-    logWarn(this.connection, message);
+    // As every mistake in the settings (applySettings.ts): `pike/log` is shown by VS Code only.
+    this.connection.console.warn(`Pike settings: ${message}`);
   }
 }

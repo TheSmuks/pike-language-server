@@ -5,6 +5,7 @@
  * TigerStyle function limit.
  */
 
+import { readClientFeatures, type ClientFeatures } from "./clientFeatures";
 import { FileOutlines } from "./features/fileOutline";
 import type { FoundFile } from "./features/dependencyClosure";
 import type { Connection } from "vscode-languageserver/node";
@@ -12,6 +13,8 @@ import { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
+import { withDocumentVersions } from "./features/fitAnswers";
+import { holdsOldIncludes } from "./features/workspaceTypes";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
@@ -28,13 +31,14 @@ import predefAutodocIndexRaw from "./data/predef-autodoc.json";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
-import { parseResourceConfig } from "./features/resourceConfiguration";
+import { defaultResourceConfig } from "./features/resourceConfiguration";
+import { DEFAULT_SETTINGS } from "./settings";
+import { createSettingsState, type SettingsState } from "./applySettings";
 import type { ResourceConfiguration } from "./features/resourceTypes";
-import { deprecatedFieldsRead, type DeprecatedFieldsRead } from "./features/deprecation";
 import { ResourceStateTracker, createResourceStateSender } from "./features/resourceState";
 import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation";
 import { CancellationTokenSource } from "vscode-languageserver/node";
-import { DEFAULT_ROXEN_MODE, roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
+import { roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
 import { fileURLToPath } from "node:url";
 import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
 
@@ -88,12 +92,10 @@ export interface ServerContext {
   formattingConfig: FormattingConfig;
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
-  clientSupportsWatchedFiles: boolean;
-  clientSupportsSemanticTokensRefresh: boolean;
-  /** The client applies snippets in workspace edits (LSP 3.18). */
-  clientSupportsSnippetEdits: boolean;
-  /** How the client wants to hear that something is deprecated. */
-  deprecatedFields: DeprecatedFieldsRead;
+  /** What the client said about settings, and what applies. */
+  settings: SettingsState;
+  /** What the client announced. Set by `initialize`. */
+  clientFeatures: ClientFeatures;
   /** The client has the command `pike.showReferences` (its option says so). */
   clientOpensReferences: boolean;
   /** The client handles `pike/compilerChecks` (its option says so). */
@@ -146,7 +148,7 @@ export interface ServerContext {
    * of its own.
    */
   indexRepair: { inFlight: Promise<void> | null; rerun: boolean; requestedAt: number };
-  /** Resource-resilience configuration (indexing, memory, worker, hibernation). */
+  /** Resource-resilience configuration (indexing, memory). Changed in place. */
   resourceConfig: ResourceConfiguration;
   /** Resource-state tracker (activity, hibernation, state transitions). */
   resourceState: ResourceStateTracker;
@@ -220,7 +222,7 @@ function createDiagnosticManager(
     index,
     pikeCache,
     cacheSet: (uri, entry) => { pikeCache.set(uri, entry); },
-    debugTelemetry: false,
+    debugTelemetry: DEFAULT_SETTINGS.debugTelemetry,
     compilerChecks: {
       origin: (uri, source) => documentRoxenOrigin(context(), uri, source),
       roxenIndex: () => context().roxenIndex,
@@ -339,7 +341,8 @@ export function createServerContext(
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
   const diagnosticManager = createDiagnosticManager(
-    worker, documents, connection, indexRef.current, pikeCache, () => context,
+    worker, documents, withDocumentVersions(connection, documents, () => context.clientFeatures), indexRef.current, pikeCache,
+    () => context,
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 
@@ -405,23 +408,20 @@ function mutableContextDefaults() {
     dependencyWalks: new Set<Map<string, FoundFile>>(),
     indexedOnDemand: new Set<string>(),
     outlines: new FileOutlines(),
-    formattingConfig: { insertFinalNewline: true, operatorSpacing: false },
-    backgroundIndexEnabled: true,
-    backgroundIndexBatchSize: 8,
-    clientSupportsWatchedFiles: false,
-    clientSupportsSemanticTokensRefresh: false,
-    clientSupportsSnippetEdits: false,
-    deprecatedFields: deprecatedFieldsRead(undefined),
+    formattingConfig: { insertFinalNewline: DEFAULT_SETTINGS.formatInsertFinalNewline, operatorSpacing: DEFAULT_SETTINGS.formatOperatorSpacing },
+    backgroundIndexEnabled: DEFAULT_SETTINGS.backgroundIndexEnabled,
+    backgroundIndexBatchSize: DEFAULT_SETTINGS.backgroundIndexBatchSize,
+    clientFeatures: readClientFeatures(),
     clientOpensReferences: false,
     clientShowsCompilerChecks: false,
-    debugTelemetry: false,
-    roxenMode: DEFAULT_ROXEN_MODE,
+    debugTelemetry: DEFAULT_SETTINGS.debugTelemetry,
+    roxenMode: DEFAULT_SETTINGS.roxenMode,
     roxenActive: new Map<string, boolean>(),
     pendingParserDocuments: new Map<string, TextDocument>(),
     justOpenedDocuments: new Set<string>(),
     indexRepair: { inFlight: null as Promise<void> | null, rerun: false, requestedAt: 0 },
-    // Own a fresh config rather than aliasing the frozen defaults singleton.
-    resourceConfig: parseResourceConfig(undefined),
+    settings: createSettingsState(),
+    resourceConfig: defaultResourceConfig(),
   };
 }
 
@@ -453,7 +453,7 @@ export async function getSymbolTable(
     // Open documents are authoritative. Returning an older indexed table for
     // the current document lets semantic token ranges from a previous edit get
     // cached under the new version, which paints partial words after rapid edits.
-    if (!doc || entry.version === doc.version) return entry.symbolTable;
+    if (!doc || (entry.version === doc.version && !holdsOldIncludes(entry))) return entry.symbolTable;
   }
 
   const inFlight = ctx.upsertInFlight.get(uri);

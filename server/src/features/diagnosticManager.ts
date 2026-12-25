@@ -30,6 +30,7 @@ import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
 import { DiagnosticRules } from "./diagnosticRules";
 import { suppress } from "./diagnosticSuppressions";
 import { parse } from "../parser";
+import { readClientFeatures } from "../clientFeatures";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
 import { uriToPath } from "../util/uri";
@@ -80,7 +81,7 @@ export class DiagnosticManager {
     this.debounceMs = options.debounceMs ?? 500;
     this.staleMs = options.staleMs ?? 2000;
     this.mode = options.mode ?? "realtime";
-    this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, client: {}, rules: new DiagnosticRules(options.connection) };
+    this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, client: readClientFeatures(), rules: new DiagnosticRules(options.connection) };
     this.debugTelemetry = options.debugTelemetry ?? false;
     this.getSymbolTable = options.getSymbolTable;
     this.compilerChecks = new CompilerChecks(options.connection, options.compilerChecks);
@@ -314,9 +315,11 @@ export class DiagnosticManager {
   /** Run diagnose for a URI. Handles caching, timeout, staleness. */
   private async runDiagnose(uri: string): Promise<void> {
     if (this.disposed) return;
-    const doc = this.documents.get(uri);
-    if (!doc) return;
-    const source = doc.getText();
+    const live = this.documents.get(uri);
+    if (!live) return;
+    const source = live.getText();
+    // An edit changes the document in place: after an await, its version is no longer that of `source`.
+    const doc = { version: live.version };
     const contentHash = computeContentHash(source);
 
     const cached = this.pikeCache.get(uri);

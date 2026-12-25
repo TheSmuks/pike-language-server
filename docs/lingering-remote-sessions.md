@@ -4,6 +4,11 @@ This guide helps diagnose resource-resilience issues with the Pike Language
 Server, particularly on shared remote SSH hosts where memory and process
 limits are constrained.
 
+> **Not active today:** the heartbeat and watchdog of the Pike worker, and idle
+> hibernation, are written and tested but no release starts them. Their settings
+> had no effect and are gone. The worker still stops after
+> `worker.idleTimeoutMs`, and with the server.
+
 ## Overview
 
 The Pike LSP implements resource resilience through three mechanisms:
@@ -110,9 +115,6 @@ configuration. Key settings include:
 | Memory budget | 512 MB | Max heap before degraded mode triggers. |
 | Demotion threshold | 0.80 | Fraction of budget at which demotion begins. |
 | Recovery threshold | 0.60 | Fraction at which demotion stops (hysteresis). |
-| Idle timeout | 15 min | Inactivity period before hibernation (0 = disabled). |
-| Heartbeat interval | 5000 ms | Worker heartbeat frequency. |
-| Watchdog timeout | 15000 ms | Worker unresponsive threshold before restart. |
 
 ## Indexing
 

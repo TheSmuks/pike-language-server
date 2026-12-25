@@ -22,7 +22,8 @@ import { registerHoverHandler } from "./features/hoverHandler";
 import { registerFormattingHandler } from "./features/formattingHandler";
 import { registerNavigationHandlers } from "./features/navigationHandler";
 import { trackRequests } from "./features/requestPriority";
-import { handleInitialized, handleConfigurationChange } from "./serverLifecycle";
+import { handleInitialized, type InitializedContext } from "./serverLifecycle";
+import { startWithSettings, updateSettings } from "./settingsUpdate";
 
 import {
   createServerContext,
@@ -39,6 +40,7 @@ import { registerInitHandler } from "./serverInitHandler";
 import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
+import { fitAnswers } from "./features/fitAnswers";
 
 // ---------------------------------------------------------------------------
 // Server factory — reusable for production and tests
@@ -66,9 +68,6 @@ export function createPikeServer(connection: Connection): PikeServer {
   // -- File watchers & renames --
   registerFileWatchHandlers(connection, ctx);
 
-  // -- Configuration changes --
-  registerConfigHandler(connection, ctx);
-
   // -- Extracted feature handlers --
   registerFeatureHandlers(connection, ctx);
 
@@ -90,38 +89,29 @@ function registerPostInitHandler(
   connection: Connection,
   ctx: ServerContext,
 ): void {
-  connection.onInitialized(async () => {
-    await handleInitialized({
-      connection,
-      documents: ctx.documents,
-      index: ctx.index,
-      worker: ctx.worker,
-      diagnosticManager: ctx.diagnosticManager,
-      formattingConfig: ctx.formattingConfig,
-      backgroundIndexEnabled: ctx.backgroundIndexEnabled,
-      backgroundIndexBatchSize: ctx.backgroundIndexBatchSize,
-      clientSupportsWatchedFiles: ctx.clientSupportsWatchedFiles,
-      clientSupportsSemanticTokensRefresh: ctx.clientSupportsSemanticTokensRefresh,
-      resourceConfig: ctx.resourceConfig,
-      resourceState: ctx.resourceState,
-    });
-  });
+  const started = initializedContext(connection, ctx);
+  connection.onInitialized(() => startWithSettings(ctx, started, () => handleInitialized(started)));
+  connection.onDidChangeConfiguration(({ settings }) => updateSettings(ctx, started, settings));
 }
 
-function registerConfigHandler(
-  connection: Connection,
-  ctx: ServerContext,
-): void {
-  connection.onDidChangeConfiguration(async (settings) => {
-    handleConfigurationChange(
-      {
-        worker: ctx.worker,
-        diagnosticManager: ctx.diagnosticManager,
-        formattingConfig: ctx.formattingConfig,
-      },
-      settings,
-    );
-  });
+/** `ctx` for the start-up steps. Accessors: settings and shutdown change or read these later. */
+function initializedContext(connection: Connection, ctx: ServerContext): InitializedContext {
+  return {
+    connection,
+    documents: ctx.documents,
+    get index() { return ctx.index; },
+    worker: ctx.worker,
+    diagnosticManager: ctx.diagnosticManager,
+    get backgroundIndexEnabled() { return ctx.backgroundIndexEnabled; },
+    get backgroundIndexBatchSize() { return ctx.backgroundIndexBatchSize; },
+    get clientFeatures() { return ctx.clientFeatures; },
+    resourceConfig: ctx.resourceConfig,
+    resourceState: ctx.resourceState,
+    get backgroundIndexCts() { return ctx.backgroundIndexCts; },
+    set backgroundIndexCts(source) { ctx.backgroundIndexCts = source; },
+    get memoryTimer() { return ctx.memoryTimer; },
+    set memoryTimer(timer) { ctx.memoryTimer = timer; },
+  };
 }
 
 /**
@@ -168,14 +158,13 @@ function registerFeatureHandlers(
     diagnosticManager: ctx.diagnosticManager,
     upsertInFlight: ctx.upsertInFlight,
     get debugTelemetry() { return ctx.debugTelemetry; },
-    get clientSupportsSnippetEdits() { return ctx.clientSupportsSnippetEdits; },
-    get deprecatedFields() { return ctx.deprecatedFields; },
+    get clientFeatures() { return ctx.clientFeatures; },
     get clientOpensReferences() { return ctx.clientOpensReferences; },
     connection: ctx.connection,
     beforeRequest,
   };
 
-  const tracked = trackRequests(connection, ctx);
+  const tracked = fitAnswers(trackRequests(connection, ctx), () => ctx.clientFeatures);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);
   registerFormattingHandler(tracked, {

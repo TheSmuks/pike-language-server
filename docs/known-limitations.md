@@ -10,7 +10,6 @@ daily run reports issues that were closed by hand
 - A module that exists in two module directories resolves to the first one only: [#229](https://github.com/TheSmuks/pike-language-server/issues/229)
 - A keystroke reparses the whole file (~130 ms at 14,000 lines): [#261](https://github.com/TheSmuks/pike-language-server/issues/261)
 - The first outgoing calls or workspace symbol request indexes the whole workspace (about 5 s on Roxen): [#246](https://github.com/TheSmuks/pike-language-server/issues/246)
-- After an edit to a header that is included through another header, names from it keep their old position: [#251](https://github.com/TheSmuks/pike-language-server/issues/251)
 - References list an included header's declaration in the file that includes it: [#250](https://github.com/TheSmuks/pike-language-server/issues/250)
 - A `#define` inside a function body is not found outside that block: [#253](https://github.com/TheSmuks/pike-language-server/issues/253)
 - Hover, completion and Go to Definition answer nothing for members of a receiver without a declared type or an initialiser that has one (`object o`, `mapping args`): [#313](https://github.com/TheSmuks/pike-language-server/issues/313)

@@ -191,13 +191,10 @@ function resourceSettings(config: vscode.WorkspaceConfiguration): Record<string,
 }
 
 /**
- * Read language server settings from VSCode configuration.
+ * What the server is told when it starts: about this extension, and the user's
+ * settings as they are. The server has the list of them (server/src/settings.ts).
  */
 function getSettings(): Record<string, unknown> {
-  const config = vscode.workspace.getConfiguration("pike.languageServer");
-  // Roxen settings sit under pike.roxen, not pike.languageServer: they describe
-  // the code being edited, not the server's own behaviour.
-  const roxen = vscode.workspace.getConfiguration("pike.roxen");
   return {
     // Compiling runs workspace code, so the server starts Pike only in a
     // trusted workspace. Granting trust restarts it.
@@ -206,32 +203,7 @@ function getSettings(): Record<string, unknown> {
     showReferencesCommand: true,
     // It also shows pike/compilerChecks in the status bar.
     compilerChecksNotification: true,
-    pikeBinaryPath: config.get<string>("path", "pike"),
-    diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
-    diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
-    maxNumberOfProblems: config.get<number>("maxNumberOfProblems", 100),
-    diagnosticSeverity: config.get<Record<string, string>>("diagnosticSeverity", {}),
-
-    // Pike path overrides — when set, bypass auto-detection
-    pikeHome: config.get<string>("pikeHome", ""),
-    modulePaths: config.get<string[]>("modulePaths", []),
-    includePaths: config.get<string[]>("includePaths", []),
-    programPaths: config.get<string[]>("programPaths", []),
-
-    // Formatting
-    formatInsertFinalNewline: config.get<boolean>("format.insertFinalNewline", true),
-    formatOperatorSpacing: config.get<boolean>("format.operatorSpacing", false),
-
-    // Debug telemetry
-    debugTelemetry: config.get<boolean>("debug.telemetry", false),
-
-    // Logging
-    logPathRedactionEnabled: config.get<boolean>("log.redactPaths", true),
-
-    // Roxen
-    roxenMode: roxen.get<string>("mode", "auto"),
-    roxenPath: roxen.get<string>("path", ""),
-    ...resourceSettings(config),
+    pike: vscode.workspace.getConfiguration("pike"),
   };
 }
 
@@ -384,7 +356,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Dispose any previous watcher before creating a new one (prevents leak on restart).
   fileWatcher?.dispose();
-  fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{pike,pmod,mmod}");
+  fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{pike,pmod,mmod,h,inc}");
   context.subscriptions.push(fileWatcher);
 
   const clientOptions: LanguageClientOptions = {

@@ -5,7 +5,6 @@
  * project convention.
  */
 
-import { applyDiagnosticOptions } from "./features/diagnosticOptions";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Connection, TextDocuments, DidChangeWatchedFilesNotification, CancellationTokenSource } from "vscode-languageserver/node";
@@ -30,6 +29,8 @@ import type { ResourceConfiguration } from "./features/resourceTypes";
 import type { ResourceStateTracker } from "./features/resourceState";
 import { createHeapPressureGovernor } from "./features/memoryGovernor";
 import type { HibernationManager } from "./features/hibernation";
+import type { ClientFeatures } from "./clientFeatures";
+import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
 // Fail-fast error handlers (T040)
@@ -153,11 +154,9 @@ export interface InitializedContext {
   index: WorkspaceIndex;
   worker: PikeWorker;
   diagnosticManager: DiagnosticManager;
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean };
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
-  clientSupportsWatchedFiles: boolean;
-  clientSupportsSemanticTokensRefresh: boolean;
+  clientFeatures: ClientFeatures;
   backgroundIndexCts?: import("vscode-languageserver-protocol").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   /** Phase 3: resource config for memory-budget checks. */
@@ -226,16 +225,13 @@ function probePikeBinaryStep(connection: Connection, worker: PikeWorker): void {
   });
 }
 
-function registerFileWatchersStep(connection: Connection, clientSupportsWatchedFiles: boolean): void {
-  if (clientSupportsWatchedFiles) {
+function registerFileWatchersStep(connection: Connection, client: ClientFeatures): void {
+  if (client.fileWatcherRegistration) {
     logInfo(connection, "[init] step 7d: registering file watchers");
     connection.client.register(
       DidChangeWatchedFilesNotification.type,
       {
-        watchers: [
-          { globPattern: '**/*.pike' },
-          { globPattern: '**/*.pmod' },
-        ],
+        watchers: PIKE_FILE_GLOBS.map((globPattern) => ({ globPattern })),
       },
     ).catch(() => {
       // Registration may still fail (e.g., client rejects it)
@@ -260,13 +256,8 @@ function warmUpPikeWorker(connection: Connection, worker: PikeWorker, background
   });
 }
 
-function startBackgroundIndexing(
-  connection: Connection,
-  index: WorkspaceIndex,
-  backgroundIndexEnabled: boolean,
-  backgroundIndexBatchSize: number,
-  ctx: InitializedContext,
-): void {
+export function startBackgroundIndexing(ctx: InitializedContext): void {
+  const { connection, index, backgroundIndexEnabled, backgroundIndexBatchSize } = ctx;
   const mode = ctx.resourceConfig.indexing.mode;
 
   if (!backgroundIndexEnabled) {
@@ -286,7 +277,7 @@ function startBackgroundIndexing(
     connection,
     documents: ctx.documents,
     index,
-    clientSupportsSemanticTokensRefresh: ctx.clientSupportsSemanticTokensRefresh,
+    clientFeatures: ctx.clientFeatures,
     diagnosticManager: ctx.diagnosticManager,
   });
 
@@ -317,7 +308,8 @@ function startMemoryMonitorStep(ctx: InitializedContext, connection: Connection)
   // demotion/recovery hysteresis (ADR 0040: not RSS, which demotion cannot
   // lower).
   const governor = createHeapPressureGovernor({
-    index: ctx.index,
+    // Settings can replace the index while the server runs.
+    get index() { return ctx.index; },
     documents: ctx.documents,
     resourceState: ctx.resourceState,
     memoryBudget: ctx.resourceConfig.memory,
@@ -352,7 +344,7 @@ function handleCacheLoad(
 
   if (!cached) {
     logInfo(connection, "[init] step 7e: no cache found — fresh start");
-    startBackgroundIndexing(connection, index, ctx.backgroundIndexEnabled, ctx.backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
     return;
   }
 
@@ -364,7 +356,7 @@ function handleCacheLoad(
     if (reindexed > 0) {
       logInfo(connection, `[init] step 7e: refreshed ${reindexed} stale cache entries`);
     }
-    startBackgroundIndexing(connection, index, ctx.backgroundIndexEnabled, ctx.backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
   }).catch((err) => {
     logError(connection, ErrorCategory.System, "[init] step 7e: cache refresh failed", err);
   });
@@ -376,9 +368,8 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     documents,
     index,
     worker,
-    clientSupportsWatchedFiles,
+    clientFeatures,
     backgroundIndexEnabled,
-    backgroundIndexBatchSize,
   } = ctx;
 
   logInfo(connection, "[init] step 7: onInitialized — starting post-init");
@@ -391,7 +382,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     // Not in `initialize`: vscode-languageclient drops notifications until then.
     logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");
   }
-  registerFileWatchersStep(connection, clientSupportsWatchedFiles);
+  registerFileWatchersStep(connection, clientFeatures);
 
   const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), 'tree-sitter-pike.wasm');
   const currentWasmHash = computeWasmHash(wasmPath);
@@ -407,7 +398,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     const stubs = restoreStubs(index, manifest);
     index.symbolIndex = new SymbolIndex(manifest);
     logInfo(connection, `[init] step 7e: restored ${stubs} stubs, ${index.symbolIndex.size} resident symbols (lazy)`);
-    startBackgroundIndexing(connection, index, backgroundIndexEnabled, backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
   } else {
     loadCache(index.workspaceRoot, currentWasmHash)
       .catch((err) => { logError(connection, ErrorCategory.System, "[init] step 7e FAILED: cache load", err); return null; })
@@ -417,64 +408,4 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
 
   logInfo(connection, "[init] step 7: onInitialized complete — server fully operational");
   startMemoryMonitorStep(ctx, connection);
-}
-
-// ---------------------------------------------------------------------------
-// Configuration change handler (registered via connection.onDidChangeConfiguration)
-// ---------------------------------------------------------------------------
-
-export interface ConfigContext {
-  worker: PikeWorker;
-  diagnosticManager: DiagnosticManager;
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean };
-}
-
-export function handleConfigurationChange(
-  ctx: ConfigContext,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  settings: any,
-): void {
-  const config = settings.settings?.pike?.languageServer;
-  if (!config) return;
-
-  applyDiagnosticOptions(ctx.diagnosticManager, config);
-  applyWorkerConfig(config, ctx.worker);
-  applyFormattingConfig(config, ctx.formattingConfig);
-}
-
-interface WorkerAndFormatConfig {
-  pikeBinaryPath?: string;
-  workerRequestTimeoutMs?: number;
-  workerIdleTimeoutMs?: number;
-  workerMaxRequestsBeforeRestart?: number;
-  workerMaxActiveMinutes?: number;
-  workerNiceValue?: number;
-  formatInsertFinalNewline?: boolean;
-  formatOperatorSpacing?: boolean;
-}
-
-function applyWorkerConfig(config: WorkerAndFormatConfig, worker: PikeWorker): void {
-  const u: Partial<{
-    pikeBinaryPath: string; requestTimeoutMs: number; idleTimeoutMs: number;
-    maxRequestsBeforeRestart: number; maxActiveMinutes: number; niceValue: number;
-  }> = {};
-  if (config.pikeBinaryPath) u.pikeBinaryPath = config.pikeBinaryPath;
-  if (config.workerRequestTimeoutMs != null && config.workerRequestTimeoutMs > 0) u.requestTimeoutMs = config.workerRequestTimeoutMs;
-  if (config.workerIdleTimeoutMs != null && config.workerIdleTimeoutMs >= 0) u.idleTimeoutMs = config.workerIdleTimeoutMs;
-  if (config.workerMaxRequestsBeforeRestart != null && config.workerMaxRequestsBeforeRestart >= 0) u.maxRequestsBeforeRestart = config.workerMaxRequestsBeforeRestart;
-  if (config.workerMaxActiveMinutes != null && config.workerMaxActiveMinutes >= 0) u.maxActiveMinutes = config.workerMaxActiveMinutes;
-  if (config.workerNiceValue != null && config.workerNiceValue >= 0) u.niceValue = config.workerNiceValue;
-  if (Object.keys(u).length > 0) worker.updateConfig(u);
-}
-
-function applyFormattingConfig(
-  config: WorkerAndFormatConfig,
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean },
-): void {
-  if (config.formatInsertFinalNewline != null) {
-    formattingConfig.insertFinalNewline = config.formatInsertFinalNewline;
-  }
-  if (config.formatOperatorSpacing != null) {
-    formattingConfig.operatorSpacing = config.formatOperatorSpacing;
-  }
 }

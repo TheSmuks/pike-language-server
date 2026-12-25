@@ -124,3 +124,12 @@ export type OnDemandIndexFn = (uri: string) => Promise<FileEntry | null>;
  * Null when it cannot be read or cannot declare `name`.
  */
 export type OutlineFn = (uri: string, name?: string) => Promise<SymbolTable | null>;
+
+/**
+ * A table holds copies of the names its file includes, so a header changed
+ * further down makes it wrong (#251). Inherited names are looked up when asked
+ * for: a file that only inherits keeps its table while the user types.
+ */
+export function holdsOldIncludes({ stale, symbolTable }: FileEntry): boolean {
+  return stale && symbolTable !== null && symbolTable.declarations.some(({ kind }) => kind === "include");
+}

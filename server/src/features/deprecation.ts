@@ -4,7 +4,8 @@
  * own library calls so. Pike warns about the first only.
  */
 
-import { CompletionItemTag, SymbolTag, type ClientCapabilities } from "vscode-languageserver/node";
+import { CompletionItemTag, SymbolTag } from "vscode-languageserver/node";
+import type { ClientFeatures } from "../clientFeatures";
 import type { Declaration, SymbolTable } from "./symbolTable";
 import stdlibAutodoc from "../data/stdlib-autodoc.json";
 
@@ -60,14 +61,13 @@ export interface DeprecatedFieldsRead { completion: DeprecatedFields; documentSy
  * A client announces that it reads `tags`. The older `deprecated` it announces
  * for completion only; in a symbol it needs no announcement.
  */
-export function deprecatedFieldsRead(capabilities: ClientCapabilities | undefined): DeprecatedFieldsRead {
-  const item = capabilities?.textDocument?.completion?.completionItem;
-  const forSymbols = (tagSupport: { valueSet: SymbolTag[] } | undefined): DeprecatedFields =>
-    tagSupport?.valueSet?.includes(SymbolTag.Deprecated) ? { tags: [SymbolTag.Deprecated] } : { deprecated: true };
-  const olderItem: DeprecatedFields = item?.deprecatedSupport ? { deprecated: true } : {};
+export function deprecatedFieldsRead(client: ClientFeatures): DeprecatedFieldsRead {
+  const forSymbols = (tags: ReadonlySet<number>): DeprecatedFields =>
+    tags.has(SymbolTag.Deprecated) ? { tags: [SymbolTag.Deprecated] } : { deprecated: true };
+  const olderItem: DeprecatedFields = client.completionDeprecated ? { deprecated: true } : {};
   return {
-    completion: item?.tagSupport?.valueSet?.includes(CompletionItemTag.Deprecated) ? { tags: [CompletionItemTag.Deprecated] } : olderItem,
-    documentSymbol: forSymbols(capabilities?.textDocument?.documentSymbol?.tagSupport),
-    workspaceSymbol: forSymbols(capabilities?.workspace?.symbol?.tagSupport),
+    completion: client.completionTags.has(CompletionItemTag.Deprecated) ? { tags: [CompletionItemTag.Deprecated] } : olderItem,
+    documentSymbol: forSymbols(client.documentSymbolTags),
+    workspaceSymbol: forSymbols(client.workspaceSymbolTags),
   };
 }

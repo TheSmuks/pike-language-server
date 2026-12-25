@@ -7,10 +7,12 @@
 
 import type { Connection } from "vscode-languageserver/node";
 import type { InitializeParams } from "vscode-languageserver/node";
-import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
+import { ResponseError, ErrorCodes, PositionEncodingKind } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
-import { deprecatedFieldsRead } from "./features/deprecation";
+import { readClientFeatures } from "./clientFeatures";
 import { workspaceRootPath } from "./workspaceRoot";
+import { DEFAULT_START_OPTIONS, readSettings } from "./settings";
+import { applySettings, effectiveSettings, pikePathOverrides } from "./applySettings";
 import { uriToPath } from "./util/uri";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
@@ -18,68 +20,14 @@ import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
 import type { FileEntry } from "./features/workspaceTypes";
 import { findWalkedFile, indexIncludedFiles } from "./features/dependencyClosure";
 import { hydrateFromCache } from "./features/cacheHydrate";
-import { logInfo, logWarn, logError, ErrorCategory, setLogPathRedactionEnabled, logUnsupportedCharset } from "./util/errorLog.js";
+import { logInfo, logWarn, logError, ErrorCategory, logUnsupportedCharset } from "./util/errorLog.js";
 import { readSource } from "./util/sourceDecoder.js";
-import { getPikePaths } from "./features/pikeDetection.js";
-import type { PikePathOverrides } from "./features/pikeDetection.js";
-import { isPikeAllowed, parsePikeTrust, setPikeTrust } from "./features/pikeTrust";
+import { setPikeTrust } from "./features/pikeTrust";
 import { getSymbolTable, type ServerContext } from "./serverContext";
-import { parseResourceConfig, type RawResourceSettings } from "./features/resourceConfiguration";
 import { getRoxenPaths } from "./features/roxenDetection.js";
-import { DEFAULT_ROXEN_MODE, isRoxenMode, type RoxenMode } from "./features/roxenActivation.js";
-import { applyDiagnosticOptions, type DiagnosticOptions } from "./features/diagnosticOptions";
+import type { RoxenMode } from "./features/roxenActivation.js";
 import type { ResourceConfiguration } from "./features/resourceTypes";
 import { SERVER_VERSION } from "./version.js";
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface InitOptions extends DiagnosticOptions {
-  /** "full" (default) or "syntaxOnly": never start Pike (ADR 0046). */
-  trust?: string;
-  /** The client has the command `pike.showReferences`, so the reference lens may run it. */
-  showReferencesCommand?: boolean;
-  /** The client handles `pike/compilerChecks`; any other is told through `window/*`. */
-  compilerChecksNotification?: boolean;
-  pikeBinaryPath?: string;
-  backgroundIndexEnabled?: boolean;
-  backgroundIndexBatchSize?: number;
-  workerRequestTimeoutMs?: number;
-  workerIdleTimeoutMs?: number;
-  workerMaxRequestsBeforeRestart?: number;
-  workerMaxActiveMinutes?: number;
-  workerNiceValue?: number;
-  workerLdLibraryPath?: string;
-  formatInsertFinalNewline?: boolean;
-  formatOperatorSpacing?: boolean;
-  debugTelemetry?: boolean;
-  logPathRedactionEnabled?: boolean;
-  // Path overrides — when set, bypass auto-detection
-  pikeHome?: string;
-  modulePaths?: string[];
-  includePaths?: string[];
-  programPaths?: string[];
-  // Roxen support
-  roxenMode?: string;
-  roxenPath?: string;
-  // Resource-resilience settings
-  indexingMode?: string;
-  indexIgnoreGlobs?: string[];
-  indexMaxFileSizeBytes?: number;
-  indexDependencyClosureDepth?: number;
-  indexDependencyClosureCount?: number;
-  memoryBudgetMb?: number;
-  workerHeartbeatIntervalMs?: number;
-  workerWatchdogTimeoutMs?: number;
-  workerIdleEvictionMs?: number;
-  workerHealthCheckIntervalMs?: number;
-  workerMaxConsecutiveFailures?: number;
-  workerBackoffInitialMs?: number;
-  workerBackoffMaxMs?: number;
-  hibernationIdleThresholdMs?: number;
-  hibernationSustainedActivityMs?: number;
-}
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -100,20 +48,6 @@ export function registerInitHandler(
 // Implementation
 // ---------------------------------------------------------------------------
 
-/** What the client says it can show or do. */
-function applyClientCapabilities(ctx: ServerContext, capabilities: InitializeParams["capabilities"] | undefined): void {
-  ctx.clientSupportsWatchedFiles =
-    capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
-  ctx.clientSupportsSemanticTokensRefresh =
-    capabilities?.workspace?.semanticTokens?.refreshSupport === true;
-  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
-  const editSupport = capabilities?.workspace?.workspaceEdit;
-  ctx.clientSupportsSnippetEdits =
-    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
-  ctx.deprecatedFields = deprecatedFieldsRead(capabilities);
-  ctx.diagnosticManager.setPublishing({ client: capabilities?.textDocument?.publishDiagnostics ?? {} });
-}
-
 async function handleInitialize(
   ctx: ServerContext,
   params: InitializeParams,
@@ -130,30 +64,30 @@ async function handleInitialize(
   logInfo(ctx.connection, "[init] step 6: onInitialize — client connected");
 
   const rootPath = workspaceRootPath(params);
-  applyClientCapabilities(ctx, params.capabilities);
+  ctx.clientFeatures = readClientFeatures(params.capabilities);
+  ctx.diagnosticManager.setPublishing({ client: ctx.clientFeatures });
 
-  const initOpts = params.initializationOptions as InitOptions | undefined;
-  ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;
-  ctx.clientShowsCompilerChecks = initOpts?.compilerChecksNotification === true;
-  applyLogOptions(initOpts);
+  const read = readSettings(params.initializationOptions, "initializationOptions");
+  const start = { ...DEFAULT_START_OPTIONS, ...read.startOptions };
+  ctx.settings.atStart = read.values;
+  ctx.settings.waiting = read.problems;
+  ctx.clientOpensReferences = start.showReferencesCommand;
+  ctx.clientShowsCompilerChecks = start.compilerChecksNotification;
   // Before the workspace index, which runs `pike --show-paths`.
-  applyTrustOption(ctx, initOpts);
+  setPikeTrust(start.trust);
 
+  await applySettings(ctx, rootPath, effectiveSettings(read.values, {}));
+  // After the log settings: they say whether a path may be written.
   logInfo(ctx.connection, `[init] step 6a: workspace root = ${rootPath || "(none)"}`);
-
-  await applyWorkspaceIndex(ctx, rootPath, initOpts);
-  if (initOpts) applyDiagnosticOptions(ctx.diagnosticManager, initOpts);
-  await applyWorkerOptions(ctx, rootPath, initOpts);
-  applyBackgroundIndexOptions(ctx, initOpts);
-  applyFormattingOptions(ctx, initOpts);
-  applyDebugOptions(ctx, initOpts);
-  applyResourceConfig(ctx, initOpts);
+  await createWorkspaceIndex(ctx, rootPath);
 
   // Only now: a failure above must not leave the server claiming to be running.
   ctx.lifecycleState = "running";
 
+  const { capabilities } = buildServerCapabilities(ctx.clientFeatures);
   return {
-    ...buildServerCapabilities(),
+    // Said to every client. It is the default, and the only encoding all of them have (ADR 0057).
+    capabilities: { ...capabilities, positionEncoding: PositionEncodingKind.UTF16 },
     serverInfo: { name: "pike-language-server", version: SERVER_VERSION },
   };
 }
@@ -162,46 +96,19 @@ async function handleInitialize(
 // Sub-steps
 // ---------------------------------------------------------------------------
 
-function applyTrustOption(ctx: ServerContext, initOpts?: InitOptions): void {
-  const value: unknown = initOpts?.trust;
-  setPikeTrust(parsePikeTrust(value));
-  if (!isPikeAllowed() && value !== "syntaxOnly") {
-    logWarn(ctx.connection, `[init] trust: unknown value ${JSON.stringify(value)}, treated as "syntaxOnly" (expected "full" or "syntaxOnly")`);
-  }
-}
-
-async function applyWorkspaceIndex(
-  ctx: ServerContext,
-  rootPath: string,
-  initOpts?: InitOptions,
-): Promise<void> {
-  const pikeBinaryPath = initOpts?.pikeBinaryPath;
-  logInfo(ctx.connection, `[init] step 6b: creating workspace index (pikeBinaryPath=${pikeBinaryPath ?? "pike"})`);
-
-  // Build path overrides from settings. Only include non-empty values.
-  const overrides: import("./features/pikeDetection").PikePathOverrides = {};
-  if (initOpts?.pikeHome) overrides.pikeHome = initOpts.pikeHome;
-  if (initOpts?.modulePaths && initOpts.modulePaths.length > 0) overrides.modulePaths = initOpts.modulePaths;
-  if (initOpts?.includePaths && initOpts.includePaths.length > 0) overrides.includePaths = initOpts.includePaths;
-  if (initOpts?.programPaths && initOpts.programPaths.length > 0) overrides.programPaths = initOpts.programPaths;
-
-  const hasOverrides = overrides.pikeHome || overrides.modulePaths || overrides.includePaths || overrides.programPaths;
-  if (hasOverrides) {
-    logInfo(ctx.connection, `[init] step 6b: path overrides provided — ${JSON.stringify(overrides)}`);
-  }
-
-  const roxenMode = isRoxenMode(initOpts?.roxenMode) ? initOpts.roxenMode : DEFAULT_ROXEN_MODE;
-  ctx.roxenMode = roxenMode;
+/** Replaces the index with an empty one made for the current settings. */
+export async function createWorkspaceIndex(ctx: ServerContext, rootPath: string): Promise<void> {
+  const { pikeBinaryPath, roxenMode, roxenPath, indexIgnoreGlobs } = ctx.settings.current;
+  const overrides = pikePathOverrides(ctx.settings.current);
+  logInfo(ctx.connection, `[init] step 6b: creating workspace index (pikeBinaryPath=${pikeBinaryPath}, path overrides ${JSON.stringify(overrides)})`);
 
   const newIndex = await WorkspaceIndex.create(
-    rootPath,
-    pikeBinaryPath,
-    hasOverrides ? overrides : undefined,
-    { mode: roxenMode, ...(initOpts?.roxenPath ? { explicitPath: initOpts.roxenPath } : {}) },
+    rootPath, pikeBinaryPath, overrides, { mode: roxenMode, ...(roxenPath ? { explicitPath: roxenPath } : {}) },
   );
+  newIndex.ignoreGlobs = [...indexIgnoreGlobs];
   ctx.index = newIndex;
   ctx.diagnosticManager.setIndex(newIndex);
-  await logRoxenDetection(ctx, rootPath, roxenMode, initOpts?.roxenPath);
+  await logRoxenDetection(ctx, rootPath, roxenMode, roxenPath);
 
   newIndex.setOnDemandIndexFn(
     (targetUri) => onDemandIndex(ctx, targetUri),
@@ -317,116 +224,6 @@ async function indexFromDisk(ctx: ServerContext, targetUri: string): Promise<Fil
     }
     return null;
   }
-}
-
-async function applyWorkerOptions(
-  ctx: ServerContext,
-  rootPath: string,
-  initOpts?: InitOptions,
-): Promise<void> {
-  // Build path overrides from settings (same logic as applyWorkspaceIndex).
-  const overrides: PikePathOverrides = {};
-  if (initOpts?.pikeHome) overrides.pikeHome = initOpts.pikeHome;
-  if (initOpts?.modulePaths && initOpts.modulePaths.length > 0) overrides.modulePaths = initOpts.modulePaths;
-  if (initOpts?.includePaths && initOpts.includePaths.length > 0) overrides.includePaths = initOpts.includePaths;
-  if (initOpts?.programPaths && initOpts.programPaths.length > 0) overrides.programPaths = initOpts.programPaths;
-
-  const pikePaths = await getPikePaths(rootPath, initOpts?.pikeBinaryPath, overrides);
-  const autoLdLibraryPath = pikePaths.ldLibraryPath;
-
-  // Apply explicit user setting if provided; otherwise fall back to auto-detected path.
-  if (initOpts?.workerLdLibraryPath != null && initOpts.workerLdLibraryPath !== "") {
-    ctx.worker.updateConfig({ libraryPath: initOpts.workerLdLibraryPath });
-  } else if (autoLdLibraryPath !== "") {
-    ctx.worker.updateConfig({ libraryPath: autoLdLibraryPath });
-  }
-
-  if (initOpts?.pikeBinaryPath) {
-    ctx.worker.updateConfig({ pikeBinaryPath: initOpts.pikeBinaryPath });
-  }
-  if (initOpts?.workerRequestTimeoutMs != null && initOpts.workerRequestTimeoutMs > 0) {
-    ctx.worker.updateConfig({ requestTimeoutMs: initOpts.workerRequestTimeoutMs });
-  }
-  if (initOpts?.workerIdleTimeoutMs != null && initOpts.workerIdleTimeoutMs >= 0) {
-    ctx.worker.updateConfig({ idleTimeoutMs: initOpts.workerIdleTimeoutMs });
-  }
-  if (initOpts?.workerMaxRequestsBeforeRestart != null && initOpts.workerMaxRequestsBeforeRestart >= 0) {
-    ctx.worker.updateConfig({ maxRequestsBeforeRestart: initOpts.workerMaxRequestsBeforeRestart });
-  }
-  if (initOpts?.workerMaxActiveMinutes != null && initOpts.workerMaxActiveMinutes >= 0) {
-    ctx.worker.updateConfig({ maxActiveMinutes: initOpts.workerMaxActiveMinutes });
-  }
-  if (initOpts?.workerNiceValue != null && initOpts.workerNiceValue >= 0) {
-    ctx.worker.updateConfig({ niceValue: initOpts.workerNiceValue });
-  }
-}
-
-function applyBackgroundIndexOptions(
-  ctx: ServerContext,
-  initOpts?: InitOptions,
-): void {
-  if (!initOpts) return;
-  if (initOpts.backgroundIndexEnabled != null) {
-    ctx.backgroundIndexEnabled = initOpts.backgroundIndexEnabled;
-  }
-  if (initOpts.backgroundIndexBatchSize != null && initOpts.backgroundIndexBatchSize > 0) {
-    ctx.backgroundIndexBatchSize = initOpts.backgroundIndexBatchSize;
-  }
-}
-
-function applyFormattingOptions(
-  ctx: ServerContext,
-  initOpts?: InitOptions,
-): void {
-  if (!initOpts) return;
-  if (initOpts.formatInsertFinalNewline != null) {
-    ctx.formattingConfig.insertFinalNewline = initOpts.formatInsertFinalNewline;
-  }
-  if (initOpts.formatOperatorSpacing != null) {
-    ctx.formattingConfig.operatorSpacing = initOpts.formatOperatorSpacing;
-  }
-}
-
-function applyDebugOptions(
-  ctx: ServerContext,
-  initOpts?: InitOptions,
-): void {
-  if (!initOpts) return;
-  if (typeof initOpts.debugTelemetry === "boolean") {
-    ctx.debugTelemetry = initOpts.debugTelemetry;
-    ctx.diagnosticManager.setDebugTelemetry(initOpts.debugTelemetry);
-  }
-}
-
-function applyLogOptions(initOpts?: InitOptions): void {
-  if (!initOpts) return;
-  if (typeof initOpts.logPathRedactionEnabled === "boolean") {
-    setLogPathRedactionEnabled(initOpts.logPathRedactionEnabled);
-  }
-}
-
-function applyResourceConfig(ctx: ServerContext, initOpts?: InitOptions): void {
-  if (!initOpts) return;
-  const raw: RawResourceSettings = {
-    indexingMode: initOpts.indexingMode,
-    indexIgnoreGlobs: initOpts.indexIgnoreGlobs,
-    indexMaxFileSizeBytes: initOpts.indexMaxFileSizeBytes,
-    indexDependencyClosureDepth: initOpts.indexDependencyClosureDepth,
-    indexDependencyClosureCount: initOpts.indexDependencyClosureCount,
-    memoryBudgetMb: initOpts.memoryBudgetMb,
-    workerRequestTimeoutMs: initOpts.workerRequestTimeoutMs,
-    workerHeartbeatIntervalMs: initOpts.workerHeartbeatIntervalMs,
-    workerWatchdogTimeoutMs: initOpts.workerWatchdogTimeoutMs,
-    workerIdleEvictionMs: initOpts.workerIdleEvictionMs,
-    workerHealthCheckIntervalMs: initOpts.workerHealthCheckIntervalMs,
-    workerMaxConsecutiveFailures: initOpts.workerMaxConsecutiveFailures,
-    workerBackoffInitialMs: initOpts.workerBackoffInitialMs,
-    workerBackoffMaxMs: initOpts.workerBackoffMaxMs,
-    hibernationIdleThresholdMs: initOpts.hibernationIdleThresholdMs,
-    hibernationSustainedActivityMs: initOpts.hibernationSustainedActivityMs,
-  };
-  ctx.resourceConfig = parseResourceConfig(raw);
-  logInfo(ctx.connection, `[init] resource config: mode=${ctx.resourceConfig.indexing.mode} budget=${ctx.resourceConfig.memory.budgetMb}MB`);
 }
 
 /**

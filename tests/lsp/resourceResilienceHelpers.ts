@@ -23,8 +23,6 @@ export interface ResourceTestConfig {
   memoryBudgetMb?: number;
   /** Pike request timeout in ms. */
   workerTimeoutMs?: number;
-  /** Idle hibernation threshold in ms. */
-  hibernationIdleMs?: number;
   /** Ignore glob patterns for background indexing. */
   indexIgnoreGlobs?: string[];
   /** Max file size in bytes for indexing. */
@@ -42,7 +40,7 @@ export interface ResourceStateCapture {
 
 /**
  * Build LSP initialization options carrying resource-resilience settings.
- * These flow through onInitialize → serverInitHandler → resourceConfiguration.
+ * These flow through onInitialize → serverInitHandler → settings.
  */
 export function buildResourceInitOptions(config: ResourceTestConfig): Record<string, unknown> {
   return {
@@ -58,9 +56,6 @@ export function buildResourceInitOptions(config: ResourceTestConfig): Record<str
         },
         worker: {
           requestTimeoutMs: config.workerTimeoutMs ?? 30_000,
-        },
-        hibernation: {
-          idleThresholdMs: config.hibernationIdleMs ?? 600_000,
         },
       },
     },

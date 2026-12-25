@@ -32,12 +32,6 @@ import { maskLiteralsAndComments } from "../util/maskLiterals";
 /** The `pike.roxen.mode` setting. */
 export type RoxenMode = "auto" | "on" | "off";
 
-export const DEFAULT_ROXEN_MODE: RoxenMode = "auto";
-
-export function isRoxenMode(value: unknown): value is RoxenMode {
-  return value === "auto" || value === "on" || value === "off";
-}
-
 export interface RoxenActivationContext {
   mode: RoxenMode;
   /** Root of a detected installation, or null. Files inside one are Roxen files. */

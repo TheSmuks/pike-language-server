@@ -11,7 +11,6 @@ import {
   DiagnosticSeverity,
   DiagnosticTag,
   type Range,
-  type PublishDiagnosticsClientCapabilities,
 } from "vscode-languageserver/node";
 
 /**
@@ -60,21 +59,20 @@ export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): 
 export interface PublishOptions {
   maxProblems: number;
   /** What the client said it can do with diagnostics. */
-  client: PublishDiagnosticsClientCapabilities;
+  client: Pick<ClientFeatures, "diagnosticRelatedInformation" | "diagnosticCodeDescription" | "diagnosticTags">;
   /** The severities the user has set. */
   rules: DiagnosticRules;
 }
 
 /** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
 export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules }: PublishOptions): Diagnostic[] {
-  const knownTags: readonly DiagnosticTag[] = client.tagSupport?.valueSet ?? [];
   // Again after the cap, which adds a notice with a code of its own.
   return rules.apply(capDiagnostics(rules.apply(findings), maxProblems)).map(finding => {
     const whole = withFollowUps(finding, uri);
-    const { tags, ...diagnostic } = client.relatedInformation ? whole : relatedAsText(whole, uri);
-    const shown = tags?.filter(tag => knownTags.includes(tag)) ?? [];
+    const { tags, ...diagnostic } = client.diagnosticRelatedInformation ? whole : relatedAsText(whole, uri);
+    const shown = tags?.filter(tag => client.diagnosticTags.has(tag)) ?? [];
     return {
-      ...(client.codeDescriptionSupport ? withPage(diagnostic) : diagnostic),
+      ...(client.diagnosticCodeDescription ? withPage(diagnostic) : diagnostic),
       ...(shown.length > 0 ? { tags: shown } : {}),
     };
   });
@@ -103,6 +101,7 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
+import type { ClientFeatures } from "../clientFeatures";
 import { foldMessages } from "./diagnosticFolding";
 import { MessagePlaces } from "./diagnosticPlacing";
 import { MacroUses } from "./macroUses";

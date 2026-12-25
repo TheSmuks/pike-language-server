@@ -32,11 +32,12 @@ afterAll(async () => {
 
 describe("import of a directory module without module.pmod", () => {
   test("logs no error when completion looks for the names it brings", async () => {
-    const errorsBefore = errorLog.errorCount();
+    // Not a count before and after: the log keeps 200 lines, so an old error can drop out in between.
+    errorLog.clear();
     const uri = server.openDoc(pathToFileURL(join(root, "main.pike")).href, SOURCE);
     const answer = await server.client.sendRequest<{ items: { label: string }[] }>(
       "textDocument/completion", { textDocument: { uri }, position: { line: 2, character: 2 } });
     expect(answer.items.map(item => item.label)).toContain("main");
-    expect(errorLog.errorCount()).toBe(errorsBefore);
+    expect(errorLog.errorCount()).toBe(0);
   });
 });

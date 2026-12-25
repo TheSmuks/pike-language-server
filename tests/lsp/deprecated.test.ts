@@ -153,8 +153,10 @@ describe.skipIf(!pikeAvailable)("deprecated names", () => {
     expect(names(resident.search("").filter(({ deprecated }) => deprecated))).toEqual([...DECLARED, "create"].sort());
   });
 
-  test("the outline and the workspace symbols, for a client that does not read tags", async () => {
-    const plain = await createTestServer();
+  test.each([
+    ["a tree", { hierarchicalDocumentSymbolSupport: true }], ["a list", {}],
+  ])("the outline as %s and the workspace symbols, for a client that does not read tags", async (_name, documentSymbol) => {
+    const plain = await createTestServer({ capabilities: { textDocument: { documentSymbol }, workspace: { symbol: {} } } });
     try {
       const uri = plain.openDoc("file:///deprecated/plain.pike", "__deprecated__ int old() { return 1; }\nint kept() { return 1; }\n");
       const outline: DocumentSymbol[] = await plain.client.sendRequest("textDocument/documentSymbol", { textDocument: { uri } });
@@ -202,7 +204,7 @@ describe.skipIf(!pikeAvailable)("deprecated names", () => {
   });
 
   test("completion, for a client that reads neither", async () => {
-    const plain = await createTestServer();
+    const plain = await createTestServer({ capabilities: { textDocument: { completion: {} } } });
     try {
       const old = (await complete(plain, "own", OWN)).get("old_one");
       expect(old).toBeDefined();

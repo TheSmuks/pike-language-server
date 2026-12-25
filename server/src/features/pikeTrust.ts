@@ -18,12 +18,6 @@ export type PikeTrust = "full" | "syntaxOnly";
 
 let trust: PikeTrust = "full";
 
-/** Read the `trust` option. Anything but "full" or nothing at all restricts. */
-export function parsePikeTrust(value: unknown): PikeTrust {
-  if (value === undefined || value === null || value === "full") return "full";
-  return "syntaxOnly";
-}
-
 export function setPikeTrust(next: PikeTrust): void {
   trust = next;
 }
