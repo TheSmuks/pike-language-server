@@ -323,6 +323,20 @@ when that run is green: its last jobs, "offered to users", run `scripts/check-pu
 and fail unless the Marketplace and npm offer the new version. Both use
 trusted publishing (OIDC): no stored token, but each site's policy names `release.yml`.
 A new npm policy expires unless a publish succeeds within 2 days: set it up, then publish at once.
+Before a release that changes `release.yml`, do a dry run: `gh workflow run release.yml --ref <branch>`.
+
+A release also carries `SHA256SUMS` and a signed build provenance attestation for
+every file. A user checks a download with:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS    # the file is complete
+gh attestation verify <file> --repo TheSmuks/pike-language-server \
+  --signer-workflow TheSmuks/pike-language-server/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z                  # release.yml built it from that tag
+```
+
+Keep `--source-ref`: dry runs sign what they build too, from a branch. The npm package
+has npm's own attestation (`npm audit signatures`).
 
 ## Template Version
 
