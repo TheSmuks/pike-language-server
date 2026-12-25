@@ -46,6 +46,8 @@ export class WorkspaceCheck {
   constructor(
     private readonly context: () => ServerContext,
     private readonly limits: WorkspaceCheckLimits = { filesMax: FILES_MAX, timeMs: TIME_MS_MAX },
+    /** A test ends the time itself. */
+    private readonly startTimer: (end: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -94,7 +96,7 @@ export class WorkspaceCheck {
     };
     const job = this.run(undefined, onFiles, onFile);
     const stopping = tokens.map((token) => token.isCancellationRequested ? job.stop() : token.onCancellationRequested(() => job.stop()));
-    const timer = setTimeout(() => { isLate = true; job.stop(); }, this.limits.timeMs);
+    const timer = this.startTimer(() => { isLate = true; job.stop(); }, this.limits.timeMs);
     const end = await job.ended;
     clearTimeout(timer);
     for (const stop of stopping) stop?.dispose();

@@ -11,7 +11,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileChangeType, type ClientCapabilities, type Diagnostic, type DiagnosticSeverity, type DocumentDiagnosticReport } from "vscode-languageserver-protocol";
@@ -37,6 +37,16 @@ const OTHER_BASE = "int size(string name, int unit) { return sizeof(name) * unit
 const SUB = 'inherit "base.pike";\nint twice(string name) {\n  return 2 * size(name);\n}\n';
 const PROJECT = { "base.pike": OTHER_BASE, "sub.pike": SUB };
 const FOUND = [{ code: "too-few-arguments", line: 2 }];
+/**
+ * A check of these has the mistake of a.pike, and stays at b.pike for as long
+ * as the test wants: Pike runs `create` of z.pmod to compile it. So what is
+ * stopped there is never finished before, however fast the machine is.
+ */
+const ENDLESS = {
+  "a.pike": "int main() { return nowhere; }\n",
+  "b.pike": "int main() { return .z.value; }\n",
+  "z.pmod": "int value; void create() { for (;;) sleep(1); }\n",
+};
 /** Longer than a check again takes to begin and to end. */
 const NOTHING_COMES_MS = 2_500;
 
@@ -83,7 +93,7 @@ const brief = (diagnostics: Diagnostic[] | undefined): object[] | undefined =>
   diagnostics?.map(({ code, range }) => ({ code, line: range.start.line }));
 const becomes = (server: StdioServer, path: string, wanted: object[]): Promise<true> =>
   poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null);
-const checksAgain = ({ notifications }: StdioServer): number =>
+const checksAgain = ({ notifications }: Pick<StdioServer, "notifications">): number =>
   notifications.filter(({ method, params }) => method === "pike/log" && /\[check\] \d+ files again/.test(params.lines[0])).length;
 const messages = ({ notifications }: StdioServer): string[] =>
   notifications.filter(({ method }) => method === "window/showMessage").map(({ params }) => params.message);
@@ -129,7 +139,8 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     const before = checksAgain(server);
     notify(server, "workspace/didChangeWorkspaceFolders", { event: { added: [], removed: [{ uri: pathToUri(project), name: "project" }] } });
     await becomes(server, sub, []);
-    expect(checksAgain(server), "it goes at once, not after a check").toBe(before);
+    const [gone] = server.notifications.filter(({ method, params }) => method === "textDocument/publishDiagnostics" && params.uri === pathToUri(sub)).slice(-1);
+    expect(checksAgain({ notifications: server.notifications.slice(0, server.notifications.indexOf(gone)) }), "it goes at once, not after a check").toBe(before);
   }, TEST_MS_MAX);
 
   test("an error that comes from a module used by its name goes when the module is saved right", async () => {
@@ -215,9 +226,10 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
       expect(report.kind === "full" && brief(report.items)).toEqual([{ code: "syntax-error", line: 0 }]);
       expect(pushed(server, sub)).toEqual([]);
     } else {
-      await poll(() => pushed(server, sub)?.some(({ code }) => code === "syntax-error") || null);
+      // Who has not announced that it pulls gets the finished answer: nothing is on its way then.
+      await server.client.sendRequest("textDocument/diagnostic", { textDocument: { uri: pathToUri(sub) } });
+      expect(pushed(server, sub)?.some(({ code }) => code === "syntax-error")).toBe(true);
     }
-    await Bun.sleep(300);
     const live = pushed(server, sub);
     // A check meanwhile is about the text on disk, and stays out of the way.
     await check(server);
@@ -284,6 +296,8 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     // Nothing more is lost by the next change, so nothing more is said.
     onDisk(server, join(root, "Dep.pmod"), FileChangeType.Changed);
     await poll(() => checksAgain(server) === 2 || null);
+    // All that was sent before this answer has arrived.
+    await server.client.sendRequest("workspace/executeCommand", { command: "pike.serverStatus" });
     expect(messages(server).filter((text) => text.includes("could not be checked again")).length).toBe(1);
   }, TEST_MS_MAX);
 
@@ -315,29 +329,25 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
   }, TEST_MS_MAX);
 
   test("shows how far it is, can be cancelled, and then says how far it came", async () => {
-    const many = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`a${String(at).padStart(3, "0")}.pike`, "int main() { return nowhere; }\n"]));
-    const root = folder(many);
+    const root = folder(ENDLESS);
     const server = await start([root]);
     const shown: { kind: string; message?: string; cancellable?: boolean; percentage?: number }[] = [];
+    let second: Promise<CheckAnswer> | undefined;
     server.client.onUnhandledProgress(({ token, value }) => {
       shown.push(value as never);
-      if (shown.length === 3) notify(server, "window/workDoneProgress/cancel", { token });
+      if (shown.length !== 2) return;
+      second = check(server);
+      void second.then(() => notify(server, "window/workDoneProgress/cancel", { token }));
     });
-    const [{ text, isComplete, checked, files }, second] = await Promise.all([check(server), Bun.sleep(100).then(() => check(server))]);
+    const { text, isComplete } = await check(server);
+    expect((await second)?.text).toBe("The workspace is being checked already.");
     expect(shown[0]).toMatchObject({ kind: "begin", cancellable: true });
-    expect(shown[1]).toMatchObject({ kind: "report", message: expect.stringMatching(/^\d+ of 300 files$/) });
-    expect(shown.at(-1)).toMatchObject({ kind: "end" });
-    expect(files).toBe(300);
-    expect(checked).toBeGreaterThan(0);
-    expect(checked).toBeLessThan(300);
+    expect(shown[1]).toMatchObject({ kind: "report", message: "1 of 3 files", percentage: 33 });
+    expect(shown[2]).toMatchObject({ kind: "end" });
     expect(isComplete).toBe(false);
-    expect(text).toBe(`Checked ${checked} of 300 Pike files: ${checked} errors. Cancelled. ${300 - checked} Pike files not looked at.`);
-    // What was found stays, and nothing comes after it.
-    const listed = (): number => Object.keys(many).filter((name) => pushed(server, join(root, name))?.length === 1).length;
-    expect(listed()).toBe(checked);
-    expect(second.text).toBe("The workspace is being checked already.");
-    await Bun.sleep(500);
-    expect(listed()).toBe(checked);
+    expect(text).toBe("Checked 1 of 3 Pike files: 1 error. Cancelled. 2 Pike files not looked at.");
+    // What was found stays.
+    expect(pushed(server, join(root, "a.pike"))?.length).toBe(1);
   }, TEST_MS_MAX);
 
   test("says so when Pike does not start, and reports nothing", async () => {
@@ -347,28 +357,36 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     expect(isComplete).toBe(false);
   }, TEST_MS_MAX);
 
-  test("does not outlive a server that is killed", async () => {
-    const root = folder(Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`a${at}.pike`, "int main() { return 0; }\n"])));
+  // It finds the process of its own server through /proc.
+  test.skipIf(process.platform !== "linux")("does not outlive a server that is killed", async () => {
+    const root = folder(ENDLESS);
     const alone = Bun.spawn(["bun", "-e", `
       const { startStdioServer } = await import(${JSON.stringify(join(REPOSITORY, "tests/helpers/stdioClient.ts"))});
       const server = await startStdioServer({ initialize: { rootUri: ${JSON.stringify(pathToUri(root))} } });
       server.client.sendRequest("workspace/executeCommand", { command: "pike.checkWorkspace" }).catch(() => {});
-      await server.message(({ method }) => method === "textDocument/publishDiagnostics" || method === "pike/log");
-      await Bun.sleep(700);
-      process.kill(process.pid, "SIGKILL");
-    `], { env: process.env, stdout: "ignore", stderr: "ignore" });
-    const checking = (): number => Number(Bun.spawnSync(["pgrep", "-fc", "main.ts check-workspace"]).stdout.toString());
-    await poll(() => checking() > 0 || null);
-    await alone.exited;
+      await server.message(({ method }) => method === "textDocument/publishDiagnostics", ${TEST_MS_MAX});
+      console.log("checking");
+      await new Promise(() => {});
+    `], { cwd: root, env: process.env, stdout: "pipe", stderr: "ignore" });
+    // In that folder run only this server, its two Pikes and the process that checks.
+    const checking = (): number => Bun.spawnSync(["pgrep", "-f", "main.ts check-workspace"]).stdout.toString().split("\n")
+      .filter((pid) => { try { return pid !== "" && readlinkSync(`/proc/${pid}/cwd`) === root; } catch { return false; } }).length;
+    await alone.stdout.getReader().read();
+    expect(checking()).toBe(1);
+    alone.kill("SIGKILL");
     await poll(() => checking() === 0 || null);
   }, TEST_MS_MAX);
 });
 
 describe.skipIf(!pikeAvailable)("a limit is said", () => {
-  async function checkWithin(files: Record<string, string>, limits: Partial<WorkspaceCheckLimits>): Promise<CheckAnswer> {
+  async function checkWithin(files: Record<string, string>, limits: Partial<WorkspaceCheckLimits>, isLateAfterFirst = false): Promise<CheckAnswer> {
     const server = await createTestServer({ rootUri: pathToUri(folder(files)) });
     const { context } = server.server;
-    context.workspaceCheck = new WorkspaceCheck(() => context, { filesMax: 100, timeMs: 60_000, ...limits });
+    let endTime = (): void => {};
+    context.workspaceCheck = new WorkspaceCheck(() => context, { filesMax: 100, timeMs: 60_000, ...limits }, isLateAfterFirst
+      ? (end) => { endTime = end; return setTimeout(() => {}, 0); }
+      : setTimeout);
+    server.client.onNotification("textDocument/publishDiagnostics", () => endTime());
     try {
       return await context.workspaceCheck.check(CancellationToken.None) as CheckAnswer;
     } finally {
@@ -383,12 +401,9 @@ describe.skipIf(!pikeAvailable)("a limit is said", () => {
   }, TEST_MS_MAX);
 
   test("too late: the rest is counted", async () => {
-    const files = Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`a${at}.pike`, "int main() { return 0; }\n"]));
-    const { text, isComplete, checked } = await checkWithin(files, { filesMax: 1_000, timeMs: 900 });
-    expect(checked).toBeLessThan(300);
-    expect(isComplete).toBe(false);
-    expect(text).toContain("the limit.");
-    if (checked > 0) expect(text).toContain(`${300 - checked} Pike files not looked at.`);
+    const { text, isComplete, checked } = await checkWithin(ENDLESS, {}, true);
+    expect(text).toBe("Checked 1 of 3 Pike files: 1 error. Stopped after 1 minutes, the limit. 2 Pike files not looked at.");
+    expect([isComplete, checked]).toEqual([false, 1]);
   }, TEST_MS_MAX);
 
   test("Roxen code, which Pike cannot compile, is not a clean file", async () => {
@@ -419,23 +434,23 @@ test("a workspace without Pike files, and none at all", async () => {
 }, TEST_MS_MAX);
 
 describe("the process that checks", () => {
-  const end = (script: string, workerRequestTimeoutMs = 1): Promise<JobEnd> => startJob(
-    { folders: [], filesMax: 1, settings: { ...DEFAULT_SETTINGS, workerRequestTimeoutMs }, isTrusted: false, shows: {} },
-    () => {}, { program: ["bun", "-e", script], silenceMsMore: 1_000 }).ended;
+  const end = (script: string, silenceMsMore = TEST_MS_MAX): Promise<JobEnd> => startJob(
+    { folders: [], filesMax: 1, settings: { ...DEFAULT_SETTINGS, workerRequestTimeoutMs: 1 }, isTrusted: false, shows: {} },
+    () => {}, { program: ["bun", "-e", script], silenceMsMore }).ended;
 
   test("that breaks says why", async () => {
     expect(await end("console.error('out of paper'); process.exit(3)")).toEqual({ kind: "cannot", reason: "its process ended (3) out of paper" });
     expect(await end("console.log('no answer'); setInterval(() => {}, 1000)")).toEqual({ kind: "cannot", reason: "its process wrote something else than an answer: no answer" });
-  });
+  }, TEST_MS_MAX);
   // Only root may lower a nice value: an editor started with nice 10 has a server that cannot go back to 5.
   test.skipIf(process.platform === "win32")("starts below a server that is itself behind others", async () => {
     const job = { folders: [folder({ "readme.txt": "" })], filesMax: 1, settings: { ...DEFAULT_SETTINGS, workerNiceValue: 5 }, isTrusted: false, shows: {} };
     const program = ["nice", "-n", "10", process.execPath, join(REPOSITORY, "server", "src", "main.ts")];
     expect(await startJob(job, () => {}, { program }).ended).toEqual({ kind: "done" });
-  });
+  }, TEST_MS_MAX);
   test("that hangs is ended", async () => {
-    expect(await end("process.stdin.on('end', () => {}); setInterval(() => {}, 1000)")).toMatchObject({ kind: "cannot", reason: expect.stringContaining("no sign of life for 1.003 s") });
-  });
+    expect(await end("process.stdin.on('end', () => {}); setInterval(() => {}, 1000)", 1_000)).toMatchObject({ kind: "cannot", reason: expect.stringContaining("no sign of life for 1.003 s") });
+  }, TEST_MS_MAX);
 });
 
 test("the list of problems is no longer than its limit, and lets go of what it drops", () => {
