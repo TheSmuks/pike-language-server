@@ -95,7 +95,8 @@ function buildWorkspaceCapabilities(): object {
  * server offers to one that can do everything.
  */
 export function buildServerCapabilities(
-  client: Pick<ClientFeatures, "codeActionLiterals" | "renamePrepare"> = { codeActionLiterals: true, renamePrepare: true },
+  client: Pick<ClientFeatures, "codeActionLiterals" | "renamePrepare" | "diagnosticPull"> =
+  { codeActionLiterals: true, renamePrepare: true, diagnosticPull: true },
 ): InitializeResult {
   return {
     capabilities: {
@@ -121,6 +122,8 @@ export function buildServerCapabilities(
       inlayHintProvider: { resolveProvider: false },
       // Every code action here is an edit, and such a client takes only commands.
       ...(client.codeActionLiterals && { codeActionProvider: buildCodeActionProvider() }),
+      // To any other client diagnostics are pushed, as those of closed files are to all.
+      ...(client.diagnosticPull && { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } }),
       workspaceSymbolProvider: true,
       documentLinkProvider: { resolveProvider: false },
       documentFormattingProvider: true,

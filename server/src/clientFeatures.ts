@@ -41,6 +41,8 @@ export interface ClientFeatures {
   diagnosticCodeDescription: boolean;
   diagnosticVersion: boolean;
   diagnosticTags: ReadonlySet<number>;
+  /** Asks for diagnostics, and asks again when it is told to. One without the other is not enough (ADR 0065). */
+  diagnosticPull: boolean;
 
   workDoneProgress: boolean;
   /** Buttons under a message, and a page opened outside the editor. */
@@ -92,6 +94,7 @@ function diagnosticFeatures(capabilities: ClientCapabilities): Fields<"diagnosti
     diagnosticCodeDescription: diagnostics?.codeDescriptionSupport === true,
     diagnosticVersion: diagnostics?.versionSupport === true,
     diagnosticTags: new Set(diagnostics?.tagSupport?.valueSet),
+    diagnosticPull: capabilities.textDocument?.diagnostic !== undefined && capabilities.workspace?.diagnostics?.refreshSupport === true,
   };
 }
 

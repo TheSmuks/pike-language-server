@@ -62,6 +62,11 @@ function anyResult(result: unknown): "ok" | "empty" {
   return result === undefined ? "empty" : "ok";
 }
 
+/** A file may have no problems, but its list has to be there. */
+function fullReport(result: unknown): "ok" | "empty" {
+  return Array.isArray((result as { items?: unknown } | null)?.items) ? "ok" : "empty";
+}
+
 /** Completion returns either an array or a CompletionList. */
 function completionNonEmpty(result: unknown): "ok" | "empty" {
   if (result === null || result === undefined) return "empty";
@@ -188,6 +193,7 @@ export const MATRIX: CapabilitySpec[] = [
     params: (ctx) => ({ ...doc(ctx), previousResultId: ctx.previousResultId ?? "" }),
     validate: deltaAnswered,
   },
+  { method: "textDocument/diagnostic", driver: "document", declaredBy: "diagnosticProvider", params: doc, validate: fullReport },
   { method: "textDocument/foldingRange", driver: "document", declaredBy: "foldingRangeProvider", params: doc, validate: foldingRangeAnswered },
   { method: "textDocument/inlayHint", driver: "document", declaredBy: "inlayHintProvider", params: (ctx) => ({ ...doc(ctx), range: fullRange(ctx) }), validate: anyResult },
   { method: "textDocument/documentLink", driver: "document", declaredBy: "documentLinkProvider", params: doc, validate: anyResult },

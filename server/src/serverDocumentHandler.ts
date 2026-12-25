@@ -36,7 +36,9 @@ export function registerDocumentHandlers(
     // listener, and that handler does the indexing. It needs to know the event
     // is the open, not an edit.
     ctx.justOpenedDocuments.add(event.document.uri);
+    ctx.workspaceCheck.opened(event.document.uri);
   });
+  documents.onDidSave(() => { ctx.workspaceCheck.changed(); });
 
   documents.onDidChangeContent((event) => {
     ctx.hibernationManager.recordActivity();
@@ -366,7 +368,9 @@ function handleDidClose(
   ctx.pendingParserDocuments.delete(uri);
   ctx.justOpenedDocuments.delete(uri);
   ctx.roxenActive.delete(uri);
+  const hadProblems = ctx.diagnosticDelivery.closed(uri);
   ctx.diagnosticManager.onDidClose(uri);
+  ctx.workspaceCheck.closed(uri, hadProblems);
 }
 
 /**

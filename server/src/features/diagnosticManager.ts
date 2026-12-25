@@ -93,7 +93,6 @@ export class DiagnosticManager {
   // Public API
   // -----------------------------------------------------------------------
 
-  /** Get the current diagnostic mode. */
   get diagnosticMode(): DiagnosticMode {
     return this.mode;
   }
@@ -136,9 +135,8 @@ export class DiagnosticManager {
   }
 
   /**
-   * Called on didChange. In realtime mode, resets debounce timer.
-   * Parse diagnostics are published immediately (they're cheap — tree-sitter ERROR scan).
-   * Lint diagnostics (unused vars, unreachable code) are deferred to the debounced path
+   * Called on didChange. In realtime mode, resets debounce timer. Parse diagnostics are
+   * published immediately (cheap: tree-sitter ERROR scan). Lint waits for the debounce,
    * because buildSymbolTable is expensive.
    */
   onDidChange(uri: string): void {
@@ -146,10 +144,8 @@ export class DiagnosticManager {
     const doc = this.documents.get(uri);
     if (!doc) return;
 
-    // Always publish parse diagnostics immediately (tree-sitter, no worker).
-    // Only scan for ERROR nodes — buildSymbolTable is deferred to the debounced path.
-    // Merge with last known pike diagnostics so that existing pike diagnostics
-    // are not cleared while a debounced run is pending or skipped.
+    // Always publish parse diagnostics immediately (tree-sitter, no worker). Only scan for ERROR nodes.
+    // Merged with Pike's last ones, which are not cleared while a run is pending or skipped.
     try {
       const source = doc.getText();
       const tree = parse(source, uri);
@@ -192,10 +188,7 @@ export class DiagnosticManager {
     if (state.timer.unref) state.timer.unref();
   }
 
-  /**
-   * Called on didSave. Fires immediate diagnose regardless of mode.
-   * In "off" mode, only parse diagnostics are published.
-   */
+  /** Called on didSave. Fires immediate diagnose regardless of mode. In "off" mode, only parse diagnostics are published. */
   async onDidSave(uri: string): Promise<void> {
     if (this.mode === "off" || this.disposed) return;
 
@@ -217,9 +210,15 @@ export class DiagnosticManager {
     await this.runDiagnose(uri, "publish");
   }
 
-  /**
-   * Called on didClose. Cancels timer, clears diagnostics.
-   */
+  /** Resolves when all that is due for the document is done, now instead of after the debounce. */
+  async settled(uri: string): Promise<void> {
+    const state = this.fileStates.get(uri);
+    await (state?.timer ? this.onDidSave(uri) : state?.running);
+    // Uses of deprecated names can be marked only now, when the files it depends on are read.
+    if (this.mode === "realtime" || this.pikeCache.get(uri)) await this.republish(uri);
+  }
+
+  /** Called on didClose. Cancels timer, clears diagnostics. */
   onDidClose(uri: string): void {
     if (this.disposed) return;
     const state = this.fileStates.get(uri);
