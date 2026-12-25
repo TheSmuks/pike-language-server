@@ -47,6 +47,7 @@
     "audit:sweep": "bun run tools/lsp-audit/cli.ts sweep",
     "audit:triage": "bun run tools/lsp-audit/cli.ts triage",
     "audit:rename": "bun run tools/lsp-audit/rename-run-sweep.ts",
+    "audit:file-rename": "bun run tools/lsp-audit/file-rename-sweep.ts",
     "audit:rename-used": "bun run tools/lsp-audit/rename-used-names.ts",
     "audit:references": "bun run tools/lsp-audit/reference-inverse-sweep.ts",
     "audit:diagnostics": "bun run tools/lsp-audit/diagnostics-sweep.ts",

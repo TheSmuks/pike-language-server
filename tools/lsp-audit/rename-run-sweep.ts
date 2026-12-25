@@ -51,7 +51,7 @@ const FIXTURES_MAX = 8;
 /** `pike -e` with a file to compile; what it says about the file goes to stderr. */
 const COMPILE = "mixed err = catch(compile_file(argv[-1])); exit(!!err);";
 
-interface Outcome { status: number | null; output: string; error: string }
+export interface Outcome { status: number | null; output: string; error: string }
 
 /** One distinct set of edits, and the states that gave it. */
 export interface Rename {
@@ -148,8 +148,8 @@ function runPike(directory: string, file: string, args: string[] = []): Promise<
   });
 }
 
-const runProgram = (directory: string, file: string): Promise<Outcome> => runPike(directory, file);
-const compileFile = (directory: string, file: string): Promise<Outcome> => runPike(directory, file, ["-e", COMPILE]);
+export const runProgram = (directory: string, file: string): Promise<Outcome> => runPike(directory, file);
+export const compileFile = (directory: string, file: string): Promise<Outcome> => runPike(directory, file, ["-e", COMPILE]);
 
 /**
  * What each program is built from: the files its text names, and theirs. A
@@ -173,7 +173,7 @@ export function programFiles(texts: ReadonlyMap<string, string>): Map<string, Se
 }
 
 /** Run `task` on every item, `jobs` at a time, each worker with its own copy of the workspace. */
-async function inCopies<T>(
+export async function inCopies<T>(
   root: string, jobs: number, items: readonly T[], task: (directory: string, item: T) => Promise<void>,
 ): Promise<void> {
   const scratch = mkdtempSync(join(tmpdir(), "pike-rename-run-"));
@@ -186,7 +186,7 @@ async function inCopies<T>(
   }
 }
 
-const isSameRun = (a: Outcome, b: Outcome): boolean => a.status === b.status && a.output === b.output;
+export const isSameRun = (a: Outcome, b: Outcome): boolean => a.status === b.status && a.output === b.output;
 
 /** Each program that exits with 0 and prints the same twice; the others that exit with 0. */
 async function runUnedited(
@@ -209,14 +209,14 @@ async function runUnedited(
 }
 
 /** Pike's own words for what went wrong, without the warnings an unedited run has too. */
-function complaint(before: Outcome, after: Outcome, directory: string): string {
+export function complaint(before: Outcome, after: Outcome, directory: string): string {
   const known = new Set(before.error.split("\n"));
   const lines = after.error.replaceAll(`${directory}/`, "").split("\n");
   const line = lines.find(text => text.trim() !== "" && !known.has(text) && !text.includes("Warning:"));
   return `exit ${after.status}: ${line?.trim() ?? "other output"}`;
 }
 
-interface Bench {
+export interface Bench {
   root: string;
   texts: ReadonlyMap<string, string>;
   /** What each stable program did before any rename. */
@@ -230,7 +230,7 @@ interface Bench {
 interface Verdict { ran: number; compiled: number; why: string | null; unstable?: string }
 
 /** The edited files as bytes, in the encoding they had, or what is wrong with the edits. */
-function editedFiles({ root, texts }: Bench, { edits, name }: Rename): Map<string, Buffer> | string {
+export function editedFiles({ root, texts }: Bench, { edits, name }: Rename): Map<string, Buffer> | string {
   const edited = new Map<string, Buffer>();
   for (const [file, list] of edits) {
     const text = texts.get(file);
@@ -280,7 +280,7 @@ async function judge(bench: Bench, directory: string, rename: Rename): Promise<V
   }
 }
 
-async function benchOf({ root, texts }: Workspace, jobs: number): Promise<Bench & { unstable: string[] }> {
+export async function benchOf({ root, texts }: Workspace, jobs: number): Promise<Bench & { unstable: string[] }> {
   const { stable, unstable } = await runUnedited(root, jobs, [...texts.keys()].filter(file => file.endsWith(".pike")));
   const compiles = new Map<string, Outcome>();
   const others = [...texts.keys()].filter(file => !stable.has(file) && !file.endsWith(".h"));
