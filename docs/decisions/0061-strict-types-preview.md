@@ -17,7 +17,7 @@
 
 **Shown is the difference.** Each message of the first compile takes away one equal message of the second: severity, file, line and text. So a message is never shown twice, and a file that has the pragma has no preview. Such a file is not compiled again. A pragma in the file's own text counts, also below other code. One in a comment, a string or an `#if` arm that is left out does not, nor does one in a header, which holds only for what follows the `#include`.
 
-**One repeat is left out.** Pike says "Using deprecated … value." for each step of comparing a type and takes more steps with the pragma. A line that already has that message gets it again, with nothing new in it.
+**One repeat is left out.** Pike says "Using deprecated … value." for each step of comparing a type and takes more steps with the pragma. A line that already has that message gets it again, with nothing new in it. The pragma is then not offered either, because Pike's output would change.
 
 **A preview message can be told from a real one** by three things:
 
@@ -60,7 +60,7 @@ The order matters too: a warning in an inherited file is reported only by the fi
 | the same without their pragmas | 1.86 |
 | 48 files of Pike's library | 2.02 |
 
-With the preview on, the CPU of the server itself was 0.99 to 1.02 of off, and its memory the same.
+With the preview on, the CPU of the server itself was 1.02 of off, on the corpus and without its pragmas, and its memory the same.
 
 ## Consequences
 
