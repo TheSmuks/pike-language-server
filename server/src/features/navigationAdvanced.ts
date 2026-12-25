@@ -215,7 +215,7 @@ function registerCodeLensHandler(
     return produceCodeLenses(table, params.textDocument.uri);
   });
 
-  connection.onCodeLensResolve((lens) => resolveCodeLens(lens, ctx.index));
+  connection.onCodeLensResolve((lens) => resolveCodeLens(lens, ctx.index, ctx.clientOpensReferences));
 }
 
 /** Extract AutoDoc XML if the content hash has changed. */

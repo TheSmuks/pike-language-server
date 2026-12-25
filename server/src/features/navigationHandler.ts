@@ -51,6 +51,7 @@ export interface NavigationContext {
   debugTelemetry: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
   clientSupportsSnippetEdits: boolean;
+  clientOpensReferences: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;
   /** Called before each request — records activity and gates on wake. */

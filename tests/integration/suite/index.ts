@@ -260,6 +260,23 @@ describe("Pike Language Server — Runtime E2E Features", function () {
     assert.ok(Array.isArray(typeItems), "type hierarchy prepare should return an array");
   });
 
+  it("opens the references peek from the reference lens", async function () {
+    await vscode.window.showTextDocument(runtimeDoc, { preview: false });
+    // The count asks VS Code to resolve the lenses; without it they have no command.
+    const lenses = await execute<vscode.CodeLens[]>("vscode.executeCodeLensProvider", runtimeUri, 20);
+    const lens = lenses.find((item) => item.range.start.line === 5);
+    assert.equal(lens?.command?.title, "1 reference", JSON.stringify(lenses));
+
+    const editorsBefore = vscode.window.visibleTextEditors.length;
+    const shown = await execute<vscode.Location[]>(lens.command.command, ...(lens.command.arguments ?? []));
+    // The call of add() in main, and not the declaration the lens stands on.
+    assert.deepEqual(shown?.map((item) => [item.uri.toString(), item.range.start.line]), [[runtimeUri.toString(), 8]]);
+    // The preview inside the peek is an editor of its own.
+    await waitForVisibleEditors(editorsBefore + 1);
+    await execute("closeReferenceSearch");
+    await waitForVisibleEditors(editorsBefore);
+  });
+
   it("supports completion on dot/arrow and signature help on open paren", async function () {
     const completions = await execute<CompletionListLike>(
       "vscode.executeCompletionItemProvider",
@@ -392,6 +409,15 @@ async function waitForDocumentSymbols(
   }
   const symbols = await execute<vscode.DocumentSymbol[] | undefined>("vscode.executeDocumentSymbolProvider", uri);
   throw new Error(`Timed out waiting for document symbols. Last symbols: ${symbolNames(symbols ?? [])}`);
+}
+
+async function waitForVisibleEditors(count: number): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < SERVER_READY_TIMEOUT_MS) {
+    if (vscode.window.visibleTextEditors.length === count) return;
+    await sleep(50);
+  }
+  throw new Error(`Expected ${count} visible editors, found ${vscode.window.visibleTextEditors.length}`);
 }
 
 async function execute<T>(command: string, ...args: unknown[]): Promise<T> {
