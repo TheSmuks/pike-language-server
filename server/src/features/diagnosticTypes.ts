@@ -19,6 +19,8 @@ export interface FileDiagnosticState {
   contentHash: string;
   /** True when a diagnose request is in flight for this file. */
   inFlight: boolean;
+  /** True when a diagnose came due while one was in flight. It runs right after. */
+  isDueAgain: boolean;
   /** Staleness timer for long-running diagnose. */
   staleTimer: ReturnType<typeof setTimeout> | null;
   /** Last published diagnostics (for staleness overlay). */

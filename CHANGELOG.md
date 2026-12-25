@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
+- **Compiler messages no longer stay behind the text.** When a file changed while the compiler was still busy with an older version, the new version was never compiled, so messages about the old text stayed until the next edit.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
   - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.
   - `mixed f = Stdio.File();` offers the members of a file, not the functions of the module `Stdio`.
