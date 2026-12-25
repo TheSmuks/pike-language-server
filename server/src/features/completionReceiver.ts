@@ -172,13 +172,18 @@ function wordBefore(source: string, end: number): string {
 /** Reads code from a position towards the start, past blanks and comments. */
 class BackwardReader {
   at = 0;
+  /** For each place behind a closing bracket that was read: where its opening one stands, or null when it has none. */
+  private readonly openers = new Map<number, number | null>();
   constructor(private readonly root: Node, private readonly source: string) {}
 
-  /** The string or comment that the character before `end` is in. */
+  /**
+   * The string or comment that the character before `end` is in. Nothing is
+   * inside one in the tree, so its parents are not asked: the parser looks for
+   * each of them from the root, and a chain of 800 `else if` is that deep.
+   */
   private literalBefore(end: number): Node | null {
-    let node: Node | null = this.root.descendantForIndex(end - 1, end);
-    while (node && !/^(string_literal|char_literal|.*comment)$/.test(node.type)) node = node.parent;
-    return node;
+    const node = this.root.descendantForIndex(end - 1, end);
+    return node && /^(string_literal|char_literal|.*comment)$/.test(node.type) ? node : null;
   }
 
   private skipBlanks(): void {
@@ -221,20 +226,37 @@ class BackwardReader {
   closing(): boolean {
     this.skipBlanks();
     if (!/[)\]}]/.test(this.source[this.at - 1] ?? "")) return false;
-    const end = this.at;
-    let depth = 0;
+    const opener = this.openerOf(this.at);
+    if (opener === null) return false;
+    this.at = opener;
+    return true;
+  }
+
+  /**
+   * Where the bracket opens that closes before `end`. Reads back once for all
+   * the brackets on the way: `))))` without a `(` is not read again for each.
+   */
+  private openerOf(end: number): number | null {
+    const known = this.openers.get(end);
+    if (known !== undefined) return known;
+    const { at } = this;
+    const unopened: number[] = [];
     for (let step = 0; step < STEPS_MAX && this.at > 0; step++) {
       this.skipBlanks();
       const character = this.source[this.at - 1] ?? "";
       const literal = /["']/.test(character) ? this.literalBefore(this.at) : null;
       if (literal) { this.at = literal.startIndex; continue; }
       if (/\w/.test(character)) { this.word(); continue; }
+      if (/[)\]}]/.test(character)) unopened.push(this.at);
       this.at--;
-      if (/[)\]}]/.test(character)) depth++;
-      else if (/[([{]/.test(character) && --depth === 0) return true;
+      if (!/[([{]/.test(character)) continue;
+      const closer = unopened.pop();
+      if (closer !== undefined) this.openers.set(closer, this.at);
+      if (unopened.length === 0) break;
     }
-    this.at = end;
-    return false;
+    for (const closer of unopened) this.openers.set(closer, null);
+    this.at = at;
+    return this.openers.get(end) ?? null;
   }
 
   /**

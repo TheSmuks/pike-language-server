@@ -1,14 +1,12 @@
 import { Node } from "web-tree-sitter";
 
-/** Completion must not replace prose in comments or string literal contents. */
+const NON_CODE: ReadonlySet<string> = new Set(["string_literal", "line_comment", "block_comment", "autodoc_comment"]);
+
+/**
+ * Completion must not replace prose in comments or string literal contents.
+ * They have no nodes inside, so what is around the node is not looked at: the
+ * parser finds each parent from the root, and 600 open brackets took 1.2 s.
+ */
 export function isNonCodePosition(node: Node): boolean {
-  let current: Node | null = node;
-  while (current) {
-    if (current.type === "string_literal") return true;
-    if (current.type === "line_comment") return true;
-    if (current.type === "block_comment") return true;
-    if (current.type === "autodoc_comment") return true;
-    current = current.parent;
-  }
-  return false;
+  return NON_CODE.has(node.type);
 }
