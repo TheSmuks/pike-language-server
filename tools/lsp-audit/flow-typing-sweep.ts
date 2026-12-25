@@ -6,8 +6,9 @@
  * `flow-shapes.ts` finds the accesses a statement says something about. The
  * expected member of an `assignment` is what the server itself answers with the
  * assigned expression in the variable's place: `Dog()->bark` for `o->bark`. A
- * `key` must lead to a use of it, and be offered while it is typed. For a
- * `check` of a type without members completion must offer none.
+ * `key` must have a hover, and be offered while it is typed; it has no
+ * declaration, so there is no definition to miss (ADR 0066). For a `check` of a
+ * type without members completion must offer none.
  *
  * tests/tooling/flowTyping.test.ts runs this over corpus/files. By hand it
  * measures a built server, so that two builds can be compared:
@@ -31,7 +32,7 @@ export interface FlowRow {
   key: string;
   source: string;
   said: FlowAccess["said"]["by"];
-  /** Where the member is declared, or the key first used; null when nothing is expected. */
+  /** Where the member is declared; null when nothing is expected. */
   expected: string | null;
   definition: string | null;
   hover: string | null;
@@ -83,6 +84,11 @@ function withLine(text: string, line: number, change: (line: string) => string):
   return text.split("\n").map((each, index) => index === line ? change(each) : each).join("\n");
 }
 
+/** `name);`, but not `name; }` or `name) {`: those braces have others on other lines. */
+function endsStatement(rest: string): boolean {
+  return /;\s*$/.test(rest) && !/[{}]/.test(rest);
+}
+
 function judge(access: FlowAccess, row: Omit<FlowRow, "verdicts">): FlowRow["verdicts"] {
   const verdicts: FlowRow["verdicts"] = [];
   if (access.said.by === "check") {
@@ -90,7 +96,8 @@ function judge(access: FlowAccess, row: Omit<FlowRow, "verdicts">): FlowRow["ver
     return verdicts;
   }
   if (row.expected === null) return verdicts;
-  if (row.definition === null) verdicts.push({ by: "definition", verdict: "missing" });
+  const isKey = access.said.by === "key";
+  if (row.definition === null && !isKey) verdicts.push({ by: "definition", verdict: "missing" });
   // What is declared can differ from what is assigned: then either may be meant.
   else if (access.said.by === "assignment" && row.definition !== row.expected) {
     verdicts.push({ by: "definition", verdict: access.said.isVague ? "wrong" : "different" });
@@ -123,8 +130,8 @@ export async function sweepFlow(client: Client, root: string, accesses: FlowAcce
     const definition = await document.definition(line, character);
     const hover = await document.hover(line, character);
     const expected = await expectedOf(document, access);
-    // Only the rest of the line is not there yet: the code around it is.
-    document.show(withLine(document.text, line, each => each.slice(0, character)));
+    // A statement is typed to its end. In a line that goes on below only the name is missing.
+    document.show(withLine(document.text, line, each => each.slice(0, character) + (endsStatement(each.slice(character)) ? "" : each.slice(character + name.length))));
     const offered = await document.offered(line, character);
     document.show(document.text);
     const row = {

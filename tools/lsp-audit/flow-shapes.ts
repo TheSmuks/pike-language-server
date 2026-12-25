@@ -70,10 +70,21 @@ function whatIsSaid(node: Node, access: Omit<FlowAccess, "said">): Said | null {
   const checked = checkAround(node, body, receiver);
   if (checked !== null && checked !== "mapping") return access.isIndex ? null : { by: "check" };
   const declared = receiver.includes("->") ? null : declaredType(body, receiver);
-  if ((checked === "mapping" || /^mapping\b/.test(declared ?? "")) && usesOf(body.text, receiver, access.name) > 1) return { by: "key" };
+  // Of `mapping|object x`, a check that is not looked for here can leave the object.
+  const isMapping = checked === "mapping" || /^mapping\b[^|]*(?:\([^|]*\))?(?:\s*\|\s*(?:void|zero))*$/.test(declared ?? "") || /^(?:void|zero)\s*\|\s*mapping\b[^|]*$/.test(declared ?? "");
+  if (isMapping && usesOf(textWhileTyped(node, body), receiver, access.name) > 0) return { by: "key" };
   if (access.isIndex || declared === null || checked !== null) return null;
   const expression = assignedAbove(node, body, receiver);
   return expression === null ? null : { by: "assignment", expression, isVague: VAGUE.test(declared) };
+}
+
+/** The function without the access and what follows it on its line: neither is there while the member is typed. */
+function textWhileTyped(node: Node, body: Node): string {
+  const lines = body.text.split("\n");
+  const line = node.startPosition.row - body.startPosition.row;
+  const column = node.startPosition.column - (line === 0 ? body.startPosition.column : 0);
+  const text = lines.map((each, index) => index === line ? each.slice(0, column) : each).join("\n");
+  return text.replace(/\/\/.*|\/\*[^]*?\*\//g, "");
 }
 
 /** The outermost function around a node. */

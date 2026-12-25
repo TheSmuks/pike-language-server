@@ -28,7 +28,7 @@ type checking, cross-file resolution, diagnostics, and language semantics.
 - **P1** — Required for Phase 2–3 (hover, completion, navigation)
 - **P2** — Required for Phase 4–5 (refactoring, advanced features)
 
-## Corpus Files (83 committed)
+## Corpus Files (84 committed)
 
 ### Basic types and variables
 
@@ -159,39 +159,40 @@ type checking, cross-file resolution, diagnostics, and language semantics.
 
 | # | File | Feature(s) | Priority | Status |
 |---|------|------------|----------|--------|
-| 66 | `inference-assign.pike` | Assignment inference: constructor/function assignment, member access | P1 | Valid |
-| 67 | `inference-chained.pike` | Chained inference: a()->b()->c() cascading access | P1 | Valid |
-| 68 | `inference-failure.pike` | Inference failure: mixed returns, unknown types, unresolvable | P1 | Error |
-| 69 | `inference-return.pike` | Return type inference: typed function returns, caller member access | P1 | Valid |
+| 66 | `flow-typing.pike` | Flow typing: last assignment, type checks, mapping keys used in the function | P1 | Valid |
+| 67 | `inference-assign.pike` | Assignment inference: constructor/function assignment, member access | P1 | Valid |
+| 68 | `inference-chained.pike` | Chained inference: a()->b()->c() cascading access | P1 | Valid |
+| 69 | `inference-failure.pike` | Inference failure: mixed returns, unknown types, unresolvable | P1 | Error |
+| 70 | `inference-return.pike` | Return type inference: typed function returns, caller member access | P1 | Valid |
 
 ### Scoping
 
 | # | File | Feature(s) | Priority | Status |
 |---|------|------------|----------|--------|
-| 70 | `nested-scope-chain.pike` | Deeply nested scopes, scope chain traversal | P1 | Valid |
-| 71 | `scope-for-catch.pike` | For-loop and catch-block variable scoping | P1 | Valid |
-| 72 | `scope-shadow-params.pike` | Variable shadowing, parameter name conflicts | P1 | Valid |
+| 71 | `nested-scope-chain.pike` | Deeply nested scopes, scope chain traversal | P1 | Valid |
+| 72 | `scope-for-catch.pike` | For-loop and catch-block variable scoping | P1 | Valid |
+| 73 | `scope-shadow-params.pike` | Variable shadowing, parameter name conflicts | P1 | Valid |
 
 ### Rename testing
 
 | # | File | Feature(s) | Priority | Status |
 |---|------|------------|----------|--------|
-| 73 | `rename-base.pike` | Base class for rename tests | P1 | Valid |
-| 74 | `rename-child.pike` | Child class inheriting base | P1 | Valid |
-| 75 | `rename-crossfile-cat.pike` | Cross-file rename test: Cat class | P1 | Valid |
-| 76 | `rename-crossfile-dog.pike` | Cross-file rename test: Dog class | P1 | Valid |
-| 77 | `rename-crossfile-main.pike` | Cross-file rename test: consumer | P1 | Valid |
-| 78 | `rename-main.pike` | Main file using base and child | P1 | Valid |
+| 74 | `rename-base.pike` | Base class for rename tests | P1 | Valid |
+| 75 | `rename-child.pike` | Child class inheriting base | P1 | Valid |
+| 76 | `rename-crossfile-cat.pike` | Cross-file rename test: Cat class | P1 | Valid |
+| 77 | `rename-crossfile-dog.pike` | Cross-file rename test: Dog class | P1 | Valid |
+| 78 | `rename-crossfile-main.pike` | Cross-file rename test: consumer | P1 | Valid |
+| 79 | `rename-main.pike` | Main file using base and child | P1 | Valid |
 
 ### Miscellaneous
 
 | # | File | Feature(s) | Priority | Status |
 |---|------|------------|----------|--------|
-| 79 | `cross_import_a.pmod` | cross_import_a.pmod | P1 | Valid |
-| 80 | `cross_lib_module.pmod` | `.pmod` module file: functions, constants, classes | P1 | Valid |
-| 81 | `lint-unreachable.pike` | lint-unreachable.pike | P1 | Valid |
-| 82 | `lint-unused-var.pike` | lint-unused-var.pike | P1 | Valid |
-| 83 | `sig-help-classes.pike` | sig-help-classes.pike | P1 | Valid |
+| 80 | `cross_import_a.pmod` | cross_import_a.pmod | P1 | Valid |
+| 81 | `cross_lib_module.pmod` | `.pmod` module file: functions, constants, classes | P1 | Valid |
+| 82 | `lint-unreachable.pike` | lint-unreachable.pike | P1 | Valid |
+| 83 | `lint-unused-var.pike` | lint-unused-var.pike | P1 | Valid |
+| 84 | `sig-help-classes.pike` | sig-help-classes.pike | P1 | Valid |
 
 
 ## Summary
@@ -210,8 +211,8 @@ type checking, cross-file resolution, diagnostics, and language semantics.
 | Enums and constants | 2 | 2 | 0 |
 | Cross-file references | 15 | 15 | 0 |
 | Compatibility | 1 | 1 | 0 |
-| Type inference | 4 | 3 | 1 |
+| Type inference | 5 | 4 | 1 |
 | Scoping | 3 | 3 | 0 |
 | Rename testing | 6 | 6 | 0 |
 | Miscellaneous | 5 | 5 | 0 |
-| **Total**                        | **83** | **70** | **13** |
+| **Total**                        | **84** | **71** | **13** |
