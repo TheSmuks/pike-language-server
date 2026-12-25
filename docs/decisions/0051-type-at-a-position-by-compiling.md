@@ -48,6 +48,8 @@ The declared type stays, and the other is labelled "Inferred from the initialise
 
 **Completion does not ask what has no answer.** To the compiler a `mixed` variable is `mixed` too, so a parameter, a variable without an initialiser and whatever is looked up in one (`args->x->`) cost nothing. Nor do numbers, strings and mappings. The name being typed is replaced by `x` in the compiled text, so every letter of it asks the same question.
 
+A variable that `foreach` fills has the members of the array's elements. For any other object it has none: `foreach (Stdio.FILE(path); int n; mixed line)` gives strings, and Pike types the values of a file, an `ADT.List`, an iterator and a class with `_get_iterator` as `mixed`.
+
 **A request waits 500 ms at most.** Then hover shows the declaration alone, and a completion list is marked incomplete, so the editor asks again. The compile goes on and its answer is kept, so whoever asks next has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
 
 **Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. Type queries count like any other request, because each leaves a compiled program's memory behind. The replacement waits until nothing is under way.

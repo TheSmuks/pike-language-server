@@ -40,7 +40,7 @@ export interface CompletionContext {
    * the worker, so repeated completions on the same type hit memory.
    */
   memberResolver?: (typeName: string) => Promise<ResolveResult | null>;
-  /** Asks the compiler for the type of an expression in this file, for a limited time. Absent when it cannot tell. */
+  /** Asks the compiler for the type of an expression in this file, for a limited time. Absent where there is no compiler. */
   askCompiler?: AskCompiler;
 }
 

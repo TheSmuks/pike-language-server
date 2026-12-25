@@ -40,19 +40,37 @@ export async function compilerMembers(
   file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext, ask: AskCompiler,
 ): Promise<{ items: CompletionItem[]; isLate: boolean }> {
   const none = { items: [], isLate: false };
-  const answer = await ask(() => expressionToAsk(file, receiver, at, resolution));
+  let isIterated = false;
+  const answer = await ask(async () => {
+    const asked = await expressionToAsk(file, receiver, at, resolution);
+    isIterated = asked?.isIterated === true;
+    return asked && asked.expression;
+  });
   if (answer?.status === "timedOut") return { items: [], isLate: true };
   if (answer?.status !== "typed" || !answer.members) return none;
+  if (isIterated && !isArray(answer.type)) return none;
   return { items: answer.members.filter(isOffered).map(member => itemFor(member, file.uri)), isLate: false };
 }
+
+/**
+ * True for an array, whose members here are those of its elements. The members
+ * of any other object are its own, and foreach gives values that Pike calls
+ * `mixed`: the lines of a `Stdio.FILE`, what a list or an iterator holds.
+ */
+function isArray(type: string): boolean {
+  return typeAlternatives(type).every(alternative => alternative === "zero" || arrayElement(alternative) !== null);
+}
+
+/** `isIterated` when the receiver holds the values of the expression, one after the other. */
+interface AskedExpression { expression: PlacedExpression; isIterated: boolean }
 
 /** The expression whose type has the receiver's members, or null when no compile can tell. */
 async function expressionToAsk(
   file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext,
-): Promise<PlacedExpression | null> {
+): Promise<AskedExpression | null> {
   const { uri, table } = file;
   const source = withPlainMember(file.source, at);
-  const written = (): PlacedExpression => placedExpression(source, receiver);
+  const written = (): AskedExpression => ({ expression: placedExpression(source, receiver), isIterated: false });
 
   const [name] = /^\w+/.exec(receiver.text) ?? [""];
   const entity = name ? await bindName(resolution, { table, uri, scopeId: scopeAt(table, at), at }, name) : null;
@@ -66,9 +84,8 @@ async function expressionToAsk(
   // For the compiler too, a `mixed` variable is `mixed`. Only its first value has a type.
   if (!isAlone || !types.some(type => OPEN.has(type))) return null;
   if (entity?.kind !== "declaration" || entity.uri !== uri) return null;
-  // A foreach variable has the members of the array it iterates over: `->` maps over the elements.
-  const value = valueSource(file.root, decl)?.expression;
-  return value ? placedExpression(source, value) : null;
+  const value = valueSource(file.root, decl);
+  return value && { expression: placedExpression(source, value.expression), isIterated: value.isIterated };
 }
 
 /** `source` with `x` for the member's name, so that typing the name asks the same question. */
