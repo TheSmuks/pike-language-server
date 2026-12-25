@@ -19,11 +19,12 @@
  *      reason.
  */
 
-import { dirname, join, relative, isAbsolute } from "node:path";
+import { dirname, join } from "node:path";
 import { readdir, open } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { decodeSource } from "../util/sourceDecoder";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
+import { folderOf, isInside, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -36,8 +37,8 @@ export interface RoxenActivationContext {
   mode: RoxenMode;
   /** Root of a detected installation, or null. Files inside one are Roxen files. */
   roxenHome: string | null;
-  /** Workspace root — the ceiling for the directory-inheritance walk. */
-  workspaceRoot: string;
+  /** The workspace's folders. A file's own is the ceiling for the directory-inheritance walk. */
+  workspaceRoot: WorkspaceRoot;
   /** The file URI Pike finds for `inherit "name"` in a file, or null. */
   resolveInherit(name: string, filePath: string): Promise<string | null>;
 }
@@ -112,7 +113,7 @@ export async function hasRoxenMarker(
   const uri = await ctx.resolveInherit("module", filePath);
   if (uri === null) return true;
   const inherited = fileURLToPath(uri);
-  return !isInside(ctx.workspaceRoot, inherited) || hasDirectMarker(await readHead(inherited));
+  return folderOf(ctx.workspaceRoot, inherited) === undefined || hasDirectMarker(await readHead(inherited));
 }
 
 // ---------------------------------------------------------------------------
@@ -188,32 +189,27 @@ async function directoryHasMarkedFile(dir: string, ctx: RoxenActivationContext):
   return result;
 }
 
-/** True when `child` is inside `parent` (or is `parent`). */
-function isInside(parent: string, child: string): boolean {
-  const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
 /**
- * Walk from the file's own directory up to the workspace root, looking for a
+ * Walk from the file's own directory up to its workspace folder, looking for a
  * directory that contains a marked file.
  *
- * The walk stops at the workspace root rather than the filesystem root: a
+ * The walk stops at that folder rather than the filesystem root: a
  * marked file two directories above the project is not evidence about this
  * project, and continuing would let one Roxen checkout anywhere on the path
- * turn every unrelated workspace into a Roxen one.
+ * turn every unrelated workspace into a Roxen one. For the same reason a marked
+ * file in one folder of the workspace says nothing about another.
  */
 async function inheritsFromDirectory(filePath: string, ctx: RoxenActivationContext): Promise<boolean> {
-  const { workspaceRoot } = ctx;
   let dir = dirname(filePath);
-  if (!isInside(workspaceRoot, dir)) return false;
+  const ceiling = folderOf(ctx.workspaceRoot, dir);
+  if (ceiling === undefined) return false;
 
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth++) {
     if (await directoryHasMarkedFile(dir, ctx)) return true;
-    if (dir === workspaceRoot) break;
+    if (dir === ceiling) break;
     const parent = dirname(dir);
     if (parent === dir) break;
-    if (!isInside(workspaceRoot, parent)) break;
+    if (folderOf(ceiling, parent) === undefined) break;
     dir = parent;
   }
   return false;

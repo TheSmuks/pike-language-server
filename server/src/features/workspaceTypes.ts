@@ -102,7 +102,8 @@ export interface FileEntry {
 }
 
 export interface WorkspaceIndexOptions {
-  workspaceRoot: string;
+  /** The folder of the workspace, or all of them in the client's order. */
+  workspaceRoot: import("../util/workspaceFolders").WorkspaceRoot;
   pikePaths?: PikePaths;
   /**
    * A detected Roxen installation, or null when there is none (the common

@@ -38,6 +38,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import { isPikeAllowed } from "./pikeTrust";
 import { createHash } from "node:crypto";
 import { startSpan, stopSpan, bump, measureAsync, measureSync } from "./profiler";
+import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -105,11 +106,11 @@ export { getCachePath } from "./cachePaths"; // resolution + legacy migration li
  * be reconstructed without async resolution. Errors are caught, never thrown.
  */
 export async function saveCache(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   index: WorkspaceIndex,
   wasmHash: string,
 ): Promise<void> {
-  if (!workspaceRoot) return;
+  if (!hasFolder(workspaceRoot)) return;
   // Without Pike fewer module paths are known, so dependency edges are missing.
   // A later trusted session would restore them and miss references (ADR 0046).
   if (!isPikeAllowed()) return;
@@ -166,10 +167,10 @@ export async function saveCache(
  * root is deleted if the format or WASM hash is wrong.
  */
 export async function loadCache(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   currentWasmHash: string,
 ): Promise<CachedFileEntry[] | null> {
-  if (!workspaceRoot) return null;
+  if (!hasFolder(workspaceRoot)) return null;
 
   startSpan("loadCache");
   const cacheDir = getCachePath(workspaceRoot);
@@ -196,7 +197,7 @@ export async function loadCache(
 /**
  * Delete the entire cache directory for a workspace.
  */
-export async function deleteCache(workspaceRoot: string): Promise<void> {
+export async function deleteCache(workspaceRoot: WorkspaceRoot): Promise<void> {
   const cachePath = getCachePath(workspaceRoot);
   try {
     await rm(cachePath, { recursive: true, force: true });
@@ -348,7 +349,7 @@ async function statSourceFile(uri: string): Promise<{ mtimeMs: number; sizeBytes
   }
 }
 
-async function writeCacheIndexAtomically(workspaceRoot: string, wasmHash: string, entryCount: number): Promise<void> {
+async function writeCacheIndexAtomically(workspaceRoot: WorkspaceRoot, wasmHash: string, entryCount: number): Promise<void> {
   startSpan("serializeCacheIndex");
   const indexData = JSON.stringify({ formatVersion: FORMAT_VERSION, wasmHash, entryCount });
   stopSpan("serializeCacheIndex");
@@ -357,7 +358,7 @@ async function writeCacheIndexAtomically(workspaceRoot: string, wasmHash: string
 }
 
 async function readAndValidateCacheIndex(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   indexPath: string,
   currentWasmHash: string,
 ): Promise<CacheIndex | null> {

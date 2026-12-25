@@ -12,6 +12,7 @@ import { reopenDocument } from "./serverDocumentHandler";
 import { applySettings, effectiveSettings, INDEX_SETTINGS, reportSettingProblems } from "./applySettings";
 import { ownSettings, readSettings, type Settings } from "./settings";
 import { ErrorCategory, logError, logInfo } from "./util/errorLog";
+import type { WorkspaceRoot } from "./util/workspaceFolders";
 
 /** A client that says it answers and does not must not hold up the start. A later answer still counts. */
 const FIRST_ANSWER_MS_MAX = 2_000;
@@ -48,7 +49,7 @@ export function updateSettings(ctx: ServerContext, started: InitializedContext, 
 }
 
 /** One after the other: each change starts from what the one before it left. */
-function enqueue(ctx: ServerContext, work: () => Promise<void>): Promise<void> {
+export function enqueue(ctx: ServerContext, work: () => Promise<void>): Promise<void> {
   ctx.settings.update = ctx.settings.update.then(work).catch((error: unknown) => {
     logError(ctx.connection, ErrorCategory.System, "settings", error);
   });
@@ -85,7 +86,7 @@ async function useSettings(ctx: ServerContext, said: Record<string, unknown>): P
   // The process keeps the module paths it was told. The next request starts another.
   if (changes(WORKER_SETTINGS) || changes(INDEX_SETTINGS)) ctx.worker.stop();
   if (changes(INDEX_SETTINGS)) {
-    await replaceIndex(ctx);
+    await replaceIndex(ctx, ctx.index.workspaceRoot);
     return ctx.lifecycleState === "running";
   }
   if (changes(SHOWN_AGAIN)) showDiagnosticsAgain(ctx);
@@ -104,9 +105,10 @@ async function askClient(ctx: ServerContext): Promise<Record<string, unknown> | 
   }
 }
 
-async function replaceIndex(ctx: ServerContext): Promise<void> {
+/** A new index over these folders, with the open documents in it. */
+export async function replaceIndex(ctx: ServerContext, workspaceRoot: WorkspaceRoot): Promise<void> {
   ctx.backgroundIndexCts?.cancel();
-  await createWorkspaceIndex(ctx, ctx.index.workspaceRoot);
+  await createWorkspaceIndex(ctx, workspaceRoot);
   // The documentation stays: it comes from each document's own text.
   ctx.pikeCache.clear();
   ctx.outlines.forget();

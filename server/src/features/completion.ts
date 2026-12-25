@@ -42,7 +42,6 @@ import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
 import { isNonCodePosition } from "./completionNonCode";
-import { subModuleNames } from "./moduleResolverInternal";
 import { isRelativeModulePosition, completeRelativeModule } from "./completion-relativeModule";
 
 // Re-export for backward compatibility
@@ -237,7 +236,7 @@ async function collectImportedModules(
   for (const { kind, name: path } of table.declarations) {
     if (kind !== "import") continue;
     const folder = await ctx.index.resolveImport(path, ctx.uri);
-    for (const name of folder ? await subModuleNames(folder) : []) {
+    for (const name of folder ? await ctx.index.resolver.subModuleNames(folder) : []) {
       if (seenNames.has(name)) continue;
       seenNames.add(name);
       items.push({

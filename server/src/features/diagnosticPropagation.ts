@@ -17,6 +17,7 @@ import { computeContentHash } from "./diagnosticUtils";
 import { uriToPath } from "../util/uri";
 
 import type { FileDiagnosticState } from "./diagnosticTypes";
+import { foldersOf, hasFolder } from "../util/workspaceFolders";
 
 export interface PropagationDependencies {
   readonly index: WorkspaceIndex;
@@ -147,8 +148,8 @@ export function collectDependencyOverlays(
   documents: TextDocuments<TextDocument>,
   options: DependencyOverlayOptions = {},
 ): DiagnoseDependency[] {
-  const root = index.workspaceRoot;
-  if (!root) return [];
+  if (!hasFolder(index.workspaceRoot)) return [];
+  const folders = foldersOf(index.workspaceRoot);
   const cap = options.cap ?? DEPENDENCY_OVERLAY_CAP;
   const visited = new Set<string>([uri]);
   const ordered: DiagnoseDependency[] = [];
@@ -174,7 +175,7 @@ export function collectDependencyOverlays(
       } catch {
         continue; // not a file:// URI
       }
-      if (!depPath.startsWith(root)) continue;
+      if (!folders.some((folder) => depPath.startsWith(folder))) continue;
       // Headers spliced by cpp are read from disk directly; only files the
       // master resolves as programs/modules go through its caches.
       if (!depPath.endsWith(".pike") && !depPath.endsWith(".pmod")) continue;

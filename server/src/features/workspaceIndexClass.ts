@@ -51,7 +51,7 @@ export class WorkspaceIndex {
   private readonly scopedResolvers: ScopedResolverCache;
 
   readonly resolver: ModuleResolver;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: WorkspaceIndexOptions["workspaceRoot"];
   readonly pikePaths: PikePaths;
   /** The detected Roxen installation, or null. Read by activation and hover. */
   readonly roxenPaths: RoxenPaths | null;
@@ -86,7 +86,7 @@ export class WorkspaceIndex {
 
   /** Build an index, detecting Pike and (unless Roxen mode is `off`) Roxen. */
   static async create(
-    workspaceRoot: string,
+    workspaceRoot: WorkspaceIndexOptions["workspaceRoot"],
     pikeBinaryPath?: string,
     overrides?: PikePathOverrides,
     roxen?: { mode: RoxenMode; explicitPath?: string },

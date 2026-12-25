@@ -25,7 +25,9 @@ import {
   isFile,
   findWithExtension,
   findModuleInPath,
+  joinedModuleFolders,
   resolveSubModule,
+  subModuleNames,
   resolveIncludeUncached,
   resolveRelativeInheritTarget,
   resolveDirectoryModulePmod,
@@ -33,6 +35,7 @@ import {
   moduleTreeRoot,
   type IncludeDeps,
 } from "./moduleResolverInternal";
+import { foldersOf, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
 // Re-export pike detection utilities for backward compatibility
@@ -51,8 +54,8 @@ export interface ResolveResult {
 }
 
 export interface ModuleResolverOptions {
-  /** Workspace root URI. */
-  workspaceRoot: string;
+  /** The URI of the workspace's folder, or of each. */
+  workspaceRoot: WorkspaceRoot;
   /** Pike installation paths. */
   pikePaths: import("./pikeDetection").PikePaths;
   /** #pike version directive for the current file, if present. */
@@ -70,7 +73,8 @@ export interface ModuleResolverOptions {
 // ---------------------------------------------------------------------------
 
 export class ModuleResolver {
-  readonly workspaceRoot: string;
+  /** The paths of the workspace's folders. */
+  readonly workspaceRoot: readonly string[];
   private readonly pikePaths: import("./pikeDetection").PikePaths;
   private readonly pikeVersion: { major: number; minor: number } | null;
   private readonly roxenModuleDirs: readonly string[];
@@ -79,7 +83,7 @@ export class ModuleResolver {
   private static readonly CACHE_MAX_ENTRIES = 2000;
 
   constructor(options: ModuleResolverOptions) {
-    this.workspaceRoot = fileURLToPath(options.workspaceRoot);
+    this.workspaceRoot = foldersOf(options.workspaceRoot).map((uri) => fileURLToPath(uri));
     this.pikePaths = options.pikePaths;
     this.pikeVersion = options.pikeVersion;
     this.roxenModuleDirs = options.roxenModuleDirs ?? [];
@@ -108,17 +112,11 @@ export class ModuleResolver {
    */
   private normalizeAndCheck(resolvedPath: string, baseDir?: string): string | null {
     const normalized = resolve(resolvedPath);
+    const { pikeHome, modulePaths, includePaths, programPaths } = this.pikePaths;
     if (baseDir && normalized.startsWith(baseDir)) return normalized;
-    if (normalized.startsWith(this.workspaceRoot)) return normalized;
-    if (this.pikePaths.pikeHome && normalized.startsWith(this.pikePaths.pikeHome)) return normalized;
+    if (pikeHome && normalized.startsWith(pikeHome)) return normalized;
     // Also allow any declared module/include/program paths
-    for (const allowed of this.pikePaths.modulePaths) {
-      if (normalized.startsWith(allowed)) return normalized;
-    }
-    for (const allowed of this.pikePaths.includePaths) {
-      if (normalized.startsWith(allowed)) return normalized;
-    }
-    for (const allowed of this.pikePaths.programPaths) {
+    for (const allowed of [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths]) {
       if (normalized.startsWith(allowed)) return normalized;
     }
     return null;
@@ -217,10 +215,29 @@ export class ModuleResolver {
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const result = await resolveIncludeUncached(this.includeDeps(), pathText, isSystem, currentFile);
+    const result = await resolveIncludeUncached({ ...this.includeDeps(), includePaths: this.asSeenFrom(currentFile, this.includePaths) }, pathText, isSystem, currentFile);
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
+  }
+
+  /** A module of the module folder `parentUri`, in whichever folder of the workspace it lies. */
+  async resolveSubModule(parentUri: string, segment: string): Promise<string | null> {
+    for (const folder of joinedModuleFolders(this.workspaceRoot, this.pikePaths.modulePaths, parentUri)) {
+      const found = await resolveSubModule(folder, segment);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** The names `resolveSubModule` finds something for. */
+  async subModuleNames(parentUri: string): Promise<string[]> {
+    const folders = joinedModuleFolders(this.workspaceRoot, this.pikePaths.modulePaths, parentUri);
+    return [...new Set((await Promise.all(folders.map(subModuleNames))).flat())];
+  }
+
+  private asSeenFrom(currentFile: string, paths: string[]): string[] {
+    return ownFolderFirst(this.workspaceRoot, currentFile, paths);
   }
 
   /** Boundary/context the free include+relative resolvers need from this instance. */
@@ -256,8 +273,7 @@ export class ModuleResolver {
     // Resolve subsequent segments by indexing into the found module
     let currentUri = head.uri;
     for (let i = 1; i < segments.length; i++) {
-      const segment = segments[i];
-      const segmentResult = await resolveSubModule(currentUri, segment);
+      const segmentResult = await this.resolveSubModule(currentUri, segments[i]);
       if (!segmentResult) return null;
       currentUri = segmentResult;
     }
@@ -287,7 +303,7 @@ export class ModuleResolver {
       let source: ResolveResult["source"];
       if (isRelative) {
         source = "relative";
-      } else if (searchPath === dirname(currentFile) || searchPath === this.workspaceRoot) {
+      } else if (searchPath === dirname(currentFile) || this.workspaceRoot.includes(searchPath)) {
         source = "workspace_module";
       } else if (searchPath.startsWith(this.pikePaths.pikeHome)) {
         source = "system_module";
@@ -331,21 +347,10 @@ export class ModuleResolver {
       // inherit string relative to the includer, so an ancestor/sibling program
       // is a legitimate target even outside the workspace root. The boundary is
       // applied to the file actually found (after extension resolution).
-      const resolved = resolve(currentDir, rawPath);
-      return this.tryRelativeInheritCandidate(resolved);
+      return resolveRelativeInheritTarget(this.includeDeps(), resolve(currentDir, rawPath));
     }
     // Pike's cast_to_program: search current dir first, then program paths
-    return this.searchInheritProgramPaths(rawPath, currentDir);
-  }
-
-  /**
-   * Resolve a relative inherit target (with optional extension append),
-   * applying the relaxed boundary to whatever file is actually found. Permits
-   * ancestor/sibling programs outside the workspace while refusing non-source
-   * system files reached by upward traversal.
-   */
-  private tryRelativeInheritCandidate(resolvedBase: string): Promise<ResolveResult | null> {
-    return resolveRelativeInheritTarget(this.includeDeps(), resolvedBase);
+    return this.searchInheritProgramPaths(rawPath, currentFile);
   }
 
   private async tryInheritCandidate(candidate: string | null): Promise<ResolveResult | null> {
@@ -360,7 +365,9 @@ export class ModuleResolver {
     return null;
   }
 
-  private async searchInheritProgramPaths(rawPath: string, currentDir: string): Promise<ResolveResult | null> {
+  private async searchInheritProgramPaths(rawPath: string, currentFile: string): Promise<ResolveResult | null> {
+    const currentDir = dirname(currentFile);
+    const programPaths = this.asSeenFrom(currentFile, this.pikePaths.programPaths);
     // Search current dir first. The importing file's own directory is a valid
     // resolution root even outside the workspace, so pass it as baseDir.
     const besideFile = await this.tryInheritCandidate(
@@ -368,18 +375,16 @@ export class ModuleResolver {
     if (besideFile) return besideFile;
 
     // Then search program paths
-    for (const progPath of this.pikePaths.programPaths) {
-      const full = resolve(progPath, rawPath);
-      const checked = this.normalizeAndCheck(full);
+    for (const progPath of programPaths) {
+      const checked = this.normalizeAndCheck(resolve(progPath, rawPath));
       if (!checked) continue;
       if (await isFile(checked)) {
         return { uri: pathToFileURL(checked).href, source: "workspace_program" };
       }
     }
     // Try with extensions
-    for (const progPath of this.pikePaths.programPaths) {
-      const full = resolve(progPath, rawPath);
-      const checked = this.normalizeAndCheck(full);
+    for (const progPath of programPaths) {
+      const checked = this.normalizeAndCheck(resolve(progPath, rawPath));
       if (!checked) continue;
       const found = await findWithExtension(checked);
       if (found) {
@@ -390,8 +395,7 @@ export class ModuleResolver {
   }
 
   private async resolveRelativeModule(name: string, currentFile: string): Promise<ResolveResult | null> {
-    const currentDir = dirname(currentFile);
-    const found = await findModuleInPath(name, currentDir);
+    const found = await findModuleInPath(name, dirname(currentFile));
     return found ? { uri: found, source: "relative" } : null;
   }
 
@@ -420,7 +424,7 @@ export class ModuleResolver {
 
     let currentUri = head.uri;
     for (let i = 1; i < segments.length; i++) {
-      const next = await resolveSubModule(currentUri, segments[i]);
+      const next = await this.resolveSubModule(currentUri, segments[i]);
       // Tail segment is not a file — it names a class inside currentUri.
       if (!next) break;
       currentUri = next;
@@ -444,7 +448,7 @@ export class ModuleResolver {
     if (treeRoot) paths.push(treeRoot);
 
     // 2. Workspace + system module paths
-    for (const mp of this.pikePaths.modulePaths) {
+    for (const mp of this.asSeenFrom(currentFile, this.pikePaths.modulePaths)) {
       if (!paths.includes(mp)) paths.push(mp);
     }
 

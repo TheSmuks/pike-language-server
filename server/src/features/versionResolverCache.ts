@@ -13,6 +13,7 @@
 import { ModuleResolver } from "./moduleResolver";
 import type { PikePaths } from "./moduleResolver";
 import { pathToUri } from "../util/uri";
+import { foldersOf, type WorkspaceRoot } from "../util/workspaceFolders";
 import type { FileEntry } from "./workspaceTypes";
 
 /** Pike version directives are finite in practice; cap the cache to fail-safe. */
@@ -21,13 +22,13 @@ const VERSION_RESOLVER_MAX = 16;
 export class ScopedResolverCache {
   private readonly cache = new Map<string, ModuleResolver>();
   private readonly baseResolver: ModuleResolver;
-  private readonly workspaceRoot: string;
+  private readonly workspaceRoot: WorkspaceRoot;
   private readonly pikePaths: PikePaths;
   private readonly roxenModuleDirs: readonly string[] | undefined;
 
   constructor(
     baseResolver: ModuleResolver,
-    workspaceRoot: string,
+    workspaceRoot: WorkspaceRoot,
     pikePaths: PikePaths,
     roxenModuleDirs?: readonly string[],
   ) {
@@ -55,7 +56,7 @@ export class ScopedResolverCache {
 
     this.evictIfNeeded();
     const scoped = new ModuleResolver({
-      workspaceRoot: pathToUri(this.workspaceRoot),
+      workspaceRoot: foldersOf(this.workspaceRoot).map(pathToUri),
       pikePaths: this.pikePaths,
       pikeVersion: entry.pikeVersion,
       ...(this.roxenModuleDirs ? { roxenModuleDirs: this.roxenModuleDirs } : {}),

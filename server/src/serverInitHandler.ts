@@ -10,10 +10,10 @@ import type { InitializeParams } from "vscode-languageserver/node";
 import { ResponseError, ErrorCodes, PositionEncodingKind } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
 import { readClientFeatures } from "./clientFeatures";
-import { workspaceRootPath } from "./workspaceRoot";
 import { DEFAULT_START_OPTIONS, readSettings } from "./settings";
 import { applySettings, effectiveSettings, pikePathOverrides } from "./applySettings";
 import { uriToPath } from "./util/uri";
+import { initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
@@ -63,7 +63,8 @@ async function handleInitialize(
   }
   logInfo(ctx.connection, "[init] step 6: onInitialize — client connected");
 
-  const rootPath = workspaceRootPath(params);
+  ctx.clientFolders = initialFolders(params);
+  const folders = searchedFolders(ctx.clientFolders);
   ctx.clientFeatures = readClientFeatures(params.capabilities);
   ctx.diagnosticManager.setPublishing({ client: ctx.clientFeatures });
 
@@ -76,10 +77,10 @@ async function handleInitialize(
   // Before the workspace index, which runs `pike --show-paths`.
   setPikeTrust(start.trust);
 
-  await applySettings(ctx, rootPath, effectiveSettings(read.values, {}));
+  await applySettings(ctx, folders, effectiveSettings(read.values, {}));
   // After the log settings: they say whether a path may be written.
-  logInfo(ctx.connection, `[init] step 6a: workspace root = ${rootPath || "(none)"}`);
-  await createWorkspaceIndex(ctx, rootPath);
+  logInfo(ctx.connection, `[init] step 6a: workspace root = ${folders.join(", ") || "(none)"}`);
+  await createWorkspaceIndex(ctx, folders);
 
   // Only now: a failure above must not leave the server claiming to be running.
   ctx.lifecycleState = "running";
@@ -97,18 +98,18 @@ async function handleInitialize(
 // ---------------------------------------------------------------------------
 
 /** Replaces the index with an empty one made for the current settings. */
-export async function createWorkspaceIndex(ctx: ServerContext, rootPath: string): Promise<void> {
+export async function createWorkspaceIndex(ctx: ServerContext, workspaceRoot: WorkspaceRoot): Promise<void> {
   const { pikeBinaryPath, roxenMode, roxenPath, indexIgnoreGlobs } = ctx.settings.current;
   const overrides = pikePathOverrides(ctx.settings.current);
   logInfo(ctx.connection, `[init] step 6b: creating workspace index (pikeBinaryPath=${pikeBinaryPath}, path overrides ${JSON.stringify(overrides)})`);
 
   const newIndex = await WorkspaceIndex.create(
-    rootPath, pikeBinaryPath, overrides, { mode: roxenMode, ...(roxenPath ? { explicitPath: roxenPath } : {}) },
+    workspaceRoot, pikeBinaryPath, overrides, { mode: roxenMode, ...(roxenPath ? { explicitPath: roxenPath } : {}) },
   );
   newIndex.ignoreGlobs = [...indexIgnoreGlobs];
   ctx.index = newIndex;
   ctx.diagnosticManager.setIndex(newIndex);
-  await logRoxenDetection(ctx, rootPath, roxenMode, roxenPath);
+  await logRoxenDetection(ctx, workspaceRoot, roxenMode, roxenPath);
 
   newIndex.documents = ctx.documents;
   newIndex.setOnDemandIndexFn(
@@ -132,7 +133,7 @@ export async function createWorkspaceIndex(ctx: ServerContext, rootPath: string)
  */
 async function logRoxenDetection(
   ctx: ServerContext,
-  rootPath: string,
+  workspaceRoot: WorkspaceRoot,
   mode: RoxenMode,
   explicitPath?: string,
 ): Promise<void> {
@@ -141,7 +142,7 @@ async function logRoxenDetection(
     return;
   }
 
-  const detection = await getRoxenPaths(rootPath, explicitPath ? { explicitPath } : undefined);
+  const detection = await getRoxenPaths(workspaceRoot, explicitPath ? { explicitPath } : undefined);
   if (detection.misconfiguredPath) {
     logWarn(
       ctx.connection,

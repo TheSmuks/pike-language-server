@@ -3,10 +3,11 @@
  * and `#include` path resolution. Extracted as free functions to keep
  * moduleResolver.ts focused on the class and under the file-length budget.
  */
-import { join, dirname, resolve, basename, sep } from "node:path";
+import { join, dirname, relative, resolve, basename, sep } from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { ResolveResult } from "./moduleResolver";
+import { folderOf } from "../util/workspaceFolders";
 
 /** Directory entries read to list the modules in it. */
 const MODULE_ENTRIES_MAX = 2000;
@@ -192,6 +193,26 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   // If parent is a .pike file, sub-modules would be classes inside it
   // (handled by symbol table lookup, not file system resolution)
   return null;
+}
+
+/**
+ * The parts of a module folder, `moduleUri` first. Pike joins the `X.pmod/` of
+ * every module path into one module X, so with `-M ws -M ws2` a program may write
+ * `X.InTheOther` (seen with 8.0.1116 and 8.0.1956). Only the paths in the
+ * workspace's folders are looked at, and only when it has several (ADR 0062).
+ */
+export function joinedModuleFolders(
+  folders: readonly string[], modulePaths: readonly string[], moduleUri: string,
+): string[] {
+  if (folders.length < 2) return [moduleUri];
+  const path = fileURLToPath(moduleUri);
+  const directory = path.endsWith("/") ? path : dirname(path);
+  if (!path.endsWith("/") && basename(path) !== "module.pmod") return [moduleUri];
+  const foundIn = moduleTreeRoot(join(directory, "module.pmod"));
+  if (foundIn === null || !modulePaths.includes(foundIn)) return [moduleUri];
+  const elsewhere = modulePaths.filter((other) => other !== foundIn && folderOf(folders, other) !== undefined);
+  const below = relative(foundIn, directory);
+  return [moduleUri, ...elsewhere.map((other) => pathToFileURL(join(other, below) + sep).href)];
 }
 
 /** The names `resolveSubModule` finds something for. */

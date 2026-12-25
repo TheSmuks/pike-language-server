@@ -12,6 +12,7 @@ import type { ResourceConfiguration } from "./features/resourceTypes";
 import { getPikePaths, type PikePathOverrides } from "./features/pikeDetection";
 import { setLogPathRedactionEnabled } from "./util/errorLog";
 import { DEFAULT_SETTINGS, type ReadSettings, type Settings } from "./settings";
+import { type WorkspaceRoot } from "./util/workspaceFolders";
 
 /** Settings that decide what the index finds and which files it holds. */
 export const INDEX_SETTINGS: readonly (keyof Settings)[] = [
@@ -65,7 +66,7 @@ export function pikePathOverrides(settings: Settings): PikePathOverrides {
   };
 }
 
-export async function applySettings(ctx: ServerContext, rootPath: string, settings: Settings): Promise<void> {
+export async function applySettings(ctx: ServerContext, workspaceRoot: WorkspaceRoot, settings: Settings): Promise<void> {
   ctx.settings.current = settings;
   setLogPathRedactionEnabled(settings.logPathRedactionEnabled);
   ctx.debugTelemetry = settings.debugTelemetry;
@@ -76,7 +77,7 @@ export async function applySettings(ctx: ServerContext, rootPath: string, settin
   ctx.roxenMode = settings.roxenMode;
   applyDiagnosticSettings(ctx, settings);
   applyResourceSettings(ctx.resourceConfig, settings);
-  await applyWorkerSettings(ctx, rootPath, settings);
+  await applyWorkerSettings(ctx, workspaceRoot, settings);
 }
 
 function applyDiagnosticSettings({ diagnosticManager }: ServerContext, settings: Settings): void {
@@ -99,8 +100,9 @@ function applyResourceSettings({ indexing, memory }: ResourceConfiguration, sett
   memory.budgetMb = settings.memoryBudgetMb;
 }
 
-async function applyWorkerSettings({ worker }: ServerContext, rootPath: string, settings: Settings): Promise<void> {
-  const detected = await getPikePaths(rootPath, settings.pikeBinaryPath, pikePathOverrides(settings));
+export async function applyWorkerSettings({ worker }: ServerContext, workspaceRoot: WorkspaceRoot, settings: Settings): Promise<void> {
+  const detected = await getPikePaths(workspaceRoot, settings.pikeBinaryPath, pikePathOverrides(settings));
+  worker.workspaceRoot = workspaceRoot;
   worker.updateConfig({
     pikeBinaryPath: settings.pikeBinaryPath,
     libraryPath: settings.workerLdLibraryPath || detected.ldLibraryPath || undefined,
