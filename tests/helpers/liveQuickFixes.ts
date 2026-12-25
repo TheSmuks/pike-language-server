@@ -46,12 +46,15 @@ const DIAGNOSE_TIMEOUT_MS = 20_000;
 export class LiveDiagnostics {
   private readonly waiting = new Map<string, (diagnostics: Diagnostic[]) => void>();
 
-  constructor(private readonly server: TestServer) {
+  constructor(
+    private readonly server: TestServer,
+    wanted: (diagnostic: Diagnostic) => boolean = ({ source }) => source === "pike",
+  ) {
     server.client.onNotification("textDocument/publishDiagnostics",
       (params: { uri: string; diagnostics: Diagnostic[] }) => {
         // Parse errors are published before Pike has answered.
         if (!server.server.context.pikeCache.get(params.uri)) return;
-        this.waiting.get(params.uri)?.(params.diagnostics.filter(d => d.source === "pike"));
+        this.waiting.get(params.uri)?.(params.diagnostics.filter(wanted));
       });
   }
 

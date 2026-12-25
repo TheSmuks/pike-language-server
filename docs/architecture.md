@@ -73,7 +73,7 @@ Pike source files exercising the language features the LSP must handle: cross-mo
 
 ### Fast Lint Layer (`server/src/features/lintRules/`)
 
-Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables and parameters (`unused-local`, `unused-private`, `unused-parameter`), unreachable code (`unreachable-code`), missing return statements (`missing-return`). Every diagnostic of the server and the compiler has such a code, from the table in `diagnosticCodes.ts`, and links to its page in `docs/diagnostics/` ([0052](decisions/0052-diagnostic-codes-name-the-rule.md)). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). Lint diagnostics are suppressed on lines where the Pike compiler provides diagnostics — Pike is always authoritative.
+Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables and parameters (`unused-local`, `unused-private`, `unused-parameter`), unreachable code (`unreachable-code`), missing return statements (`missing-return`). Every diagnostic of the server and the compiler has such a code, from the table in `diagnosticCodes.ts`, and links to its page in `docs/diagnostics/` ([0052](decisions/0052-diagnostic-codes-name-the-rule.md)). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). A lint finding is left out where the Pike compiler reports the same thing, and on lines with a compiler error — Pike is always authoritative.
 
 ### Completion Engine (`completion*.ts`)
 
@@ -187,7 +187,7 @@ The LSP uses a two-speed diagnostic architecture:
 | Fast | tree-sitter lint | <5ms | Every keystroke | Structural issues |
 | Slow | Pike compiler | ~500ms | Debounced | Semantic issues |
 
-Lint diagnostics are suppressed on lines where Pike provides diagnostics, preventing duplicate/conflicting messages.
+A lint finding is left out where Pike reports the same thing in the same place, and on lines with a compiler error, preventing duplicate or conflicting messages. Pike reports a line only; `diagnosticRanges.ts` finds the place on it.
 
 ## External Integrations
 

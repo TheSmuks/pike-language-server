@@ -34,8 +34,8 @@ The fast layer detects structural problems without invoking the Pike compiler:
 - Unreachable code (`unreachable-code`)
 - Missing return statements (`missing-return`)
 
-Lint diagnostics are **suppressed on lines where the Pike compiler provides
-diagnostics** — Pike is always authoritative. This prevents duplicate or
+A lint finding is **left out where the Pike compiler reports the same thing,
+and on lines with a compiler error** — Pike is always authoritative. This prevents duplicate or
 conflicting messages from the two layers.
 
 ## Slow Layer: Pike Compilation

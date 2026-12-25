@@ -71,7 +71,7 @@ Lint rules are pure functions: `(tree: Tree, symbolTable: SymbolTable, source: s
 Diagnostics from all sources are merged per-file. The merge strategy:
 
 1. Parse diagnostics (`pike-lsp`) are always shown (they indicate broken syntax).
-2. Lint diagnostics (`pike-lsp-lint`) are shown unless a Pike compiler diagnostic exists on the same line.
+2. Lint diagnostics (`pike-lsp-lint`) are shown unless Pike reports the same finding in the same place, or an error on the same line. (Until 2026-12-25: any Pike diagnostic on the line, which dropped the precise range of unused names, #286.)
 3. Pike compiler diagnostics (`pike`) are authoritative — they supersede lint on the same line.
 
 Rationale: Pike's type errors are more specific than lint's structural analysis. If Pike says "Bad type in assignment on line 5," lint's "Unused variable on line 5" is likely wrong (the variable IS used, just incorrectly).

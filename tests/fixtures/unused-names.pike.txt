@@ -1,0 +1,44 @@
+private int ‹g1›;
+private void ‹pf›() { }
+private constant ‹KK› = 1;
+private int
+  ‹g2›;
+private int used = 1;
+class Outer {
+  private int ‹x1›;
+  class Inner {
+    private int ‹x1›;
+    protected private string ‹deep›;
+    int m() { return used; }
+  }
+  int k() { return 2; }
+}
+class OneLine { private int ‹o1›; private int ‹o2›; }
+void f(int «p») { int ‹beside›; }
+void g() {
+  int ‹a›,
+    ‹b›;
+  int «c» =
+    random(3);
+  foreach (({ 1 }); int «i»; int «v») { }
+  void ‹inner›() { int ‹q›; };
+  Stdio.File ‹File›;
+  { int ‹same›; } { int ‹same›; }
+  catch { int ‹inCatch›; };
+  string «multi» = "a"
+    "b",
+    ‹tail›;
+}
+#define DECL(T, N) T N
+void h() {
+  DECL(int, ‹viaMacro›);
+  int ‹`x›;
+}
+// Under this pragma Pike reports a stored value too, and a lambda on its last line.
+#pragma strict_types
+void k() {
+  function(int : int) ‹twoLines› = lambda(int n) {
+    return n;
+  };
+  int ‹stored› = 1;
+}

@@ -15,6 +15,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DiagnosticTag } from "vscode-languageserver-types";
 import { COMPILER_CODES, CONTINUATION_CODES, DIAGNOSTIC_CODES, SERVER_CODES, compilerCode, diagnosticPage } from "../../server/src/features/diagnosticCodes";
 import { indexText, readIndex, readPages } from "../../scripts/diagnostics-index";
 import { compileAll, type PikeMessage } from "../helpers/liveQuickFixes";
@@ -131,6 +132,19 @@ describe.skipIf(!pikeAvailable)("codes on the corpus", () => {
 
   test("each code links to its page", () => {
     for (const row of rows) expect(row.codeDescription).toEqual({ href: diagnosticPage(String(row.code)) });
+  });
+
+  test("every unused name is marked once, on the name, and faded (#286)", () => {
+    const unused = rows.filter(({ code }) => code === "unused-local" || code === "unused-private");
+    expect(unused.length).toBeGreaterThan(DIAGNOSTICS_MIN / 2);
+    const names = unused.map(row => {
+      const text = readFileSync(resolve(ROOT, "corpus/files", row.file), "utf8").split("\n")[row.range.start.line];
+      return { row, marked: text.slice(row.range.start.character, row.range.end.character) };
+    });
+    expect(names.filter(({ row, marked }) => !/^`?\w+$/.test(marked) || !String(row.message).includes(marked))).toEqual([]);
+    expect(unused.filter(({ tags }) => !tags?.includes(DiagnosticTag.Unnecessary))).toEqual([]);
+    const places = unused.map(({ file, range }) => `${file}:${range.start.line}:${range.start.character}`);
+    expect(new Set(places).size).toBe(places.length);
   });
 
   test("there is one code for each family of messages", () => {
