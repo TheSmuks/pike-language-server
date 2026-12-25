@@ -30,6 +30,8 @@ const DOC_TRIGGER = /^(\s*)\/\/!\s*$/;
 // above any code does not walk the whole file.
 const MAX_SCAN_LINES = 20;
 
+export const AUTODOC_SKELETON_LABEL = "//! autodoc skeleton";
+
 /**
  * Build the autodoc-skeleton completion for the given cursor position, or
  * null when the cursor is not on an empty `//!` line above a declaration.
@@ -56,7 +58,7 @@ export function buildAutodocCompletion(
   const newText = buildSnippet(decl, table);
 
   return {
-    label: "//! autodoc skeleton",
+    label: AUTODOC_SKELETON_LABEL,
     kind: CompletionItemKind.Snippet,
     detail: `Generate autodoc for ${decl.kind} "${decl.name}"`,
     insertTextFormat: InsertTextFormat.Snippet,

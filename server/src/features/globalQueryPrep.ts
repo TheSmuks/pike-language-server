@@ -99,6 +99,7 @@ async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boole
   await indexWorkspaceFiles({
     ...options,
     indexingMode: "full",
+    ignoreGlobs: options.ignoreGlobs ?? index.ignoreGlobs,
     contentMustInclude: identifier,
     extensions,
   });

@@ -50,8 +50,7 @@ afterAll(async () => {
 
 function createSilentConnection(): Connection {
   return {
-    sendRequest: async () => { throw new Error("progress unsupported"); },
-    sendProgress: () => undefined,
+    window: { createWorkDoneProgress: async () => ({ begin() {}, report() {}, done() {} }) },
     sendNotification: () => undefined,
     console: {
       error: () => undefined,

@@ -49,7 +49,7 @@ async function createServer(): Promise<TestContext> {
   await client.sendRequest("initialize", {
     processId: null,
     rootUri: null,
-    capabilities: {},
+    capabilities: { textDocument: { documentSymbol: { hierarchicalDocumentSymbolSupport: true } } },
   });
   client.sendNotification("initialized", {});
   const { initParser: ensureReady } = await import("../../server/src/parser");

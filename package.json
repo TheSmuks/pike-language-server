@@ -296,7 +296,7 @@
           "type": "number",
           "default": 500,
           "description": "Debounce interval (ms) for realtime diagnostics.",
-          "minimum": 100,
+          "minimum": 1,
           "maximum": 5000,
           "scope": "window"
         },
@@ -441,36 +441,36 @@
           "maximum": 52428800,
           "scope": "window"
         },
+        "pike.languageServer.indexing.fullScanFileLimit": {
+          "type": "number",
+          "default": 500,
+          "description": "Most files that 'full' indexes on startup, and the largest workspace that 'auto' indexes on startup.",
+          "minimum": 0,
+          "maximum": 50000,
+          "scope": "window"
+        },
+        "pike.languageServer.indexing.dependencyClosureDepth": {
+          "type": "number",
+          "default": 5,
+          "description": "How many steps the server follows inherit, import and #include from an open file.",
+          "minimum": 0,
+          "maximum": 20,
+          "scope": "window"
+        },
+        "pike.languageServer.indexing.dependencyClosureCount": {
+          "type": "number",
+          "default": 200,
+          "description": "Most files the server indexes for one open file by following inherit, import and #include.",
+          "minimum": 0,
+          "maximum": 10000,
+          "scope": "window"
+        },
         "pike.languageServer.memory.budgetMb": {
           "type": "number",
           "default": 512,
           "description": "Maximum heap in MB before the server enters degraded mode and demotes non-essential index entries.",
           "minimum": 64,
           "maximum": 8192,
-          "scope": "window"
-        },
-        "pike.languageServer.worker.heartbeatIntervalMs": {
-          "type": "number",
-          "default": 10000,
-          "description": "Interval (ms) between heartbeat signals to the Pike worker. The worker self-terminates if heartbeats stop.",
-          "minimum": 1000,
-          "maximum": 120000,
-          "scope": "window"
-        },
-        "pike.languageServer.worker.watchdogTimeoutMs": {
-          "type": "number",
-          "default": 60000,
-          "description": "Timeout (ms) after which the Pike worker self-terminates if no heartbeat is received.",
-          "minimum": 5000,
-          "maximum": 600000,
-          "scope": "window"
-        },
-        "pike.languageServer.hibernation.idleThresholdMs": {
-          "type": "number",
-          "default": 600000,
-          "description": "Idle period (ms) before the server hibernates: stops Pike, clears non-essential index entries, stays alive.",
-          "minimum": 10000,
-          "maximum": 86400000,
           "scope": "window"
         },
         "pike.roxen.mode": {

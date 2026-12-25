@@ -57,6 +57,8 @@ export class WorkspaceIndex {
   readonly roxenPaths: RoxenPaths | null;
   /** Resident outline-symbol index for cheap workspace/symbol (set at startup). */
   symbolIndex: import("./symbolIndex").SymbolIndex | null = null;
+  /** Files that no scan indexes (setting `indexing.ignoreGlobs`). */
+  ignoreGlobs: string[] = [];
   private onDemandIndex: OnDemandIndexFn | null = null;
   private outline: OutlineFn | null = null;
   /** The documents open in the editor, whose text counts instead of the file's. */
@@ -234,14 +236,16 @@ export class WorkspaceIndex {
     return entry;
   }
 
-  /** Remove a file from the index and invalidate dependents. */
+  /**
+   * Remove a file from the index. Who depends on it stays known: those files
+   * still name it, and have to be found when it returns or changes (#248).
+   */
   removeFile(uri: string): void {
     const normalizedUri = normUri(uri);
     const entry = this.files.get(normalizedUri);
     if (!entry) return;
     removeDependencies(this.dependents, entry, normUri);
     this.files.delete(normalizedUri);
-    this.dependents.delete(normalizedUri);
     this.generation++;
   }
 
@@ -365,11 +369,8 @@ export class WorkspaceIndex {
   markGlobalPrepDone(): void { this.globalPrepDone = true; }
 
   /**
-   * Invalidate the global prep flag so the next global query re-scans.
-   *
-   * Called by the file watcher when a workspace file changes on disk — the
-   * index is no longer guaranteed complete, so lazy global preparation must
-   * re-run to pick up the new or changed file.
+   * Make the next global query scan again: a file changed on disk, so the
+   * index may lack one.
    */
   invalidateGlobalPrep(): void { this.globalPrepDone = false; this.filesOnDisk.forget(); }
 
@@ -421,9 +422,14 @@ export class WorkspaceIndex {
     this.files.clear();
     this.dependents.clear();
     this.moduleMap.clear();
-    this.scopedResolvers.clear();
     this.invalidateGlobalPrep();
     this.generation++;
+    this.forgetResolvedNames();
+  }
+
+  /** Look names up on disk again: a file has appeared or is gone. */
+  forgetResolvedNames(): void {
+    this.scopedResolvers.clear();
     this.resolver.clearCache();
     forgetRealUris();
   }
@@ -460,11 +466,6 @@ export class WorkspaceIndex {
   }
 
   // Sync resolution (cache-only, for symbolTable.ts compatibility).
-  resolveModuleSync(modulePath: string, fromUri: string): string | null {
-    const resolver = this.scopedResolver(this.files.get(normUri(fromUri)));
-    return resolver.getCachedModule(modulePath, this.fromPath(fromUri))?.uri ?? null;
-  }
-
   resolveInheritSync(pathText: string, isStringLiteral: boolean, fromUri: string): string | null {
     return this.resolver.getCachedInherit(pathText, isStringLiteral, this.fromPath(fromUri))?.uri ?? null;
   }

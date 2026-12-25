@@ -11,7 +11,7 @@ import type { Connection } from "vscode-languageserver/node";
 import { CancellationTokenSource } from "vscode-languageserver/node";
 import { installFailFastHandlers } from "../../server/src/serverLifecycle";
 import { isOverMemoryBudget } from "../../server/src/serverInitHandler";
-import { DEFAULT_RESOURCE_CONFIG } from "../../server/src/features/resourceConfiguration";
+import { defaultResourceConfig } from "../../server/src/features/resourceConfiguration";
 import { ResourceStateTracker } from "../../server/src/features/resourceState";
 
 function silentConnection(): Connection {
@@ -40,8 +40,8 @@ describe("US1: Fail-fast error handling (Phase 3)", () => {
 
   test("T036: isOverMemoryBudget returns true when over budget", () => {
     const tinyBudget = {
-      ...DEFAULT_RESOURCE_CONFIG,
-      memory: { ...DEFAULT_RESOURCE_CONFIG.memory, budgetMb: 1 },
+      ...defaultResourceConfig(),
+      memory: { ...defaultResourceConfig().memory, budgetMb: 1 },
     };
     // The bun test process uses far more than 1 MB of heap.
     expect(isOverMemoryBudget(tinyBudget, silentConnection())).toBe(true);
@@ -49,8 +49,8 @@ describe("US1: Fail-fast error handling (Phase 3)", () => {
 
   test("T036: isOverMemoryBudget returns false when under budget", () => {
     const hugeBudget = {
-      ...DEFAULT_RESOURCE_CONFIG,
-      memory: { ...DEFAULT_RESOURCE_CONFIG.memory, budgetMb: 1_000_000 },
+      ...defaultResourceConfig(),
+      memory: { ...defaultResourceConfig().memory, budgetMb: 1_000_000 },
     };
     expect(isOverMemoryBudget(hugeBudget, silentConnection())).toBe(false);
   });

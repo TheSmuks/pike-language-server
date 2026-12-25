@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The compiler can be kept off for code you do not trust** (ADR 0046). Compiling Pike runs code from the workspace, and the server compiles a file when it is opened. The README now says so.
   - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
-  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing.
+  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing. It is read at the top of `initializationOptions` only: a `trust` among the `pike` settings can switch the compiler off, never on.
 
 ### Added
 
+- **The outline shows types.** Each symbol says its type, a function its return type and parameters, a class its constructor's, a constant its value.
 - **Completion after `->` and `.` asks the compiler when the source does not give a type** (ADR 0051). `map(rows, parse)[0]->`, `(a + b)[0]->`, `table->key->`, and a variable or `foreach` value that holds one, offer the members Pike knows. The list waits for the compiler for half a second at most.
 - **Hover shows the compiler's type where the source does not say one** (ADR 0051).
   - `mixed conf = make();` also says "Inferred from the initialiser: `Conf`". The same for a bare `object`, `array`, `mapping`, `multiset`, `function` or `program`. A declaration that says what the value is stays as it was.
@@ -25,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Three checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:rename-used`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second renames to names the program already uses. The third checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 - **Release files can be checked.** Each release from now on has a `SHA256SUMS` file, and a signed attestation for the VSIX, the standalone programs and the tarball that says which commit and workflow built it (`gh attestation verify <file> --repo TheSmuks/pike-language-server`).
 - **An edit fuzzer checks that the server survives editing** (`bun run audit:edit-fuzz`). It edits Pike files at random, asks for things in between, and compares the answers with those of a fresh server. 24 fixed seeds run in the test suite.
-- **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 - **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
   - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.
   - `Undefined identifier cuont.`: "Did you mean count?", from the names in scope, the built-in functions and Pike's modules.
@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Too few arguments to add (got 1).`: insert a value of each missing type, to type over. Needs an editor with snippet edits, such as VS Code.
   - `Too many arguments to add (expected 2 arguments).`: remove the extra arguments, when they are literals or plain names.
   - `Keyword static is deprecated in favour of 'protected'.`, and `nomask` to `final`.
+
+### Removed
+
+- **Three settings that did nothing**: `worker.heartbeatIntervalMs`, `worker.watchdogTimeoutMs` and `hibernation.idleThresholdMs`. No release has started what they describe.
 
 ### Fixed
 
@@ -58,6 +62,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Without that, a variable declared `object` or `mixed` now counts as what was assigned to it last above in the same function, or as what its documentation says (`@decl Connection c`). `object_program(x)` is the program of `x`. Hover, completion and references know the same.
 - **Go to Definition on a declaration's own name lists its uses, and the editor highlights them, exactly as Find References does** (#283). Both left out uses, such as those in an `inherit` clause, and highlighted names that only looked alike.
 - **Find References works on the names Roxen's loader gives a value in place** (#283), such as `add_constant("roxenp", lambda() …)`: the same list from a use and from the registration.
+- **Settings work however your editor sends them** (#288, ADR 0058): in `initializationOptions`, pushed after a change, or when the server asks for them, which it now does. Of the 29 settings, 3 worked from `settings` in Neovim.
+  - A misspelt name or a wrong value is written to the editor's log once, with what is accepted.
+  - A change takes effect without a restart, also for `modulePaths` and the other paths.
+  - `indexing.ignoreGlobs` also counts for the search that Find References and workspace symbols do in the default indexing mode.
+  - `indexing.fullScanFileLimit`, `indexing.dependencyClosureDepth` and `indexing.dependencyClosureCount` can be set in VS Code.
+- **Compiler messages no longer appear on text they are not about.** While a file compiled and you typed on, the answer about the older text was shown on the newer one until the next compile. An editor that supports it is also told which version of the file the messages are about.
+- **A header changed outside the editor is noticed.** After a `git checkout` or an edit in another program, names from a `.h` or `.inc` file kept their old place, and hover showed an empty box (#285).
+  - Files that include it through another header follow too, also when the header is edited in the editor (#251).
+  - So do the files that include a header you had open and closed (#248), and those that named it before it existed (#247).
+  - Renaming a header or a module folder in the editor is followed as renaming a `.pike` file was.
+  - Neovim on Linux reports no changes on disk unless told to: see [Other editors](./docs/other-editors.md#files-changed-outside-neovim).
+- **The server says that positions count UTF-16 code units** (#287, ADR 0057). They always did; an editor that offers other encodings had to assume it.
+- **Editors get only what they said they support** (#287, ADR 0056). In Neovim without a snippet plugin, completion inserted text such as `write(${1:fmt}, ${2:args})`. It inserts the name now. An editor that shows no markdown gets plain text, one without a symbol tree gets a flat outline, and progress, refreshes, commit characters, preselection and newer symbol kinds go only to those that announced them. An editor that relied on more than it announces has to announce it.
 - **A client that sends only `workspaceFolders` has a workspace.** The server read `rootUri` and `rootPath`, which LSP has deprecated, so such a client got no workspace symbols and no references outside its open files. The first folder is used now; more than one folder is still to come (#291).
 - **What you ask for no longer waits behind queued compiles.** Requests to Pike were handed over all at once, in the order they came, so a hover waited for every compile before it and a cancelled request was compiled anyway.
   - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.

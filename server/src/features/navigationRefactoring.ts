@@ -129,7 +129,7 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       table: await ctx.getSymbolTable(document.uri),
       stdlibIndex: ctx.stdlibIndex,
       predefBuiltins: ctx.predefBuiltins,
-      snippetEdits: ctx.clientSupportsSnippetEdits,
+      snippetEdits: ctx.clientFeatures.editSnippets,
       compile: compiler.inPlaceOf(document),
       names: { resolution: ctx.index.resolutionCtx(), readText: uri => readDocument(ctx, uri) },
       token,
