@@ -6,8 +6,10 @@
  * testing via `createTestServer()`.
  *
  * Outputs:
- *   tests/health-report.json  — machine-readable results
- *   tests/health-report.md    — human-readable markdown summary
+ *   out/health-report.json  — machine-readable results
+ *   out/health-report.md    — human-readable markdown summary
+ *
+ * Exits with 0 when no check failed, with 1 otherwise.
  *
  * Run:  bun run tests/health-check.ts
  */
@@ -15,6 +17,8 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createTestServer } from "./lsp/helpers";
+import { LiveDiagnostics } from "./helpers/liveQuickFixes";
+import { pikeAvailable, pikeVersion } from "./helpers/pikeAvailable";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -206,6 +210,11 @@ class Broken {
   void missing_return_type(
 `;
 
+const CLEAN_SOURCE = `int main() {
+  return 0;
+}
+`;
+
 const FORMATTING_SOURCE = `
 // Badly formatted code.
 class Foo {
@@ -236,6 +245,9 @@ async function runCheck(
   fn: CheckFn,
   context: Awaited<ReturnType<typeof createTestServer>>,
 ): Promise<CheckResult> {
+  if (requiresPike && !pikeAvailable) {
+    return { id, feature, scenario, requiresPike, status: "skip", detail: "Pike is not available", durationMs: 0 };
+  }
   const start = performance.now();
   try {
     const result = await fn(context);
@@ -904,41 +916,36 @@ function makePhase4Checks(): Array<{ id: string; feature: string; scenario: stri
     {
       id: "diag.parse-error",
       feature: "diagnostics",
-      scenario: "Returns >=1 diagnostic for parse error source",
+      scenario: "Publishes >=1 compiler diagnostic for parse error source",
       requiresPike: true,
-      fn: async ({ client, openDoc }) => {
-        const uri = openDoc("file:///health-check-errors.pike", ERROR_SOURCE);
-        await new Promise(r => setTimeout(r, 500));
-        const result = await client.sendRequest<any[]>("textDocument/diagnostic", { textDocument: { uri } });
-        if (!result || result.length === 0) return { status: "skip", detail: "No diagnostics returned (may need Pike for parse errors)" };
-        return { status: "pass", detail: `Got ${result.length} diagnostic(s)` };
+      fn: async (server) => {
+        const found = await new LiveDiagnostics(server).open("file:///health-check-errors.pike", ERROR_SOURCE);
+        if (found.length === 0) return { status: "fail", detail: "No diagnostics published for broken source" };
+        return { status: "pass", detail: `Got ${found.length} diagnostic(s)` };
       },
     },
     {
       id: "diag.type-error",
       feature: "diagnostics",
-      scenario: "Returns type mismatch diagnostic (Pike required)",
+      scenario: "Publishes a type mismatch diagnostic",
       requiresPike: true,
-      fn: async ({ client, openDoc }) => {
+      fn: async (server) => {
         const typeErr = `class Foo { void bar() { int x = "string"; } }`;
-        const uri = openDoc("file:///health-check-type.pike", typeErr);
-        await new Promise(r => setTimeout(r, 500));
-        const result = await client.sendRequest<any[]>("textDocument/diagnostic", { textDocument: { uri } });
-        if (!result || result.length === 0) return { status: "skip", detail: "No type-error diagnostics (Pike may not be available)" };
-        return { status: "pass", detail: `Got ${result.length} diagnostic(s)` };
+        const found = await new LiveDiagnostics(server).open("file:///health-check-type.pike", typeErr);
+        const messages = found.map(d => d.message).join("; ");
+        if (!messages.includes("Bad type")) return { status: "fail", detail: `Expected "Bad type", got: ${messages || "nothing"}` };
+        return { status: "pass", detail: messages };
       },
     },
     {
       id: "diag.clean-file",
       feature: "diagnostics",
-      scenario: "Returns zero diagnostics for clean source",
+      scenario: "Publishes no compiler diagnostics for clean source",
       requiresPike: true,
-      fn: async ({ client, openDoc }) => {
-        const uri = openDoc("file:///health-check-clean.pike", BASIC_SOURCE);
-        await new Promise(r => setTimeout(r, 500));
-        const result = await client.sendRequest<any[]>("textDocument/diagnostic", { textDocument: { uri } });
-        if (!result) return { status: "skip", detail: "No diagnostic result" };
-        return { status: "pass", detail: `${result.length} diagnostic(s) for clean file` };
+      fn: async (server) => {
+        const found = await new LiveDiagnostics(server).open("file:///health-check-clean.pike", CLEAN_SOURCE);
+        if (found.length > 0) return { status: "fail", detail: found.map(d => d.message).join("; ") };
+        return { status: "pass", detail: "No diagnostics for clean file" };
       },
     },
     {
@@ -978,10 +985,9 @@ function makePhase4Checks(): Array<{ id: string; feature: string; scenario: stri
 // ---------------------------------------------------------------------------
 
 export async function main(): Promise<void> {
-  const outDir = "tests";
+  const outDir = "out"; // git-ignored
   mkdirSync(outDir, { recursive: true });
 
-  const { pikeAvailable, pikeVersion } = await import("./helpers/pikeAvailable");
   const env = {
     pikeAvailable,
     pikeVersion,
@@ -1019,10 +1025,8 @@ export async function main(): Promise<void> {
     }
   }
 
-  // Teardown — destroy streams directly to avoid LSP request hanging
-  const { c2s, s2c } = server as any;
-  if (c2s) c2s.destroy();
-  if (s2c) s2c.destroy();
+  // Also stops the Pike worker, which would keep this process alive.
+  await server.teardown();
 
   const total = allChecks.length;
   const pass = allChecks.filter(c => c.status === "pass").length;
@@ -1048,7 +1052,8 @@ export async function main(): Promise<void> {
 
   writeReport(report, outDir);
   console.log(`\nHealth Check Complete: ${healthGrade} (${pass}/${total} passed)\n`);
-  console.log(`Report: tests/health-report.json, tests/health-report.md`);
+  console.log(`Report: ${outDir}/health-report.json, ${outDir}/health-report.md`);
+  process.exitCode = fail + error > 0 ? 1 : 0;
 }
 
 main().catch(err => {

@@ -44,8 +44,8 @@ resource-sensitive design decision.
   tree-sitter and AutoDoc only (no Pike worker) for sub-millisecond response.
   Accept lower-quality results in exchange for responsiveness.
 
-- **Debouncing**: Must account for FIFO queueing through the Pike worker.
-  If debounced diagnostics are in flight, hover requests queue behind them.
+- **Debouncing**: The Pike worker compiles one text at a time. A hover waits for the
+  compile that runs, not for the diagnostics queued behind it.
   Tune the debounce interval to minimize queue contention.
 
 - **Rename/code actions**: Can use the Pike worker for validation (save-triggered)
@@ -60,7 +60,8 @@ All values are configurable via `PikeWorkerConfig`:
 | `idleTimeoutMs` | 300000 (5 min) | Kill worker after this idle time |
 | `maxRequestsBeforeRestart` | 100 | Force restart after this many requests |
 | `maxActiveMinutes` | 30 | Force restart after this many active minutes |
-| `requestTimeoutMs` | 5000 (5s) | Per-request timeout |
+| `requestTimeoutMs` | 5000 (5s) | Per-request timeout, from when the request is sent |
+| `backgroundWaitMsMax` | 50 | How long hover and completion may hold a diagnose back, in milliseconds. It then goes after the compile that runs |
 | `niceValue` | 5 | Linux nice value for Pike subprocess |
 
 Cache limits are in `server.ts`:

@@ -43,7 +43,7 @@ unbounded memory growth.
 |---------|---------|-----------|
 | `maxRequestsBeforeRestart` | 100 | Prevents memory leaks in long-running Pike processes |
 | `maxActiveMinutes` | 30 | Caps total subprocess lifetime |
-| `requestTimeoutMs` | 5000 (5s) | Per-request timeout; surfaced as diagnostic rather than silently dropped |
+| `requestTimeoutMs` | 5000 (5s) | Per-request timeout from when it is sent; surfaced as diagnostic rather than silently dropped |
 
 ### SIGKILL Escalation
 
@@ -54,8 +54,11 @@ the worker escalates to SIGKILL. This ensures zombie processes do not accumulate
 
 Requests to the Pike worker are queued with priority. Diagnostics from the slow
 layer (see [[two-speed-diagnostics]]) are lower priority than interactive
-requests (hover typeof queries). This prevents compilation queues from blocking
-user interactions.
+requests (`typeAt` for hover and completion). The worker gets one request at a
+time, so an interactive one waits for the compile that runs and for no other, and
+a cancelled one that has not started is dropped. Interactive requests hold a
+background one back for 50 ms at most. The process is replaced between two
+requests, and one that hangs or dies loses only the request it had (ADR 0051).
 
 ## Cache Limits
 

@@ -1,2 +1,5 @@
 [test]
+# Tests live in tests/ only. Without a root, bun also runs whatever *.test.ts
+# lies in git-ignored folders such as out/.
+root = "tests"
 preload = ["./tests/helpers/trapProcessExit.ts", "./tests/helpers/isolateTestDirs.ts"]

@@ -53,7 +53,7 @@
     "watch:client": "bun run scripts/watch-client.mjs",
     "watch:server": "bun run scripts/watch-server.mjs",
     "test": "bun test",
-    "test:fast": "bun test --parallel=4 tests/lsp tests/integration tests/quality-gates tests/tooling server && bun test tests/perf",
+    "test:fast": "bun test --parallel=4 tests/lsp tests/integration tests/quality-gates tests/tooling && bun test tests/perf",
     "test:non-pike": "bun test tests/tooling/snapshot-canonicalizer.test.ts tests/tooling/tmLanguage.test.ts tests/tooling/tmLanguage-tokenization.test.ts tests/tooling/web-tree-sitter-leak.test.ts tests/lsp/languageConfiguration.test.ts tests/lsp/packageConfiguration.test.ts",
     "test:lsp": "bun test tests/lsp/",
     "test:tooling": "bun test tests/tooling/",
