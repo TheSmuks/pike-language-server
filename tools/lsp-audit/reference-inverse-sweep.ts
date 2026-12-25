@@ -165,7 +165,9 @@ function compare(sweep: InverseSweep, workspace: Workspace, declaration: string,
   const onlyDefinition = list.filter(each => !listed.has(each));
   const onlyReferences = [...listed].filter(each => each !== declaration && !list.includes(each));
   if (onlyDefinition.length + onlyReferences.length === 0) return;
-  sweep.listsDiffer[declaration] = `only in definition: ${onlyDefinition.join(" ") || "-"}; only in references: ${onlyReferences.join(" ") || "-"}`;
+  // The order is the one files were indexed in, which changes from run to run.
+  const text = (places: string[]): string => places.sort().join(" ") || "-";
+  sweep.listsDiffer[declaration] = `only in definition: ${text(onlyDefinition)}; only in references: ${text(onlyReferences)}`;
 }
 
 const emptySweep = (): InverseSweep =>

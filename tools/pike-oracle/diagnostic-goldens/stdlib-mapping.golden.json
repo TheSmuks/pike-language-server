@@ -1,7 +1,7 @@
 {
   "file": "corpus/files/stdlib-mapping.pike",
   "parseCount": 0,
-  "lintCount": 12,
+  "lintCount": 13,
   "diagnostics": [
     {
       "range": {
@@ -82,6 +82,22 @@
       "code": "P3001",
       "source": "pike-lsp-lint",
       "message": "Variable 'keys' is unused"
+    },
+    {
+      "range": {
+        "start": {
+          "line": 33,
+          "character": 13
+        },
+        "end": {
+          "line": 33,
+          "character": 19
+        }
+      },
+      "severity": 4,
+      "code": "P3001",
+      "source": "pike-lsp-lint",
+      "message": "Variable 'values' is unused"
     },
     {
       "range": {

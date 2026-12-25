@@ -72,8 +72,8 @@ describe.skipIf(!pikeAvailable)("a rename changes no program, and definition and
     for (const state of SERVER_STATES) expect(corpus.states[state].renames).toBeGreaterThan(800);
     expect(corpus.ran).toBeGreaterThan(450);
     // Files that Pike rejects as they are, on purpose: nothing can judge an edit in them.
-    expect(corpus.unjudged.filter(key => !/^(?:err-|[^:]*(?:nonexistent|stub))/.test(key))).toEqual([]);
-    expect(corpus.unjudged.length).toBeLessThanOrEqual(99);
+    expect(corpus.unjudged.filter(key => !/^(?:err-|inference-failure\.pike)/.test(key))).toEqual([]);
+    expect(corpus.unjudged.length).toBeLessThanOrEqual(97);
     // It prints the time. Counting it reported nine sound renames as broken.
     expect(corpus.unstable).toContain("import-nested.pike");
     expectKnown("rename-run.json", corpus.failures);

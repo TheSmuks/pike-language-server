@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Names with letters beyond ASCII, such as `länge`, can be renamed, and used as a new name. A rename also starts with the caret right after the name, and at a getter (`` `size ``) or setter.
 - **A long Find References or rename no longer holds up the server.** Other requests are answered while it runs, and a cancelled one stops. With all 463 files of Roxen 6.1 open the median answer takes 5 ms instead of 17 ms.
 - **A file you opened while the workspace was being scanned keeps your unsaved text.** The scan put the text from disk in its place.
+- **`array values = values(m);` uses the function `values`, not the new variable.** Go to Definition went to the variable, and the hint that the variable is unused was missing. Pike declares a variable after its value.
 - **Headers count when they change on disk.** The server asked the editor to report changes to `.pike` and `.pmod` files only; now also `.h` and `.inc`.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
