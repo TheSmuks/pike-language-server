@@ -13,6 +13,7 @@ import { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
+import { withDocumentVersions } from "./features/fitAnswers";
 import { holdsOldIncludes } from "./features/workspaceTypes";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
@@ -338,7 +339,7 @@ export function createServerContext(
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
   const diagnosticManager = createDiagnosticManager(
-    worker, documents, connection, indexRef.current, pikeCache,
+    worker, documents, withDocumentVersions(connection, documents, () => context.clientFeatures), indexRef.current, pikeCache,
     // Called once documents are open, long after `context` below is set.
     {
       origin: (uri, source) => documentRoxenOrigin(context, uri, source),

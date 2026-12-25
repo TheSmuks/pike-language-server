@@ -10,8 +10,9 @@
 import {
   CompletionItemKind, InsertTextFormat, MarkupKind, SymbolKind,
   type CodeAction, type Command, type CompletionItem, type CompletionList, type Connection,
-  type DocumentSymbol, type Hover, type MarkupContent, type SymbolInformation, type WorkspaceSymbol,
+  type DocumentSymbol, type Hover, type MarkupContent, type SymbolInformation, type TextDocuments, type WorkspaceSymbol,
 } from "vscode-languageserver/node";
+import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { ClientFeatures } from "../clientFeatures";
 import { markdownToPlainText } from "../util/plainText";
 import { AUTODOC_SKELETON_LABEL } from "./completion-autodoc";
@@ -170,5 +171,22 @@ export function fitAnswers(connection: Connection, client: () => ClientFeatures)
         return member.call(target, ...args, fitting(handler as Handler, fit, client));
       };
     },
+  });
+}
+
+/**
+ * The connection, with diagnostics that say which text they are about. Whoever
+ * publishes for an open document does so for its newest text only
+ * (DiagnosticManager), and a closed one has no version.
+ */
+export function withDocumentVersions(
+  connection: Connection, documents: TextDocuments<TextDocument>, client: () => ClientFeatures,
+): Connection {
+  const sendDiagnostics: Connection["sendDiagnostics"] = (params) => {
+    const version = client().diagnosticVersion ? documents.get(params.uri)?.version : undefined;
+    return connection.sendDiagnostics(version === undefined ? params : { ...params, version });
+  };
+  return new Proxy(connection, {
+    get: (target, name) => name === "sendDiagnostics" ? sendDiagnostics : Reflect.get(target, name),
   });
 }

@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A change takes effect without a restart, also for `modulePaths` and the other paths.
   - `indexing.ignoreGlobs` also counts for the search that Find References and workspace symbols do in the default indexing mode.
   - `indexing.fullScanFileLimit`, `indexing.dependencyClosureDepth` and `indexing.dependencyClosureCount` can be set in VS Code.
+- **Compiler messages no longer appear on text they are not about.** While a file compiled and you typed on, the answer about the older text was shown on the newer one until the next compile. An editor that supports it is also told which version of the file the messages are about.
 - **A header changed outside the editor is noticed.** After a `git checkout` or an edit in another program, names from a `.h` or `.inc` file kept their old place, and hover showed an empty box (#285).
   - Files that include it through another header follow too, also when the header is edited in the editor (#251).
   - So do the files that include a header you had open and closed (#248), and those that named it before it existed (#247).
