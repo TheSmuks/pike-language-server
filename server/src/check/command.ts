@@ -10,8 +10,9 @@ import { writeSync } from "node:fs";
 import { assertPikeAllowed, setPikeTrust } from "../features/pikeTrust";
 import { SERVER_VERSION } from "../version";
 import { filesToCheck } from "./files";
+import { failsCheck, type NotChecked } from "./notChecked";
 import { CannotCheck, readOptions, type CheckOptions } from "./options";
-import { asJson, asText, countBySeverity, shownPath, type Report } from "./report";
+import { asJson, asText, countBySeverity, notCheckedLines, type Report } from "./report";
 import { asSarif } from "./sarif";
 import { CheckSession, type CheckedFile } from "./session";
 
@@ -80,19 +81,22 @@ function end(status: number): never {
 async function check(args: string[]): Promise<{ status: number; output: string }> {
   const startedAt = performance.now();
   const cwd = process.cwd();
-  const options = readOptions(args, cwd);
+  const options = await readOptions(args, cwd);
   assertTrusted(options);
   const { root, settings, filesMax } = options;
-  const { files, links } = filesToCheck({ paths: options.paths, root, filesMax, ignoreGlobs: settings.indexIgnoreGlobs });
+  const { files, notChecked: passedBy } = filesToCheck({ paths: options.paths, root, filesMax, ignoreGlobs: settings.indexIgnoreGlobs });
   session = CheckSession.create(root, settings, options.isTrusted);
   await session.start();
   const checked: CheckedFile[] = [];
   for (const file of files) checked.push(await session.check(file));
 
+  const notChecked = [...checked.flatMap(({ path, notChecked: why }) => why ? [{ path, ...why }] : []), ...passedBy]
+    .map((entry: NotChecked) => ({ ...entry, isFailure: failsCheck(entry, options) }));
   const report: Report = {
-    cwd, root, files: checked, serverVersion: SERVER_VERSION, pikeVersion: session.pikeVersion, exitStatus: exitStatus(checked, options),
+    cwd, root, files: checked, notChecked, serverVersion: SERVER_VERSION, pikeVersion: session.pikeVersion,
+    exitStatus: notChecked.some(({ isFailure }) => isFailure) ? COULD_NOT_CHECK : exitStatus(checked, options),
   };
-  await writeAll(STDERR, summary(report, links, performance.now() - startedAt));
+  await writeAll(STDERR, summary(report, options, performance.now() - startedAt));
   return { status: report.exitStatus, output: RENDER[options.format](report) };
 }
 
@@ -106,19 +110,19 @@ function assertTrusted({ isTrusted }: CheckOptions): void {
   }
 }
 
-function exitStatus(files: CheckedFile[], { failOn, allowsRoxen }: CheckOptions): number {
-  if (files.some(({ notChecked }) => notChecked && !(notChecked.isRoxen && allowsRoxen))) return COULD_NOT_CHECK;
-  // LSP counts severities from the worst, 1, on. Without one it is for the client to say.
-  const isFound = files.some(({ diagnostics }) => diagnostics.some(({ severity = 1 }) => severity <= failOn));
-  return isFound ? FOUND : FOUND_NOTHING;
+function exitStatus(files: CheckedFile[], { failOn }: CheckOptions): number {
+  // LSP counts severities from the worst, 1, on.
+  return files.some(({ found }) => found.some((severity) => severity <= failOn)) ? FOUND : FOUND_NOTHING;
 }
 
-function summary({ files, cwd, pikeVersion }: Report, links: number, tookMs: number): string {
+function summary(report: Report, { format }: CheckOptions, tookMs: number): string {
+  const { files, notChecked, pikeVersion } = report;
   const counts = countBySeverity(files);
-  const missing = files.filter(({ notChecked }) => notChecked !== undefined);
-  const lines = missing.map(({ path, notChecked }) => `not checked: ${shownPath(path, cwd)}: ${notChecked?.reason}`);
-  if (links > 0) lines.push(`symbolic links in the folders, not followed: ${links}`);
-  lines.push(`${files.length - missing.length} of ${files.length} files checked with Pike ${pikeVersion} in ${(tookMs / 1000).toFixed(1)} s: `
-    + `${counts.error} errors, ${counts.warning} warnings, ${counts.information} notes, ${counts.hint} hints`);
+  const checked = files.filter((file) => file.notChecked === undefined).length;
+  // In the text they are part of the report.
+  const lines = format === "text" ? [] : notCheckedLines(report);
+  lines.push(`${checked} of ${files.length} files checked with Pike ${pikeVersion} in ${(tookMs / 1000).toFixed(1)} s: `
+    + `${counts.error} errors, ${counts.warning} warnings, ${counts.information} notes, ${counts.hint} hints`
+    + (notChecked.length > 0 ? `; not checked: ${notChecked.length}` : ""));
   return lines.map((line) => `${line}\n`).join("");
 }

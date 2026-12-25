@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -135,8 +136,8 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
       "d_error.pike": ERROR, "e_clean.pike": CLEAN,
       "settings.json": '{ "pike.languageServer.worker.requestTimeoutMs": 2000 }',
     });
-    const { status, files, stderr, summary, exitStatus } = await report(["--settings", "settings.json"], root);
-    const reasons = Object.fromEntries(files.filter((file) => file.notChecked).map((file) => [file.path, file.notChecked]));
+    const { status, files, stderr, summary, exitStatus, notChecked } = await report(["--settings", "settings.json"], root);
+    const reasons = Object.fromEntries(notChecked.map(({ path, reason }) => [path, reason]));
     expect(reasons).toEqual({
       // The compile's own reason. "The server failed: …" is the net below it.
       "a_killed.pike": "Pike worker exited (code=null, signal=SIGKILL)",
@@ -145,7 +146,7 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     });
     expect({ status, exitStatus, notChecked: summary.notChecked }).toEqual({ status: 2, exitStatus: 2, notChecked: 3 });
     expect(files.find(({ path }) => path === "d_error.pike")!.diagnostics.map(({ code }) => code)).toEqual(["undefined-identifier"]);
-    for (const path of Object.keys(reasons)) expect(stderr).toContain(`not checked: ${path}: `);
+    for (const path of Object.keys(reasons)) expect(stderr).toContain(`${path}: not checked: `);
   }, 60_000);
 
   test("2 for each file after Pike crashed too often to be asked again", async () => {
@@ -153,10 +154,10 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     const broken = join(root, "broken");
     writeFileSync(join(root, "breaks.pmod"), runs(`Stdio.write_file("${broken}", "x"); exit(3);`));
     const { binary } = pikeWrapper(root, `[ -e "${broken}" ] && exit 3`);
-    const { status, files } = await report(["a.pike", "b.pike", "c.pike", "d.pike", "e.pike", "f.pike"], root, { PIKE_BINARY: binary });
+    const { status, notChecked } = await report(["a.pike", "b.pike", "c.pike", "d.pike", "e.pike", "f.pike"], root, { PIKE_BINARY: binary });
     expect(status).toBe(2);
-    expect(files.map(({ notChecked }) => notChecked !== undefined)).toEqual(Array(6).fill(true));
-    expect(files.at(-1)!.notChecked).toContain("crash");
+    expect(notChecked.length).toBe(6);
+    expect(notChecked.at(-1)!.reason).toContain("crash");
   }, 60_000);
 
   test("2 for Roxen code, or not with --allow-roxen", async () => {
@@ -164,9 +165,9 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     const [refused, allowed] = await Promise.all([report([], root), report(["--allow-roxen"], root)]);
     expect([refused.status, allowed.status]).toEqual([2, 0]);
     // Allowed is not checked: it is still said.
-    for (const { files, stderr } of [refused, allowed]) {
-      expect(files.find(({ path }) => path === "module.pike")!.notChecked).toContain("Roxen");
-      expect(stderr).toContain("not checked: module.pike: Roxen");
+    for (const { notChecked, stderr } of [refused, allowed]) {
+      expect(notChecked).toEqual([expect.objectContaining({ path: "module.pike", kind: "roxen" })]);
+      expect(stderr).toContain("module.pike: not checked: Roxen");
       expect(stderr).toContain("1 of 2 files checked");
     }
   }, 60_000);
@@ -185,6 +186,102 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     };
     expect(await poll(isGone, 5_000)).toBe(true);
   }, 60_000);
+});
+
+/**
+ * From the review of #396: programs that `pike` refuses, and that `check` once
+ * called clean. Each is compared with what the oracle prints about the file.
+ */
+describe.skipIf(!pikeAvailable)("what pike refuses is never clean", () => {
+  const pikeStatus = (root: string, path: string): number | null => spawnSync(PIKE_BINARY, ["-M", root, path], { cwd: root }).status;
+  const messages = ({ files }: JsonReport): string => files.flatMap(({ diagnostics }) => diagnostics).map(({ severity, message }) => `${severity} ${message}`).join("\n");
+
+  test("a byte order mark, and bytes that are not of the declared charset: Pike judges the bytes on disk", async () => {
+    const root = tree({ "bad.json": "" });
+    writeFileSync(join(root, "mark.pike"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(CLEAN)]));
+    writeFileSync(join(root, "bytes.pike"), Buffer.from('#charset utf-8\nint main() { string s = "\xe9"; return !s; }\n', "latin1"));
+    // Two that Pike takes: characters without a charset, and with one.
+    writeFileSync(join(root, "plain.pike"), 'int main() { return sizeof("é") - 2; }\n');
+    writeFileSync(join(root, "latin.pike"), Buffer.from('#charset iso-8859-1\nint main() { return sizeof("\xe9") - 1; }\n', "latin1"));
+    expect(["mark.pike", "bytes.pike", "plain.pike", "latin.pike"].map((path) => pikeStatus(root, path))).toEqual([1, 1, 0, 0]);
+    const [mark, bytes, taken] = await Promise.all([report(["mark.pike"], root), report(["bytes.pike"], root), report(["plain.pike", "latin.pike"], root)]);
+    expect([mark.status, bytes.status, taken.status]).toEqual([1, 1, 0]);
+    expect(messages(mark)).toMatch(/^1 Illegal character .*\(0xbb\)/m);
+    expect(messages(bytes)).toMatch(/^1 Error decoding .* using utf8/m);
+    expect(taken.summary).toMatchObject({ checked: 2, error: 0 });
+  }, 60_000);
+
+  test("the status and the counts are of what was found, not of what the cap leaves", async () => {
+    const hints = Array.from({ length: 1_010 }, (_, index) => `int f${index}(int unused) { return 1; }`).join("\n");
+    const root = tree({ "a.pike": `${ERROR}int f() { return other_name; }\n`, "hints.pike": `${hints}\n`,
+      "one.json": '{ "pike.languageServer.maxNumberOfProblems": 1 }' });
+    expect(pikeStatus(root, "a.pike")).toBe(1);
+    const [capped, many, text] = await Promise.all([
+      report(["--settings", "one.json", "a.pike"], root), report(["hints.pike"], root), runCheck(["--trust", "hints.pike"], root),
+    ]);
+    expect({ status: capped.status, errors: capped.summary.error, hidden: capped.files[0].hidden }).toEqual({ status: 1, errors: 2, hidden: 2 });
+    expect(messages(capped)).toContain("Showing first 0 of 2 problems");
+    // The editor cuts hints at 1,000 without a word.
+    expect({ hints: many.summary.hint, hidden: many.files[0].hidden }).toEqual({ hints: 1_010, hidden: 10 });
+    expect(text.stdout).toContain("hints.pike: 10 more problems are not shown\n");
+  }, 60_000);
+
+  test("a line that names Roxen or RXML leaves its file unchecked", async () => {
+    const root = tree({ "b.pike": 'int main() {\n  int n = "text"; RXML.bar(); return undefined_name;\n}\n' });
+    expect(pikeStatus(root, "b.pike")).toBe(1);
+    const [refused, allowed] = await Promise.all([report([], root), report(["--allow-roxen"], root)]);
+    expect([refused.status, allowed.status]).toEqual([2, 0]);
+    for (const { notChecked, summary, status } of [refused, allowed]) {
+      expect(notChecked).toEqual([{ path: "b.pike", kind: "roxen-lines", lines: [2], isFailure: status === 2, reason: expect.stringContaining("Roxen") }]);
+      expect(summary).toMatchObject({ files: 1, checked: 0, notChecked: 1 });
+    }
+  }, 60_000);
+
+  test("so does an ordinary name of Roxen beside a Roxen module, also in an included file", async () => {
+    const root = tree({ "m.pike": ROXEN, "sub/h.pike": 'int main() {\n  int n = "text"; query("x"); return capitalize("a");\n}\n',
+      "sub/i.pike": '#include "i.h"\nint main() { return f(); }\n', "sub/i.h": "int f() {\n  return query();\n}\n" });
+    const { status, notChecked } = await report(["--allow-roxen"], root);
+    expect(status).toBe(0);
+    expect(notChecked.map(({ path, kind, lines }) => ({ path, kind, lines }))).toEqual([
+      { path: "m.pike", kind: "roxen", lines: undefined }, { path: "sub/h.pike", kind: "roxen-lines", lines: [2] }, { path: "sub/i.pike", kind: "roxen-lines", lines: [] },
+    ]);
+    expect(notChecked.at(-1)!.reason).toContain("i.h:2");
+  }, 60_000);
+
+  test("a #require that is not met is said, and fails only with --require-all", async () => {
+    const root = tree({ "db.pike": "#require constant(Nope.nope)\nint main() {\n  return undefined_name;\n}\n", "met.pike": `#require constant(Stdio.File)\n${CLEAN}` });
+    expect(["db.pike", "met.pike"].map((path) => pikeStatus(root, path))).toEqual([1, 0]);
+    const [accepted, refused] = await Promise.all([report([], root), report(["--require-all"], root)]);
+    expect([accepted.status, refused.status]).toEqual([0, 2]);
+    expect(accepted.notChecked).toEqual([{ path: "db.pike", kind: "require", reason: expect.stringContaining("#require"), isFailure: false }]);
+    expect(accepted.summary).toMatchObject({ files: 2, checked: 1, notChecked: 1 });
+  }, 60_000);
+
+  test("a pipe is not read: named it is an error, in a folder it is said", async () => {
+    const root = tree({ "ok.pike": CLEAN });
+    expect(spawnSync("mkfifo", [join(root, "fifo.pike"), join(root, "fifo.json")]).status).toBe(0);
+    symlinkSync("nowhere.pike", join(root, "gone.pike"));
+    symlinkSync(".", join(root, "circle"));
+    symlinkSync("fifo.json", join(root, "other"));
+    const [named, settings, folder, all] = await Promise.all([
+      runCheck(["--trust", "fifo.pike"], root), runCheck(["--trust", "--settings", "fifo.json", "ok.pike"], root), report([], root), report(["--require-all"], root),
+    ]);
+    expect(pikeStatus(root, "fifo.pike")).toBe(1);
+    for (const { status, stdout, stderr } of [named, settings]) {
+      expect({ status, stdout }).toEqual({ status: 2, stdout: "" });
+      expect(stderr).toContain("not a regular file");
+    }
+    expect([folder.status, all.status]).toEqual([0, 2]);
+    expect(folder.notChecked.map(({ path, kind }) => `${path} ${kind}`)).toEqual(["circle link", "fifo.pike not-a-file", "gone.pike link"]);
+  }, 60_000);
+
+  test("a pipe that takes the place of a file is not waited for", async () => {
+    const root = tree({});
+    spawnSync("mkfifo", [join(root, "fifo.pike")]);
+    const script = `import { readRegularFile } from "${REPOSITORY}/server/src/check/regularFile";
+      console.log(await readRegularFile("${root}/fifo.pike", 100).then(() => "read", (error) => error.message)); process.exit(0);`;
+    expect((await run(["timeout", "10", "bun", "-e", script], REPOSITORY)).stdout.trim()).toBe("not a regular file");
+  }, 30_000);
 });
 
 /** What the server does when a part of it breaks cannot be asked for from outside. */
@@ -237,7 +334,7 @@ describe.skipIf(!pikeAvailable)("what check looks at", () => {
     expect({ status: many.status, stdout: many.stdout }).toEqual({ status: 2, stdout: "" });
     expect(many.stderr).toContain("--max-files");
     expect(big.status).toBe(2);
-    expect(big.files.find(({ path }) => path === "big.pike")!.notChecked).toContain("over the limit of 1024");
+    expect(big.notChecked).toEqual([expect.objectContaining({ path: "big.pike", kind: "too-large", reason: expect.stringContaining("over the limit of 1024") })]);
   }, 60_000);
 
   test("folders give programs and modules, without dot folders, links and ignored paths", async () => {
@@ -248,7 +345,7 @@ describe.skipIf(!pikeAvailable)("what check looks at", () => {
       report(["--settings", "settings.json"], root), report(["--settings", "settings.json", "vendor/d.pike"], root),
     ]);
     expect(folder.files.map(({ path }) => path)).toEqual(["sub/a.pike", "sub/b.pmod"]);
-    expect(folder.stderr).toContain("not followed: 1");
+    expect(folder.notChecked).toEqual([{ path: "again", kind: "link", reason: "a symbolic link, which is not followed", isFailure: false }]);
     expect(named.files.map(({ path }) => path)).toEqual(["vendor/d.pike"]);
   }, 60_000);
 

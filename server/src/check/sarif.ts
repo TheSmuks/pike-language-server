@@ -8,14 +8,13 @@ import { isAbsolute } from "node:path";
 import type { Diagnostic, Range } from "vscode-languageserver-types";
 import { diagnosticPage } from "../features/diagnosticCodes";
 import { pathToUri, uriToPath } from "../util/uri";
-import { messageText, severityName, shownPath, type Report, type SeverityName } from "./report";
+import { hiddenIn, messageText, severityName, shownPath, type Report, type SeverityName } from "./report";
 
 const LEVELS: Readonly<Record<SeverityName, string>> = { error: "error", warning: "warning", information: "note", hint: "note" };
 
 export function asSarif(report: Report): string {
-  const { files, cwd, serverVersion, pikeVersion } = report;
+  const { files, notChecked, cwd, serverVersion, pikeVersion } = report;
   const codes = [...new Set(files.flatMap(({ diagnostics }) => diagnostics.map(({ code }) => String(code))))].sort();
-  const unchecked = files.filter(({ notChecked }) => notChecked !== undefined);
   const run = {
     tool: {
       driver: {
@@ -30,11 +29,20 @@ export function asSarif(report: Report): string {
       // False also when single files have no answer: a service must not close their old alerts.
       executionSuccessful: report.exitStatus !== 2,
       exitCode: report.exitStatus,
-      toolExecutionNotifications: unchecked.map(({ path, notChecked }) => ({
-        level: notChecked?.isRoxen ? "warning" : "error",
-        message: { text: `Not checked: ${notChecked?.reason}` },
-        locations: [{ physicalLocation: { artifactLocation: { uri: artifactUri(path, cwd) } } }],
-      })),
+      toolExecutionNotifications: [
+        ...notChecked.map(({ path, reason, lines = [], isFailure }) => ({
+          level: isFailure ? "error" : "warning",
+          message: { text: `Not checked: ${reason}` },
+          locations: lines.length === 0
+            ? [fileLocation(path, cwd)]
+            : lines.map((line) => ({ physicalLocation: { artifactLocation: { uri: artifactUri(path, cwd) }, region: { startLine: line } } })),
+        })),
+        ...files.filter((file) => hiddenIn(file) > 0).map((file) => ({
+          level: "note",
+          message: { text: `${hiddenIn(file)} more problems are not shown` },
+          locations: [fileLocation(file.path, cwd)],
+        })),
+      ],
     }],
     results: files.flatMap(({ path, diagnostics }) => diagnostics.map((diagnostic) => resultOf(diagnostic, path, cwd, codes))),
     properties: { pikeVersion },
@@ -67,6 +75,10 @@ function resultOf(diagnostic: Diagnostic, path: string, cwd: string, codes: stri
     locations: [locationOf(path, diagnostic.range, cwd)],
     ...(related.length > 0 && { relatedLocations: related }),
   };
+}
+
+function fileLocation(path: string, cwd: string): object {
+  return { physicalLocation: { artifactLocation: { uri: artifactUri(path, cwd) } } };
 }
 
 /** LSP counts from 0 and SARIF from 1. In both the end is the place after the last character. */

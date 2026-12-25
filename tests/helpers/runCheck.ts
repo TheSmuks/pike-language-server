@@ -31,5 +31,6 @@ export interface JsonReport {
   exitStatus: number;
   pikeVersion: string;
   summary: Record<string, number>;
-  files: { path: string; uri: string; diagnostics: Diagnostic[]; notChecked?: string }[];
+  notChecked: { path: string; kind: string; reason: string; lines?: number[]; isFailure: boolean }[];
+  files: { path: string; uri: string; diagnostics: Diagnostic[]; hidden?: number }[];
 }

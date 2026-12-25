@@ -6,7 +6,7 @@
  * and no path of its own to them (ADR 0060).
  */
 
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import {
   createMessageConnection, StreamMessageReader, StreamMessageWriter, type MessageConnection,
@@ -23,15 +23,20 @@ import type { CompilerOutcome } from "../features/diagnosticTypes";
 import type { Settings } from "../settings";
 import { decodeSource } from "../util/sourceDecoder";
 import { pathToUri } from "../util/uri";
+import type { NotChecked } from "./notChecked";
 import { CannotCheck } from "./options";
+import { readRegularFile, TooLarge } from "./regularFile";
 
 export interface CheckedFile {
   /** Absolute. */
   path: string;
   uri: string;
+  /** As the editor has them: at most `maxNumberOfProblems`, with a notice when there are more. */
   diagnostics: Diagnostic[];
-  /** Why the diagnostics do not say all there is. Absent when the compiler has answered. */
-  notChecked?: { reason: string; isRoxen: boolean };
+  /** The severity of each that was found, also of those that the list leaves out. */
+  found: DiagnosticSeverity[];
+  /** Why the diagnostics do not say all there is. Absent when the compiler has looked at the whole file. */
+  notChecked?: Omit<NotChecked, "path">;
 }
 
 /** Opening a file asks Pike for its documentation, then for its mistakes; the server's own work is the rest. */
@@ -46,6 +51,8 @@ export class CheckSession {
   pikeVersion = "";
   /** Published last about that file. */
   private published: Diagnostic[] | null = null;
+  /** Found last in that file. */
+  private found: DiagnosticSeverity[] = [];
   /** The file that is open. */
   private uri = "";
   /** What went wrong in the server since that file was opened. */
@@ -58,6 +65,11 @@ export class CheckSession {
     private readonly settings: Settings,
     private readonly initialize: InitializeParams,
   ) {
+    server.diagnosticManager.setPublishing({
+      onFound: (uri, found) => {
+        if (uri === this.uri) this.found = found.map(({ severity }) => severity ?? DiagnosticSeverity.Error);
+      },
+    });
     client.onNotification("textDocument/publishDiagnostics", (params: PublishDiagnosticsParams) => {
       if (params.uri === this.uri) this.published = params.diagnostics;
     });
@@ -78,6 +90,8 @@ export class CheckSession {
     const connection: Connection = createConnection(
       ProposedFeatures.all, new StreamMessageReader(toServer), new StreamMessageWriter(toClient));
     const server = createPikeServer(connection);
+    // Pike judges the bytes. The text the server gets is what an editor would make of them.
+    server.worker.compilesFilesOnDisk = true;
     connection.onRequest(asked, () => null);
     connection.listen();
     const client = createMessageConnection(new StreamMessageReader(toClient), new StreamMessageWriter(toServer));
@@ -107,20 +121,20 @@ export class CheckSession {
 
   async check(path: string): Promise<CheckedFile> {
     const uri = pathToUri(path);
-    const file: CheckedFile = { path, uri, diagnostics: [] };
+    const file: CheckedFile = { path, uri, diagnostics: [], found: [] };
     let text: string;
     try {
-      const { size } = statSync(path);
-      const sizeMax = this.settings.indexMaxFileSizeBytes;
-      if (size > sizeMax) return notChecked(file, `${size} bytes, over the limit of ${sizeMax} (pike.languageServer.indexing.maxFileSizeBytes)`);
-      const source = decodeSource(readFileSync(path));
+      const source = decodeSource(await readRegularFile(path, this.settings.indexMaxFileSizeBytes));
       if (source.declaredButUnsupported) return notChecked(file, `#charset ${source.declaredButUnsupported} is not supported`);
       text = source.text;
     } catch (error) {
-      return notChecked(file, (error as Error).message);
+      const reason = (error as Error).message;
+      if (!(error instanceof TooLarge)) return notChecked(file, reason);
+      return { ...file, notChecked: { kind: "too-large", reason: `${reason} (pike.languageServer.indexing.maxFileSizeBytes)` } };
     }
     this.uri = uri;
     this.failure = null;
+    this.found = [];
     await this.client.sendNotification("textDocument/didOpen", { textDocument: { uri, languageId: "pike", version: 1, text } });
     const outcome = await this.outcomeInTime(uri);
     await this.serverIsHere();
@@ -129,7 +143,7 @@ export class CheckSession {
     await this.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
     if (this.failure !== null && outcome.kind !== "failed") return notChecked(file, `the server failed: ${this.failure}`);
     if (diagnostics === null) return notChecked(file, "the server published nothing");
-    return withOutcome({ ...file, diagnostics }, outcome);
+    return withOutcome({ ...file, diagnostics, found: this.found }, outcome);
   }
 
   private takePublished(): Diagnostic[] | null {
@@ -179,17 +193,31 @@ export class CheckSession {
 }
 
 function notChecked(file: CheckedFile, reason: string): CheckedFile {
-  return { ...file, notChecked: { reason, isRoxen: false } };
+  return { ...file, notChecked: { kind: "failed", reason } };
 }
 
 function withOutcome(file: CheckedFile, outcome: CompilerOutcome): CheckedFile {
   switch (outcome.kind) {
     case "failed": return notChecked(file, outcome.reason);
-    case "roxen": return { ...file, notChecked: { reason: "Roxen code, which Pike cannot compile outside a running Roxen (--allow-roxen accepts that)", isRoxen: true } };
-    case "compiled": return outcome.truncated && !file.diagnostics.some(({ severity }) => severity === DiagnosticSeverity.Error)
+    case "roxen": return { ...file, notChecked: { kind: "roxen", reason: "Roxen code, which Pike cannot compile outside a running Roxen (--allow-roxen accepts that)" } };
+    case "optedOut": return { ...file, notChecked: { kind: "require", reason: "Pike compiles nothing of it, because a #require in it is not met" } };
+    case "compiled": return outcome.truncated && !file.found.includes(DiagnosticSeverity.Error)
       ? notChecked(file, "Pike stopped at its limit of errors, and none of those it printed is an error here")
-      : file;
+      : withUncheckedLines(file, outcome.uncheckedLines);
   }
+}
+
+function withUncheckedLines(file: CheckedFile, lines: { file?: string; line: number }[]): CheckedFile {
+  if (lines.length === 0) return file;
+  const places = lines.map(({ file: included, line }) => included === undefined ? line : `${included}:${line}`);
+  return {
+    ...file,
+    notChecked: {
+      kind: "roxen-lines",
+      reason: `lines with names that only Roxen provides: ${places.join(", ")} (--allow-roxen accepts that)`,
+      lines: lines.filter(({ file: included }) => included === undefined).map(({ line }) => line).sort((a, b) => a - b),
+    },
+  };
 }
 
 /** What VS Code says about diagnostics, so that they come with all they have. */

@@ -8,7 +8,7 @@
  */
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Validator, type Schema } from "@cfworker/json-schema";
@@ -27,6 +27,8 @@ const FILES = {
   "clean.pike": "int main() { return 0; }\n",
   "sub dir/bäd.pike": 'int main(int argc) {\n  int unused;\n  /* 𝄞 */ return missing_name;\n}\nint f(int a) { return a; }\nint g() { return f("x"); }\n',
   "deprecated.pike": "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n",
+  "names.pike": "int main() {\n  RXML.bar();\n  return Roxen.x;\n}\n",
+  "require.pike": "#require constant(Nope.nope)\n",
   "roxen.pike": '#include <module.h>\ninherit "module";\nconstant module_type = MODULE_TAG;\n',
 };
 
@@ -37,6 +39,7 @@ describe.skipIf(!pikeAvailable)("the outputs of check", () => {
   beforeAll(async () => {
     mkdirSync(join(root, "sub dir"));
     for (const [name, content] of Object.entries(FILES)) writeFileSync(join(root, name), content);
+    symlinkSync("clean.pike", join(root, "link.pike"));
     const runs = await Promise.all(["text", "json", "sarif"].map((format) => runCheck(["--trust", "--format", format], root)));
     expect(runs.map(({ status }) => status)).toEqual([2, 2, 2]);
     text = runs[0];
@@ -78,21 +81,29 @@ describe.skipIf(!pikeAvailable)("the outputs of check", () => {
     expect(run.results.some(({ relatedLocations }: any) => relatedLocations?.length > 0)).toBe(true);
   });
 
-  test("a file that was not checked is in all three", () => {
-    expect(text.stderr).toContain("not checked: roxen.pike: Roxen");
-    expect(json.files.find(({ path }) => path === "roxen.pike")!.notChecked).toContain("Roxen");
-    const [{ executionSuccessful, exitCode, toolExecutionNotifications: [notification] }] = sarif.runs[0].invocations;
+  test("what was not checked is in all three, with the reason", () => {
+    expect(json.notChecked.map(({ path, kind, lines, isFailure }) => [path, kind, lines, isFailure])).toEqual([
+      ["names.pike", "roxen-lines", [2, 3], true], ["require.pike", "require", undefined, false],
+      ["roxen.pike", "roxen", undefined, true], ["link.pike", "link", undefined, false],
+    ]);
+    const ofText = text.stdout.split("\n").filter((line) => line.includes(": not checked: "));
+    expect(ofText).toEqual(json.notChecked.map(({ path, reason }) => `${path}: not checked: ${reason}`));
+    const [{ executionSuccessful, exitCode, toolExecutionNotifications }] = sarif.runs[0].invocations;
     expect({ executionSuccessful, exitCode }).toEqual({ executionSuccessful: false, exitCode: 2 });
-    expect(notification.locations[0].physicalLocation.artifactLocation.uri).toBe("roxen.pike");
+    const ofSarif = toolExecutionNotifications.map(({ level, message, locations }: any) => ({
+      path: locations[0].physicalLocation.artifactLocation.uri, reason: message.text.replace("Not checked: ", ""), isFailure: level === "error",
+      lines: locations.map(({ physicalLocation }: any) => physicalLocation.region?.startLine).filter(Boolean),
+    }));
+    expect(ofSarif).toEqual(json.notChecked.map(({ path, reason, isFailure, lines = [] }) => ({ path, reason, isFailure, lines })));
   });
 
   test("text has a line for each diagnostic, and what belongs to it is indented", () => {
-    const places = text.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("    "));
+    const places = text.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("    ") && !line.includes(": not checked: "));
     const count = json.files.flatMap(({ diagnostics }) => diagnostics).length;
     expect(places.length).toBe(count);
     for (const line of places) expect(line).toMatch(/^[^:]+\.pike:\d+:\d+: (?:error|warning|information|hint): .+ \[[a-z-]+\]$/);
     // The clef is two UTF-16 units, so 18 units stand before `missing_name`.
     expect(places.find((line) => line.includes("missing_name"))).toStartWith("sub dir/bäd.pike:3:19: error: ");
-    expect(json.summary).toMatchObject({ files: 4, notChecked: 1 });
+    expect(json.summary).toMatchObject({ files: 6, checked: 3, notChecked: 4 });
   });
 });

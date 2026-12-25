@@ -1,10 +1,10 @@
 /** What `pike-language-server check` was asked for on its command line (ADR 0060). */
 
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DiagnosticSeverity } from "vscode-languageserver-types";
 import { DEFAULT_SETTINGS, readSettings, type Settings } from "../settings";
+import { readRegularFile } from "./regularFile";
 
 /** The check cannot run as asked: exit status 2, with the message. */
 export class CannotCheck extends Error {}
@@ -24,6 +24,8 @@ const FILES_MAX = 10_000;
 /** An editor gives up after 5 s to stay quick. A check waits, because a file without an answer fails it. */
 const COMPILE_MS_MAX = 30_000;
 
+const SETTINGS_BYTES_MAX = 1_048_576;
+
 export interface CheckOptions {
   /** Absolute. */
   paths: string[];
@@ -35,10 +37,12 @@ export interface CheckOptions {
   failOn: DiagnosticSeverity;
   filesMax: number;
   allowsRoxen: boolean;
+  /** Whatever was not checked fails the check, also what is so on purpose. */
+  requiresAll: boolean;
   settings: Settings;
 }
 
-export function readOptions(args: string[], cwd: string): CheckOptions {
+export async function readOptions(args: string[], cwd: string): Promise<CheckOptions> {
   const { values, positionals } = parse(args);
   const root = resolve(cwd, values.root ?? ".");
   return {
@@ -49,7 +53,8 @@ export function readOptions(args: string[], cwd: string): CheckOptions {
     failOn: FAIL_ON[oneOf("fail-on", values["fail-on"] ?? "error", Object.keys(FAIL_ON))],
     filesMax: count("max-files", values["max-files"]) ?? FILES_MAX,
     allowsRoxen: values["allow-roxen"] ?? false,
-    settings: settingsOf(values.settings === undefined ? {} : readSettingsFile(resolve(cwd, values.settings))),
+    requiresAll: values["require-all"] ?? false,
+    settings: settingsOf(values.settings === undefined ? {} : await readSettingsFile(resolve(cwd, values.settings))),
   };
 }
 
@@ -67,6 +72,7 @@ function parse(args: string[]) {
         root: { type: "string" },
         "max-files": { type: "string" },
         "allow-roxen": { type: "boolean" },
+        "require-all": { type: "boolean" },
       },
     });
   } catch (error) {
@@ -108,10 +114,10 @@ function settingsOf(ofFile: Partial<Settings>): Settings {
  * project. A name or a value that means nothing stops the check: a gate with a
  * misspelt severity would let through what it is there to stop.
  */
-function readSettingsFile(path: string): Partial<Settings> {
+async function readSettingsFile(path: string): Promise<Partial<Settings>> {
   let content: unknown;
   try {
-    content = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+    content = JSON.parse((await readRegularFile(path, SETTINGS_BYTES_MAX)).toString("utf8").replace(/^\uFEFF/, ""));
   } catch (error) {
     throw new CannotCheck(`--settings: cannot read ${path} as JSON (comments are not JSON): ${(error as Error).message}`);
   }

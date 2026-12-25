@@ -35,6 +35,8 @@ Options:
                       current folder
   --max-files <n>     Check nothing when there are more (default 10000)
   --allow-roxen       Roxen modules, which Pike cannot compile, do not fail the check
+  --require-all       Fail with 2 when anything was not checked, also symbolic
+                      links and files that a #require switches off
 
 Exit status:
   0  nothing of the level of --fail-on
