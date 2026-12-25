@@ -45,23 +45,26 @@ if (answer !== null) {
   process.exit(0);
 }
 
+// A command that ends by itself (ADR 0060). Its status 1 means "found something".
+const isCheck = process.argv[2] === "check";
+
 if (!existsSync(serverPath)) {
   process.stderr.write(
     `pike-language-server: server bundle not found at ${serverPath}\n` +
     `If you are running from a clone, build it first:\n` +
     `  bun install && bun run build:standalone\n`,
   );
-  process.exit(1);
+  process.exit(isCheck ? 2 : 1);
 }
 
 // main.ts starts listening only when PIKE_LSP_STDIO=1 or --stdio is present.
 // Default to stdio so a bare `pike-language-server` still serves, and keep the
 // env var so an explicit --socket=/--node-ipc transport also starts listening.
 const args = process.argv.slice(2);
-if (!args.some(a => a === "--stdio" || a === "--node-ipc" || a.startsWith("--socket="))) {
+if (!isCheck && !args.some(a => a === "--stdio" || a === "--node-ipc" || a.startsWith("--socket="))) {
   process.argv.push("--stdio");
 }
-process.env.PIKE_LSP_STDIO = "1";
+if (!isCheck) process.env.PIKE_LSP_STDIO = "1";
 
 // ─── V8 memory flags (Node only) ────────────────────────────────────────────
 //
@@ -97,8 +100,9 @@ if (isNode && !process.env.PIKE_LSP_NO_REEXEC && process.execArgv.length === 0) 
     process.on(signal, () => child.kill(signal));
   }
   child.on("exit", (code, signal) => {
+    // The handlers above may catch it. No status is never a success.
     if (signal) process.kill(process.pid, signal);
-    process.exit(code ?? 0);
+    process.exit(code ?? (isCheck ? 2 : 1));
   });
 } else {
   // pathToFileURL: a bare Windows path (C:\...) is not a valid import specifier.
