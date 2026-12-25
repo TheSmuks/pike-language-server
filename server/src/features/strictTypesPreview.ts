@@ -88,7 +88,7 @@ const FIRST_LINES = /^#(?:!.*|[ \t]*(?:charset|pike)[ \t][^\\]*)$/;
 export function insertPragmaAction(document: TextDocument, entry: PikeCacheEntry | undefined): CodeAction | null {
   const text = document.getText();
   if (entry?.strictTypes?.state !== "compiled" || entry.contentHash !== computeContentHash(text)) return null;
-  if (entry.strictTypes.diagnostics.length > 0 || entry.diagnostics.some(({ severity }) => severity !== "warning")) return null;
+  if (entry.strictTypes.diagnostics.length > 0 || entry.strictTypes.omitted > 0 || entry.diagnostics.some(({ severity }) => severity !== "warning")) return null;
   const lines = text.split(/\r?\n/);
   const line = lines.findIndex(candidate => !FIRST_LINES.test(candidate));
   // Every line is such a line: there is nothing to check.

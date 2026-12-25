@@ -8,15 +8,16 @@
  * assertion in it writes a character to a log.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DiagnosticSeverity, type CodeAction, type Diagnostic } from "vscode-languageserver/node";
-import { capDiagnostics, publishable } from "../../server/src/features/diagnosticUtils";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import { capDiagnostics, computeContentHash, publishable } from "../../server/src/features/diagnosticUtils";
 import { PREVIEW_SOURCE } from "../../server/src/features/diagnosticFindings";
-import { INSERT_PRAGMA_KIND, PREVIEW_START, type StrictTypesPreview } from "../../server/src/features/strictTypesPreview";
+import { INSERT_PRAGMA_KIND, insertPragmaAction, PREVIEW_START, type StrictTypesPreview } from "../../server/src/features/strictTypesPreview";
 import { auditStrictTypes, mistakesOf, strictTypesReport, withoutPragma } from "../../tools/lsp-audit/strict-types-against-pike";
 import { pikeFiles } from "../../tools/lsp-audit/definition-judge";
 import { textOnDisk } from "../../tools/lsp-audit/diagnostics-sweep";
@@ -288,6 +289,15 @@ describe.skipIf(!pikeAvailable)("the action that inserts the pragma", () => {
       expect(await offered(live, server, "file:///strict/refused.pike", text)).toBeUndefined();
     });
   }, 30_000);
+
+  test("is not offered when the only messages are too long to be sent", () => {
+    const document = TextDocument.create("file:///strict/cut.pike", "pike", 1, CLEAN);
+    const answer = (omitted: number) => insertPragmaAction(document, {
+      contentHash: computeContentHash(CLEAN), diagnostics: [], timestamp: 0, strictTypes: { state: "compiled", diagnostics: [], omitted },
+    });
+    expect(answer(0)?.kind).toBe(INSERT_PRAGMA_KIND);
+    expect(answer(1)).toBeNull();
+  });
 
   test("is about the text as it is, not as it was compiled last", async () => {
     await withServer({ strictTypesPreview: "hint" }, async (live, server) => {
