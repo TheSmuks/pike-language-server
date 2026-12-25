@@ -54,7 +54,7 @@ What Pike does, each point checked by running 8.0.1116:
 **The new name is looked up both ways** (`newNameRefusal.ts`, #301). Rename is refused
 
 - when the new name, at a place where the old one is used, reaches a declaration at least as near;
-- when a place that has the new name already would reach the renamed declaration. This covers a use of a builtin or module, and `x->name` on an object that has no such member yet;
+- when a place that has the new name already would reach the renamed declaration. This covers a use of a builtin or module, and `x->name` on an object that has no such member yet, or, in a file that has the program, on one of unknown type;
 - when the same block, class, base class or subclass declares it;
 - when it is a macro in reach, or the renamed thing is a macro and the name stands anywhere in its reach. A name in a macro's text is looked up where the macro is used;
 - when Pike calls a function of that name, or a class finds its members by name and would find this one;

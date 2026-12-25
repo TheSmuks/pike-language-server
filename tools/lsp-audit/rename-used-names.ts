@@ -10,7 +10,7 @@
  *   can still be right, where no program runs the place.
  *
  * Usage: bun tools/lsp-audit/rename-used-names.ts [--root dir | --fixtures dir]
- *          [--state open|first|later] [--server server.mjs] [--sample N] [--out sweep.json] [--write-known file.json]
+ *          [--state open|first|later] [--server server.mjs] [--sample N] [--out sweep.json]
  */
 
 import { readdirSync, writeFileSync } from "node:fs";
@@ -18,8 +18,8 @@ import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { flag, inParallel, readWorkspace, sessionsIn, SERVER_STATES, useOwnCache,
   type ServerState, type StateSessions, type Workspace } from "./audit-session";
-import { writeKnownFailures, type Failures } from "./known-failures";
-import { askForRename, askForRenames, namesIn } from "./rename-answers";
+import type { Failures } from "./known-failures";
+import { askForRename, askForRenames, namesIn, type RenameAnswer } from "./rename-answers";
 import { distinctRenames, judgeRenames, programFiles, renamedTo, type Rename } from "./rename-run-sweep";
 import { initParser } from "../../server/src/parser";
 
@@ -55,13 +55,13 @@ async function pairsIn(workspace: Workspace, serverPath?: string): Promise<Pair[
   });
 }
 
-async function refusalOf(sessions: StateSessions, { rename, newName }: Pair): Promise<string | null> {
+async function ask(sessions: StateSessions, { rename, newName }: Pair): Promise<RenameAnswer> {
   const [, file, line, character] = /^(.*):(\d+):(\d+):/.exec(rename.key) ?? [];
   const at = { line: Number(line) - 1, character: Number(character) - 1 };
   const session = await sessions.open(file);
-  const { refusal } = await askForRename(session, file, rename.name, at, newName);
+  const answer = await askForRename(session, file, rename.name, at, newName);
   await session.close();
-  return refusal;
+  return answer;
 }
 
 export interface UsedNamesOptions { state: ServerState; sample: number; serverPath?: string }
@@ -77,10 +77,14 @@ export async function sweepUsedNames(workspace: Workspace, options: UsedNamesOpt
   const renames: Rename[] = [];
   try {
     for (const pair of asked) {
-      const rename = { ...renamedTo(pair.rename, pair.newName), key: `${pair.rename.key} to ${pair.newName}` };
-      renames.push(rename);
-      const refusal = await refusalOf(sessions, pair);
-      if (refusal !== null) refusals.set(rename.key, refusal);
+      const { edits, refusal } = await ask(sessions, pair);
+      const key = `${pair.rename.key} to ${pair.newName}`;
+      if (refusal === null) renames.push({ ...pair.rename, key, edits, newName: pair.newName });
+      else {
+        // What it would have done: the edits of the rename to an unused name.
+        renames.push({ ...renamedTo(pair.rename, pair.newName), key });
+        refusals.set(key, refusal);
+      }
     }
   } finally {
     await sessions.dispose();
@@ -126,8 +130,6 @@ async function main(): Promise<void> {
   }));
   const out = flag("out");
   if (out) writeFileSync(out, JSON.stringify(sweep));
-  const known = flag("write-known");
-  if (known) writeKnownFailures(known, sweep.failures);
 }
 
 if (import.meta.main) {

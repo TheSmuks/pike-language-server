@@ -46,6 +46,8 @@ const REFUSED: Array<[why: string, newName: string, message: string, files: File
     "main.pike": `class A { int §size() { return 4; } int s() { return size(); } }\nclass B { inherit A; int width() { return 5; } }\n${main("write(\"%d%d\", B()->s(), B()->width());")}` }],
   ["a member, to one that code asks for and does not get", "width", inUse("width", "main.pike:2:40"), {
     "main.pike": `class A { int §size = 4; }\n${main("A a = A(); write(\"%O\", a->width);")}` }],
+  ["a member, to one asked of an object of unknown type", "width", "\"width\" is already used at main.pike:4:37, and could come to mean this \"size\" there: the type", {
+    "main.pike": `class A { int §size = 4; }\nclass B { int width = 5; }\nmixed pick(int i) { return i ? A() : B(); }\n${main("write(\"%O%O\", pick(0)->width, pick(1)->width); return A()->size - 4;")}` }],
   ["a constant of a module, to a function there", "answer", declared("answer", "Feat.pmod:2:5"), {
     "Feat.pmod": "constant §fast_path = 1;\nint answer() { return 42; }\n",
     "main.pike": main("write(\"%O %O\", Feat.fast_path, Feat.answer());") }],
@@ -89,14 +91,14 @@ const KEPT: Array<[why: string, newName: string, files: Files]> = [
     "main.pike": `int count = 1;\nint twice(int §n) { return n + n; }\n${main("write(\"%d\", twice(5) + count);")}` }],
   ["a global, to a local of a function that does not read it", "n", {
     "main.pike": `int §count = 1;\nint twice(int n) { return n + n; }\n${main("write(\"%d\", twice(5) + count);")}` }],
-  ["a member, to one of an unrelated class", "size", {
-    "main.pike": `class A { int §width = 1; }\nclass B { int size = 2; }\n${main("A a = A(); B b = B(); write(\"%d%d\", a->width, b->size);")}` }],
+  ["a member, to one of an unrelated class", "deep", {
+    "main.pike": `class A { int §tall = 1; }\nclass B { int deep = 2; }\n${main("A a = A(); B b = B(); write(\"%d%d\", a->tall, b->deep);")}` }],
   ["a local, to one of a block beside it", "b", {
     "main.pike": main("{ int §a = 1; write(\"%d\", a); } { int b = 2; write(\"%d\", b); }") }],
   ["a variable, to the name of its class", "Box", {
     "main.pike": `class Box { int w = 2; }\nint f(Box §b) { return b->w; }\n${main("write(\"%d\", f(Box()));")}` }],
-  ["the name of an inherit, to a function", "main", {
-    "main.pike": `class A { int f() { return 1; } }\nclass B { inherit A : §base; int f() { return base::f() + 1; } }\n${main("write(\"%d\", B()->f());")}` }],
+  ["the name of an inherit, to a function of the class", "own", {
+    "main.pike": `class A { int f() { return 1; } }\nclass B { inherit A : §base; int own() { return 2; } int f() { return base::f() + own(); } }\n${main("write(\"%d\", B()->f());")}` }],
   ["a global, to a macro's parameter", "x", {
     "main.pike": `#define TWICE(x) ((x) * 2)\nint §n = 3;\n${main("write(\"%d\", TWICE(n));")}` }],
 ];

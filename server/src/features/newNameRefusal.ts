@@ -19,6 +19,7 @@ import { includedHeaders, PATH_KINDS } from "./includedName";
 import {
   bindInScopes, entityOf, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
 } from "./nameBinding";
+import { hasProgram } from "./nameInStrings";
 import { usesOfMacros } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
 import { spelled, type Occurrences } from "./occurrences";
@@ -203,27 +204,41 @@ async function otherwiseBound(check: Check): Promise<string | null> {
   return null;
 }
 
-/** A place that has the new name already and would come to mean what is renamed. */
+/** A place that has the new name already and would come to mean what is renamed, or could. */
 async function usedAlready(check: Check): Promise<string | null> {
   const { found, newName, typer, turn } = check;
   for (const file of found.files) {
     const strings = await typer.stringIndexes(file.uri, newName);
     for (const ref of [...await spelled(check, file, newName), ...strings]) {
       await turn.next();
-      if (!await comesToMeanOurs(check, file, ref)) continue;
-      return usedAt(check, file.uri, ref.loc);
+      const refusal = isAccess(ref) ? await reachesMember(check, file, ref) : await comesToMeanOurs(check, file, ref);
+      if (refusal) return refusal === "unknown" ? unknownAt(check, file.uri, ref.loc) : usedAt(check, file.uri, ref.loc);
     }
   }
   return null;
 }
 
+const unknownAt = ({ index, found, newName }: Check, uri: string, at: Location): string =>
+  `"${newName}" is already used at ${placeOfUse(index, uri, at)}, and could come to mean this "${found.name}" there: ` +
+  `the type of what it is a member of is not known. ${CHOOSE}`;
+
+/**
+ * Would `x->name` reach the renamed member? Where nothing says what `x` is, it
+ * could in a file that has the program: with `mixed x = A();` it gave 0 before.
+ */
+async function reachesMember(check: Check, { table, uri }: SourceFile, ref: Reference): Promise<boolean | "unknown"> {
+  const { ctx, typer, found: { name, declarations, files }, family } = check;
+  const members = await accessedMembers(ctx, typer, table, uri, { ...ref, name });
+  if (members.found.some(entity => family.has(keyOfEntity(entity, name)))) return true;
+  if (members.isComplete || members.found.length > 0) return false;
+  const isMember = declarations.some(located =>
+    isProgram(files.find(file => file.uri === located.uri)?.table.scopeById.get(located.decl.scopeId)));
+  return isMember && await hasProgram({ ctx, declarations }, { table, uri }) ? "unknown" : false;
+}
+
 async function comesToMeanOurs(check: Check, file: SourceFile, ref: Reference): Promise<boolean> {
-  const { ctx, typer, found, newName, family } = check;
+  const { ctx, newName } = check;
   const { table, uri } = file;
-  if (isAccess(ref)) {
-    const members = await accessedMembers(ctx, typer, table, uri, { ...ref, name: found.name });
-    return members.found.some(entity => family.has(keyOfEntity(entity, found.name)));
-  }
   if (ref.kind === "scope_access") return await hasOurs(check, programAround(placeOfReference(table, uri, ref)));
   if (!isBare(ref)) return false;
   for (const place of lookupPlaces(check, file, ref)) {
