@@ -190,7 +190,7 @@ function matchParen(s: string, open: number): number {
  * order-insignificant, so the sorted spelling is equivalent; strings without
  * a union pass through untouched.
  */
-function canonicalizeType(type: string): string {
+export function canonicalizeType(type: string): string {
   if (!type.includes("|")) return type;
   const unionParts = splitKeepingDelims(type, "|");
   if (unionParts.length > 1) {

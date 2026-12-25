@@ -13,7 +13,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,6 +160,12 @@ await check("definition", async () => {
   const r = await request("textDocument/definition", { ...doc, position: at("g.greet", 3) });
   const hit = Array.isArray(r) ? r[0] : r;
   return hit ? `line ${(hit.range ?? hit.targetRange).start.line}` : false;
+});
+// From the indexes c-symbols*.json, which have to be in the artifact (ADR 0064).
+await check("definition of a C function", async () => {
+  const r = await request("textDocument/definition", { ...doc, position: at("write(g", 2) });
+  const page = r?.uri?.endsWith("/write.md") ? readFileSync(fileURLToPath(r.uri), "utf8") : "";
+  return page.includes("## Documentation") && (/src\/modules\/_Stdio\/file_functions\.h#L\d+/.exec(page)?.[0] ?? false);
 });
 await check("references", async () => {
   const r = await request("textDocument/references", { ...doc, position: at("string label", 7), context: { includeDeclaration: true } });

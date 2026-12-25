@@ -15,9 +15,7 @@ import type { HoverContext } from "./hoverHandler";
 /**
  * Hover on a dotted type/module path — `Stdio.File` in a declaration, or a
  * relative module reference like `.Util`. Tries the static stdlib index
- * (rich class docs), then the workspace module resolver, then the Pike
- * worker's runtime resolve for stdlib types the index doesn't carry
- * (e.g. `String.Buffer`).
+ * (rich class docs), then the workspace module resolver.
  */
 export async function hoverFromModulePath(
   ctx: HoverContext,
@@ -60,8 +58,19 @@ export async function hoverFromModulePath(
     });
   }
 
-  // Runtime resolve: stdlib modules and types absent from the static index.
-  //
+  return null;
+}
+
+/** What the Pike worker says about a module path that no index and no file has, such as a module installed by the user. */
+export async function hoverFromRunningPike(
+  ctx: HoverContext,
+  doc: Pick<TextDocument, "getText">,
+  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+): Promise<Hover | null> {
+  const line = lineText(doc, params.position.line);
+  const path = modulePathAtPosition(line, params.position.character);
+  if (!path) return null;
+
   // A BARE name qualifies when the source has it followed by a `.`, which
   // makes it the head of a module path rather than a local. `Image` is
   // installed as `Image.so` — a compiled C module with no `.pmod` on disk for

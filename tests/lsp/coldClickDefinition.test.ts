@@ -309,9 +309,9 @@ describe("the file itself, Pike's master and the module path", () => {
   test.skipIf(!pikeAvailable)("a member of the master a file inherits", async () => {
     expect(await coldClick(root, "boss.pike", "where", "trim_file_name")).toContain("/lib/master.pike: ");
   });
-  // Both are C code; other.pike's namesakes have nothing to do with them.
-  test.each(["destruct", "map"])("%s answers nothing", async (name) => {
-    expect(await coldClick(root, "plain.pike", "c_code", name)).toBeNull();
+  // Both are C code, with a page (ADR 0064); other.pike's namesakes have nothing to do with them.
+  test.each(["destruct", "map"])("%s is Pike's own", async (name) => {
+    expect(await coldClick(root, "plain.pike", "c_code", name)).toEndWith(`/${name}.md`);
   });
 });
 
