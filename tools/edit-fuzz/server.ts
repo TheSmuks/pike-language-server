@@ -64,7 +64,7 @@ export class FuzzServer {
   private readonly exited: Promise<string>;
 
   private constructor(
-    private readonly process: ChildProcess, private readonly client: StdioClient, private readonly directory: string,
+    private readonly process: ChildProcess, private readonly client: StdioClient, readonly directory: string,
     private readonly answerMsMax: number, private readonly isHarmless: (failure: Failure) => boolean,
   ) {
     this.exited = new Promise(done => {

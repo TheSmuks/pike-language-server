@@ -75,6 +75,17 @@ Pike source files exercising the language features the LSP must handle: cross-mo
 
 Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables and parameters (`unused-local`, `unused-private`, `unused-parameter`), unreachable code (`unreachable-code`), missing return statements (`missing-return`), and uses of deprecated names (`deprecated`). Every diagnostic of the server and the compiler has such a code, from the table in `diagnosticCodes.ts`, and links to its page in `docs/diagnostics/` ([0052](decisions/0052-diagnostic-codes-name-the-rule.md)). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). A lint finding is left out where the Pike compiler reports the same thing, and on lines with a compiler error — Pike is always authoritative.
 
+### What Pike implements in C (`cSymbol*.ts`)
+
+The last tier of Go to Definition. A symbol without a Pike source gets a Markdown page in the cache directory, with the text of hover and a link to its line in Pike's repository ([0064](decisions/0064-a-page-for-what-is-implemented-in-c.md)).
+
+- `cSymbols.ts` — finds a path in the index `c-symbols.json`
+- `cSymbolPath.ts` — which of them a name in a Pike file means
+- `hoverBuiltin.ts` — the text about it, for hover and for the page
+- `cSymbolDefinition.ts` — the location
+- `cSymbolPage.ts` — the text of the page, and the file
+- `scripts/build-c-symbols-index.ts` builds the index from clones of Pike's repository
+
 ### Completion Engine (`completion*.ts`)
 
 Multi-stage completion: (1) keyword, (2) scoped local symbols from symbol table, (3) members after `->` and `.`, whose receiver is typed by the engine Go to Definition uses ([ADR 0047](decisions/0047-completion-uses-the-definition-type-engine.md)), (4) auto-import suggestions from stdlib reverse index. Commit characters (`.` and `(`) for immediate acceptance.
@@ -209,6 +220,7 @@ Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch
 | `pike` binary | Ground truth for diagnostics, types, symbols | 8.0+ |
 | `vscode-languageserver-node` | LSP protocol implementation | latest |
 | `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | beside the bundle, read once by `server/src/bundledData.ts` (ADR 0059) |
+| `c-symbols.json`, `c-symbols-autodoc.json` | What Pike implements in C, its place in the sources of 8.0.1116 and 8.0.1956, and its documentation | beside the bundle, read when a page is made and not kept (ADR 0064) |
 
 ## Development Environment
 

@@ -23,6 +23,7 @@ import {
   type SymbolTable,
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
+import { cSymbolDefinition } from "./cSymbolDefinition";
 import { crossFileTarget, ownDefinitionAt } from "./crossFileDefinition";
 import { resolveAccessDefinition } from "./accessResolver";
 import { existsSync } from "node:fs";
@@ -180,7 +181,9 @@ async function handleDefinition(
   if (token.isCancellationRequested) return null;
   if (crossFile) return await targetLocations(crossFile);
 
-  return await resolveModulePathTarget(ctx, table, includeDoc, params) ?? ownNameLocation(table, params.position);
+  return await resolveModulePathTarget(ctx, table, includeDoc, params) ??
+    await cSymbolDefinition(ctx, resolutionCtx, table, params, token) ??
+    ownNameLocation(table, params.position);
 }
 
 /** The declaration whose own name is at the position, for when it leads nowhere. */

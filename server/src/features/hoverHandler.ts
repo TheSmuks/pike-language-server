@@ -33,8 +33,6 @@ import {
   formatHover,
   declForHover,
   fileLevelHover,
-  renderPredefSignature,
-  buildPredefHoverMarkdown,
   type HoverContentContext,
   type PredefAutodocEntry,
   type HoverInfo,
@@ -43,10 +41,11 @@ import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
 import { canAskCompiler } from "./compilerType";
 import { isAccessOperator } from "./expressionType";
+import { describePredef, hoverInC } from "./hoverBuiltin";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
-import { hoverFromModulePath } from "./hoverModulePath";
+import { hoverFromModulePath, hoverFromRunningPike } from "./hoverModulePath";
 import { type RoxenIndexData } from "./roxenIndex";
 import type { RoxenOrigin } from "./roxenActivation";
 import {
@@ -325,6 +324,9 @@ async function hoverFromTree(
   const modulePathHover = await hoverFromModulePath(ctx, doc, params);
   if (modulePathHover) return modulePathHover;
 
+  const inCOrRunning = await hoverInC(ctx, resolutionCtx, table, params, hoverTree) ?? await hoverFromRunningPike(ctx, doc, params);
+  if (inCOrRunning) return inCOrRunning;
+
   // Everything below answers by bare NAME. On `file->error` where `file` is a
   // mapping that handed back Pike's builtin `error`, and on `Image.PNG.encode`
   // an unrelated `encode` from an inherit chain the expression never mentions.
@@ -459,23 +461,9 @@ function resolveHoverBuiltin(
   const magic = magicConstantHover(identName, params.position);
   if (magic) return magic;
 
-  const builtinSig = ctx.predefBuiltins[identName];
-  if (builtinSig) {
-    const overloads = renderPredefSignature(identName, builtinSig);
-    const autodocEntry = ctx.predefAutodoc?.[identName];
-    return formatHover({
-      name: identName, signature: overloads.join("\n"),
-      documentation: buildPredefHoverMarkdown(identName, overloads, autodocEntry),
-      line: params.position.line, character: params.position.character, isAutodoc: true,
-    });
-  }
-
-  const stdlibEntry = ctx.stdlibIndex[`predef.${identName}`];
-  if (stdlibEntry) {
-    return formatHover({
-      name: identName, signature: stdlibEntry.signature, documentation: stdlibEntry.markdown,
-      line: params.position.line, character: params.position.character, isAutodoc: true,
-    });
+  const described = describePredef(ctx, identName);
+  if (described) {
+    return formatHover({ ...described, name: identName, line: params.position.line, character: params.position.character });
   }
 
   return roxenHover(ctx, identName, params);

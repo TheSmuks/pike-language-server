@@ -3,6 +3,7 @@
  * documents, and whether that is what a fresh server answers.
  */
 
+import { pathToFileURL } from "node:url";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { FuzzServer } from "./server";
 
@@ -87,7 +88,11 @@ function questionsAbout({ uri, text }: OpenFile): Question[] {
   ];
 }
 
-const asJson = (answer: unknown): string => JSON.stringify(answer) ?? "undefined";
+/** An answer as JSON. The page of a C symbol is in the server's own cache directory (ADR 0064). */
+async function answerOf(server: FuzzServer, { ask }: Question): Promise<string> {
+  const answer = JSON.stringify(await ask(server)) ?? "undefined";
+  return answer.replaceAll(pathToFileURL(server.directory).href, "file:///cache");
+}
 
 /** Wait until the server has published nothing for a while. */
 export async function waitForQuiet(server: FuzzServer, quietMs: number, msMax: number): Promise<void> {
@@ -108,10 +113,11 @@ export async function settledAnswers(server: FuzzServer, files: OpenFile[], quie
   await waitForQuiet(server, quietMs, quietMs * 10);
   const questions = files.flatMap(questionsAbout);
   const answers: Answers = new Map();
-  for (const { key, ask } of questions) answers.set(key, asJson(await ask(server)));
-  for (const { key, ask } of questions) {
+  for (const question of questions) answers.set(question.key, await answerOf(server, question));
+  for (const question of questions) {
+    const { key } = question;
     for (let attempt = 0; attempt < 20; attempt++) {
-      const again = asJson(await ask(server));
+      const again = await answerOf(server, question);
       if (again === answers.get(key)) break;
       answers.set(key, again);
       await Bun.sleep(POLL_MS);
@@ -131,14 +137,15 @@ export async function findDifference(
   server: FuzzServer, files: OpenFile[], expected: Answers, msMax: number,
 ): Promise<Difference | null> {
   const deadline = performance.now() + msMax;
-  for (const { method, place, key, ask } of files.flatMap(questionsAbout)) {
+  for (const question of files.flatMap(questionsAbout)) {
+    const { method, place, key } = question;
     const wanted = expected.get(key);
     if (wanted === undefined) throw new Error(`no expected answer for ${key}`);
-    let actual = asJson(await ask(server));
+    let actual = await answerOf(server, question);
     const giveUpAt = Math.max(deadline, performance.now() + msMax / 2);
     while (actual !== wanted && performance.now() < giveUpAt) {
       await Bun.sleep(POLL_MS);
-      actual = asJson(await ask(server));
+      actual = await answerOf(server, question);
     }
     if (actual !== wanted) return { method, place, expected: wanted, actual };
   }

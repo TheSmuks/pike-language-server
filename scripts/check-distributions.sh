@@ -15,7 +15,7 @@ set -euo pipefail
 # the moment it was copied anywhere else.
 #
 # The feature sweep is scripts/check-helix-lsp.mjs, pointed at each artifact via
-# PIKE_LSP_SERVER_CMD, so all four are held to the same 13-feature bar.
+# PIKE_LSP_SERVER_CMD, so all four are held to the same 14-feature bar.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$SCRIPT_DIR")"
@@ -208,7 +208,7 @@ write_liveness_probe() { # $1 = destination .mjs
 //    the process. Answering `initialize` proves nothing about that.
 // 2. The Pike worker really ran. Handling the spawn failure gracefully turns
 //    the crash into silent degradation: the sweep is Pike-free and would still
-//    print 13/13 with the worker dead. Only a diagnostic carrying the compiler's
+//    print 14/14 with the worker dead. Only a diagnostic carrying the compiler's
 //    own `source: "pike"` proves the worker compiled anything (parse and lint
 //    diagnostics are "pike-lsp"/"pike-lsp-lint" and arrive without Pike).
 import { spawn, spawnSync } from "node:child_process";

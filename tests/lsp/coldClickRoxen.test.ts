@@ -104,9 +104,12 @@ describe("a module in a Roxen tree", () => {
   test("a macro two headers away", async () => {
     expect(await click("// macro", "NOCACHE")).toBe("server/etc/include/roxen.h: #define NOCACHE() 1");
   });
-  // The loader registers its rm as `r_rm` only, and throttler.pike's destruct
-  // and prototypes.pike's protected class are visible to nobody else.
-  test.each([["// builtin", "rm"], ["// c code", "destruct"], ["// protected", "Hidden"], ["// key", "not_query"]])(
+  // The loader registers its rm as `r_rm` only, and throttler.pike's destruct is
+  // visible to nobody else: both are Pike's own, which have a page (ADR 0064).
+  test.each([["// builtin", "rm"], ["// c code", "destruct"]])(
+    "%s is Pike's own", async (marker, name) => { expect(await click(marker, name)).toEndWith(`/${name}.md`); });
+  // prototypes.pike's protected class is visible to nobody else.
+  test.each([["// protected", "Hidden"], ["// key", "not_query"]])(
     "%s answers nothing", async (marker, name) => { expect(await click(marker, name)).toBeNull(); });
   test("references on a name the loader gives a value in place are the same from a use and from the call", async () => {
     const server = await createTestServer({ rootUri: pathToFileURL(root).href });

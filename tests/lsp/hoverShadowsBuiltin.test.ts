@@ -101,3 +101,17 @@ describe("a declared value shadows the builtin of the same name", () => {
     expect(value.length, "the builtin must still carry its docs").toBeGreaterThan(30);
   });
 });
+
+test("a member that Pike implements in C is not the builtin of the same name", async () => {
+  // `time` of a HTTPAccept.LogEntry is an int. Without Pike there is no answer, which is not a wrong one.
+  const server = await createTestServer();
+  try {
+    const uri = server.openDoc("file:///hover-c-member.pike", "mixed f(HTTPAccept.LogEntry entry) { return entry->time; }\nint now = time();\n");
+    const hoverAt = (line: number, character: number) =>
+      server.client.sendRequest("textDocument/hover", { textDocument: { uri }, position: { line, character } }) as Promise<Hover | null>;
+    expect((await hoverAt(0, 53))?.contents.value ?? "").not.toContain("time(void|int)");
+    expect((await hoverAt(1, 11))?.contents.value).toContain("time(void|int)");
+  } finally {
+    await server.teardown();
+  }
+});
