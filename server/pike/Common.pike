@@ -1,12 +1,15 @@
 //! Common.pike — Shared Pike utilities for the LSP harness
 
-//! Get the Pike version in "X.Y.ZZZZ" format
-string get_pike_version() {
-  string v = version();
+//! "Pike v8.0 release 1116" as "8.0.1116", or "" when the text has another form.
+//! The server compares the numbers, so a guess would draw a false warning.
+string parse_version(string text) {
   string major, release;
-  sscanf(v, "Pike v%s release %s", major, release);
+  if (sscanf(text, "Pike v%s release %s", major, release) != 2) return "";
   return major + "." + release;
 }
+
+//! The running Pike's version in "X.Y.ZZZZ" format, or "" when it cannot be read.
+string get_pike_version() { return parse_version(version()); }
 
 //! CompilationHandler for capturing Pike compiler diagnostics
 class DiagnosticHandler {

@@ -1,0 +1,28 @@
+name: Limitations (pull request)
+
+# A pull request that closes an issue of docs/known-limitations.md has to remove
+# the line. The answer comes from the pull request alone, without the network.
+
+on:
+  pull_request:
+    branches: [main]
+    # "edited": the closing keyword may be added to the text later.
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: limitations-pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  limitations-pull-request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The commit messages count, too.
+      - uses: oven-sh/setup-bun@v2
+      - run: bun scripts/check-known-limitations.ts --pull-request

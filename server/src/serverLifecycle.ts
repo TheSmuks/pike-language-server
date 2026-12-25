@@ -248,7 +248,7 @@ function warmUpPikeWorker(connection: Connection, worker: PikeWorker, background
   if (!backgroundIndexEnabled) return;
   worker.warmUp().then((ready) => {
     if (ready) {
-      const version = worker.pikeVersion ?? "unknown";
+      const version = worker.pikeVersion || "unknown"; // Empty when Pike's text cannot be read.
       logInfo(connection, `[init] Pike worker pre-warmed successfully (Pike ${version})`);
       if (isOlderThanPike8(version)) {
         logWarn(connection, `[init] Pike version ${version} predates 8.0 — some features may not work correctly`);

@@ -11,6 +11,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { TextDocumentSyncKind } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "../server/src/serverCapabilities";
 
 const DOC_PATH = resolve(import.meta.dir, "..", "docs", "other-editors.md");
@@ -19,7 +20,7 @@ const END = "<!-- capabilities:end -->";
 
 /** What each announced capability gives the user, and the request behind it. */
 const FEATURES: Record<string, [feature: string, method: string]> = {
-  textDocumentSync: ["Incremental document updates", "`textDocument/didChange`"],
+  textDocumentSync: ["Document updates", "`textDocument/didChange`"],
   hoverProvider: ["Hover: type and documentation", "`textDocument/hover`"],
   completionProvider: ["Completion", "`textDocument/completion`"],
   signatureHelpProvider: ["Parameter hints", "`textDocument/signatureHelp`"],
@@ -44,12 +45,36 @@ const FEATURES: Record<string, [feature: string, method: string]> = {
   documentFormattingProvider: ["Format the file", "`textDocument/formatting`"],
   documentRangeFormattingProvider: ["Format the selection", "`textDocument/rangeFormatting`"],
   documentOnTypeFormattingProvider: ["Format while typing", "`textDocument/onTypeFormatting`"],
-  workspace: ["Keep the index current when a file is renamed", "`workspace/didRenameFiles`"],
+  "workspace.fileOperations.didRename": ["Keep the index current when a file is renamed", "`workspace/didRenameFiles`"],
 };
+
+/** What the client sends after a change, by `textDocumentSync.change`. */
+const SYNC_DETAILS: Record<number, string> = {
+  [TextDocumentSyncKind.Full]: "whole file",
+  [TextDocumentSyncKind.Incremental]: "changed parts only",
+};
+
+/** The announced capabilities, with `workspace` split into the things it holds. */
+function announcedFeatures(capabilities: any): Map<string, any> {
+  const { workspace = {}, ...announced } = capabilities;
+  const { fileOperations = {}, ...others } = workspace;
+  return new Map<string, any>([
+    ...Object.entries(announced),
+    ...Object.entries(others).map(([name, options]) => [`workspace.${name}`, options] as const),
+    ...Object.entries(fileOperations).map(([name, options]) => [`workspace.fileOperations.${name}`, options] as const),
+  ]);
+}
+
+function syncDetails(change: number): string {
+  const text = SYNC_DETAILS[change];
+  if (text === undefined) throw new Error(`describe textDocumentSync.change ${change} in SYNC_DETAILS of scripts/capability-table.ts`);
+  return text;
+}
 
 /** The options of a capability a client's user may have to know. */
 function details(options: any): string {
   const parts: string[] = [];
+  if (options.change !== undefined) parts.push(syncDetails(options.change));
   const triggers = options.triggerCharacters
     ?? (options.firstTriggerCharacter && [options.firstTriggerCharacter, ...options.moreTriggerCharacter ?? []]);
   if (triggers) parts.push(`after ${triggers.map((character: string) => `\`${character}\``).join(" ")}`);
@@ -60,7 +85,7 @@ function details(options: any): string {
 }
 
 export function capabilityTable(capabilities: object = buildServerCapabilities().capabilities): string {
-  const announced = new Map(Object.entries(capabilities));
+  const announced = announcedFeatures(capabilities);
   const undescribed = [...announced.keys()].filter((name) => !(name in FEATURES));
   if (undescribed.length > 0) {
     throw new Error(`describe ${undescribed.join(", ")} in FEATURES of scripts/capability-table.ts`);

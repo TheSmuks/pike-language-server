@@ -18,6 +18,25 @@ describe("the capability table of docs/other-editors.md", () => {
     expect(table).not.toContain("textDocument/hover");
   });
 
+  test("the rows for document updates and file operations follow their values", () => {
+    const capabilities: any = structuredClone(buildServerCapabilities().capabilities);
+    expect(capabilityTable(capabilities)).toContain("| Document updates | `textDocument/didChange` | changed parts only |");
+    expect(capabilityTable(capabilities)).toContain("`workspace/didRenameFiles`");
+    capabilities.textDocumentSync.change = 1;
+    capabilities.workspace = { fileOperations: {} };
+    const table = capabilityTable(capabilities);
+    expect(table).toContain("| Document updates | `textDocument/didChange` | whole file |");
+    expect(table).not.toContain("workspace/didRenameFiles");
+
+    capabilities.workspace = { fileOperations: { didDelete: {} } };
+    expect(() => capabilityTable(capabilities)).toThrow("describe workspace.fileOperations.didDelete");
+    capabilities.workspace = { textDocumentContent: {} };
+    expect(() => capabilityTable(capabilities)).toThrow("describe workspace.textDocumentContent");
+    capabilities.workspace = {};
+    capabilities.textDocumentSync.change = 7;
+    expect(() => capabilityTable(capabilities)).toThrow("textDocumentSync.change 7");
+  });
+
   test("refuses a capability nobody described, and a page without its markers", () => {
     expect(() => capabilityTable({ colorProvider: true })).toThrow("describe colorProvider");
     expect(() => withTable("# A page", "")).toThrow("lost the markers");

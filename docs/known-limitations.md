@@ -2,7 +2,9 @@
 
 One line per limitation, each with its issue. A defect belongs in the issue
 tracker, not here: fix it, or file it and add the line. Remove the line with the
-fix. CI fails when a listed issue is closed (`scripts/check-known-limitations.ts`).
+fix: CI fails a pull request that closes a listed issue and keeps its line. A
+daily run reports issues that were closed by hand
+(`scripts/check-known-limitations.ts`).
 
 - Go to Definition has no answer for symbols implemented in C: [#228](https://github.com/TheSmuks/pike-language-server/issues/228)
 - A module that exists in two module directories resolves to the first one only: [#229](https://github.com/TheSmuks/pike-language-server/issues/229)

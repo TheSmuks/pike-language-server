@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [Other editors](./docs/other-editors.md) starts from `npm install -g pike-language-server` and the release programs, instead of a clone and Bun. It covers Neovim 0.10 and 0.11, Helix, Emacs, Kate and Sublime Text, says which of them were run, and lists every feature the server announces.
   - The [Helix guide](./docs/helix-installation.md) no longer links a download that does not exist, and says that highlighting needs Helix 25.07 or newer (read from its source, not run).
   - The settings `indexing.mode` `full` and `auto` say what they do: `full` stops at 500 files, and `auto` indexes only a workspace of at most 500 files.
-  - [Known limitations](./docs/known-limitations.md) lists open issues only, and CI checks that.
+  - [Known limitations](./docs/known-limitations.md) lists open issues only. CI checks that a pull request which closes one removes its line, and asks GitHub daily about the rest.
 
 ## [0.10.2] — 2026-12-23
 
