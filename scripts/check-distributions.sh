@@ -62,12 +62,17 @@ FLAGS
 # `check` ends by itself, so it needs its own look at each artifact (ADR 0060):
 # a package in which Pike or the parser is missing must not say 0. The finding
 # must be one of the compiler, because those of the parser need no Pike.
+# "Check workspace" starts the artifact a second time (ADR 0064), each kind of
+# artifact in its own way, so it is asked for here too.
 write_check_probe() { # $1 = destination .mjs
+  cp "$ROOT/tools/lsp-audit/lsp-stdio.mjs" "$(dirname "$1")/"
   cat > "$1" <<'PROBE'
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createClient } from "./lsp-stdio.mjs";
 
 const [bin, ...args] = JSON.parse(process.argv[2]).filter((word) => word !== "--stdio");
 const dir = mkdtempSync(join(tmpdir(), "pike-check-"));
@@ -77,8 +82,21 @@ const run = (...options) => spawnSync(bin, [...args, "check", "--format", "json"
 function report(good, what, ...runs) {
   console.log(`  ${good ? "PASS" : "FAIL"}  ${what}`);
   if (good) return;
-  for (const { status, signal, stdout, stderr, error } of runs) console.error({ status, signal, stdout: stdout?.slice(0, 1500), stderr: stderr?.slice(-1500), error });
+  for (const { status, signal, stdout, stderr, error, text } of runs) console.error({ text, status, signal, stdout: stdout?.slice(0, 1500), stderr: stderr?.slice(-1500), error });
   process.exitCode = 1;
+}
+
+async function checkWorkspace() {
+  const server = spawn(bin, [...args, "--stdio"], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
+  try {
+    const { request, notify } = createClient(server, { timeoutMs: 60000 });
+    const workspaceFolders = [{ uri: pathToFileURL(dir).href, name: "probe" }];
+    await request("initialize", { processId: process.pid, rootUri: null, workspaceFolders, capabilities: {} });
+    notify("initialized", {});
+    return await request("workspace/executeCommand", { command: "pike.checkWorkspace" });
+  } finally {
+    server.kill();
+  }
 }
 
 const refused = run();
@@ -89,6 +107,8 @@ if (spawnSync(pikeBin, ["--version"]).status !== 0) {
 } else {
   const found = run("--trust");
   report(found.status === 1 && found.stdout.includes('"source": "pike"'), "check --trust finds what Pike says, with status 1", found);
+  const answer = await checkWorkspace().catch((error) => ({ error }));
+  report(answer.text === "Checked 1 Pike file: 1 error.", "the server checks its workspace", answer);
 }
 rmSync(dir, { recursive: true, force: true });
 PROBE
