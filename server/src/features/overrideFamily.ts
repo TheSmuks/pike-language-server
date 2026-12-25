@@ -111,6 +111,7 @@ function searchFor(ctx: ResolutionContext, name: string, programs: ResolvedProgr
 }
 
 async function connectOverrides(search: Search): Promise<void> {
+  // Bounded: every group was found before, and none is added here.
   for (const group of search.groups) {
     const [first, ...others] = group.declarations;
     for (const other of others) connect(search, first, other);
@@ -140,6 +141,7 @@ function connect({ neighbours }: Search, a: Located, b: Located): void {
  */
 async function connectReplacedClasses(workspace: Workspace, search: Search): Promise<void> {
   const seen = new Set<string>();
+  // Bounded: every group was found before, and none is added here.
   for (const group of search.groups) {
     const owner = classOf(group);
     if (!owner || !workspace.sharedClassNames.has(owner.decl.name) || seen.has(keyOf(owner))) continue;
