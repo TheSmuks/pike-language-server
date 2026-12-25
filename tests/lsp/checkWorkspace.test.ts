@@ -81,8 +81,8 @@ function pushed(server: StdioServer, path: string): Diagnostic[] | undefined {
 }
 const brief = (diagnostics: Diagnostic[] | undefined): object[] | undefined =>
   diagnostics?.map(({ code, range }) => ({ code, line: range.start.line }));
-const becomes = (server: StdioServer, path: string, wanted: object[], timeoutMs?: number): Promise<true> =>
-  poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null, timeoutMs);
+const becomes = (server: StdioServer, path: string, wanted: object[]): Promise<true> =>
+  poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null);
 const checksAgain = ({ notifications }: StdioServer): number =>
   notifications.filter(({ method, params }) => method === "pike/log" && /\[check\] \d+ files again/.test(params.lines[0])).length;
 const messages = ({ notifications }: StdioServer): string[] =>
@@ -160,7 +160,7 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
         if (/\.txt$/.test(name)) onDisk(server, other, FileChangeType.Changed);
         else onDisk(server, join(root, name), name in files ? FileChangeType.Changed : FileChangeType.Created);
       }
-      const isGone = await becomes(server, x, [], 8_000).catch(() => false);
+      const isGone = await becomes(server, x, []).catch(() => false);
       await running.splice(running.indexOf(server), 1)[0].stop();
       return !isGone;
     };
@@ -181,11 +181,11 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     server.open(uri, "int main() { return nowhere; }\n");
     expect((await check(server)).text).toBe("Checked 2 Pike files: 1 error.");
     expect(brief(pushed(server, sub))).toEqual(FOUND);
-    notify(server, "textDocument/didSave", { textDocument: { uri } });
-    notify(server, "textDocument/didClose", { textDocument: { uri } });
     writeFileSync(join(root, "base.pike"), BASE);
-    onDisk(server, join(root, "base.pike"), FileChangeType.Changed);
+    notify(server, "textDocument/didSave", { textDocument: { uri } });
     await becomes(server, sub, []);
+    notify(server, "textDocument/didClose", { textDocument: { uri } });
+    expect((await check(server)).text).toBe("Checked 2 Pike files: no problems.");
   }, TEST_MS_MAX);
 
   test("a file through others that it depends on, however far", async () => {

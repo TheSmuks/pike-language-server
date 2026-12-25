@@ -58,7 +58,7 @@ A process of its own takes its memory with it when it ends, so the memory govern
 
 That runs in the background, half a second after the last change, in one more process for all of them. Files with errors come first: on Roxen 6.1 nearly all listed files have only hints.
 
-It does not ask which file changed. The first version did, by the index's dependencies. Those are what a file inherits, includes and imports, and not the modules it reaches by a name: `Dep.g()` kept its error after `Dep.pmod` was fixed, in 9 of 23 ways to depend on a file (`tests/helpers/dependencyCases.ts`). Looking only at changed modules is not enough either, because a module can inherit the file that changed.
+It does not ask which file changed. The first version did, by the index's dependencies. Those are what a file inherits, includes and imports, and not the modules it reaches by a name: `Dep.g()` kept its error after `Dep.pmod` was fixed. 12 of 23 ways to depend on a file ended with an outdated line (`tests/helpers/dependencyCases.ts`): ten through a module, two through a text file, which no client watches. Those two are now seen with the next change to a Pike file. Looking only at changed modules is not enough either, because a module can inherit the file that changed.
 
 **Where Pike has no answer after a change, what it had found is taken off the list**, and a message says for how many files. What was true before the change may not be, and a fixed error that stays is worse than one that the next check finds again.
 
