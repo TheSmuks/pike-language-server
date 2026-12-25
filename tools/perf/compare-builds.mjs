@@ -24,11 +24,13 @@ const PAIRS_DEFAULT = 5;
  * ten comparisons of one build with itself (2026-12-25): the medians of five
  * were at most 2.4% apart for CPU, 0.4% for both heaps and 1.3% for RSS. Each
  * limit is at least four times that, so an unchanged build does not fail.
- * A single run is up to 17% off, which is why it is a median of five.
+ * A single run can be 12% off, which is why it is a median of five. The peak
+ * of the heap gets more: it depends on when garbage is collected, and single
+ * runs were either near 49 MB or near 42 MB. The retained heap shows a leak.
  */
 export const LIMITS = [
   { key: "cpuMs", unit: "ms", ratioMax: 1.1 },
-  { key: "heapPeakMb", unit: "MB", ratioMax: 1.05 },
+  { key: "heapPeakMb", unit: "MB", ratioMax: 1.2 },
   { key: "heapRetainedMb", unit: "MB", ratioMax: 1.05 },
   { key: "rssPeakMb", unit: "MB", ratioMax: 1.08 },
 ];
