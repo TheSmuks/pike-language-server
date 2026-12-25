@@ -416,6 +416,7 @@ From G5 (`feat/editor-commands`):
 - `hilfeInput` turns a tab inside a `#"..."` string over several lines into spaces.
 - `deactivate()` stops the client without telling the restart policy, which logs a crash while the window closes.
 - The integration suite writes to `corpus/files/.integration-fixtures/runtime-e2e.pike`, which is in git, and leaves it changed.
+- **Worth an issue.** The edit fuzzer fails now and then in CI on seed 24 (`cross-inherit-chain-b.pike`), without any edit left in the script: a fresh server misses what `cross-inherit-chain-c.pike` inherits, here one semantic token (run 51789410193), and on `fix/rename-name-in-use` references (run 51738542708). 12 of 12 replays pass on a fast machine. An answer about the end of the chain seems to be given before the chain is wired.
 - A run in a window without a folder was tried by hand, not in the integration suite: that needs a second start of VS Code.
 
 ## Outcomes & Retrospective
