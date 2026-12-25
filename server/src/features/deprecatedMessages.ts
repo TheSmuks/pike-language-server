@@ -17,29 +17,34 @@ import type { PikeDiagnostic } from "./pikeWorkerTypes";
 import type { Folding } from "./diagnosticFolding";
 import type { Finding } from "./diagnosticFindings";
 import { compilerCode } from "./diagnosticCodes";
-import { candidatesFor } from "./diagnosticPlaces";
+import type { CandidateFinder } from "./diagnosticCandidates";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import type { MacroUses } from "./macroUses";
 
 const CALL = /^Calling a deprecated value\.$/;
 const VALUE = /^Using deprecated (.+) value\.$/s;
 
+interface Place { node: Node; column: number }
 /** A name with the mark, and the type of what it stands for. */
-interface Known { node: Node; type?: string }
+interface Known { node: Node; column: number; type?: string }
 
 /** Give each name the messages about it. `uses` are the findings of the lint rule. */
-export function foldDeprecated(diagnostics: PikeDiagnostic[], folding: Folding, tree: Tree, lines: string[], macros: MacroUses, uses: Finding[]): void {
+export function foldDeprecated(diagnostics: PikeDiagnostic[], folding: Folding, tree: Tree, finder: CandidateFinder, macros: MacroUses, uses: Finding[]): void {
   const byRow = new Map<number, number[]>();
   diagnostics.forEach(({ message, severity, file, line }, i) => {
     if (file !== undefined || compilerCode(message, severity) !== CODE_DEPRECATED) return;
-    byRow.set(line - 1, [...(byRow.get(line - 1) ?? []), i]);
+    const messages = byRow.get(line - 1);
+    if (messages) messages.push(i);
+    else byRow.set(line - 1, [i]);
   });
+  const knownOn = new Map<number, Known[]>([...byRow.keys()].map(row => [row, []]));
+  for (const { range: { start: { line: row, character: column } }, pikeKnows } of uses) {
+    const known = pikeKnows && knownOn.get(row);
+    const node = known && tree.rootNode.descendantForPosition({ row, column });
+    if (node) known.push({ node, column: node.startPosition.column, type: pikeKnows.type });
+  }
   for (const [row, messages] of byRow) {
-    const known = uses.filter(({ range, pikeKnows }) => pikeKnows && range.start.line === row).flatMap(({ range, pikeKnows }): Known[] => {
-      const node = tree.rootNode.descendantForPosition({ row, column: range.start.character });
-      return node ? [{ node, type: pikeKnows?.type }] : [];
-    });
-    new DeprecatedLine(diagnostics, folding, tree, row, lines[row] ?? "", known).fold(messages, macros.on(row).length);
+    new DeprecatedLine(diagnostics, folding, finder, row, knownOn.get(row)!).fold(messages, macros.on(row).length);
   }
 }
 
@@ -56,11 +61,17 @@ class DeprecatedLine {
   /** The first message about a name, by the column of the name. */
   private readonly firstAt: Record<number, number> = {};
   private readonly named: Node[] = [];
+  private readonly knownColumns: ReadonlySet<number>;
+  /** By the words of a message, the names that it can be about: those that the server knows, and the others. */
+  private readonly fitting = new Map<string, Known[]>();
+  private readonly unknown = new Map<string, Place[]>();
 
   constructor(
     private readonly diagnostics: PikeDiagnostic[], private readonly folding: Folding,
-    private readonly tree: Tree, private readonly row: number, private readonly line: string, private readonly known: Known[],
-  ) {}
+    private readonly finder: CandidateFinder, private readonly row: number, private readonly known: Known[],
+  ) {
+    this.knownColumns = new Set(known.map(({ column }) => column));
+  }
 
   fold(messages: number[], macroCount: number): void {
     const isCall = (i: number): boolean => CALL.test(this.diagnostics[i].message.trim());
@@ -89,11 +100,12 @@ class DeprecatedLine {
   /** Pike says it once for each call. The type of the result has the name of a class: `object(is /a.pike()->Made)`. */
   private foldCalls(calls: number[], types: string[]): void {
     if (calls.length === 0) return;
-    const called = candidatesFor(this.tree, this.row, this.line, CODE_DEPRECATED, this.diagnostics[calls[0]]).map(({ node }) => node);
-    const known = called.filter(node => this.isKnown(node));
-    const members = called.filter(node => !this.isKnown(node) && isMember(node));
-    const others = members.length > 0 ? members
-      : called.filter(node => !this.isKnown(node) && types.some(type => type.endsWith(`->${node.text})`)));
+    const called = this.finder.candidates(this.row, CODE_DEPRECATED, this.diagnostics[calls[0]]);
+    const known = called.filter(({ start }) => this.knownColumns.has(start.column)).map(({ node }) => node);
+    const rest = this.unknownNames(calls[0]).map(({ node }) => node);
+    const members = rest.filter(isMember);
+    const results = new Set(types.map(type => /->([^>]*)\)$/.exec(type)?.[1]));
+    const others = members.length > 0 ? members : rest.filter(node => results.has(node.text));
     // With fewer messages than names left, Pike does not say which it means.
     const names = known.length + others.length <= calls.length ? [...known, ...others] : known;
     calls.forEach((i, nth) => {
@@ -104,14 +116,16 @@ class DeprecatedLine {
   /** The name that a message about a value is about; null when several are left that the server does not know. */
   private nameOf(i: number): Node | null {
     const type = this.typeOf(i);
-    const fitting = this.known.filter(known => canBe(known.type, type)).map(({ node }) => node);
-    const isNew = ({ startPosition: { column } }: Node): boolean => this.firstAt[column] === undefined;
-    const others = candidatesFor(this.tree, this.row, this.line, CODE_DEPRECATED, this.diagnostics[i])
-      .map(({ node }) => node).filter(node => !this.isKnown(node));
-    const best = fitting.find(isNew) ?? fitting[0] ?? others.find(node => !isNew(node));
-    if (best) return best;
+    let fitting = this.fitting.get(type);
+    if (!fitting) this.fitting.set(type, fitting = this.known.filter(known => canBe(known.type, type)));
+    const isNew = ({ column }: Place): boolean => this.firstAt[column] === undefined;
+    const known = fitting.find(isNew) ?? fitting[0];
+    if (known) return known.node;
+    const others = this.unknownNames(i);
+    const named = others.find(place => !isNew(place));
+    if (named) return named.node;
     if (others.length === 0) return this.known[0]?.node ?? this.named[0] ?? null;
-    return others.length === 1 ? others[0] : null;
+    return others.length === 1 ? others[0].node : null;
   }
 
   private give(name: Node, i: number): void {
@@ -124,8 +138,15 @@ class DeprecatedLine {
     this.folding.names.set(i, name);
   }
 
-  private isKnown({ startPosition: { column } }: Node): boolean {
-    return this.known.some(({ node }) => node.startPosition.column === column);
+  private unknownNames(i: number): Place[] {
+    const { message } = this.diagnostics[i];
+    let places = this.unknown.get(message);
+    if (!places) {
+      places = this.finder.candidates(this.row, CODE_DEPRECATED, this.diagnostics[i])
+        .map(({ node, start: { column } }) => ({ node, column })).filter(({ column }) => !this.knownColumns.has(column));
+      this.unknown.set(message, places);
+    }
+    return places;
   }
 }
 

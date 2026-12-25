@@ -15,7 +15,8 @@ import type { Tree } from "../parser";
 import type { PikeDiagnostic } from "./pikeWorkerTypes";
 import type { Folding } from "./diagnosticFolding";
 import { firstHead } from "./diagnosticFindings";
-import { before, candidatesFor, type Span } from "./diagnosticPlaces";
+import type { CandidateFinder } from "./diagnosticCandidates";
+import { before, type Span } from "./diagnosticPlaces";
 import { messageAwareRange, unusedNameRange } from "./diagnosticRanges";
 import type { MacroUses } from "./macroUses";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
@@ -52,10 +53,13 @@ export class MessagePlaces {
   /** The messages that need a place, by line and words. */
   private readonly same: ReadonlyMap<string, number[]>;
   private readonly onLine: ReadonlyMap<number, number[]>;
+  /** What is found once for all messages with the same words on a line. */
+  private readonly spans = new Map<string, readonly Span[]>();
+  private readonly shared = new Map<string, Range | null>();
 
   constructor(
     private readonly tree: Tree, lines: string[], private readonly messages: Message[],
-    private readonly folding: Folding, private readonly macros: MacroUses,
+    private readonly folding: Folding, private readonly macros: MacroUses, private readonly finder: CandidateFinder,
   ) {
     this.lines = lines[0]?.endsWith("\r") ? lines.map(line => line.replace(/\r$/, "")) : lines;
     this.same = groupBy(messages, ({ diagnostic }, i) => folding.heads[i] === null ? wordsOf(diagnostic) : null);
@@ -73,30 +77,42 @@ export class MessagePlaces {
     const name = this.folding.names.get(i);
     if (name) return { start: position(name.startPosition), end: position(name.endPosition) };
     const row = Math.min(Math.max(0, diagnostic.line - 1), this.lines.length - 1);
-    const same = this.same.get(wordsOf(diagnostic))!;
+    const words = wordsOf(diagnostic);
+    const same = this.same.get(words)!;
     const nth = same.indexOf(i);
 
     return unusedNameRange(this.tree, this.lines, diagnostic, this.unusedNames)
-      ?? this.chosen(this.candidates(diagnostic, code, row), row, nth, same.length)
+      ?? this.chosen(words, this.candidates(words, diagnostic, code, row), row, nth, same.length)
       ?? this.inText(diagnostic, code, row, nth)
       ?? this.named(diagnostic, code, row, nth);
   }
 
   /** The candidates without those that a message which follows from another is about. */
-  private candidates(diagnostic: PikeDiagnostic, code: string, row: number): Span[] {
-    const spans = candidatesFor(this.tree, row, this.lines[row], code, diagnostic);
+  private candidates(words: string, diagnostic: PikeDiagnostic, code: string, row: number): readonly Span[] {
+    const known = this.spans.get(words);
+    if (known) return known;
+    const spans = [...this.finder.candidates(row, code, diagnostic)];
+    this.spans.set(words, spans);
     this.onLine.get(diagnostic.line)?.forEach(j => {
       const name = this.messages[j].code === code && this.folding.names.get(firstHead(this.folding.heads, j));
       if (!name) return;
-      const about = spans.filter(({ start, end }) => !before(name.startPosition, start) && !before(end, name.endPosition));
+      const { startPosition, endPosition } = name;
+      const about = spans.filter(({ start, end }) => !before(startPosition, start) && !before(end, endPosition));
       if (about.length > 0) spans.splice(spans.indexOf(about.at(-1)!), 1);
     });
     return spans;
   }
 
-  private chosen(spans: Span[], row: number, nth: number, messages: number): Range | null {
+  private chosen(words: string, spans: readonly Span[], row: number, nth: number, messages: number): Range | null {
     if (spans.length === 0) return null;
     if (messages >= spans.length) return this.onRow(spans[Math.min(nth, spans.length - 1)], row);
+    let range = this.shared.get(words);
+    if (range === undefined) this.shared.set(words, range = this.covering(spans, row));
+    return range;
+  }
+
+  /** The range of all the places, or null when they are in more than one statement. */
+  private covering(spans: readonly Span[], row: number): Range | null {
     const statement = statementOf(spans[0].node);
     if (spans.some(({ node }) => statementOf(node)?.id !== statement?.id)) return null;
     return this.onRow(spans.reduce((all, { start, end }) => ({
@@ -146,7 +162,7 @@ export class MessagePlaces {
   /** The token of a syntax error on the same line: that is where the parser goes on. */
   private syntaxErrorOn(row: number): Range | null {
     const error = this.messages.find(({ diagnostic, code }) => code === "syntax-error" && diagnostic.line - 1 === row);
-    return error ? this.chosen(candidatesFor(this.tree, row, this.lines[row], error.code, error.diagnostic), row, 0, 1) : null;
+    return error ? this.chosen(wordsOf(error.diagnostic), this.finder.candidates(row, error.code, error.diagnostic), row, 0, 1) : null;
   }
 
   private code(): string[] {

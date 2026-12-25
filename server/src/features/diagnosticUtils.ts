@@ -102,6 +102,7 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 
 import type { PikeDiagnostic } from "./pikeWorker";
 import type { ClientFeatures } from "../clientFeatures";
+import { CandidateFinder } from "./diagnosticCandidates";
 import { foldMessages } from "./diagnosticFolding";
 import { MessagePlaces } from "./diagnosticPlacing";
 import { MacroUses } from "./macroUses";
@@ -156,9 +157,10 @@ export function mergeDiagnostics(
   const relatedLines = new RelatedLines(documentUri, lines);
   const macros = new MacroUses(lines ?? []);
   const folding = foldMessages(pikeDiags, tree, macros);
-  if (tree && lines) foldDeprecated(pikeDiags, folding, tree, lines, macros, lintDiags ?? []);
-  const ranges = tree && lines
-    ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros).ranges()
+  const finder = tree && lines ? new CandidateFinder(tree, lines) : null;
+  if (tree && finder) foldDeprecated(pikeDiags, folding, tree, finder, macros, lintDiags ?? []);
+  const ranges = tree && lines && finder
+    ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros, finder).ranges()
     : pikeDiags.map(({ line }) => startOfLine(line - 1, lines));
   const compilerDiags = pikeDiags.map((pd, i) => {
     const diagnostic = buildPikeDiagnostic(pd, ranges[i], lines, documentPath);

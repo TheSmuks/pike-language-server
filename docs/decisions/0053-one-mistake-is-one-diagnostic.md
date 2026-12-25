@@ -35,6 +35,8 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 **A client that does not announce `publishDiagnostics.relatedInformation` gets the same lines at the end of the message**, with the line, and the file if it is another, when they are about another place. No client gets an empty list.
 
+**Placing has a limit.** Pike stops after some errors, but its warnings have no limit, and the server answers nothing while it places them. `diagnosticCandidates.ts` reads the nodes of a line and the types of the declarations once for a compile, and equal messages of a line share what was found. It reads at most 250,000 nodes, which takes 0.3 to 0.5 seconds. Past that a message stands at the name in it, or at the start of its line.
+
 **Two wordings of a syntax error.** Pike 8.0.1116 prints `syntax error, unexpected TOK_RETURN, expecting ';'`, Pike 8.0.1956 prints `syntax error`. The server reads the message, never the version. Both differences are about the token that is not named:
 
 - *Is it about the illegal character before it?* With a token, `$undefined` says so. Without one, it is certain only when no syntax error came earlier: after one, the parser skips a while and says nothing about the character, and the next `syntax error` is another mistake (`int x = ) $ 3; int e = 6 int f;`). Then both stay.
