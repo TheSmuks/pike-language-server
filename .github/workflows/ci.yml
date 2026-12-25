@@ -282,6 +282,40 @@ jobs:
       - name: Run Pike tests
         run: bun run test:pike
 
+  # CPU and memory of a session on the corpus, this build against its base, on
+  # one machine. The limits and their reasons are in compare-builds.mjs.
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+      - name: Install Pike and pmp modules
+        uses: ./.github/actions/setup-pike-introspect
+      - name: Build this commit and its base
+        run: |
+          # A pull request and a push to main are merge commits, whose first
+          # parent is what they are merged into. By hand: where the branch began.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            base="$(git merge-base HEAD origin/main)"
+          else
+            base="$(git rev-parse HEAD^1)"
+          fi
+          git worktree add "$RUNNER_TEMP/base" "$base"
+          cp -RL modules "$RUNNER_TEMP/base/modules"
+          bun run build
+          cd "$RUNNER_TEMP/base"
+          bash "$GITHUB_WORKSPACE/scripts/retry.sh" bun install --frozen-lockfile
+          bun run build
+      - name: Compare CPU time and memory
+        run: node tools/perf/compare-builds.mjs "$RUNNER_TEMP/base" . corpus/files "$RUNNER_TEMP"
+
   # dep-update.yml dispatches this workflow for the pmp-update-deps PR. A
   # dispatched run's check runs attach to the branch head but GitHub does not
   # show them on the PR (seen on #197: statusCheckRollup stayed empty), and the
@@ -290,7 +324,7 @@ jobs:
   # overall result as one.
   dispatched-status:
     if: always() && github.event_name == 'workflow_dispatch'
-    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, release-binaries, binary-starts, vscode-integration, test]
+    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, release-binaries, binary-starts, vscode-integration, test, performance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

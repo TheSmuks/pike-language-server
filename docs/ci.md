@@ -40,6 +40,7 @@ into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
 | `binary-starts` | no | Each release binary, on the system it is for (Linux and macOS on x64 and arm64, Windows on x64): initialize, an outline, shutdown and exit with code 0, and the version it names (`scripts/check-handshake.mjs`) |
 | `vscode-integration` | yes | The extension in a real VS Code (`scripts/test-vscode.sh`) |
 | `test` | yes | Once with Pike 8.0.1116 and once with 8.0.1956, the newest stable release: `bun run test` with `REQUIRE_PIKE=1`, then the Pike tests (`scripts/test-pike.sh`) |
+| `performance` | yes | CPU time, peak heap, retained heap and peak memory of a session on the corpus, this build against its base (`tools/perf/compare-builds.mjs`) |
 | `dispatched-status` | no | In a run started by hand only: posts the result as a commit status, because GitHub does not show such a run on the pull request |
 
 ## Jobs of `release.yml`
