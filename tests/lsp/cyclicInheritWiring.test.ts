@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { initParser, parse } from "../../server/src/parser";
 import { buildSymbolTable, type BuildIndex, type Scope, type SymbolTable } from "../../server/src/features/symbolTable";
 import { SYNTHETIC_IDS_MAX } from "../../server/src/features/scopeBuilder";
+import { Random } from "../../tools/edit-fuzz/edits";
 
 const QUESTIONS_MAX = 10_000;
 
@@ -108,8 +109,19 @@ describe("wireInheritance", () => {
     }, 1);
     const [midd] = tables.get("file:///Endd.pmod")!.scopes.filter(scope => scope.sourceUri === "file:///Midd.pmod");
     const homes = midd.inheritedScopes.map(id => tables.get("file:///Endd.pmod")!.scopeById.get(id)!.sourceUri);
-    // Once with the copy of Midd's class, once by its own `inherit`.
-    expect(homes).toEqual(["file:///Base.pmod", "file:///Base.pmod"]);
+    // Once, though both the copy of Midd's class and its own `inherit` lead there.
+    expect(homes).toEqual(["file:///Base.pmod"]);
+  });
+
+  test("files that inherit each other do not grow when they are built again", () => {
+    const files = {
+      "A.pmod": "class X { inherit B.X; int in_a; }\n",
+      "B.pmod": "class X { inherit C.X; int in_b; }\n",
+      "C.pmod": "class X { inherit A.X; int in_c; }\n",
+    };
+    const sizes = (tables: Map<string, SymbolTable>) =>
+      [...tables.values()].map(table => [table.scopes.length, table.declarations.length]);
+    expect(sizes(build(files, 40))).toEqual(sizes(build(files, 4)));
   });
 
   test("the copies of one table are limited, and the log says so", () => {
@@ -129,4 +141,86 @@ describe("wireInheritance", () => {
       warn.mockRestore();
     }
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// Generated programs
+// ---------------------------------------------------------------------------
+
+/** Which classes a class inherits, all as `Module.Class`. */
+type InheritGraph = Map<string, string[]>;
+interface Program { files: Record<string, string>; inherits: InheritGraph }
+
+/** 2 to 5 modules of 1 to 3 classes, each with up to two inherits of any class, itself included. */
+function generate(seed: number): Program {
+  const random = new Random(seed);
+  const classes = Array.from({ length: 2 + random.below(4) }, (_, module) =>
+    Array.from({ length: 1 + random.below(3) }, (_, index) => ({ module: `M${module}`, name: `C${index}` })));
+  const inherits: InheritGraph = new Map();
+  const files = Object.fromEntries(classes.map(inModule => [`${inModule[0].module}.pmod`, inModule.map(({ module, name }) => {
+    const paths = Array.from({ length: random.below(3) }, () => {
+      const target = random.pick(random.pick(classes));
+      // A class of the same file by its bare name, or through the module.
+      return target.module === module && random.chance(0.5) ? target.name : `${target.module}.${target.name}`;
+    });
+    inherits.set(`${module}.${name}`, paths.map(path => path.includes(".") ? path : `${module}.${path}`));
+    return `class ${name} { ${paths.map(path => `inherit ${path}; `).join("")}int in_${module}_${name}; }\n`;
+  }).join("")]));
+  return { files, inherits };
+}
+
+/** Every class that is inherited, at any depth. A copy has the inherits of all of them. */
+function reachableFrom(name: string, inherits: InheritGraph): Set<string> {
+  const reached = new Set(inherits.get(name));
+  for (const each of reached) for (const next of inherits.get(each)!) reached.add(next);
+  return reached;
+}
+
+/**
+ * The most copies the table of a module can have: one for each way to go from
+ * one of its classes to an inherited one, and on from there, without coming to
+ * a class twice. Not counted beyond the limit of a table.
+ */
+function copiesMax(module: string, inherits: InheritGraph): number {
+  const reachable = new Map([...inherits.keys()].map(name => [name, reachableFrom(name, inherits)]));
+  let paths = 0;
+  const walk = (path: string[]): void => {
+    for (const next of reachable.get(path[path.length - 1])!) {
+      if (paths >= SYNTHETIC_IDS_MAX) return;
+      if (path.includes(next)) continue;
+      paths++;
+      walk([...path, next]);
+    }
+  };
+  for (const name of inherits.keys()) if (name.startsWith(`${module}.`)) walk([name]);
+  return paths;
+}
+
+function permutations<Item>(items: readonly Item[]): Item[][] {
+  if (items.length <= 1) return [[...items]];
+  return items.flatMap((item, at) => permutations(items.filter((_, other) => other !== at)).map(rest => [item, ...rest]));
+}
+
+const SEEDS = Array.from({ length: 24 }, (_, index) => index + 1);
+
+describe("wireInheritance on generated programs, in every order of indexing", () => {
+  for (const seed of SEEDS) {
+    test(`seed ${seed}`, () => {
+      const { files, inherits } = generate(seed);
+      const clauses = [...inherits.values()].flat().length;
+      const limits = new Map(Object.keys(files).map(name => [`file:///${name}`, copiesMax(name.replace(".pmod", ""), inherits)]));
+      // A class, or a copy of one, asks for one table for each `inherit` it holds.
+      const questionsMax = (Math.max(...limits.values()) + inherits.size) * clauses;
+      for (const order of permutations(Object.entries(files))) {
+        const tables = build(Object.fromEntries(order), 3, questionsMax);
+        for (const [uri, table] of tables) {
+          const copies = table.scopes.filter(scope => scope.sourceUri !== undefined).length;
+          expect(copies).toBeLessThanOrEqual(limits.get(uri)!);
+          const text = files[uri.replace("file:///", "")];
+          const wire = () => buildSymbolTable(parse(text), uri, 3, { index: indexOf(tables, questionsMax) }, text);
+          expect(wire()).toEqual(wire());
+        }
+      }
+    }, 30_000);
+  }
 });
