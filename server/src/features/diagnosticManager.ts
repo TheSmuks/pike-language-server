@@ -18,7 +18,8 @@ import {
   TextDocuments,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { namesRoxenRuntime } from "./roxenActivation";
+import type { RoxenOrigin } from "./roxenActivation";
+import { CompilerChecks } from "./compilerChecks";
 
 import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
@@ -64,7 +65,7 @@ export class DiagnosticManager {
   private mode: DiagnosticMode;
   private maxProblems: number;
   private debugTelemetry: boolean;
-  private readonly isRoxenDocument?: (uri: string) => boolean;
+  private readonly compilerChecks: CompilerChecks;
   private disposed = false;
 
   private readonly fileStates = new Map<string, FileDiagnosticState>();
@@ -81,7 +82,7 @@ export class DiagnosticManager {
     this.mode = options.mode ?? "realtime";
     this.maxProblems = options.maxNumberOfProblems ?? 100;
     this.debugTelemetry = options.debugTelemetry ?? false;
-    this.isRoxenDocument = options.isRoxenDocument;
+    this.compilerChecks = new CompilerChecks(options.connection, options.compilerChecks);
   }
 
   setDebugTelemetry(enabled: boolean): void {
@@ -210,6 +211,7 @@ export class DiagnosticManager {
     }
 
     if (!this.disposed) {
+      this.compilerChecks.report(uri, false);
       this.connection.sendDiagnostics({ uri, diagnostics: [] });
     }
   }
@@ -285,21 +287,15 @@ export class DiagnosticManager {
     const cached = this.pikeCache.get(uri);
     if (cached && cached.contentHash === contentHash) {
       this.publishParseAndLintDiagnostics(uri, source, doc, cached.diagnostics);
+      this.compilerChecks.report(uri, false);
       return;
     }
 
-    // A Roxen file cannot be compiled by the stock pike binary: Roxen's
-    // runtime — `Roxen`, `RXML`, `Variable`, `inherit "module"` — exists only
-    // inside a running Roxen server, and Roxen 6.1 does not even run on Pike
-    // 8.0. Every resulting error is noise about the environment rather than
-    // the code: one 709-line module produced 75 of them, led by "Undefined
-    // identifier Roxen." Parse and lint diagnostics still run, so a genuine
-    // syntax error is still reported.
-    // Either a Roxen file by activation, or any file naming Roxen's runtime:
-    // both are files the stock binary cannot check. The second is a weaker
-    // claim on purpose — it decides nothing about hover or completion, only
-    // that asking the compiler is pointless.
-    if (this.isRoxenDocument?.(uri) || namesRoxenRuntime(source)) {
+    // Parse and lint diagnostics run for Roxen code too.
+    const origin = await this.compilerChecks.origin(uri, source);
+    if (!this.documents.get(uri)) return; // Closed meanwhile.
+    this.compilerChecks.report(uri, origin === "own");
+    if (origin === "own") {
       this.publishParseAndLintDiagnostics(uri, source, doc);
       return;
     }
@@ -314,7 +310,7 @@ export class DiagnosticManager {
     if (state.staleTimer.unref) state.staleTimer.unref();
 
     try {
-      await this.diagnoseWithPike(uri, source, doc, contentHash, state);
+      await this.diagnoseWithPike(uri, source, doc, contentHash, state, origin);
     } catch (err) {
       this.clearStaleTimer(state);
       if (!this.disposed) {
@@ -336,6 +332,7 @@ export class DiagnosticManager {
     doc: { version: number },
     contentHash: string,
     state: FileDiagnosticState,
+    origin: RoxenOrigin,
   ): Promise<void> {
     const result = await this.compile(uri, source);
     this.clearStaleTimer(state);
@@ -346,8 +343,9 @@ export class DiagnosticManager {
       return;
     }
 
-    this.cacheSet(uri, { contentHash, diagnostics: result.diagnostics, timestamp: Date.now() });
-    this.publishParseAndLintDiagnostics(uri, source, doc, result.diagnostics);
+    const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
+    this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now() });
+    this.publishParseAndLintDiagnostics(uri, source, doc, diagnostics);
     this.propagateToDependents(uri);
   }
 
