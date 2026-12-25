@@ -9,7 +9,9 @@
 import type { ServerContext } from "../serverContext";
 import { getSymbolTable } from "../serverContext";
 import { deleteTree } from "../parser";
+import { refreshRoxenActivation } from "../serverDocumentHandler";
 import { orderDependenciesFirst } from "./openDocumentRepair";
+import { clearRoxenActivationCache } from "./roxenActivation";
 
 export interface DiskChanges {
   /** New files, and files with new text. */
@@ -49,6 +51,21 @@ export async function applyDiskChanges(ctx: ServerContext, changes: DiskChanges)
     if (ctx.documents.get(uri)) ctx.diagnosticManager.onDidChange(uri);
   }
   if (dependents.size > 0) refreshSemanticTokens(ctx);
+  // Only a program carries a marker, and a folder may hold one.
+  if ([...changes.written, ...changes.deleted].some((uri) => !/\.(?:h|inc)$/.test(uri))) await refreshRoxenFiles(ctx);
+}
+
+/** Whether an open document lies beside Roxen code can change with its folder. */
+async function refreshRoxenFiles(ctx: ServerContext): Promise<void> {
+  clearRoxenActivationCache();
+  for (const doc of ctx.documents.all()) {
+    const wasActive = ctx.roxenActive.get(doc.uri) === true;
+    await refreshRoxenActivation(ctx, doc);
+    if (ctx.roxenActive.get(doc.uri) === wasActive) continue;
+    // What is shown of the compiler's messages depends on it.
+    ctx.pikeCache.delete(doc.uri);
+    ctx.diagnosticManager.onDidChange(doc.uri);
+  }
 }
 
 /** With every indexed file in a folder of the list: the event names the folder only. */

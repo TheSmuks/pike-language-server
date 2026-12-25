@@ -20,8 +20,10 @@ import { detectMissingReturn, CODE_MISSING_RETURN } from "../../server/src/featu
 import { detectUnusedImports } from "../../server/src/features/lintRules/unusedImports";
 import { runLintRules } from "../../server/src/features/lintRules";
 import { DiagnosticSeverity, DiagnosticTag } from "../../server/src/features/diagnostics";
-import { readFileSync } from "node:fs";
-import { pikeAvailable } from "../helpers/pikeAvailable";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -185,13 +187,28 @@ function warnedVariables(src: string): string[] {
 describe("unused variable severity follows pike -w (ADR 0043)", () => {
   const source = readFileSync("tests/fixtures/lint-unused-severity.pike", "utf8");
 
-  test.skipIf(!pikeAvailable)("warns on exactly the variables pike warns on", () => {
-    const run = Bun.spawnSync(["pike", "-w", "tests/fixtures/lint-unused-severity.pike"]);
-    const pikeSays = [...run.stderr.toString().matchAll(
-      /Warning: (?:Unused local variable (\w+)|(\w+) is private but not used)/g,
-    )].map((m) => m[1] ?? m[2]).sort();
-    expect(pikeSays.length).toBeGreaterThan(5);
-    expect(warnedVariables(source)).toEqual(pikeSays);
+  const later = "int after() { int stored = 1; return 0; }\n";
+  test.skipIf(!pikeAvailable).each([
+    ["in the fixture", source],
+    // Under the pragma storing a value is no use of a variable (#369).
+    ["under #pragma strict_types", `#pragma strict_types\n${source}`],
+    ["from where the pragma stands", `${source}#pragma strict_types\n${later}`],
+    ["with the pragma inside a function", `${later}int g() {\n  int before = 1;\n# pragma  strict_types // From here.\n  int behind = 1;\n  return 0;\n}\n${source}`],
+    ["with the pragma in a comment", `/*\n#pragma strict_types\n*/\n${source}`],
+  ])("warns on exactly the variables pike warns on, %s", (_name, program) => {
+    const folder = mkdtempSync(join(tmpdir(), "lint-severity-"));
+    try {
+      const file = join(folder, "program.pike");
+      writeFileSync(file, program);
+      const run = Bun.spawnSync([PIKE_BINARY, "-w", file]);
+      const pikeSays = [...run.stderr.toString().matchAll(
+        /Warning: (?:Unused local variable (\w+)|(\w+) is private but not used)/g,
+      )].map((m) => m[1] ?? m[2]).sort();
+      expect(pikeSays.length).toBeGreaterThan(5);
+      expect(warnedVariables(program)).toEqual(pikeSays);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test("every other unused variable is a Hint with the Unnecessary tag", () => {

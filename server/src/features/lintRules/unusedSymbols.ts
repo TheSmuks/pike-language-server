@@ -62,6 +62,7 @@ export function detectUnusedSymbols(
   const checkParams = options?.checkParameters ?? true;
   const diagnostics: Diagnostic[] = [];
   let macroNames: Set<string> | null = null;
+  const strictTypesLine = strictTypesPragmaLine(tree, source);
 
   // Collected once: scanning the references again for every declaration made
   // this rule O(declarations × references).
@@ -78,15 +79,17 @@ export function detectUnusedSymbols(
     const nameNode = nameNodeOf(tree, decl);
     if (isParam && isPrototypeParameter(nameNode)) continue;
 
+    const code = unusedCode(decl, table);
+    const isStrictLocal = code === CODE_UNUSED_VARIABLE && decl.nameRange.start.line > strictTypesLine;
     const diag = Diagnostic.create(
       nameRange(decl),
       isParam
         ? `Parameter '${decl.name}' is unused`
         : `Variable '${decl.name}' is unused`,
-      !isParam && pikeWarnsWhenUnused(nameNode)
+      !isParam && (isStrictLocal || pikeWarnsWhenUnused(nameNode))
         ? DiagnosticSeverity.Warning
         : DiagnosticSeverity.Hint,
-      unusedCode(decl, table),
+      code,
       "pike-lsp-lint",
     );
     // Unnecessary tag fades the identifier grey in the editor, matching how
@@ -140,12 +143,31 @@ function nameNodeOf(tree: Tree, decl: Declaration): Node | null {
  *
  * Pike 8.0.1116 counts storing a value as a use: `int v;` gives "Unused local
  * variable v.", while `int v = 1;`, a foreach variable and a destructured or
- * sscanf target give nothing.
+ * sscanf target give nothing. That is without `#pragma strict_types`: below
+ * one, Pike reports every local that is not read (strictTypesPragmaLine).
  */
 function pikeWarnsWhenUnused(nameNode: Node | null): boolean {
   if (!nameNode?.parent) return false;
   if (!PLAIN_DECLARATION_TYPES.has(nameNode.parent.type)) return false;
   return nameNode.nextSibling?.type !== "=";
+}
+
+const STRICT_TYPES_PRAGMA = /^[ \t]*#[ \t]*pragma[ \t]+strict_types\b/gm;
+
+/**
+ * The line of the first `#pragma strict_types`, or Infinity. It holds for what
+ * follows, also behind a `#pragma no_strict_types`, which changes nothing here.
+ */
+// ponytail: one in an #included header or in an inactive #if arm is not told
+// apart; ask the preprocessor's view when a wrong severity shows up.
+function strictTypesPragmaLine(tree: Tree, source: string): number {
+  for (const { index, 0: text } of source.matchAll(STRICT_TYPES_PRAGMA)) {
+    const row = source.slice(0, index).split("\n").length - 1;
+    const node = tree.rootNode.descendantForPosition({ row, column: text.indexOf("#") });
+    // Not one in a comment or a string.
+    if (node?.type === "preprocessor_directive") return row;
+  }
+  return Infinity;
 }
 
 /** A parameter of `int f(int x);` has no body it could be used in. */

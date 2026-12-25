@@ -22,6 +22,7 @@ query_location(RequestID id)` has to take `id` whether it uses it or not.
 | unused foreach, `sscanf(…, int c)` or `[int a, int b] = …` variable | silent |
 | `private int v;` at file or class level | `v is private but not used anywhere.` |
 | a local only a macro body uses | silent |
+| below `#pragma strict_types`: each of the locals above, with a value or not | `Unused local variable v.` |
 | missing return, unreachable code | silent |
 
 ## Decision

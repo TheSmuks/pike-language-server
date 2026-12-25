@@ -374,12 +374,13 @@ function handleDidClose(
  *
  * Done here, on open and on change, because this is where the text is already
  * in hand and the handler is already async. Hover and completion then read a
- * plain map instead of touching the filesystem on every keystroke.
+ * plain map instead of touching the filesystem on every keystroke. The files
+ * around the document matter too: diskChanges.ts asks again when they change.
  *
  * A file that stops carrying a marker stops being a Roxen file on the next
  * change, which is why this re-runs on every change rather than only on open.
  */
-async function refreshRoxenActivation(ctx: ServerContext, doc: TextDocument): Promise<void> {
+export async function refreshRoxenActivation(ctx: ServerContext, doc: TextDocument): Promise<void> {
   ctx.roxenActive.set(doc.uri, isRoxenOrigin(await documentRoxenOrigin(ctx, doc.uri, doc.getText())));
 }
 

@@ -155,6 +155,8 @@ Asked once, when the rest is done. A recommendation is given for each.
   - `trust` is read at the start only, from the top of `initializationOptions`; a wrong value means `syntaxOnly`, and a `trust` among the user's settings can restrict but never widen.
   - Positions are UTF-16 only, also for a client that offers UTF-8.
   - A changed path setting builds a new index at once instead of asking for a restart.
+- Before the next server release, a release dry run (`gh workflow run release.yml --ref main`): #393 changed how every package is built (the indexes are files beside the bundle, ADR 0059), and `release.yml` itself did not change. Recommended: do it.
+- The remote branch `improvements/quick-wins` has one commit from 2026-05-18 that `main` does not have ("quick-wins: 10 parser/cache/CI improvements"). Recommended: delete it, after a look at whether anything in it is still wanted.
 
 ## Progress
 
@@ -212,6 +214,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - "Diagnostics are being updated…" stayed in place of the compiler's messages after two saves in a row: 5 of 5 sessions on `main` → 0 of 5, and after a save together with a changed setting, 5 of 5 before the fix round → 0 of 5. A document has one diagnosis at a time (`tests/lsp/diagnosticsOfTheLatestText.test.ts`).
   - Memory of a session on the corpus, `main` → branch: peak RSS 148 → 145 MB, heap after a collection 29.6 → 24.4 MB ([ADR 0059](../decisions/0059-indexes-beside-the-bundle.md)). It was 1.084 of `main` in CI before that.
   - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
+- [x] 2026-12-25 Eight small defects, seven issues closed (#381, #341, #340, #352, #369, #321, #348), each reproduced on `main` with Pike 8.0.1116 and 8.0.1956 and pinned by a test that failed first. The server no longer exits when the worker dies with a request in the pipe. An unused local under `#pragma strict_types` has Pike's severity on all 64 corpus files that compile (164 variables, none too many, none missing). Of eight texts with a mistake, those that log an error of the server: 8 → 2, both about modules that the master loads (see "Noticed, not done"). #323 is done for hover; Go to Definition on operators is G16.
 - [x] 2026-12-25 **G3** ([ADR 0060](../decisions/0060-check-is-the-server-without-an-editor.md), [guide](../check.md)). Packages with the command: 0 → 3 of the 3 that have a command line, and the server in the VSIX has it too; `scripts/check-distributions.sh` runs it once in each.
   - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms. Pike's own library, 561 files: all checked, 17.4 s, 339 MB.
   - The same diagnostics as an editor's session: 87 of 87 files, and in a tree with names that another file deprecates and severities of the user (`tests/lsp/checkParity.test.ts`). Five runs give the same bytes.
@@ -330,6 +333,20 @@ From G1/G2 (`feat/land-diagnostics`):
   - A module whose initialiser throws shows nothing in the file that uses it.
   - The edit fuzzer found one failure that is not on its list and that `main` has too (seeds from 700000).
 - 100 assignments or deprecated uses on one line take 18 and 21 ms to place, against 8 and 6 ms on `main`, which put them all at the start of the line.
+
+After the diagnostics landing (#393), on main at d55cc9b:
+
+- The edit fuzzer, ten minutes from seed 800000 against the built server (2,225 runs): one failure that is not on its list, a stale answer of Find References. Seed 801130, `cross-stdlib.pike`, asked at 16:23: after edits that passed through `inherit Stdio.Fileint;`, the edited server lists a second place in `Stdio.pmod/module.pmod` (line 2272) that a fresh server does not. No hang and no lost diagnostic in the run. The review of #393 saw a failure of the same kind from seed 700000, on the build before #393 too.
+- Blocker C of the review of #393 in its stronger form (pike's error replaced by "Diagnostics are being updated…" after a severity change, a save and a close at once) did not reproduce with the written steps, neither on the reviewed build (0 of 5) nor on main (0 of 15). The milder form, where the notice never clears after an edit, a severity change and a save, went wrong in 6 of 6 runs on the reviewed build and in 0 of 16 on main.
+
+From the eight small fixes (`fix/small-fixes`):
+
+- Pike's backtrace still reaches the log as an error of the server for a mistake in a module that the program imports: `mixed m = Boom;` with `Boom.pmod` holding `void create() { error("boom"); }`, and `object o = Broken.Bad();` with an error in `Broken.pmod/Bad.pike` (one line, no backtrace). The master loads a module without our compile handler, so `compile_exception` (#348) is not asked. Giving the master the handler for everything would also change the diagnostics.
+- Completion after `import Workshop;` offers `module`, the name of the file `module.pmod` itself, which Pike does not know. On `main` too.
+- A comment between the type and the name in a destructuring (`[string /* first */ name, int size] = pair;`) hides the variable: no hover and no definition (`collectArrayDestructure` in `declarationBlockCollectors.ts`).
+- Hover on an operator behind `->` (``a->`+(1)``) answers nothing, also when the class of `a` declares it: the operator is not a member that an access resolves to.
+- `#pragma strict_types` in an included header, or in an `#if` arm that is not compiled, does not count, or counts, against what Pike does (`strictTypesPragmaLine` in `unusedSymbols.ts`). Only the severity of an unused variable is wrong then.
+- Bun does not emit the `error` of a pipe whose reader died, so a test of that kind has to run under Node (`tests/lsp/pikeWorkerDiesWithRequest.test.ts`).
 
 From G3 (`feat/check-command`):
 

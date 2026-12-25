@@ -46,7 +46,7 @@
           "character": 7
         }
       },
-      "severity": 4,
+      "severity": 2,
       "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'x' is unused"

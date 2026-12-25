@@ -1,23 +1,5 @@
 [
   {
-    "issue": "https://github.com/TheSmuks/pike-language-server/issues/348",
-    "kind": "logged-error",
-    "where": "[worker] worker.stderr message: [pike-worker stderr]",
-    "detail": "compile_string(",
-    "harmless": true,
-    "seed": 1069,
-    "file": "cross-inherit-chain-c.pike"
-  },
-  {
-    "issue": "https://github.com/TheSmuks/pike-language-server/issues/348",
-    "kind": "logged-error",
-    "where": "[worker] worker.stderr message: [pike-worker stderr] Cast",
-    "detail": "handle_type_at(",
-    "harmless": true,
-    "seed": 300046,
-    "file": "roxen: languages/german.pike"
-  },
-  {
     "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
     "kind": "logged-error",
     "where": "Pike worker exited",
