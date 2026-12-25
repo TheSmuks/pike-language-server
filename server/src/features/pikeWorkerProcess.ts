@@ -61,8 +61,9 @@ export abstract class PikeWorkerProcess {
 
   protected readonly config: PikeWorkerConfig;
 
-  // Priority queue — exactly one write to stdin at a time. O(1) enqueue/dequeue.
+  // Priority queue: the worker has one request at a time. O(1) enqueue/dequeue.
   protected readonly queues: [QueueItem[], QueueItem[], QueueItem[]] = [[], [], []];
+  /** Whether the worker has a request it has not answered. */
   protected sending = false;
 
   // Idle eviction
@@ -272,8 +273,9 @@ export abstract class PikeWorkerProcess {
   // -----------------------------------------------------------------------
 
   /**
-   * Drain the priority queue.  Sends exactly one item at a time.
-   * Handles stdin backpressure by waiting for the drain event.
+   * Send the next item, unless the worker still has one to answer. The worker
+   * reads its input in order, so what is written can be neither overtaken by a
+   * more urgent request nor withdrawn.
    * Picks the item with the lowest priority number (highest priority) first.
    */
   protected drainQueue(): void {
@@ -307,24 +309,21 @@ export abstract class PikeWorkerProcess {
 
       this.sending = true;
 
-      this.writeToStdin(item.payload).then(
-        () => {
-          // Write succeeded — response will be resolved by processBuffer
-          // via the pending map.  Allow next item to be sent.
-          this.sending = false;
-          this.drainQueue();
-        },
-        (err) => {
-          // Write failed — reject this item
-          item.reject(err instanceof Error ? err : new Error(String(err)));
-          this.sending = false;
-          this.drainQueue();
-        },
-      );
+      // Once written, processBuffer resolves it through the pending map.
+      this.writeToStdin(item.payload).catch((err) => {
+        item.reject(err instanceof Error ? err : new Error(String(err)));
+        this.sendNext();
+      });
 
       // Found an item to send — stop scanning sub-queues.
       return;
     }
+  }
+
+  /** The worker is done with a request: send another. */
+  private sendNext(): void {
+    this.sending = false;
+    this.drainQueue();
   }
 
   protected writeToStdin(payload: string): Promise<void> {
@@ -466,6 +465,7 @@ export abstract class PikeWorkerProcess {
           } else {
             console.debug(`[pike-worker] Discarding response for timed-out request id=${response.id}`);
           }
+          this.sendNext();
         },
         onMalformed: (err, line, consecutiveMalformed) => {
           this.consecutiveMalformed = consecutiveMalformed;
@@ -479,6 +479,9 @@ export abstract class PikeWorkerProcess {
             this.restart().catch((restartErr) => {
               this.onCriticalError?.('worker.autoRestart', restartErr);
             });
+          } else {
+            // It may have been the answer: do not hold the queue for it.
+            this.sendNext();
           }
         },
       },

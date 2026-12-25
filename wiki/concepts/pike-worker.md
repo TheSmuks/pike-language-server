@@ -54,8 +54,9 @@ the worker escalates to SIGKILL. This ensures zombie processes do not accumulate
 
 Requests to the Pike worker are queued with priority. Diagnostics from the slow
 layer (see [[two-speed-diagnostics]]) are lower priority than interactive
-requests (hover typeof queries). This prevents compilation queues from blocking
-user interactions.
+requests (`typeAt` for hover and completion). The worker gets one request at a
+time, so an interactive one waits for the compile that runs and for no other, and
+a cancelled one that has not started is dropped.
 
 ## Cache Limits
 

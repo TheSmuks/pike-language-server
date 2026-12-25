@@ -44,8 +44,8 @@ resource-sensitive design decision.
   tree-sitter and AutoDoc only (no Pike worker) for sub-millisecond response.
   Accept lower-quality results in exchange for responsiveness.
 
-- **Debouncing**: Must account for FIFO queueing through the Pike worker.
-  If debounced diagnostics are in flight, hover requests queue behind them.
+- **Debouncing**: The Pike worker compiles one text at a time. A hover waits for the
+  compile that runs, not for the diagnostics queued behind it.
   Tune the debounce interval to minimize queue contention.
 
 - **Rename/code actions**: Can use the Pike worker for validation (save-triggered)
