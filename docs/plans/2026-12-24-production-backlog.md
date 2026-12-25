@@ -339,6 +339,12 @@ From G3 (`feat/check-command`):
 - Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
 - "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
 
+From the small fixes (#395), read in review:
+
+- When evaluating a constant throws, the diagnostic says "Error evaluating constant." without the reason that `pike` prints below it ("Attempt to index the empty array with 1.", "Cannot cast string to mapping."), and a failed `inherit "nonexistent.pike"` shows "Illegal program pointer." instead of pike's 'Cast "nonexistent.pike" to program failed'. `main` before #395 did the same. Programs: `constant c = ({})[1];`, `constant c = (mapping)"x";`, `inherit "nonexistent.pike";`.
+- Completion reads every imported folder from disk on each request (`collectImportedModules` in `completion.ts`); nothing is kept between requests.
+- The listener that keeps the server alive when the worker's stdin fails (`trySpawnWorker`) drops the error without a log line; the request is rejected by the exit or its timeout.
+
 ## Outcomes & Retrospective
 
 To be written when the waves are done.
