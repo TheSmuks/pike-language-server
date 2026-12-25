@@ -56,6 +56,7 @@ export class CheckSession {
     private readonly server: PikeServer,
     private readonly client: MessageConnection,
     private readonly settings: Settings,
+    private readonly initialize: InitializeParams,
   ) {
     client.onNotification("textDocument/publishDiagnostics", (params: PublishDiagnosticsParams) => {
       if (params.uri === this.uri) this.published = params.diagnostics;
@@ -68,8 +69,8 @@ export class CheckSession {
     });
   }
 
-  /** Start the server and Pike. `isTrusted` is passed on: the gate stays closed unless the user has opened it. */
-  static async start(root: string, settings: Settings, isTrusted: boolean): Promise<CheckSession> {
+  /** Apart from start(), so that a start that fails or is interrupted can be stopped. */
+  static create(root: string, settings: Settings, isTrusted: boolean): CheckSession {
     leaveIndexCacheAlone();
     const toServer = new PassThrough();
     const toClient = new PassThrough();
@@ -80,16 +81,19 @@ export class CheckSession {
     connection.onRequest(asked, () => null);
     connection.listen();
     const client = createMessageConnection(new StreamMessageReader(toClient), new StreamMessageWriter(toServer));
-    const session = new CheckSession(server, client, settings);
     client.listen();
-    await client.sendRequest("initialize", initializeParams(root, settings, isTrusted));
-    await client.sendNotification("initialized", {});
-    await session.serverIsHere();
-    await server.context.settings.update;
+    return new CheckSession(server, client, settings, initializeParams(root, settings, isTrusted));
+  }
+
+  /** Start the server and Pike. */
+  async start(): Promise<void> {
+    await this.client.sendRequest("initialize", this.initialize);
+    await this.client.sendNotification("initialized", {});
+    await this.serverIsHere();
+    await this.server.context.settings.update;
     await initParser();
-    if (session.settingProblems.length > 0) throw new CannotCheck(session.settingProblems.join("\n"));
-    await session.startPike();
-    return session;
+    if (this.settingProblems.length > 0) throw new CannotCheck(this.settingProblems.join("\n"));
+    await this.startPike();
   }
 
   private async startPike(): Promise<void> {
@@ -189,6 +193,7 @@ function withOutcome(file: CheckedFile, outcome: CompilerOutcome): CheckedFile {
 }
 
 /** What VS Code says about diagnostics, so that they come with all they have. */
+// `isTrusted` is passed on: the gate stays closed unless the user has opened it.
 function initializeParams(root: string, settings: Settings, isTrusted: boolean): InitializeParams {
   const rootUri = pathToUri(root);
   return {

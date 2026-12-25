@@ -84,7 +84,8 @@ async function check(args: string[]): Promise<{ status: number; output: string }
   assertTrusted(options);
   const { root, settings, filesMax } = options;
   const { files, links } = filesToCheck({ paths: options.paths, root, filesMax, ignoreGlobs: settings.indexIgnoreGlobs });
-  session = await CheckSession.start(root, settings, options.isTrusted);
+  session = CheckSession.create(root, settings, options.isTrusted);
+  await session.start();
   const checked: CheckedFile[] = [];
   for (const file of files) checked.push(await session.check(file));
 
