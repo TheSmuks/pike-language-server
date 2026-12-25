@@ -61,6 +61,119 @@ The server targets stock standalone Pike. Do not design around pmp layouts.
   starts from. Delete a prototype folder when the item that uses it is merged.
 - Baseline numbers below were measured on 2026-12-24 against 0.10.2.
 
+## Order of work from 2026-12-26
+
+On 2026-12-25 the owner asked to prioritize issues. All open issues were read
+and ranked by harm to a user; this order replaces the order of the waves for
+what is left. Within a class, the issue that more users meet comes first.
+
+1. **Class 1**: a program or data lost, a crash, a hang, a security fault.
+   Before any new feature.
+2. **Class 2**: a wrong answer. Before the features, in batches by the code
+   they share; one that shares its code with a feature lands with it.
+3. **Class 3**: something missing or slow. With the feature that touches the
+   same code, or after the features.
+4. **Class 4**: internal (tests, docs, tooling). Rides along where a batch
+   touches the file.
+
+40 issues are open. Two were closed as fixed by #400, seen in the logs of a
+VS Code test window with 14 restarts: #298 (0 "Server crashed") and #375 (0
+"Client is not running"). #320 is fixed with this list.
+
+### Class 1: a program lost, a crash, a hang (9 issues, 5 lines without one)
+
+| Rank | Issue | What a user loses | Who meets it | Batch |
+|---|---|---|---|---|
+| 1 | #407 | A rename leaves a use out without a message; the program no longer compiles. | Anyone whose project folder is a symbolic link. 5 of 5 renames. | 1 |
+| 2 | #394 | An accepted rename changes what the program does, in seven shapes; three of the first four give no error. | Nested classes, `extern`, macros, getters: ordinary Pike. | 1 |
+| 3 | #372 | Find References and rename miss the uses in a file that named a path before it existed. | Clients that report no file events (Neovim on Linux without `dynamicRegistration`). With a "created" event it was right on 2026-12-25; try again first. | 1 |
+| 4 | #377 | A rename leaves a member that other code finds by a string; the program does something else without an error. | Code that passes member names on as strings. | 1 |
+| 5 | not filed | A rename of a method of the class behind `constant Alias = Second; inherit Alias;` is accepted and the program no longer compiles (Noticed, R1 to R3). | Rare. | 1 |
+| 6 | #386 | A rename to a name such as `größe` is accepted in a file without `#charset`; Pike then rejects the file. | Rare, and Pike says so at once. | 1 |
+| 7 | not filed | An unclosed `/*` before thousands of lines that hold `/*` blocks the server for more than 20 s (13 s at 8,000 lines). | Anyone who opens a comment at the top of a long file with block comments. | 2 |
+| 8 | #349 | Unfinished text crashes the Pike compiler and the worker with it; after three crashes the file looks clean for 30 s. | Anyone, while typing: 14 of 2,194 fuzzer seeds. The cause is in Pike. Ours: do not compile a text again that has just crashed the worker, and show that the answer is missing. | 2 |
+| 9 | not filed | `class A { inherit B; } class B { inherit A; }` with an unknown member overflows the stack: no diagnostics, and code actions answer with an internal error. | While typing an `inherit`. | 2 |
+| 10 | not filed | A file with thousands of compiler messages overflows the worker's answer of 1 MB: every message is lost and the worker restarts (Noticed, G6). | Rare: one file of Pike's library with the pragma inserted. | 2 |
+| 11 | #373 | A Pike process that ignores SIGTERM is never killed and outlives the server. | Rare: Pike ends on SIGTERM unless the compiled code handles it. One line. | 2 |
+| 12 | #325 | `format.operatorSpacing` damages programs (`return 1` becomes `return1`). | Off by default. Fixed in pike-fmt; waits for the owner's release of pike-fmt 0.2.0. | owner |
+| 13 | #309 | "Extract to variable" changes a program whose extracted call replaces its own receiver or target. | Rare, and offered on purpose (#277). | 5, first commit |
+| 14 | from #403 | C3 (names that exist only at run time), C4 (a module folder linked in from outside the workspace), C5 (only the first ten doubtful places are named), once the file rename is on `main`. | Users of the file rename. | 1 |
+
+Three search patterns with quadratic backtracking were found on 2026-12-25,
+among them `HIDDEN_JOINT` in #403 and `OPEN_INDEX` in #406. That is why G18, a
+gate over `server/src` that fails on such a pattern, is in batch 2 and not
+with the features. Whether the comment of rank 7 is a fourth is not known.
+
+### Class 2: a wrong answer (12 issues)
+
+| Rank | Issue | The wrong answer | Who meets it | Batch |
+|---|---|---|---|---|
+| 1 | #265 | Completion of a plain name leaves out the names of an inherited file (`inherit "b";`), and offers the members of the wrong class after two imports. | Every program with an `inherit`. | 3 |
+| 2 | #319 | The reference lens says "0 references" for a function that is used only from files that were never opened. | Every VS Code user in the default indexing mode. | 3 |
+| 3 | #293 | Hover shows the neighbouring function with the one asked for, and marks it Deprecated because of the next function's comment. | Documented code without blank lines between functions. | 3 |
+| 4 | #324 | Names bind to an import or a class in an `#if` branch that is not compiled. | Roxen and Pike's library, which are full of `#if`. Large: a mark on declarations and a new cache format. | 4 |
+| 5 | #359 | A file saved as ISO-8859-1 gets warnings that Pike does not give. | Roxen, whose sources are Latin-1; 10 false warnings in Pike's `Array.pmod`. | 6 |
+| 6 | #350 | A type error below a Roxen-provided name is not reported. The note on the line says so. | Roxen helper files. | 6 |
+| 7 | #316 | Find References on a function that Roxen registers under another name leaves out those uses: 464 on 8 declarations. | Roxen. | 7, with G14 |
+| 8 | #328 | Compiler messages stay on screen after `diagnosticMode` is switched to `off`, also after the error is corrected. | Whoever switches the mode in a running session. | 6 |
+| 9 | #310 | Go to Definition opens a `private` member through `->`, which Pike does not reach. | 4 places in Roxen 6.1. | 4 |
+| 10 | #308 | "Extract to variable" adds a warning under `#pragma strict_types`: 342 of 1,255 offered edits on the corpus. | Strict-types code. | 5, with G12 |
+| 11 | #347 | An importer is reported with errors for names the imported file has, 2 of 8 rounds under load. A test today; not known whether a user can meet it. | Find out first. | 6 |
+| 12 | #271 | `inherit Dir;` gives the names of `module.pmod`, which Pike rejects. | Only programs that do not compile. | 4 |
+
+### Class 3: missing or slow (14 issues)
+
+| Rank | Issue | What is missing | Batch |
+|---|---|---|---|
+| 1 | #307 | Every move of the selection costs 140 to 440 ms in a 5,700-line file: two code actions build the symbol table again. Small. | 3 |
+| 2 | #313 | Members of a receiver without a declared type. #406 answers three of its four shapes; Go to Definition on array arithmetic is left. | 3 |
+| 3 | #315 | Member completion takes about 780 ms in a 10,000-line file with unbalanced braces. | 3 |
+| 4 | #384 | Hover and completion that ask the compiler cost twice the CPU. Several probes in one compile would share it. | 7, with B6 |
+| 5 | #246 | The first workspace symbol or outgoing calls request indexes the whole workspace: 9.4 s on Roxen on 2026-12-25. Other requests are answered meanwhile, 433 ms at the worst of 34, so it is slow and not a hang. | 8, with B3 |
+| 6 | #342 | Completion waits 5 s when `Sql.pgsql_util.proxy` hangs the worker, and again on each request. Not reproduced on 2026-12-25 in 2 of 2 tries at line 217 (65 ms, 73 items); it depends on the worker. | 2 |
+| 7 | #229 | A module that exists in two module directories resolves to the first one only. Roxen's `local/etc/modules`. | 4 |
+| 8 | #253 | A `#define` inside a function body is not found outside that block: 26 clicks in Roxen. | 4 |
+| 9 | #264 | Members through an inherited constant have no answer: 31 of 1,499 clicks. | 4 |
+| 10 | #269 | A macro in an import or inherit path is not expanded. Large. | 4 |
+| 11 | #378 | Rename offers doubtful places for confirmation instead of refusing: 150 of 226 refused renames in the Roxen sample. A feature. | 7 |
+| 12 | #339 | Inferred types of `mixed` variables as inlay hints. A feature; needs several probes in one compile, as #384 does. | 7, with B6 |
+| 13 | #261 | A keystroke reparses the whole file, 130 ms at 14,000 lines. Needs a fix in tree-sitter-pike's grammar first. | tree-sitter-pike |
+| 14 | #290 | `.mmod` is registered as a Pike extension. Waits for the owner; recommended: drop it. | owner |
+
+### Class 4: internal (5 issues)
+
+| Issue | What | Batch |
+|---|---|---|
+| #385 | Two performance tests fail when the machine is busy. | 10, with G17 |
+| #380 | The test suite leaves about 190 Pike workers running until it ends. | 10, with G17 |
+| #346 | Two tests write into `corpus/files` while the rename sweep copies it. | 10, with G17 |
+| #241 | Navigation and completion requests skip the `beforeRequest` hook; no editor user meets it. | 8, with B3 |
+| #320 | `tests/integration/README.md` described stubs. Fixed with this list. | done |
+
+### The batches, in order
+
+One branch, one pull request and one review per batch, commits of one concern
+each, two authors at a time. A batch starts with the test that shows each
+defect on `main`, and closes its issues in the pull request's body.
+
+| Batch | Holds | Starts when |
+|---|---|---|
+| in flight | #403 (G8, file rename) and #406 (G11, flow typing), each in its fix round. | |
+| 1 | **Rename keeps programs** (class 1): #407, #394, #372, #377, #386, the alias line, and C3 to C5 of #403. Each shape is fixed or refused with its reason, and is a fixture of the rename sweeps. | #403 is merged or closed: same code. |
+| 2 | **Nothing hangs, nothing dies without a word** (class 1): G18, the unclosed comment, #349 on our side, the inherit circle, the 1 MB answer, #373, #342. | #406 is merged or closed. |
+| 3 | **Completion and hover answer as Pike does** (class 2): #265, #319, #293, with #307, #313 and #315. | Batch 1 or 2 is merged. |
+| 4 | **Names bind as Pike binds them** (class 2): #324, #310, #271, with #229, #253, #264 and #269. | Batch 1 is merged: it shares the binding with rename. |
+| 5 | **Refactorings**: #309 first, then G12 with #308. | After 3. |
+| 6 | **Diagnostics are Pike's** (class 2): #359, #350, #328, #347, and from "Noticed, not done": an open file that keeps an error after the module it names was fixed on disk, and a line that names `Roxen` and loses its other errors. | After 2: same worker and diagnostic code. |
+| 7 | **Editor features**: G14 with #316, B6 with #384 and #339, #378. | After 4 and 5. |
+| 8 | **Command line for agents and scripts**: B3, B7, B4, B5, with #246 and #241. | After 6. |
+| 9 | **Tests in the editor**: G10, B1, B8. | |
+| 10 | G17 with #385, #380 and #346. | |
+| 11 | B2, the debugger, alone. | |
+
+With the owner: the release of pike-fmt 0.2.0 (#325), `.mmod` (#290), and
+whether the crashes of #349 are reported to Pike.
+
 ## Wave 0: broken or unsafe
 
 These are advertised today and do not work, or they damage code. They come

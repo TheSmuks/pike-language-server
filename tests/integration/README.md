@@ -1,42 +1,40 @@
-# Layer 2 — Integration Tests
+# Integration tests in a real VS Code
 
-These tests launch a real VS Code process with the Pike extension loaded via
-`@vscode/test-electron`. They verify that the extension wiring works end-to-end:
-activation on `.pike` files, outline view population, diagnostic publishing, and
-error recovery.
+These tests start VS Code with the built extension, through
+`@vscode/test-electron`, and check what only an editor shows: activation, the
+commands of the palette, tasks, a changed setting, several folders, the
+reference lens and "Check Workspace".
 
-## What they cover
+`tests/lsp/` checks the answers of the server over the protocol, without an
+editor. This folder checks the extension around it.
 
-| Test file | What it verifies |
+## What is here
+
+| File | What it holds |
 |---|---|
-| `activation.test.ts` | Opening a `.pike` file activates the extension and starts the LSP server |
-| `documentSymbol.test.ts` | The outline view shows correct symbols for a Pike source file |
-| `error-recovery.test.ts` | The server recovers gracefully from malformed input without crashing |
-
-Layer 1 tests (`tests/lsp/`) cover feature correctness at the protocol level
-using in-process streams. Layer 2 tests cover the VS Code extension host
-integration — manifest, activation events, client-side middleware, and UI wiring.
-
-## Prerequisites
-
-- A compiled extension (VSIX or `dist/` directory with `package.json`)
-- VS Code installed on the runner
-- On Linux CI: `xvfb-run` or a virtual framebuffer
+| `suite/index.ts` | The suite: activation, diagnostics, hover, semantic tokens, navigation, completion, the reference lens, several folders, settings. It loads the two files below. |
+| `suite/commands.ts` | The commands of the palette, each run and checked by what it leaves: a process, a directory, a file. |
+| `suite/checkWorkspace.ts` | "Check Workspace" and the Problems list. |
+| `run-tests.ts` | Downloads VS Code, and starts it with the extension and the suite. |
+| `suite/memory-probe.ts`, `run-memory-probe.ts` | Not a test: opens Pike's library and prints the memory of the extension host. `bun run memory-probe` in this folder. |
+| `p2-verification.test.ts` | Not a VS Code test: it runs with `bun test` against a server in the same process. |
 
 ## Running
 
+From the root of the repository:
+
 ```sh
-cd tests/integration
-bun install
-bun run test
+bash scripts/test-vscode.sh
 ```
 
-## When to run
+It builds the extension, compiles the suite and runs it under `xvfb-run`. It
+needs `pike`, the modules of `pmp install`, and on Linux `xvfb`.
 
-Run these before each release, not on every commit. They are too slow and
-too environment-dependent for the normal CI loop.
+The window's own logs are in
+`tests/integration/.vscode-test/user-data/logs/<time>/window1/exthost/`: the
+output channel as `…/Pike Language Server.log`, and `exthost.log` for errors of
+the extension host. The suite's output on the terminal has neither.
 
-## Status
+## When it runs
 
-Tests are currently stubs (`test.todo`). They will be implemented once the
-extension packaging pipeline produces a testable artefact.
+CI runs it for every pull request, as the job `vscode-integration`.
