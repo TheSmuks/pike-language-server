@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **"Diagnostics are being updated…" no longer stays in place of the compiler's messages.** It did after two saves in a row, or a save together with a changed setting, when Pike was slow. A document now has one compile at a time. One that is closed and opened again no longer gets the messages of its earlier text.
 - **Rename keeps programs working, or says why it cannot** (ADR 0049, #282, #244). It edits every use or nothing. On the test corpus, 88 of 957 renames broke or changed a program; now none does.
   - The class name in `inherit X;`, `inherit M.X;` and `X::f()` is renamed with the class, and a rename can start there.
   - `Module.name` and `.Module.name` in other files are renamed with the function. A function of your own called `capitalize` no longer takes `String.capitalize` with it.

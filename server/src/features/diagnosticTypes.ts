@@ -17,11 +17,11 @@ export interface FileDiagnosticState {
   version: number;
   /** Content hash when timer was set (for cache check). */
   contentHash: string;
-  /** True when a diagnose request is in flight for this file. */
-  inFlight: boolean;
-  /** True when a diagnose came due while one was in flight. It runs right after. */
-  isDueAgain: boolean;
-  /** Staleness timer for long-running diagnose. */
+  /** The diagnose of this file that runs. There is never a second one: two would share the timer below. */
+  running: Promise<void> | null;
+  /** What came due during it and is done right after. */
+  due: "compile" | "publish" | null;
+  /** Staleness timer of the diagnose that runs. */
   staleTimer: ReturnType<typeof setTimeout> | null;
   /** Last published diagnostics (for staleness overlay). */
   lastDiagnostics: Diagnostic[];
@@ -34,4 +34,14 @@ export interface FileDiagnosticState {
   propagationChain: Set<string> | null;
   /** The log says that some names of this file were not looked up. */
   saidLookupLimit: boolean;
+}
+
+/** One text of a document on its way through the compiler. */
+export interface DiagnosticRun {
+  readonly uri: string;
+  readonly source: string;
+  readonly version: number;
+  readonly contentHash: string;
+  /** The state of the document when the run began. A document that is closed and opened again has another. */
+  readonly state: FileDiagnosticState;
 }

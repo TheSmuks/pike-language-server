@@ -39,7 +39,7 @@ import {
   computeContentHash, mergeDiagnostics, publishable,
   buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
-import { type FileDiagnosticState } from "./diagnosticTypes";
+import type { DiagnosticRun, FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
 // Re-export utilities for backward compatibility
@@ -100,15 +100,11 @@ export class DiagnosticManager {
     return this.mode;
   }
 
-  /** Set the diagnostic mode. Takes effect immediately. */
+  /** Set the diagnostic mode. Takes effect immediately: what runs still shows its result, nothing new begins. */
   setDiagnosticMode(mode: DiagnosticMode): void {
     this.mode = mode;
-    if (mode !== "realtime") {
-      for (const [uri, state] of this.fileStates) {
-        this.clearTimers(state);
-        this.fileStates.delete(uri);
-      }
-    }
+    if (mode === "realtime") return;
+    for (const state of this.fileStates.values()) this.clearDebounceTimer(state);
   }
 
   /** Update the workspace index reference (called after onInitialize). */
@@ -204,7 +200,7 @@ export class DiagnosticManager {
       this.clearDebounceTimer(state);
     }
 
-    await this.runDiagnose(uri);
+    await this.runDiagnose(uri, "compile");
   }
 
   /** Publish again after a file this one depends on was read. */
@@ -212,8 +208,8 @@ export class DiagnosticManager {
     if (this.mode === "off" || this.disposed) return;
     const state = this.fileStates.get(uri);
     // A diagnose that has not got Pike's answer yet publishes later than now.
-    if (state?.timer || (state?.inFlight && !this.pikeCache.get(uri))) return;
-    await this.runDiagnose(uri);
+    if (state?.timer || (state?.running && !this.pikeCache.get(uri))) return;
+    await this.runDiagnose(uri, "publish");
   }
 
   /**
@@ -262,20 +258,20 @@ export class DiagnosticManager {
     // the timer, skip — a newer timer will handle it.
     if (doc.version !== state.version) return;
 
-    // The answer on its way is about an older text or an older dependency.
-    if (state.inFlight) { state.isDueAgain = true; return; }
-
-    // Fire-and-forget: PikeWorker's FIFO queue handles serialization
-    this.runDiagnose(uri);
+    // Fire-and-forget: the diagnose reports its own errors.
+    void this.runDiagnose(uri, "compile");
   }
 
-  private publishParseAndLintDiagnostics(
-    uri: string, source: string, doc: { version: number }, elsewhere: Diagnostic[], pikeDiagnostics?: PikeDiagnostic[],
-  ): void {
+  private async publishParseAndLintDiagnostics(run: DiagnosticRun, pikeDiagnostics?: PikeDiagnostic[]): Promise<void> {
+    this.publishFindings(run, await this.findDeprecatedElsewhere(run.uri), pikeDiagnostics);
+  }
+
+  private publishFindings(run: DiagnosticRun, elsewhere: Diagnostic[], pikeDiagnostics?: PikeDiagnostic[]): void {
+    const { uri, source, version } = run;
     const { tree: parseTree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
-    const lintDiags = [...safeLintDiagnostics(this.connection, this.index, parseTree, uri, doc.version, source), ...elsewhere];
+    const lintDiags = [...safeLintDiagnostics(this.connection, this.index, parseTree, uri, version, source), ...elsewhere];
     const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics ?? [], parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
-    this.publishDiagnostics(uri, suppress(lspDiagnostics, uri, source, pikeDiagnostics ? "compiler" : "lint"), doc.version);
+    this.publishDiagnostics(run, suppress(lspDiagnostics, uri, source, pikeDiagnostics ? "compiler" : "lint"));
   }
 
   private async findDeprecatedElsewhere(uri: string): Promise<Diagnostic[]> {
@@ -312,75 +308,82 @@ export class DiagnosticManager {
     });
   }
 
-  /** Run diagnose for a URI. Handles caching, timeout, staleness. */
-  private async runDiagnose(uri: string): Promise<void> {
-    if (this.disposed) return;
+  /**
+   * Diagnose a document, one run at a time. What comes due during a run is done
+   * right after it, once: "compile" when the answer on its way can be about an
+   * older text or an older dependency, "publish" when that answer will do.
+   * The promise is done when nothing is due any more.
+   */
+  private runDiagnose(uri: string, due: "compile" | "publish"): Promise<void> {
+    if (this.disposed || !this.documents.get(uri)) return Promise.resolve();
+    const state = this.getOrCreateState(uri);
+    if (!state.running) {
+      state.running = this.runWhileDue(uri, state).finally(() => { state.running = null; });
+    } else if (state.due !== "compile") {
+      state.due = due;
+    }
+    return state.running;
+  }
+
+  private async runWhileDue(uri: string, state: FileDiagnosticState): Promise<void> {
+    let due = "publish" as FileDiagnosticState["due"];
+    while (due !== null) {
+      state.due = null;
+      await this.diagnoseText(uri, state, due === "compile");
+      // A timer that was set meanwhile runs later, and does what is due.
+      due = state.timer || this.fileStates.get(uri) !== state ? null : state.due;
+    }
+    // What is scheduled keeps the chain it was scheduled with.
+    if (!state.timer) state.propagationChain = null;
+  }
+
+  /** Diagnose the text as it is now. Handles caching, timeout, staleness. */
+  private async diagnoseText(uri: string, state: FileDiagnosticState, compilesAnyway: boolean): Promise<void> {
     const live = this.documents.get(uri);
-    if (!live) return;
+    if (!live || this.disposed) return;
     const source = live.getText();
     // An edit changes the document in place: after an await, its version is no longer that of `source`.
-    const doc = { version: live.version };
-    const contentHash = computeContentHash(source);
+    const run: DiagnosticRun = { uri, source, version: live.version, contentHash: computeContentHash(source), state };
 
     const cached = this.pikeCache.get(uri);
-    if (cached && cached.contentHash === contentHash) {
-      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri), cached.diagnostics);
+    if (!compilesAnyway && cached?.contentHash === run.contentHash) {
+      await this.publishParseAndLintDiagnostics(run, cached.diagnostics);
       this.compilerChecks.report(uri, false);
       return;
     }
 
     // Parse and lint diagnostics run for Roxen code too.
     const origin = await this.compilerChecks.origin(uri, source);
-    if (!this.documents.get(uri)) return; // Closed meanwhile.
+    if (!this.documents.get(uri) || this.fileStates.get(uri) !== state) return; // Closed meanwhile.
     this.compilerChecks.report(uri, origin === "own");
-    if (origin === "own") {
-      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri));
-      return;
-    }
+    if (origin === "own") return this.publishParseAndLintDiagnostics(run);
 
-    const state = this.getOrCreateState(uri);
-    state.inFlight = true;
-    state.isDueAgain = false;
     state.lastDiagnostics = [];
-
     state.staleTimer = setTimeout(() => {
-      this.publishDiagnostics(uri, [...state.lastDiagnostics, buildStaleDiagnostic()], doc.version);
+      this.publishDiagnostics(run, [...state.lastDiagnostics, buildStaleDiagnostic()]);
     }, this.staleMs);
     if (state.staleTimer.unref) state.staleTimer.unref();
 
     try {
-      await this.diagnoseWithPike(uri, source, doc, contentHash, state, origin);
+      await this.diagnoseWithPike(run, origin);
     } catch (err) {
       this.clearStaleTimer(state);
-      if (!this.disposed) {
-        if (!isPikeUnavailable(err)) {
-          logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.dispatchDiagnose(${uri})`, err);
-        }
+      if (!this.disposed && !isPikeUnavailable(err)) {
+        logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.diagnoseText(${uri})`, err);
       }
-      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri));
-    } finally {
-      state.inFlight = false;
-      // What came due meanwhile keeps the chain it was scheduled with.
-      if (state.isDueAgain) this.dispatchDiagnose(uri);
-      else state.propagationChain = null;
+      await this.publishParseAndLintDiagnostics(run);
     }
   }
 
   /** Ask the worker, then publish — the body of a non-Roxen diagnose. */
-  private async diagnoseWithPike(
-    uri: string,
-    source: string,
-    doc: { version: number },
-    contentHash: string,
-    state: FileDiagnosticState,
-    origin: RoxenOrigin,
-  ): Promise<void> {
+  private async diagnoseWithPike(run: DiagnosticRun, origin: RoxenOrigin): Promise<void> {
+    const { uri, source, contentHash } = run;
     const result = await this.compile(uri, source);
-    this.clearStaleTimer(state);
+    this.clearStaleTimer(run.state);
 
     if (result.timedOut) {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
-      this.publishDiagnostics(uri, suppress([...parseDiags, buildTimeoutDiagnostic()], uri, source, "nobody"), doc.version);
+      this.publishDiagnostics(run, suppress([...parseDiags, buildTimeoutDiagnostic()], uri, source, "nobody"));
       return;
     }
 
@@ -388,7 +391,7 @@ export class DiagnosticManager {
     const elsewhere = await this.findDeprecatedElsewhere(uri);
     // Together: what publishes from the cache in between would leave the lint out.
     this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now() });
-    this.publishParseAndLintDiagnostics(uri, source, doc, elsewhere, diagnostics);
+    this.publishFindings(run, elsewhere, diagnostics);
     this.propagateToDependents(uri);
   }
 
@@ -423,8 +426,8 @@ export class DiagnosticManager {
         timer: null,
         version: 0,
         contentHash: "",
-        inFlight: false,
-        isDueAgain: false,
+        running: null,
+        due: null,
         staleTimer: null,
         lastDiagnostics: [],
         propagationChain: null,
@@ -454,39 +457,25 @@ export class DiagnosticManager {
     this.clearStaleTimer(state);
   }
 
-  /** Publish diagnostics and cache them for staleness overlay. */
-  private publishDiagnostics(
-    uri: string,
-    diagnostics: Diagnostic[],
-    expectedVersion?: number,
-  ): void {
+  /** Publish what a run found, unless the document has changed or was closed since. */
+  private publishDiagnostics({ uri, version, state }: DiagnosticRun, diagnostics: Diagnostic[]): void {
     if (this.disposed) return;
 
-    if (expectedVersion !== undefined) {
-      const liveDoc = this.documents.get(uri);
-      if (!liveDoc) {
-        if (this.debugTelemetry) {
-          logInfo(this.connection, `[telemetry] diagnostics drop-no-live-doc uri=${uri} expectedVersion=${expectedVersion}`);
-        }
-        return;
+    // A document that is opened again can have the version of before.
+    const live = this.fileStates.get(uri) === state ? this.documents.get(uri) : undefined;
+    if (live?.version !== version) {
+      if (this.debugTelemetry) {
+        logInfo(this.connection, `[telemetry] diagnostics ${live ? "drop-version-mismatch" : "drop-no-live-doc"} uri=${uri} expectedVersion=${version} liveVersion=${live?.version}`);
       }
-      if (liveDoc.version !== expectedVersion) {
-        if (this.debugTelemetry) {
-          logInfo(this.connection, `[telemetry] diagnostics drop-version-mismatch uri=${uri} expectedVersion=${expectedVersion} liveVersion=${liveDoc.version}`);
-        }
-        return;
-      }
+      return;
     }
 
     const truncated = publishable(uri, diagnostics, this.publishing);
-    const state = this.fileStates.get(uri);
-    if (state) {
-      state.lastDiagnostics = truncated;
-    }
+    state.lastDiagnostics = truncated;
     try {
       this.connection.sendDiagnostics({ uri, diagnostics: truncated });
       if (this.debugTelemetry) {
-        logInfo(this.connection, `[telemetry] diagnostics published uri=${uri} count=${truncated.length}${expectedVersion !== undefined ? ` version=${expectedVersion}` : ""}`);
+        logInfo(this.connection, `[telemetry] diagnostics published uri=${uri} count=${truncated.length} version=${version}`);
       }
     } catch {
       // Connection may be closed during teardown — not an error
