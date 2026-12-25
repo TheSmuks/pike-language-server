@@ -89,7 +89,10 @@ function environmentParams(environment: CompileEnvironment | undefined): Record<
 
 export class PikeWorker extends PikeWorkerProcess {
 
-  /** Pike reads the files that diagnose() names itself. For a client without unsaved texts (ADR 0060). */
+  /**
+   * Pike reads the files that diagnose() names itself, whoever calls it, and the
+   * text in the call is not used. For a client without unsaved texts (ADR 0060).
+   */
   compilesFilesOnDisk = false;
 
   // -----------------------------------------------------------------------

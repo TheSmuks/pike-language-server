@@ -22,8 +22,9 @@ function mistakes(sarif: unknown): string[] {
   return validator.validate(sarif).errors.map(({ instanceLocation, error }) => `${instanceLocation}: ${error}`);
 }
 
-/** A clean file, all severities, a second place, several lines, a space and an umlaut in a path, and Roxen code. */
+/** A clean file, all severities, a second place, several lines, a space and an umlaut in a path, more than is shown, and each kind that was not checked. */
 const FILES = {
+  "many.pike": `int main() {\n${Array.from({ length: 120 }, (_, index) => `  int unused_${index};\n`).join("")}  return 0;\n}\n`,
   "clean.pike": "int main() { return 0; }\n",
   "sub dir/bäd.pike": 'int main(int argc) {\n  int unused;\n  /* 𝄞 */ return missing_name;\n}\nint f(int a) { return a; }\nint g() { return f("x"); }\n',
   "deprecated.pike": "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n",
@@ -90,7 +91,11 @@ describe.skipIf(!pikeAvailable)("the outputs of check", () => {
     expect(ofText).toEqual(json.notChecked.map(({ path, reason }) => `${path}: not checked: ${reason}`));
     const [{ executionSuccessful, exitCode, toolExecutionNotifications }] = sarif.runs[0].invocations;
     expect({ executionSuccessful, exitCode }).toEqual({ executionSuccessful: false, exitCode: 2 });
-    const ofSarif = toolExecutionNotifications.map(({ level, message, locations }: any) => ({
+    const [hidden, ...others] = toolExecutionNotifications.filter(({ level }: any) => level === "note");
+    expect({ text: hidden.message.text, others }).toEqual({ text: "21 more problems are not shown", others: [] });
+    expect(text.stdout).toContain("many.pike: 21 more problems are not shown\n");
+    expect(json.files.find(({ path }) => path === "many.pike")!.hidden).toBe(21);
+    const ofSarif = toolExecutionNotifications.filter(({ level }: any) => level !== "note").map(({ level, message, locations }: any) => ({
       path: locations[0].physicalLocation.artifactLocation.uri, reason: message.text.replace("Not checked: ", ""), isFailure: level === "error",
       lines: locations.map(({ physicalLocation }: any) => physicalLocation.region?.startLine).filter(Boolean),
     }));
@@ -98,12 +103,12 @@ describe.skipIf(!pikeAvailable)("the outputs of check", () => {
   });
 
   test("text has a line for each diagnostic, and what belongs to it is indented", () => {
-    const places = text.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("    ") && !line.includes(": not checked: "));
+    const places = text.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("    ") && !/: (?:not checked: |21 more problems)/.test(line));
     const count = json.files.flatMap(({ diagnostics }) => diagnostics).length;
     expect(places.length).toBe(count);
     for (const line of places) expect(line).toMatch(/^[^:]+\.pike:\d+:\d+: (?:error|warning|information|hint): .+ \[[a-z-]+\]$/);
     // The clef is two UTF-16 units, so 18 units stand before `missing_name`.
     expect(places.find((line) => line.includes("missing_name"))).toStartWith("sub dir/bäd.pike:3:19: error: ");
-    expect(json.summary).toMatchObject({ files: 6, checked: 3, notChecked: 4 });
+    expect(json.summary).toMatchObject({ files: 7, checked: 4, notChecked: 4 });
   });
 });
