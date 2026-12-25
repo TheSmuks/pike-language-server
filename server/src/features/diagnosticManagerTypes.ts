@@ -9,6 +9,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { PikeWorker } from "./pikeWorker";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
+import type { CompilerChecksOptions } from "./compilerChecks";
 
 export type DiagnosticMode = "realtime" | "saveOnly" | "off";
 
@@ -31,15 +32,13 @@ export interface DiagnosticManagerOptions {
   maxNumberOfProblems?: number;
   /** Enables verbose internal telemetry logs for race/staleness debugging. */
   debugTelemetry?: boolean;
-  /**
-   * True when this document is a Roxen file, and the pike compile must be
-   * skipped for it. See runDiagnose.
-   */
-  isRoxenDocument?: (uri: string) => boolean;
+  /** What to do with Roxen code. Without it, every file is compiled and every message shown. */
+  compilerChecks?: CompilerChecksOptions;
 }
 
 export interface PikeCacheEntry {
   contentHash: string;
+  /** What to show of Pike's messages (see compilerChecks.ts). */
   diagnostics: PikeDiagnostic[];
   timestamp: number;
 }

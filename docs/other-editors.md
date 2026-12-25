@@ -251,6 +251,24 @@ vim.lsp.commands["pike.showReferences"] = function(command, ctx)
 end
 ```
 
+### Files that are not compiled
+
+Pike cannot compile Roxen code outside a running Roxen. A file that includes a
+Roxen header, inherits Roxen's `"module"`, sets `module_type` to a `MODULE_*`
+constant or lies in a Roxen installation therefore shows no compiler errors. The
+server says so: one `window/logMessage` for each such file, and one
+`window/showMessage` for the first in a session. To compile these files anyway,
+start the server with the initialization option `roxenMode: "off"`.
+
+A client that wants to show the state itself, in a status bar for example, sets
+`compilerChecksNotification: true`. In place of the two messages it then gets the
+notification `pike/compilerChecks` with `{ "uri": string, "off": boolean }`:
+`off` is `true` when the server stops compiling an open document, and `false`
+when it compiles it again or the document is closed.
+
+In any other file, a line that uses a name only Roxen provides gets one
+Information diagnostic (source `pike-lsp`, code `roxen-name`) instead of errors.
+
 ### Server capabilities
 
 | Capability | Supported |

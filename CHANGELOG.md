@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Clicking "2 references" above a function opens the references** (#279). In VS Code the click did nothing: it asked for the list and dropped it.
   - Other editors do not have the command behind the lens, so there it is now plain text instead of a button that fails. An editor that has the command says so with the initialization option `showReferencesCommand`; see [Other editors](./docs/other-editors.md#reference-counts-code-lens).
   - A lens that says "0 references" is plain text: there is nothing to open.
+- **A Roxen module no longer hides the compiler errors of the plain Pike files around it** (#281, ADR 0050). One Roxen file switched the compiler off for its folder and every folder below it, and nothing said so.
+  - Only a file that is Roxen code itself, or lies in a Roxen installation, is not compiled. A comment that mentions Roxen, or `inherit "module"` of your own `module.pike`, no longer counts.
+  - In any other file, a line that uses a name only Roxen provides gets a note ("status is provided by Roxen when the module runs") instead of errors. All other compiler errors are shown.
+  - When a file is not compiled, the VS Code status bar says "Roxen file: compiler checks off". Other editors get a message once per session and a log line per file.
+  - `pike.roxen.mode: "off"` now compiles every file.
 
 ## [0.10.2] — 2026-12-23
 

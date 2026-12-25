@@ -8,7 +8,6 @@
 import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Connection } from "vscode-languageserver/node";
-import { fileURLToPath } from "node:url";
 import type { Tree } from "web-tree-sitter";
 import { initParser, isParserReady, parse, deleteTree, withBorrowedTree } from "./parser";
 import { ModificationSource } from "./features/workspaceIndex";
@@ -16,8 +15,8 @@ import { keepIdentityIfEquivalent } from "./features/buildInputs";
 import { hashContent } from "./features/cacheHash";
 import { indexDependencyClosure, indexIncludedFiles } from "./features/dependencyClosure";
 import { logError, logInfo, ErrorCategory } from "./util/errorLog.js";
-import type { ServerContext } from "./serverContext";
-import { isRoxenFile } from "./features/roxenActivation";
+import { documentRoxenOrigin, type ServerContext } from "./serverContext";
+import { isRoxenOrigin } from "./features/roxenActivation";
 import { letRequestsGoFirst, yieldToRequests } from "./features/requestPriority";
 import { scheduleIndexRepair } from "./features/openDocumentRepair";
 
@@ -318,22 +317,7 @@ function handleDidClose(
  * change, which is why this re-runs on every change rather than only on open.
  */
 async function refreshRoxenActivation(ctx: ServerContext, doc: TextDocument): Promise<void> {
-  if (ctx.roxenMode === "off") {
-    ctx.roxenActive.delete(doc.uri);
-    return;
-  }
-  try {
-    const active = await isRoxenFile(fileURLToPath(doc.uri), doc.getText(), {
-      mode: ctx.roxenMode,
-      roxenHome: ctx.index.roxenPaths?.roxenHome ?? null,
-      workspaceRoot: ctx.index.workspaceRoot,
-    });
-    ctx.roxenActive.set(doc.uri, active);
-  } catch {
-    // A non-file URI (untitled buffer) has no path to walk. Not a Roxen file,
-    // and not a reason to fail the change that triggered this.
-    ctx.roxenActive.set(doc.uri, ctx.roxenMode === "on");
-  }
+  ctx.roxenActive.set(doc.uri, isRoxenOrigin(await documentRoxenOrigin(ctx, doc.uri, doc.getText())));
 }
 
 async function flushPendingParserDocuments(ctx: ServerContext): Promise<void> {

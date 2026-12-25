@@ -21,7 +21,9 @@
 
 import { dirname, join, relative, isAbsolute } from "node:path";
 import { readdir, open } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { decodeSource } from "../util/sourceDecoder";
+import { maskLiteralsAndComments } from "../util/maskLiterals";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -42,6 +44,8 @@ export interface RoxenActivationContext {
   roxenHome: string | null;
   /** Workspace root — the ceiling for the directory-inheritance walk. */
   workspaceRoot: string;
+  /** The file URI Pike finds for `inherit "name"` in a file, or null. */
+  resolveInherit(name: string, filePath: string): Promise<string | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,60 +82,43 @@ const INCLUDE_MARKER = new RegExp(
   "m",
 );
 
-/** `inherit "module";` — the Roxen module prototype. */
+/** `inherit "module";` — the Roxen module prototype, unless the project has a program of that name. */
 const INHERIT_MARKER = /^[ \t]*inherit[ \t]+"module"[ \t]*;/m;
 
 /** `constant module_type = MODULE_LOCATION;` and the rest of the taxonomy. */
 const MODULE_TYPE_MARKER = /^[ \t]*constant[ \t]+module_type[ \t]*=[^;]*\bMODULE_[A-Z_]+/m;
 
 /**
- * A reference to one of Roxen's own runtime modules.
- *
- * NOT an activation marker. Naming `Roxen.foo` is not enough to make a file a
- * Roxen module — `mixed truth() { return Roxen.True; }` is a plain Pike file
- * that mentions Roxen, and Roxen hover and completion must not leak into it
- * (tests/lsp/roxenEndToEnd.test.ts holds that line).
- *
- * It is enough to know the stock pike compiler cannot check the file, which is
- * a narrower claim and the only one the diagnostic gate needs. See
- * namesRoxenRuntime.
- *
- * `Variable` is left out: the name is generic enough for a plain Pike project
- * to own, and Roxen code using it always names one of the other two too.
+ * True when `marker` matches code. A commented-out `#include <module.h>` says
+ * what the file was, not what it is, and must not switch its compiler off.
  */
-const RUNTIME_REFERENCE_MARKER = /(?<![A-Za-z0-9_.])(?:Roxen|RXML)\s*\.\s*[A-Za-z_]/;
-
-/**
- * True when the source names Roxen's runtime, so the stock pike binary cannot
- * usefully compile it.
- *
- * Deliberately independent of activation, of any installation, and of any
- * config file: `pike.json` carries no `roxen` key by convention, and
- * auto-discovery only looks under `/usr/local/roxen*`, so a rule needing either
- * would do nothing on the machines that actually hit this. `Roxen.pmod` does
- * not compile under Pike 8.0 even with every path configured, so the compiler's
- * verdict on `Roxen.foo` carries no information whether or not Roxen is
- * installed — and "Undefined identifier Roxen." on every line is not something
- * the author can act on by editing the file.
- */
-export function namesRoxenRuntime(source: string): boolean {
-  return RUNTIME_REFERENCE_MARKER.test(source);
+function marks(marker: RegExp, source: string): boolean {
+  for (const match of source.matchAll(new RegExp(marker, "gm"))) {
+    const end = match.index + match[0].length;
+    // Masked, a comment or a string is blank where its text was.
+    if (maskLiteralsAndComments(source.slice(0, end)).slice(match.index).trim() !== "") return true;
+  }
+  return false;
 }
 
-/**
- * True when the source carries one of the measured Roxen markers.
- *
- * Matching is line-anchored but not comment-aware. A commented-out
- * `#include <module.h>` therefore activates Roxen mode. That is the deliberate
- * trade: the cost of a false positive is some extra completions in a file that
- * was, by the evidence of its own text, Roxen code at some point; the cost of
- * a comment-aware scan is re-implementing the tokenizer here, on every file,
- * for a case the corpus does not contain.
- */
-export function hasRoxenMarker(source: string): boolean {
-  return INCLUDE_MARKER.test(source)
-    || INHERIT_MARKER.test(source)
-    || MODULE_TYPE_MARKER.test(source);
+/** True when the source carries a marker that needs no look at other files. */
+function hasDirectMarker(source: string): boolean {
+  return marks(INCLUDE_MARKER, source) || marks(MODULE_TYPE_MARKER, source);
+}
+
+/** True when the source carries one of the measured Roxen markers. */
+export async function hasRoxenMarker(
+  filePath: string, source: string, ctx: Pick<RoxenActivationContext, "workspaceRoot" | "resolveInherit">,
+): Promise<boolean> {
+  if (hasDirectMarker(source)) return true;
+  if (!marks(INHERIT_MARKER, source)) return false;
+
+  // A `module.pike` of the project's own is what Pike inherits, and the file
+  // compiles. Roxen's own prototype carries the other markers.
+  const uri = await ctx.resolveInherit("module", filePath);
+  if (uri === null) return true;
+  const inherited = fileURLToPath(uri);
+  return !isInside(ctx.workspaceRoot, inherited) || hasDirectMarker(await readHead(inherited));
 }
 
 // ---------------------------------------------------------------------------
@@ -180,7 +167,7 @@ async function readHead(path: string): Promise<string> {
 }
 
 /** True when any Pike file directly in `dir` carries a marker. */
-async function directoryHasMarkedFile(dir: string): Promise<boolean> {
+async function directoryHasMarkedFile(dir: string, ctx: RoxenActivationContext): Promise<boolean> {
   const cached = directoryMarkerCache.get(dir);
   if (cached !== undefined) return cached;
 
@@ -193,7 +180,8 @@ async function directoryHasMarkedFile(dir: string): Promise<boolean> {
       if (!entry.isFile()) continue;
       if (!entry.name.endsWith(".pike") && !entry.name.endsWith(".pmod")) continue;
       examined++;
-      if (hasRoxenMarker(await readHead(join(dir, entry.name)))) {
+      const path = join(dir, entry.name);
+      if (await hasRoxenMarker(path, await readHead(path), ctx)) {
         result = true;
         break;
       }
@@ -221,12 +209,13 @@ function isInside(parent: string, child: string): boolean {
  * project, and continuing would let one Roxen checkout anywhere on the path
  * turn every unrelated workspace into a Roxen one.
  */
-async function inheritsFromDirectory(filePath: string, workspaceRoot: string): Promise<boolean> {
+async function inheritsFromDirectory(filePath: string, ctx: RoxenActivationContext): Promise<boolean> {
+  const { workspaceRoot } = ctx;
   let dir = dirname(filePath);
   if (!isInside(workspaceRoot, dir)) return false;
 
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth++) {
-    if (await directoryHasMarkedFile(dir)) return true;
+    if (await directoryHasMarkedFile(dir, ctx)) return true;
     if (dir === workspaceRoot) break;
     const parent = dirname(dir);
     if (parent === dir) break;
@@ -241,27 +230,43 @@ async function inheritsFromDirectory(filePath: string, workspaceRoot: string): P
 // ---------------------------------------------------------------------------
 
 /**
- * Decide whether a file is a Roxen file.
+ * What a file has to do with Roxen (ADR 0050).
+ *
+ * `own`: its text, the installation it lies in, or the setting says it is
+ * Roxen code. The stock compiler cannot check it.
+ * `neighbour`: only a marked file beside or above it. Enough for hover and
+ * completion, not enough to give up on the compiler.
+ * `plain`: nothing. `off`: the setting forbids asking.
+ */
+export type RoxenOrigin = "own" | "neighbour" | "plain" | "off";
+
+/**
+ * Decide what a file has to do with Roxen.
  *
  * `source` is the file's text when the caller already has it (an open
  * document); pass null to have the head read from disk.
  *
  * Never throws. An unreadable file is simply not a Roxen file.
  */
-export async function isRoxenFile(
+export async function roxenOrigin(
   filePath: string,
   source: string | null,
   ctx: RoxenActivationContext,
-): Promise<boolean> {
-  if (ctx.mode === "off") return false;
-  if (ctx.mode === "on") return true;
-
-  const text = source ?? (await readHead(filePath));
-  if (hasRoxenMarker(text)) return true;
+): Promise<RoxenOrigin> {
+  if (ctx.mode === "off") return "off";
+  if (ctx.mode === "on") return "own";
 
   // Anything inside a detected installation is Roxen code by definition, and
-  // this is checked before the directory walk because it needs no I/O.
-  if (ctx.roxenHome && isInside(ctx.roxenHome, filePath)) return true;
+  // this is checked first because it needs no I/O.
+  if (ctx.roxenHome && isInside(ctx.roxenHome, filePath)) return "own";
 
-  return inheritsFromDirectory(filePath, ctx.workspaceRoot);
+  const text = source ?? (await readHead(filePath));
+  if (await hasRoxenMarker(filePath, text, ctx)) return "own";
+
+  return await inheritsFromDirectory(filePath, ctx) ? "neighbour" : "plain";
+}
+
+/** True when hover, completion and definition treat a file of this origin as Roxen code. */
+export function isRoxenOrigin(origin: RoxenOrigin): boolean {
+  return origin === "own" || origin === "neighbour";
 }

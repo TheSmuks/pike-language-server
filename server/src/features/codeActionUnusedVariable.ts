@@ -18,43 +18,10 @@
  */
 
 import type { Diagnostic, TextEdit } from "vscode-languageserver/node";
+import { maskLiteralsAndComments } from "../util/maskLiterals";
 
 /** Pike's warning names the variable; without a name there is nothing to remove. */
 const UNUSED_NAME_RE = /^Unused local variable ([A-Za-z_][A-Za-z0-9_]*)\./;
-
-/**
- * A copy of `text` with string/char literal bodies and comment bodies replaced
- * by spaces, preserving length so offsets stay comparable to the original.
- */
-function maskLiteralsAndComments(text: string): string {
-  const out = text.split("");
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") out[i++] = " ";
-    } else if (ch === "/" && text[i + 1] === "*") {
-      out[i++] = " "; out[i++] = " ";
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
-        if (text[i] !== "\n") out[i] = " ";
-        i++;
-      }
-      if (i < text.length) { out[i++] = " "; out[i++] = " "; }
-    } else if (ch === '"' || ch === "'") {
-      const quote = ch;
-      i++; // keep the opening quote so the span is still visible
-      while (i < text.length && text[i] !== quote) {
-        if (text[i] === "\\") { out[i] = " "; i++; }
-        if (i < text.length && text[i] !== "\n") out[i] = " ";
-        i++;
-      }
-      i++;
-    } else {
-      i++;
-    }
-  }
-  return out.join("");
-}
 
 /** Absolute offset of a line/character position, or -1 when out of range. */
 function toOffset(lines: string[], line: number, character: number): number {
