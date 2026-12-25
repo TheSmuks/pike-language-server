@@ -178,8 +178,8 @@ export async function sweepFile(client: Client, root: string, accesses: Access[]
 }
 
 /** The accesses file by file, at most `size` at a time. */
-export function chunksOf(accesses: Access[], size: number): Access[][] {
-  const byFile = new Map<string, Access[][]>();
+export function chunksOf<T extends { path: string }>(accesses: T[], size: number): T[][] {
+  const byFile = new Map<string, T[][]>();
   for (const access of accesses) {
     const chunks = byFile.get(access.path) ?? [];
     byFile.set(access.path, chunks);
@@ -204,7 +204,7 @@ export function allAccesses(root: string): Access[] {
 }
 
 /** `count` accesses in file order, the same ones for the same seed (mulberry32). */
-function sampled(accesses: Access[], count: number, seed: number): Access[] {
+export function sampled<T>(accesses: T[], count: number, seed: number): T[] {
   let state = seed;
   const random = (): number => {
     state = (state + 0x6D2B79F5) | 0;
@@ -238,18 +238,33 @@ function report(rows: Row[]): void {
   console.log(`  completion ms: p50 ${percentile(ms, 0.5)}, p95 ${percentile(ms, 0.95)}, max ${percentile(ms, 1)}`);
 }
 
-function flag(name: string, fallback: string): string {
+export function flag(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 ? process.argv[at + 1] ?? fallback : fallback;
 }
 
+type SweepChunk<T, R> = (client: Client, root: string, accesses: T[]) => Promise<R[]>;
+
+/** Sweep all chunks with the servers that `--server` and `--jobs` ask for. */
+export async function onServers<T, R>(root: string, out: string, queue: T[][], sweep: SweepChunk<T, R>): Promise<R[]> {
+  const serverPath = resolve(flag("server", resolve(import.meta.dir, "../../server/dist/server.mjs")));
+  // Beside the output rather than in /tmp, which may be memory.
+  const scratch = mkdtempSync(join(out ? dirname(resolve(out)) : tmpdir(), "completion-parity-"));
+  try {
+    const servers = Array.from({ length: Number(flag("jobs", "1")) }, () => sweepOnServer(serverPath, scratch, root, queue, sweep));
+    return (await Promise.all(servers)).flat();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 /** Take chunks off the queue until it is empty, on a server of its own with an empty cache. */
-async function sweepOnServer(serverPath: string, scratch: string, root: string, queue: Access[][]): Promise<Row[]> {
+async function sweepOnServer<T, R>(serverPath: string, scratch: string, root: string, queue: T[][], sweep: SweepChunk<T, R>): Promise<R[]> {
   const cache = mkdtempSync(join(scratch, "cache-"));
   const server = spawn("node", [serverPath, "--stdio"], {
     env: { ...process.env, XDG_CACHE_HOME: cache }, stdio: ["pipe", "pipe", "ignore"],
   });
-  const rows: Row[] = [];
+  const rows: R[] = [];
   try {
     const client = createClient(server, { timeoutMs: REQUEST_TIMEOUT_MS });
     const rootUri = pathToFileURL(root).href;
@@ -258,7 +273,7 @@ async function sweepOnServer(serverPath: string, scratch: string, root: string, 
     });
     client.notify("initialized", {});
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      rows.push(...await sweepFile(client, root, next));
+      rows.push(...await sweep(client, root, next));
     }
   } finally {
     const exited = new Promise(done => server.once("exit", done));
@@ -270,24 +285,16 @@ async function sweepOnServer(serverPath: string, scratch: string, root: string, 
 
 async function main(): Promise<void> {
   const root = resolve(flag("root", "corpus/files"));
-  const serverPath = resolve(flag("server", resolve(import.meta.dir, "../../server/dist/server.mjs")));
   const out = flag("out", "");
   await initParser();
   const all = allAccesses(root);
   const accesses = flag("sample", "") ? sampled(all, Number(flag("sample", "")), Number(flag("seed", "1"))) : all;
   console.error(`sweeping ${accesses.length} of ${all.length} accesses under ${root}`);
 
-  const queue = chunksOf(accesses, CHUNK_ACCESSES_MAX);
-  // Beside the output rather than in /tmp, which may be memory.
-  const scratch = mkdtempSync(join(out ? dirname(resolve(out)) : tmpdir(), "completion-parity-"));
-  try {
-    const servers = Array.from({ length: Number(flag("jobs", "1")) }, () => sweepOnServer(serverPath, scratch, root, queue));
-    const rows = (await Promise.all(servers)).flat().sort((a, b) => a.key < b.key ? -1 : 1);
-    if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
-    report(rows);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  const rows = await onServers(root, out, chunksOf(accesses, CHUNK_ACCESSES_MAX), sweepFile);
+  rows.sort((a, b) => a.key < b.key ? -1 : 1);
+  if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+  report(rows);
 }
 
 if (import.meta.main) await main();
