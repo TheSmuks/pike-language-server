@@ -148,3 +148,44 @@ describe.skipIf(!pikeAvailable)("a workspace folder that is a link", () => {
     }
   }
 });
+
+describe.skipIf(!pikeAvailable)("a name that means another file for the programs of the other folder", () => {
+  const box = (size: number): string => `class Box { int size = ${size}; }\n`;
+  const PROGRAM = 'int main() { write("%O\\n", Foo.box()->size); return 0; }\n';
+
+  for (const folders of [["a", "b"], ["b", "a"]]) {
+    test(`is not renamed: folders ${folders}`, async () => {
+      write({
+        "a/Util.pmod": box(1), "b/Util.pmod": box(7), "a/Foo.pmod": "Util.Box box() { return Util.Box(); }\n",
+        "a/main.pike": PROGRAM, "b/main.pike": PROGRAM,
+      });
+      // Pike's word on it: one line of Foo.pmod, two meanings.
+      expect(pikeRuns(paths("a", "b"), join(root, "a/main.pike")).output).toBe("1\n");
+      expect(pikeRuns(paths("b", "a"), join(root, "b/main.pike")).output).toBe("7\n");
+      await start(folders);
+      for (const file of ["a/Util.pmod", "b/Util.pmod", "a/main.pike", "b/main.pike"]) {
+        server?.openDoc(uriOf(root, file), textOf(root, file));
+        expect(await renamed(file, "size")).toBe(
+          "Folders of the workspace have files of the same name: what a/Foo.pmod names is a/Util.pmod for programs in a, " +
+          'and b/Util.pmod for programs in b. "size" can be the one or the other there, so nothing was changed. Rename one of these files first.');
+      }
+      // What does not depend on it still is.
+      expect(await renamed("a/main.pike", "box")).toBeNull();
+      expect(pikeRuns(paths("b", "a"), join(root, "b/main.pike")).output).toBe("7\n");
+    }, 30_000);
+  }
+
+  test("is renamed in one of two projects that do not use each other", async () => {
+    const files = Object.fromEntries([["a", 1], ["b", 7]].flatMap(([folder, size]) => [
+      [`${folder}/Util.pmod`, box(Number(size))], [`${folder}/Foo.pmod`, "Util.Box box() { return Util.Box(); }\n"], [`${folder}/main.pike`, PROGRAM],
+    ]));
+    write(files);
+    await start(["a", "b"]);
+    server?.openDoc(uriOf(root, "a/main.pike"), PROGRAM);
+    expect(await renamed("a/main.pike", "size")).toBeNull();
+    expect(textOf(root, "a/Util.pmod")).toContain("zz_new");
+    expect(textOf(root, "b/Util.pmod")).toBe(files["b/Util.pmod"]);
+    expect(pikeRuns(paths("a", "b"), join(root, "a/main.pike")).output).toBe("1\n");
+    expect(pikeRuns(paths("b", "a"), join(root, "b/main.pike")).output).toBe("7\n");
+  }, 30_000);
+});

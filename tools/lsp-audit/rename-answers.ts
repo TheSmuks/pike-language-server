@@ -48,7 +48,7 @@ const REASONS = [
   /is the name of a file/, /registered with add_constant/, /declared outside the workspace/, /Pike itself calls/,
   /overrides the one in/, /is a getter, a setter or an operator/, /may name this/,
   /in code that could not be read/, /is a builtin of Pike/, /is a keyword of Pike/, /declares no/, /Nothing here declares/,
-  /has a type that is not known/, /looks its members up by name/, /is how Pike code names/, /is too deep to follow/, /Choose another name\.$/,
+  /has a type that is not known/, /looks its members up by name/, /is how Pike code names/, /is too deep to follow/, /can be the one or the other there/, /Choose another name\.$/,
 ];
 
 export function isExplained(refusal: string): boolean {

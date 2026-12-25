@@ -69,6 +69,8 @@ export interface Occurrences extends OverrideFamily {
   lookup: Lookup | null;
   /** The files that were searched. */
   files: SourceFile[];
+  /** Only bare names in the text of one file can mean it: it is a local or private. */
+  isOwnText: boolean;
 }
 
 type Verdict = "yes" | "no" | Doubt;
@@ -124,7 +126,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   // A library cannot name what only a workspace declares.
   const reachable = query.files.filter(({ uri }) => !isLibrary(uri) || isLibrary(target.uri));
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
-  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files };
+  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, isOwnText };
   for (const file of files) {
     if (query.within !== undefined && file.uri !== query.within) continue;
     await addNames(query, found, file, isOwnText);

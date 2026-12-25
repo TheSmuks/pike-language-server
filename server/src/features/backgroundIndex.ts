@@ -398,6 +398,16 @@ async function discoverAndFilterFiles(
   return files;
 }
 
+/** The Pike files and headers on disk in the workspace's folders. */
+export async function workspaceFiles({ workspaceRoot, ignoreGlobs, filesOnDisk }: WorkspaceIndex): Promise<readonly string[]> {
+  const extensions = [...PROGRAM_EXTENSIONS, ...HEADER_EXTENSIONS];
+  return await filesOnDisk.list(["all", ...extensions, ...ignoreGlobs].join("\n"), async () => {
+    const files: string[] = [];
+    for (const folder of foldersOf(workspaceRoot)) await discoverFiles(folder, files, folder, ignoreGlobs, extensions);
+    return [...new Set(files)];
+  }) ?? [];
+}
+
 /**
  * Recursively discover the files with one of the extensions in a directory.
  * Skip dot-files, dot-directories, and paths matching ignoreGlobs.
