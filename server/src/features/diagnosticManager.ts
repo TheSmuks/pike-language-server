@@ -245,8 +245,8 @@ export class DiagnosticManager {
     // the timer, skip — a newer timer will handle it.
     if (doc.version !== state.version) return;
 
-    // Don't queue if already in flight (the result will cover this version)
-    if (state.inFlight) return;
+    // The answer on its way is about an older text or an older dependency.
+    if (state.inFlight) { state.isDueAgain = true; return; }
 
     // Fire-and-forget: PikeWorker's FIFO queue handles serialization
     this.runDiagnose(uri);
@@ -302,6 +302,7 @@ export class DiagnosticManager {
 
     const state = this.getOrCreateState(uri);
     state.inFlight = true;
+    state.isDueAgain = false;
     state.lastDiagnostics = [];
 
     state.staleTimer = setTimeout(() => {
@@ -321,7 +322,9 @@ export class DiagnosticManager {
       this.publishParseAndLintDiagnostics(uri, source, doc);
     } finally {
       state.inFlight = false;
-      state.propagationChain = null;
+      // What came due meanwhile keeps the chain it was scheduled with.
+      if (state.isDueAgain) this.dispatchDiagnose(uri);
+      else state.propagationChain = null;
     }
   }
 
@@ -381,6 +384,7 @@ export class DiagnosticManager {
         version: 0,
         contentHash: "",
         inFlight: false,
+        isDueAgain: false,
         staleTimer: null,
         lastDiagnostics: [],
         propagationChain: null,
