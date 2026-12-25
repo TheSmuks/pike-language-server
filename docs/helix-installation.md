@@ -5,7 +5,8 @@ with syntax highlighting.
 
 The language server steps were verified with **Helix 25.01.1** on Linux.
 Highlighting (step 5) needs **Helix 25.07 or newer**: the Pike grammar uses
-tree-sitter format 15, and Helix 25.01 reads formats up to 14.
+tree-sitter format 15, and Helix 25.01 reads formats up to 14. That is read from
+Helix's source; the highlighting steps were not run on 25.07.
 
 Helix needs two independent things, and they are configured separately:
 

@@ -1,8 +1,9 @@
 ; Tree-sitter syntax-highlighting queries for Pike.
 ;
-; For external editors (Helix, Neovim/nvim-treesitter) — see docs/other-editors.md
-; for install instructions. This is the query file of tree-sitter-pike v1.5.1, the
-; vendored grammar. Copy it again when the grammar is updated.
+; For external editors. This is the query file of tree-sitter-pike v1.5.1, the
+; vendored grammar; docs/other-editors.md and docs/helix-installation.md install the
+; same file from that release. Copy it again, and change both pages, when the grammar
+; is updated.
 
 ; Keywords
 [
