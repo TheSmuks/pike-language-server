@@ -12,6 +12,7 @@
 
 import type { Connection } from "vscode-languageserver/node";
 import type { ServerContext } from "../serverContext";
+import { initParser, isParserReady } from "../parser";
 
 /**
  * Event-loop turns from a message waiting in the pipe to its answer written:
@@ -85,7 +86,8 @@ const SYNTAX_ONLY: ReadonlySet<unknown> = new Set([
 /**
  * The same connection, except that every handler registered through it is in
  * `requestsRunning` from its call until its answer is ready, and starts only
- * when the index holds the edits sent before the request.
+ * when the parser is loaded and the index holds the edits sent before the
+ * request. An editor that opens with a file asks before either is so.
  */
 export function trackRequests(
   connection: Connection,
@@ -93,8 +95,12 @@ export function trackRequests(
 ): Connection {
   const running = ctx.requestsRunning;
   const tracked = (handler: Handler, isSyntaxOnly: boolean): Handler => (...args) => {
-    const waits = !isSyntaxOnly && ctx.editsInFlight.size > 0;
-    const answer = Promise.resolve(waits ? waitForEdits(ctx).then(() => handler(...args)) : handler(...args));
+    const start = (): unknown => {
+      const waits = !isSyntaxOnly && ctx.editsInFlight.size > 0;
+      return waits ? waitForEdits(ctx).then(() => handler(...args)) : handler(...args);
+    };
+    // Without a parser the handler still runs: it says better than we can what it lacks.
+    const answer = Promise.resolve(isParserReady() ? start() : initParser().then(start, start));
     running.add(answer);
     const forget = (): void => { running.delete(answer); };
     answer.then(forget, forget);
