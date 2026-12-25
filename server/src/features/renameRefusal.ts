@@ -115,7 +115,7 @@ async function isBuiltinUse(index: WorkspaceIndex, found: Occurrences, { doubt, 
       continue;
     }
     if (!await hasProgram(search, file)) continue;
-    for await (const header of includedHeaders(search.ctx, file.table, file.uri)) if (header.uri === uri) return false;
+    for (const header of await includedHeaders(search.ctx, file.table, file.uri)) if (header.uri === uri) return false;
   }
   return true;
 }

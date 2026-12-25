@@ -69,8 +69,8 @@ export async function hasProgram(
     if (found.size > FILES_MAX) return true;
     const table = uri === file.uri ? file.table : await liveSymbolTable(ctx, uri);
     if (!table) continue;
-    for await (const header of includedHeaders(ctx, table, uri)) found.add(header.uri);
-    for (const path of await programPaths(ctx, { table, uri }, programs)) {
+    for (const header of await includedHeaders(ctx, table, uri)) found.add(header.uri);
+    for (const path of await programPaths(ctx, { table, uri })) {
       const program = path.decl.kind === "inherit" ? await resolveInheritedProgram(ctx, { table, uri }, path, programs) : null;
       if (program) found.add(program.uri);
       if (path.decl.kind === "import" && [...wanted].some(each => path.decl.name.split(".").pop() === programFileName(each))) return true;

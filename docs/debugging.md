@@ -237,17 +237,25 @@ are only comparable between runs with the same `--jobs`.
 ## Checking rename and references
 
 Two sweeps judge rename and Find References on a whole workspace. The test suite
-runs both on `corpus/files` (`tests/tooling/rename-reference-sweeps.test.ts`).
+runs both on `corpus/files` and on the small workspaces of `tests/fixtures/rename`
+(`tests/tooling/rename-reference-sweeps.test.ts`), each time in three states: every
+file open, one file open without a cache, and one file open on the cache that an
+earlier session left.
 
 ```bash
-bun run audit:rename                      # 957 renames, 670 Pike runs: about 10 s
-bun run audit:references                  # 819 uses: about 2 s
+bun run audit:rename                      # 2,054 names in three states
+bun run audit:rename --fixtures tests/fixtures/rename   # 41 programs of their own
+bun run audit:references                  # 819 uses in three states
 bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.json --missing missing.tsv
 ```
 
-- **`audit:rename`** renames every declaration through the server, applies the
-  edits to a copy, and runs the programs with `pike` before and after. A program
-  must exit with the same status and print the same output. Programs that print
+- **`audit:rename`** renames every name through the server, from declarations and
+  from uses, applies the edits to a copy, and runs the programs with `pike` before
+  and after. A program must exit with the same status and print the same output.
+  Files that no program runs are compiled only, which sees less, and are counted
+  apart; so are files that Pike rejects as they are. A refusal must have one of the
+  reasons the server has, and a use must give the same answer as the declaration.
+  Programs that print
   the time are found by running them twice, more than a second apart, and are not
   counted.
 - **`audit:references`** asks for the definition of every identifier, and then
@@ -259,8 +267,8 @@ Both run in process by default. `--server server/dist/server.mjs` tests a build.
 
 What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may only
 get shorter: a new failure fails the test, and so does a listed one that passes.
-Delete the entry in the change that fixes it. Since ADR 0049 only `refused` has
-entries: renames that would break the program, or could.
+Delete the entry in the change that fixes it. Of the renames, only `refused` has
+entries: those that would break the program, or could.
 
 ## Measuring what completion lacks
 

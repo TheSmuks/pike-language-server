@@ -19,7 +19,7 @@ type DeclarationEntity = Extract<Entity, { kind: "declaration" }>;
  * has its own handle on each tree: what it drops, a request can still read.
  */
 const kept = new LRUCache<{ source: string; tree: Tree }>({
-  maxEntries: 500, maxBytes: 4_000_000, estimateSize: ({ source }) => source.length, onEvict: (_, { tree }) => tree.delete(),
+  maxEntries: 2_000, maxBytes: 4_000_000, estimateSize: ({ source }) => source.length, onEvict: (_, { tree }) => tree.delete(),
 });
 
 /** The tree of a reduced text, for the caller to delete. Parsed again when the text is another one. */
@@ -52,16 +52,16 @@ export class ExpressionSources {
 
   /**
    * The file's tree, kept until `dispose`. The file of the click is read whole
-   * first; of any other, `reduce` can leave out what is not needed.
+   * first; of any other, `read` can leave out what is not needed.
    */
-  async treeOf(uri: string, reduce?: (text: string) => string, key: string = uri): Promise<Tree | null> {
+  async treeOf(uri: string, key: string = uri, read?: (text: string) => Tree): Promise<Tree | null> {
     const known = this.trees.get(key) ?? this.trees.get(uri);
     if (known) return known;
     const text = await this.readText(uri);
     if (text === null) return null;
     // The parser caches documents being edited, and frees the tree it evicts:
     // take a copy of those, and keep other files out of it.
-    const tree = reduce ? keptTree(key, text, reduce) : parse(text, uri).copy();
+    const tree = read ? read(text) : parse(text, uri).copy();
     this.trees.set(key, tree);
     return tree;
   }
@@ -73,9 +73,11 @@ export class ExpressionSources {
     for (let depth = 0; scope && scope.kind !== "function" && depth <= table.scopes.length; depth++) {
       scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
     }
-    if (!scope) return await this.treeOf(uri, outlineText, `${uri}#outline`);
-    const { start, end } = scope.range;
-    return await this.treeOf(uri, text => onlyLines(text, start.line, end.line), `${uri}#${start.line}-${end.line}`);
+    const { start, end } = scope?.range ?? {};
+    const key = start && end ? `${uri}#${start.line}-${end.line}` : `${uri}#outline`;
+    // Of a function only its own lines are compared and kept, not the file's text.
+    return await this.treeOf(uri, key, text =>
+      start && end ? keptTree(key, onlyLines(text, start.line, end.line)) : keptTree(key, text, outlineText));
   }
 
   /** The lines of a file, none when it cannot be read. */

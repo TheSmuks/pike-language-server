@@ -76,7 +76,11 @@ async function inProcess(rootUri: string, initializationOptions: object): Promis
   return {
     request: (method, params) => server.client.sendRequest(method, params),
     open: (uri, text) => { server.openDoc(uri, text); },
-    close: () => server.teardown(),
+    close: async () => {
+      // The shutdown writes the cache, and the teardown does not wait for a slow one.
+      await server.client.sendRequest("shutdown");
+      await server.teardown();
+    },
   };
 }
 

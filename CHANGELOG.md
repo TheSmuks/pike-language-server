@@ -32,7 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The class name in `inherit X;`, `inherit M.X;` and `X::f()` is renamed with the class, and a rename can start there.
   - `Module.name` and `.Module.name` in other files are renamed with the function. A function of your own called `capitalize` no longer takes `String.capitalize` with it.
   - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
-  - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, `x["name"]`, code that could not be read), the rename is refused and the message names the place. Headers are searched too, also when no file that includes them uses the name. Names that Pike calls itself, such as `create` and `main`, are refused too, and so are the names Roxen's loader registers with `add_constant()`, such as `report_debug`.
+  - A member of a nested class is renamed together with that of a class that replaces it in a subclass.
+  - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, code that could not be read), the rename is refused. The message lists the places, up to ten, and says when declaring a variable's type makes the rename possible.
+  - A name in a string is such a place when it can be the member: `x["name"]`, `map(items, "name")`, `compile_string("… name() …")`, a path given to `master()->resolv()`, or the name alone in a string of a file that uses the program. A string that reaches the member through other code is not seen (#377).
+  - Headers are searched: those a file includes, and the files that include a header. Names used in a header's macro are renamed too.
+  - Names that Pike calls itself, such as `create`, `main` and `_iterator_next`, are refused, and so are members of a class that finds its own members by name (`indices(this)`), as Roxen modules do for `tag_…` and `simpletag_…`, and the names Roxen's loader registers with `add_constant()`, such as `report_debug`.
+  - The answer is the same in a later session. With an index cache from an earlier session, a rename skipped files that were not open: 52 renames of a set of 61 test programs broke one only then.
+  - Names with letters beyond ASCII, such as `länge`, can be renamed, and used as a new name. A rename also starts with the caret right after the name, and at a getter (`` `size ``) or setter.
+- **A long Find References or rename no longer holds up the server.** Other requests are answered while it runs, and a cancelled one stops. With all 463 files of Roxen 6.1 open the median answer takes 5 ms instead of 17 ms.
+- **A file you opened while the workspace was being scanned keeps your unsaved text.** The scan put the text from disk in its place.
+- **Headers count when they change on disk.** The server asked the editor to report changes to `.pike` and `.pmod` files only; now also `.h` and `.inc`.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).

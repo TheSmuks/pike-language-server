@@ -208,6 +208,8 @@ const REFUSED: Array<[name: string, reason: RegExp, files: Files]> = [
     "main.pike": `class Dog { string speak() { return "woof"; } }\nstring ask(mixed pet) { return pet->§speak(); }\n${main("write(ask(Dog()));")}` }],
   ["a builtin", /"write" is a builtin of Pike/, { "main.pike": main("§write(\"x\");") }],
   ["a keyword", /"this" is a keyword of Pike/, { "main.pike": `class A { int v = 2; int f() { return §this->v; } }\n${main("write(\"%d\", A()->f());")}` }],
+  ["a use of a class that an inherit names and nothing declares", /The workspace declares no "Nowhere"/, {
+    "broken.pike": "inherit Nowhere;\nobject make() { return §Nowhere(); }\n", "main.pike": main("write(\"x\");") }],
   ["a name that nothing declares", /The workspace declares no "NOWHERE"/, { "main.pike": `#ifdef NOWHERE\n#endif\n#if constant(§NOWHERE)\n#endif\n${main("write(\"x\");")}` }],
   ["a member with doubts in many places, which are listed", new RegExp("main\\.pike:2:\\d+ .* not known\\. So may (?:main\\.pike:\\d+:\\d+(?:, )?){9} and 3 more\\. Declaring the type of that variable makes"), {
     "main.pike": `class Dog { string §speak() { return "w"; } }\n${Array.from({ length: 13 }, (_, i) => `string ask${i}(mixed pet) { return pet->speak(); }\n`).join("")}${main("write(ask1(Dog()));")}` }],

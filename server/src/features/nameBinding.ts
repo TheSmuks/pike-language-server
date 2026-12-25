@@ -26,6 +26,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
 import { containsRange } from "./scope-helpers";
 import { resolveSubModule } from "./moduleResolverInternal";
+import { memoize } from "../util/memoize";
 import { uriToPath } from "../util/uri";
 
 /** A position whose surrounding scopes decide what a name means. */
@@ -203,6 +204,15 @@ export async function programScope(
   return table && scope ? { table, uri: entity.uri, scope } : null;
 }
 
+/** Looked up on disk once per request. */
+const submodules = new WeakMap<ResolutionContext, typeof resolveSubModule>();
+
+function submodulesOf(ctx: ResolutionContext): typeof resolveSubModule {
+  let find = submodules.get(ctx);
+  if (!find) submodules.set(ctx, find = memoize(resolveSubModule));
+  return find;
+}
+
 /** The member `name` of a class or file: its own, else an inherited one. */
 export async function memberOf(
   ctx: ResolutionContext, entity: Entity, name: string, programs: ResolvedPrograms = new Map(),
@@ -222,7 +232,7 @@ export async function memberOf(
   }
   // A directory module also has the files beside its module.pmod, and
   // `RXML.PXml` is PXml.pike although module.pmod has a protected PXml.
-  const submodule = entity.kind === "file" ? await resolveSubModule(entity.uri, name) : null;
+  const submodule = entity.kind === "file" ? await submodulesOf(ctx)(entity.uri, name) : null;
   if (submodule) return fileEntity(submodule);
   // Indexing cannot reach a protected member, but it is what the code means.
   return program && hidden ? await entityOf(ctx, program.uri, hidden) : null;

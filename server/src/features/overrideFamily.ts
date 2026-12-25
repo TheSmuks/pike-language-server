@@ -223,7 +223,7 @@ async function overriddenBy(
 ): Promise<Located[]> {
   const { ctx, name, programs } = search;
   const found: Located[] = [];
-  for (const path of pathsInScope(await programPaths(ctx, file, programs), scope.id)) {
+  for (const path of pathsInScope(await programPaths(ctx, file), scope.id)) {
     if (path.decl.kind !== "inherit") continue;
     const program = await resolveInheritedProgram(ctx, file, path, programs);
     if (!program || ancestors.has(keyOf(program))) continue;

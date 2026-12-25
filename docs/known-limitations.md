@@ -23,6 +23,8 @@ daily run reports issues that were closed by hand
 - A macro in the path of an `import` or `inherit` (`#define A X`, `import A;`) is not expanded: [#269](https://github.com/TheSmuks/pike-language-server/issues/269)
 - `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
 - Rename does not check whether the new name is already in use: [#301](https://github.com/TheSmuks/pike-language-server/issues/301)
+- Rename does not see a member that is named only by a string passed on to other code: [#377](https://github.com/TheSmuks/pike-language-server/issues/377)
+- A file created during the session is not found by the files that already named it in an `inherit` or `#include`: [#372](https://github.com/TheSmuks/pike-language-server/issues/372)
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)
 - "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)
 - "Extract to variable" can change a program in which the extracted call replaces the object it is called on, or the variable it is assigned into: [#309](https://github.com/TheSmuks/pike-language-server/issues/309)

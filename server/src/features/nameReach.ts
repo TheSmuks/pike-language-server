@@ -62,7 +62,7 @@ function scopeOf(files: readonly SourceFile[], { uri, decl }: Located): Scope | 
 }
 
 async function addHeaders(ctx: ResolutionContext, file: SourceFile, reached: Map<string, SourceFile>): Promise<void> {
-  for await (const { uri } of includedHeaders(ctx, file.table, file.uri)) {
+  for (const { uri } of await includedHeaders(ctx, file.table, file.uri)) {
     // The whole table: an outline does not have what stands in a function.
     const table = reached.has(uri) ? null : await indexedSymbolTable(ctx, uri);
     if (table) reached.set(uri, { table, uri });
@@ -71,7 +71,7 @@ async function addHeaders(ctx: ResolutionContext, file: SourceFile, reached: Map
 
 async function includesOneOf(ctx: ResolutionContext, file: SourceFile, homes: readonly SourceFile[]): Promise<boolean> {
   if (!pathDeclarations(file.table).some(decl => decl.kind === "include")) return false;
-  for await (const { uri } of includedHeaders(ctx, file.table, file.uri)) {
+  for (const { uri } of await includedHeaders(ctx, file.table, file.uri)) {
     if (homes.some(home => home.uri === uri)) return true;
   }
   return false;

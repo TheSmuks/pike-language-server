@@ -299,7 +299,7 @@ export async function resolveUnresolvedReference(
   seen.add(program);
 
   const file = { table, uri };
-  const all = await programPaths(ctx, file, programs);
+  const all = await programPaths(ctx, file);
   if (all.length === 0) return null;
   // No implicit directory module.pmod: a file inside Foo.pmod/ does not see
   // Foo.pmod/module.pmod's names by their bare name. With `string pub;` in

@@ -76,7 +76,6 @@ interface Query {
   ctx: ResolutionContext;
   typer: ExpressionTyper;
   files: SourceFile[];
-  programs: ResolvedPrograms;
   /** What bare names mean that the file does not declare, by where they are asked: see `placeOfUndeclared`. */
   undeclared: Map<string, Verdict>;
   turn: RequestTurn;
@@ -97,7 +96,7 @@ export async function occurrencesAt(
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
-  const query: Query = { index, ctx, typer, files, programs: new Map(), undeclared: new Map(), turn: new RequestTurn(token), inText };
+  const query: Query = { index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText };
   try {
     const home = normalizeUri(uri);
     const known = files.find(file => file.uri === home);
@@ -171,6 +170,8 @@ async function targetAt(
   const [ref] = referencesAt(file.table, at.line, at.character);
   if (!ref) return null;
   const target = await definitionOf(query, file, ref);
+  // An inherit or import of what does not exist: nothing declares the name.
+  if (target && (target.decl.kind === "inherit" || target.decl.kind === "import") && !isAlias(target.decl)) return null;
   const located = target && await inItsOwnFile(query.ctx, target);
   // `this` leads to a class without spelling it: its uses are the class's.
   return located ? { name: ref.kind === "this_ref" ? located.decl.name : ref.name, located } : null;
@@ -331,10 +332,10 @@ async function verdictOnBare(
  * matters where in the program it is: something in the file declares the name,
  * or an import does, which counts from its own line on.
  */
-async function placeOfUndeclared({ ctx, programs }: Query, file: SourceFile, ref: Reference): Promise<string | null> {
+async function placeOfUndeclared({ ctx }: Query, file: SourceFile, ref: Reference): Promise<string | null> {
   const { table, uri } = file;
   if (!BARE_KINDS.has(ref.kind) || ref.inMacro || ref.resolvesTo !== null || declarationsNamed(table, ref.name).length > 0) return null;
-  if ((await programPaths(ctx, file, programs)).some(({ decl }) => decl.kind === "import")) return null;
+  if ((await programPaths(ctx, file)).some(({ decl }) => decl.kind === "import")) return null;
   const program = scopeChain(table, placeOfReference(table, uri, ref).scopeId).find(isProgram);
   return `${uri}#${program?.id}:${ref.kind}`;
 }
@@ -349,7 +350,7 @@ async function isBesideUnknownPath({ ctx }: Query, file: SourceFile, ref: Refere
   const programs: ResolvedPrograms = new Map();
   const place = placeOfReference(file.table, file.uri, ref);
   const around = new Set(scopeChain(file.table, place.scopeId).map(({ id }) => id));
-  for (const path of await programPaths(ctx, file, programs)) {
+  for (const path of await programPaths(ctx, file)) {
     if (!around.has(path.scopeId) || await resolveInheritedProgram(ctx, file, path, programs)) continue;
     // A class written in C has no source: `inherit Stdio.Port`.
     const module = await bindName(ctx, place, path.decl.name.split(".")[0]);
