@@ -395,7 +395,7 @@ From the small fixes (#395), read in review:
 From the wiring loop fix (`fix/inheritance-wiring-loop`):
 
 - In Pike's `lib/7.6`, `inherit Parser.XML.Simple;` in `Parser.pmod/XML.pmod/module.pmod` names the class of the newer version (`pike -V7.6` says `Parser._parser.XML.Simple`). The server takes it for the class the line is in, so that class shows no inherited members.
-- The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 868.
+- The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 489.
 - What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
 - The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
 

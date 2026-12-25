@@ -65,7 +65,7 @@ export {
  * on classes of other files. A copy brings its own inherits, which are copied
  * in turn, and classes that inherit each other in many ways have more paths
  * between them than there is memory for. The largest table of Pike 8.0.1116's
- * library uses 868 ids, of Roxen 6.1 151; a build that uses all takes 0.2 s.
+ * library uses 489 ids, of Roxen 6.1 140; a build that uses all takes 0.2 s.
  * What a class inherits directly is copied first, so that is what remains.
  */
 export const SYNTHETIC_IDS_MAX = 50_000;
