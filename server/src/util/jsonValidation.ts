@@ -169,6 +169,7 @@ function validateStrictTypesAnswer(raw: unknown): StrictTypesAnswer {
   }
   if (!Array.isArray(raw["diagnostics"])) throw new Error("Validation failed: StrictTypesAnswer.diagnostics — expected array");
   raw["diagnostics"].forEach(validatePikeDiagnostic);
+  assertNumber(raw["omitted"], "StrictTypesAnswer.omitted");
   return raw as unknown as StrictTypesAnswer;
 }
 

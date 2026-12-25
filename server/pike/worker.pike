@@ -203,12 +203,29 @@ array(mapping) without_known(array(mapping) messages, array(mapping) known) {
   return filter(messages, lambda(mapping message) { return --counts[encode_value_canonic(message)] < 0; });
 }
 
+//! Messages of the preview in one answer, and bytes of them. One file of Pike's
+//! own library has 13000. The server takes an answer of 1 MB, and the hints of
+//! one file that it publishes are 1000 at most.
+constant PREVIEW_MAX = 900;
+constant PREVIEW_BYTES_MAX = 400000;
+
+//! The first of `messages` that fit an answer, and how many do not.
+mapping fit_preview(array(mapping) messages) {
+  int bytes, fitting;
+  foreach (messages[..PREVIEW_MAX - 1], mapping message) {
+    bytes += sizeof(Standards.JSON.encode(as_utf8(message)));
+    if (bytes > PREVIEW_BYTES_MAX) break;
+    fitting++;
+  }
+  return ([ "state": "compiled", "diagnostics": messages[..fitting - 1], "omitted": sizeof(messages) - fitting ]);
+}
+
 //! What Pike would say more if the file began with `#pragma strict_types`
 //! (decision 0061). `plain` is what it says without. The pragma goes in front
 //! of the preprocessed text, which begins with a #line of its own: so no line
 //! moves, and a `#charset` or `#pike` in front is read as before.
 mapping strict_types_preview(string code, string filepath, array(mapping) plain) {
-  if (declares_strict_types(code)) return ([ "state": "declared", "diagnostics": ({}) ]);
+  if (declares_strict_types(code)) return ([ "state": "declared", "diagnostics": ({}), "omitted": 0 ]);
   // The first compile has said what is wrong with these. So must this one, or
   // the same message would look like another.
   forget_failed_programs();
@@ -216,7 +233,7 @@ mapping strict_types_preview(string code, string filepath, array(mapping) plain)
   // The handler has the messages; the exception only says that there are some.
   catch { program compiled = compile(STRICT_TYPES + "\n" + code, handler); };
   array(mapping) strict = Common()->normalize_diagnostics(handler->errors, handler->warnings, filepath);
-  return ([ "state": "compiled", "diagnostics": without_known(strict, plain) ]);
+  return fit_preview(without_known(strict, plain));
 }
 
 mapping handle_diagnose(mapping params) {
@@ -250,10 +267,10 @@ mapping handle_diagnose(mapping params) {
   int start_ms_max = params["strict_types_start_ms_max"];
   if (start_ms_max) {
     int is_late = gethrtime() - started > start_ms_max * 1000;
-    if (is_late) result["strict_types"] = ([ "state": "skipped", "diagnostics": ({}) ]);
+    if (is_late) result["strict_types"] = ([ "state": "skipped", "diagnostics": ({}), "omitted": 0 ]);
     // Without a text, the preprocessor has already said all there is.
     else result["strict_types"] = code ? strict_types_preview(code, filepath, diagnostics)
-      : ([ "state": "compiled", "diagnostics": ({}) ]);
+      : fit_preview(({}));
   }
   return result;
 }

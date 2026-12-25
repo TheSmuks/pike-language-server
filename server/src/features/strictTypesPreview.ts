@@ -10,6 +10,7 @@ import { DiagnosticSeverity, type CodeAction, type Diagnostic } from "vscode-lan
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { mergeDiagnostics, computeContentHash } from "./diagnosticUtils";
 import { PREVIEW_SOURCE, type Finding } from "./diagnosticFindings";
+import type { ServerCode } from "./diagnosticCodes";
 import type { PikeCacheEntry } from "./diagnosticManagerTypes";
 
 export type StrictTypesPreview = "off" | "hint" | "warning";
@@ -34,13 +35,23 @@ export function mergeWithPreview(
   level: StrictTypesPreview, answer: CompilerAnswer | undefined, parseDiags: Diagnostic[],
   ...[tree, lintDiags, lines, path, uri]: MergeArguments extends [unknown, unknown, ...infer Rest] ? Rest : never
 ): Finding[] {
-  const added = level === "off" ? [] : answer?.strictTypes?.diagnostics ?? [];
-  const previews = level === "off" || added.length === 0 ? []
-    : mergeDiagnostics([], added, tree, [], lines, path, uri).map(finding => asPreview(finding, SEVERITY[level]));
+  const { diagnostics: added, omitted } = level !== "off" && answer?.strictTypes || { diagnostics: [], omitted: 0 };
+  const found = added.length === 0 ? [] : mergeDiagnostics([], added, tree, [], lines, path, uri);
+  // First, where the cap of a file does not reach it.
+  const previews = level === "off" ? []
+    : [...omitted > 0 ? [omittedNotice(omitted)] : [], ...found].map(finding => asPreview(finding, SEVERITY[level]));
   const place = ({ code, range: { start } }: Diagnostic): string => `${code}:${start.line}:${start.character}`;
   const previewed = new Set(previews.map(place));
   const lint = lintDiags?.filter(finding => !previewed.has(place(finding)));
   return [...mergeDiagnostics(parseDiags, answer?.diagnostics ?? [], tree, lint, lines, path, uri), ...previews];
+}
+
+function omittedNotice(omitted: number): Finding {
+  const start = { line: 0, character: 0 };
+  return {
+    range: { start, end: start }, code: "too-many-problems" satisfies ServerCode,
+    message: `Pike has ${omitted} more messages than fit here.`,
+  };
 }
 
 function asPreview({ followUps, ...finding }: Finding, severity: DiagnosticSeverity): Finding {

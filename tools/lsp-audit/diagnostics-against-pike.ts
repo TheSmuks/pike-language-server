@@ -47,8 +47,8 @@ const TYPE_STEP = /^Using deprecated .+ value\.$/s;
 
 const textOf = ({ message }: Diagnostic): string => typeof message === "string" ? message : message.value;
 
-/** How the server begins a message about another file: `broken.h:3: `. */
-const ELSEWHERE = /^([^\s:]+\.\w+):(\d+): /;
+/** How the server begins a message about another file: `broken.h:3: `. Pike calls the text it compiles `-` at times. */
+const ELSEWHERE = /^([^\s:]+\.\w+|-):(\d+): /;
 
 /** A published text with the place it is about. */
 function placed(text: string, { start, end }: Diagnostic["range"], path: string | null): ShownLine {

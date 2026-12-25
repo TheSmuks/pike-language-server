@@ -93,6 +93,8 @@ export interface StrictTypesAnswer {
   state: "compiled" | "declared" | "skipped";
   /** What Pike says with the pragma and not without. Lines are those of the file as it is. */
   diagnostics: PikeDiagnostic[];
+  /** How many more there are, when they are too many for one answer. */
+  omitted: number;
 }
 
 export interface DiagnoseResult {

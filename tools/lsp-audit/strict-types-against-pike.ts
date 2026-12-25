@@ -17,7 +17,7 @@
  * is counted apart: it must add nothing.
  */
 
-import { basename, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import type { Diagnostic } from "vscode-languageserver/node";
 import { PREVIEW_SOURCE } from "../../server/src/features/diagnosticFindings";
 import { PREVIEW_START } from "../../server/src/features/strictTypesPreview";
@@ -28,6 +28,8 @@ import { sweepDiagnostics, textOnDisk, type Row } from "./diagnostics-sweep";
 
 export interface StrictTypesAudit extends Comparison {
   files: number;
+  /** Files with more lines than the preview surely holds. They are not compared. */
+  tooMany: number;
   /** Files for which the pragma changes nothing. */
   clean: number;
   /** Files opened with the pragma they have. */
@@ -62,12 +64,23 @@ function groups(messages: PikeMessage[]): Map<string, PikeMessage[][]> {
   return byText;
 }
 
-/** What is said about the file without the added first line. A type can name a line of a program too. */
+/** Pike's name for the text it compiles, in what it says at the end of a class. */
+const UNNAMED = "-";
+
+/** The numbers of lines of the file itself in a message, one lower: a type can name the line of a class. */
+const linesUp = (text: string, path: string): string =>
+  text.replace(new RegExp(`(?<=^${UNNAMED}:|${RegExp.escape(path)}:)\\d+`, "g"), line => String(Number(line) - 1));
+
+/** What is said about the file without the added first line. */
 function oneLineUp(message: PikeMessage, path: string): PikeMessage {
-  return {
-    ...message, line: message.file === path ? message.line - 1 : message.line,
-    message: message.message.replaceAll(new RegExp(`(?<=${RegExp.escape(path)}:)\\d+`, "g"), line => String(Number(line) - 1)),
-  };
+  const isOwn = message.file === path || message.file === UNNAMED;
+  return { ...message, line: isOwn ? message.line - 1 : message.line, message: linesUp(message.message, path) };
+}
+
+/** The types of a message are published with it, also when Pike gives the place of the declaration for them. */
+function withTypes(group: PikeMessage[]): PikeMessage[] {
+  const [{ file, line }] = group;
+  return group.map(message => /^(?:Expected|Got +): /.test(message.message) ? { ...message, file, line } : message);
 }
 
 /** What `pike` prints more about `text` below the pragma, on the lines of `text`. */
@@ -76,25 +89,36 @@ export async function addedByPragma(root: string, path: string, text: string): P
   const [plain, strict] = await Promise.all([compile(text), compile(`#pragma strict_types\n${text}`)]);
   const known = groups(plain);
   return [...groups(strict.map(message => oneLineUp(message, path)))]
-    .flatMap(([key, same]) => same.slice(known.get(key)?.length ?? 0).flat());
+    .flatMap(([key, same]) => same.slice(known.get(key)?.length ?? 0).flatMap(withTypes));
 }
 
 const unmarked = (row: Row): Row => ({ ...row, message: String(row.message).replace(PREVIEW_START, "") });
-/** The place and the words of a diagnostic, `up` lines higher. */
-const placeOf = ({ file, range: { start, end }, code, message }: Row, up: number): string =>
-  JSON.stringify([file, start.line - up, start.character, end.line - up, end.character, code, message]);
+/** The place and the words of a diagnostic, as they are without an added first line. */
+function placeOf({ file, range: { start, end }, code, message }: Row, root: string, isLower: boolean): string {
+  // What has no place in the file stands on the first line with the pragma too.
+  const up = isLower && start.line > 0 ? 1 : 0;
+  const text = isLower ? linesUp(String(message), join(root, file)) : String(message);
+  // A message about another file covers the line it stands on, which is another text there.
+  const isElsewhere = /^\S+:\d+: /.test(text);
+  return JSON.stringify([file, start.line - up, start.character, end.line - up, isElsewhere || end.character, code, text]);
+}
 const isPreview = ({ source }: Diagnostic): boolean => source === PREVIEW_SOURCE;
 
+/** PREVIEW_MAX of worker.pike, in messages, of which each has a line at least. */
+const LINES_MAX = 900;
+
 /** The files under `root`, or `files` of them, in the state that `level` leaves them in. */
-export async function auditStrictTypes(root: string, jobs: number, level: string, files = pikeFiles(root)): Promise<StrictTypesAudit> {
+export async function auditStrictTypes(root: string, jobs: number, level: string, all = pikeFiles(root)): Promise<StrictTypesAudit> {
   const textOf = (path: string): string => withoutPragma(textOnDisk(path));
   const added = new Map<string, PikeMessage[]>();
-  const queue = [...files];
+  const queue = [...all];
   const work = async (): Promise<void> => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) added.set(path, await addedByPragma(root, path, textOf(path)));
   };
   await Promise.all(Array.from({ length: jobs }, work));
 
+  const files = all.filter(path => added.get(path)!.length <= LINES_MAX);
+  for (const path of all) if (!files.includes(path)) added.delete(path);
   const declaring = files.filter(path => textOf(path) !== textOnDisk(path));
   const initializationOptions = { strictTypesPreview: level };
   const off = await sweepDiagnostics(root, jobs, { files, textOf });
@@ -106,12 +130,12 @@ export async function auditStrictTypes(root: string, jobs: number, level: string
   const comparison = compareWithPike(root, on.filter(isPreview).map(unmarked), added, invented);
   invented.push(...declared.filter(isPreview).map(({ file, range, message }) => ({ file, line: range.start.line + 1, message: `${String(message)} [declared]` })));
   // A message about a header stands on the #include, which is a line lower too.
-  const places = new Set(real.map(row => placeOf(row, 1)));
-  const misplaced = on.filter(isPreview).map(unmarked).filter(row => !places.has(placeOf(row, 0)))
+  const places = new Set(real.map(row => placeOf(row, root, true)));
+  const misplaced = on.filter(isPreview).map(unmarked).filter(row => !places.has(placeOf(row, root, false)))
     .map(({ file, range, message }) => ({ file, line: range.start.line + 1, message: String(message) }));
   const plain = (rows: Row[], file: string): string => JSON.stringify(rows.filter(row => row.file === file && row.source === "pike"));
   return {
-    ...comparison, files: files.length, clean: [...added.values()].filter(messages => messages.length === 0).length,
+    ...comparison, files: files.length, tooMany: all.length - files.length, clean: [...added.values()].filter(messages => messages.length === 0).length,
     declared: declaring.length, misplaced, invented,
     changed: files.map(path => relative(root, path)).filter(file => plain(on, file) !== plain(off, file)),
   };
@@ -128,5 +152,5 @@ export function strictTypesReport(audit: StrictTypesAudit): string {
     `strict_types: ${printed} lines that only the pragma brings, in ${audit.files - audit.clean} of ${audit.files} files: `
     + `${printed - lost.length - repeated.length} shown, ${lost.length} lost, ${repeated.length} repeated and shown once, ${invented.length} invented`,
     `${misplaced.length} in another place than with the pragma in the file; ${moved.length} on a name away from Pike's line, as with the pragma`,
-    `${changed.length} files whose other diagnostics changed; ${audit.declared} files opened with their own pragma`].join("\n");
+    `${changed.length} files whose other diagnostics changed; ${audit.declared} files opened with their own pragma; ${audit.tooMany} files with too many messages to compare`].join("\n");
 }
