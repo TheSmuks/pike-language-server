@@ -4,19 +4,22 @@
  * Architecture (decision 0018 — shared-server deployment):
  * - One Pike process per LSP server instance
  * - Communication over stdio using JSON protocol (newline-delimited)
- * - Strict FIFO queue: ALL calls serialized through a single queue.
- *   No concurrent writes to stdin — exactly one request in flight at a time.
+ * - One request in flight at a time. The others wait by priority, and none for
+ *   ever behind more urgent ones (pikeWorkerQueue.ts)
  * - stdin backpressure: writes wait for drain when the pipe buffer fills.
  * - Idle eviction: kill after N minutes of no requests (default 5)
- * - Memory ceiling: restart after N requests or M minutes of active use
+ * - Memory ceiling: a fresh process after N requests or M minutes of active use,
+ *   between two requests
  * - CPU politeness: spawned with nice +5 on Linux
- * - Timeout: 5s per request (configurable), surfaced as diagnostic on timeout
+ * - Timeout: 5s per request (configurable) from when it is sent, surfaced as
+ *   diagnostic on timeout. What waits behind it goes to a fresh process
  * - Lazy start (on first request)
  * - Content-hash caching (via caller, with LRU eviction)
  */
 
 import type {
   CancellationToken,
+  CancellationTokenSource,
 } from "vscode-languageserver/node";
 import {
   validateDiagnoseResult,
@@ -39,11 +42,11 @@ import type {
   AutodocResult,
   TypeAtResult,
   ResolveResult,
+  QueueItem,
 } from "./pikeWorkerTypes.js";
 import {
   PikeUnavailableError,
   PikePriority,
-  clampPriority,
 } from "./pikeWorkerTypes.js";
 
 // Re-export all types and constants so existing imports continue to work
@@ -97,7 +100,7 @@ export class PikeWorker extends PikeWorkerProcess {
   // the paths, and the texts of the open files that the source uses. Files on
   // disk are not in it. So it is forgotten when those may have changed: at a
   // diagnose, which refreshes the worker's module caches, and when a file
-  // changes on disk. What did not compile is remembered too; a timeout is not.
+  // changes on disk. What did not compile or took too long is remembered too.
   //
   // `resolve` is keyed by symbol (workspace-global). What could NOT be resolved
   // is remembered apart, in `failures`, for as long as a type is.
@@ -146,79 +149,39 @@ export class PikeWorker extends PikeWorkerProcess {
     this.forgetAnswers();
   }
 
-  // -----------------------------------------------------------------------
-  // FIFO-queued request — all public methods go through this
-  // -----------------------------------------------------------------------
-
   /**
-   * Enqueue a request.  The queue guarantees that at most one request is
-   * written to stdin at any time.  Returns a promise that resolves with
-   * the Pike worker's response.
+   * Queue a request. The worker has one at a time; pikeWorkerQueue.ts says which
+   * is next. Resolves with the worker's response.
    */
-
-  private checkBackoff(): boolean {
-    return this.health.checkAndClearBackoff();
-  }
-
-  private prepareRestart(): void {
-    // Stopping rejects what the worker still has to answer, and a completion
-    // whose question is rejected leaves members out (#337). A restart that is
-    // due keeps memory in bounds and can wait until nothing is under way.
-    if (this.pending.size === 0 && this.shouldForceRestart()) {
-      this.restarting = true;
-      try {
-        this.stop();
-        this.start();
-      } catch {
-        this.start();
-      }
-      this.restarting = false;
-    }
-  }
-
-  private enqueue(method: string, params: Record<string, unknown> = {}, token?: CancellationToken, priority: number = PikePriority.normal): Promise<PikeResponse> {
+  private enqueue(
+    method: string, params: Record<string, unknown> = {}, token?: QueueItem["token"], priority: number = PikePriority.normal,
+  ): Promise<PikeResponse> {
     if (this.pikeAvailable === false) {
       return Promise.reject(new PikeUnavailableError());
     }
-    if (!this.checkBackoff()) {
-      return Promise.reject(
-        new Error(`Pike worker is in crash-loop backoff until ${new Date(this.health.backoffUntilMs).toISOString()}`),
-      );
-    }
-
-    this.prepareRestart();
-    this.start();
+    if (!this.health.checkAndClearBackoff()) return Promise.reject(this.backoffError());
 
     const id = ++this.requestId;
-    this.requestCount++;
     const request: PikeRequest = { id, method, params };
     const payload = JSON.stringify(request) + "\n";
-
     this.resetIdleTimer();
-    this.lastRequestTime = Date.now();
-
-    return this.enqueuePromise(id, payload, priority, token);
+    return new Promise((resolve, reject) => {
+      this.queue.add({ id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() });
+      this.sendNext();
+    });
   }
 
-  private enqueuePromise(id: number, payload: string, priority: number, token?: CancellationToken): Promise<PikeResponse> {
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        this.pending.delete(id);
-        for (const q of this.queues) {
-          const queueIdx = q.findIndex(item => item.payload === payload);
-          if (queueIdx !== -1) { q.splice(queueIdx, 1); break; }
-        }
-        // Force-kill the unresponsive process so the next request starts fresh.
-        // Without this, a hung Pike process blocks all subsequent requests.
-        this.forceKillForTimeout(id);
-        reject(new Error(`TIMEOUT: Pike worker timeout for id=${id}`));
-      }, this.config.requestTimeoutMs);
+  /** The last question that nobody waits for any more and whose answer is still wanted. */
+  private lateQuestion: CancellationTokenSource | null = null;
 
-      const item = { payload, resolve, reject, timeout, token, priority };
-      this.pending.set(id, { resolve: item.resolve, reject: item.reject, timeout: item.timeout });
-      this.queues[clampPriority(item.priority)].push(item);
-      this.drainQueue();
-    });
+  /**
+   * Nobody waits for this question now, but who asks again would have the
+   * answer. Only the last such question stays in the queue: a moving pointer
+   * leaves more behind than the worker can answer.
+   */
+  keepLate(question: CancellationTokenSource): void {
+    this.lateQuestion?.cancel();
+    this.lateQuestion = question;
   }
 
   // -----------------------------------------------------------------------
@@ -298,17 +261,24 @@ export class PikeWorker extends PikeWorkerProcess {
     const key = computeContentHash(JSON.stringify(params));
     const known = this.types.get(key);
     if (known) return known;
+    const { types } = this;
+    // The same question may be in front of it in the queue.
+    const needed = { get isCancellationRequested() { return token?.isCancellationRequested === true || types.has(key); } };
     let response: PikeResponse;
     try {
       response = await this.enqueue(
-        "typeAt", { ...params, files_version: this.filesVersion }, token, PikePriority.interactive);
+        "typeAt", { ...params, files_version: this.filesVersion }, needed, PikePriority.interactive);
     } catch (err) {
-      if ((err as Error).message?.startsWith("TIMEOUT:")) return { status: "timedOut" };
-      throw err;
+      if (!(err as Error).message?.startsWith("TIMEOUT:")) throw err;
+      // Of the compile alone. To ask again would hang again, and end another process.
+      types.set(key, { status: "timedOut" });
+      return { status: "timedOut" };
     }
+    const answered = types.get(key);
+    if (answered) return answered;
     if (response.error) throw new Error(`Pike typeAt failed: ${response.error.message}`);
     const result = validateTypeAtResult(response.result);
-    this.types.set(key, result);
+    types.set(key, result);
     return result;
   }
 
@@ -370,17 +340,13 @@ export class PikeWorker extends PikeWorkerProcess {
   async restart(): Promise<void> {
     this.restarting = true;
 
-    // Reject every in-flight request: the process that would have answered
-    // them is going away, so their promises can never resolve. Previously we
-    // cleared their timeouts and dropped them from the map, which left the
-    // awaiting callers hanging forever (their timeout was the only thing that
-    // could have rejected them). Rejecting keeps success distinguishable from
-    // failure — callers fall back to degraded results instead of stalling.
-    this.rejectAllPending(new Error("Pike worker restarting — in-flight request aborted"));
-
-    this.stop();
+    // The process that would have answered is going away: without this the
+    // caller would wait until the timeout. What is queued goes to the new one.
+    this.rejectInFlight(new Error("Pike worker restarting — in-flight request aborted"));
+    this.endProcess();
     this.start();
     this.restarting = false;
+    this.sendNext();
 
     // Retry loop: up to 3 ping attempts with increasing backoff
     const delays = [100, 200, 300];

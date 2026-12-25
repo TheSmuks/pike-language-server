@@ -9,6 +9,7 @@
 
 import { type ChildProcess } from "node:child_process";
 import { LSPErrorCodes } from "vscode-languageserver/node";
+import { PikeWorkerQueue } from "./pikeWorkerQueue.js";
 import type {
   PikeWorkerConfig,
   PikeResponse,
@@ -46,11 +47,6 @@ export abstract class PikeWorkerProcess {
 
   protected proc: ChildProcess | null = null;
   protected requestId = 0;
-  protected pending = new Map<number, {
-    resolve: (response: PikeResponse) => void;
-    reject: (error: Error) => void;
-    timeout: ReturnType<typeof setTimeout>;
-  }>();
   protected buffer = "";
   protected restarting = false;
   protected consecutiveMalformed = 0;
@@ -61,10 +57,9 @@ export abstract class PikeWorkerProcess {
 
   protected readonly config: PikeWorkerConfig;
 
-  // Priority queue: the worker has one request at a time. O(1) enqueue/dequeue.
-  protected readonly queues: [QueueItem[], QueueItem[], QueueItem[]] = [[], [], []];
-  /** Whether the worker has a request it has not answered. */
-  protected sending = false;
+  protected readonly queue = new PikeWorkerQueue();
+  /** The request the worker has. It reads its input in order, so a second could be neither overtaken nor withdrawn. */
+  private inFlight: { item: QueueItem; timer?: ReturnType<typeof setTimeout> } | null = null;
 
   // Idle eviction
   protected idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,17 +123,19 @@ export abstract class PikeWorkerProcess {
     if (!stdout || !stderr) {
       throw new Error("Pike worker: failed to create stdio streams");
     }
+    const exitingProc = this.proc;
     stdout.on("data", (data: Buffer) => {
+      if (this.proc !== exitingProc) return; // It was given up on.
       this.buffer += data.toString();
       // Guard against unbounded buffer growth (e.g. Pike binary dump without
       // newlines). A >1MB line with no delimiter means the response stream is
       // desynced — the buffer can no longer be parsed into responses. Clearing
-      // it alone would strand every in-flight request until its own timeout, so
-      // reject them now and restart the worker to recover a clean stream.
+      // it alone would strand the request until its timeout, so
+      // reject it now and restart the worker to recover a clean stream.
       if (this.buffer.length > 1_000_000) {
         this.buffer = "";
         this.onCriticalError?.("worker.bufferOverflow", new Error("Response buffer exceeded 1MB — restarting worker"));
-        this.rejectAllPending(new Error("Pike worker response stream desynced (buffer overflow)"));
+        this.rejectInFlight(new Error("Pike worker response stream desynced (buffer overflow)"));
         this.restart().catch((err) => this.onCriticalError?.("worker.bufferOverflowRestart", err));
         return;
       }
@@ -157,8 +154,6 @@ export abstract class PikeWorkerProcess {
       });
     });
 
-    const exitingProc = this.proc;
-
     // An unlistened `error` is an uncaughtException, and serverLifecycle turns
     // that into process.exit(1).
     this.proc.on("error", (err) => {
@@ -167,7 +162,6 @@ export abstract class PikeWorkerProcess {
     });
 
     this.proc.on("exit", (code, signal) => {
-      this.clearIdleTimer();
       // Only reject pending if this is the CURRENT proc (not an old one
       // that was killed during a restart cycle)
       if (!this.restarting && this.proc === exitingProc) {
@@ -190,10 +184,15 @@ export abstract class PikeWorkerProcess {
           }
         }
 
-        // Reject pending requests with typed error
-        this.abandonWorker(code === 127
-          ? new PikeUnavailableError()
-          : new Error(`Pike worker exited (code=${code}, signal=${signal})`));
+        if (code === 127) {
+          this.abandonWorker(new PikeUnavailableError());
+          return;
+        }
+        // What was not sent yet is not to blame. After several crashes in a
+        // row sendNext() gives up on that, too.
+        this.proc = null;
+        this.rejectInFlight(new Error(`Pike worker exited (code=${code}, signal=${signal})`));
+        this.sendNext();
       }
     });
 
@@ -207,10 +206,9 @@ export abstract class PikeWorkerProcess {
 
   /** Drop a process that is gone, rejecting everything it will never answer. */
   protected abandonWorker(error: Error): void {
-    this.rejectAllPending(error);
-    this.rejectAllQueued(error);
-    this.sending = false;
     this.proc = null;
+    this.rejectInFlight(error);
+    for (const item of this.queue.clear()) item.reject(error);
   }
 
   /** A worker that never started is as dead an end as one that exited 127. */
@@ -224,12 +222,19 @@ export abstract class PikeWorkerProcess {
       : new Error(`Pike worker failed to spawn: ${String(err)}`));
   }
 
-  /**
-   * Stop the Pike worker. SIGTERM then SIGKILL after 3s to prevent zombies.
-   */
+  /** Stop the Pike worker. Whatever it was asked is rejected. */
   stop(): void {
     this.clearIdleTimer();
     this.stopHeartbeat();
+    this.endProcess();
+    this.abandonWorker(new Error("Pike worker stopped"));
+  }
+
+  /**
+   * End the process and leave the queue as it is. SIGTERM then SIGKILL after 3s
+   * to prevent zombies.
+   */
+  protected endProcess(): void {
     if (this.proc && !this.proc.killed) {
       const dying = this.proc;
       dying.kill("SIGTERM");
@@ -239,13 +244,8 @@ export abstract class PikeWorkerProcess {
       }, 3000);
       forceTimer.unref();
     }
+    // The exit handler then knows that this was intended.
     this.proc = null;
-
-    // Reject all pending requests — the exit handler won't fire because
-    // stop() nulls this.proc before the async exit event arrives.
-    this.rejectAllPending(new Error("Pike worker stopped"));
-    for (const q of this.queues) q.length = 0;
-    this.sending = false;
   }
 
   /** Check if the worker process is alive. */
@@ -269,61 +269,50 @@ export abstract class PikeWorkerProcess {
   }
 
   // -----------------------------------------------------------------------
-  // Queue draining & stdin writing
+  // Sending, one request at a time
   // -----------------------------------------------------------------------
 
   /**
-   * Send the next item, unless the worker still has one to answer. The worker
-   * reads its input in order, so what is written can be neither overtaken by a
-   * more urgent request nor withdrawn.
-   * Picks the item with the lowest priority number (highest priority) first.
+   * Send the next request, unless the worker still has one. Starts a process
+   * where there is none, and a fresh one when the old one has done enough: the
+   * worker has nothing to answer then, so nothing is lost.
    */
-  protected drainQueue(): void {
-    if (this.sending) return;
-    if (!this.proc || this.proc.killed) {
-      // Queued behind a worker that failed to start: nothing will ever drain
-      // these, so reject now instead of stranding them until their timeouts.
-      if (this.spawnFailed) this.rejectAllQueued(new PikeUnavailableError());
-      return;
+  protected sendNext(): void {
+    if (this.inFlight) return;
+    const item = this.takeNext();
+    if (!item) return;
+    this.inFlight = { item };
+    try {
+      if (!this.health.checkAndClearBackoff()) throw this.backoffError();
+      if (this.shouldForceRestart()) this.endProcess();
+      this.start();
+    } catch (err) {
+      this.abandonWorker(err instanceof Error ? err : new Error(String(err)));
     }
+    if (this.inFlight?.item !== item) return; // Rejected: there is no process.
 
-    // Drain highest-priority non-empty sub-queue first (O(1) dequeue).
-    for (const q of this.queues) {
-      if (q.length === 0) continue;
+    this.requestCount++;
+    // From here on: waiting for its turn says nothing about the worker.
+    this.inFlight.timer = setTimeout(() => this.forceKillForTimeout(item.id), this.config.requestTimeoutMs);
+    this.writeToStdin(item.payload).catch((err) => {
+      if (this.inFlight?.item !== item) return;
+      this.rejectInFlight(err instanceof Error ? err : new Error(String(err)));
+      this.sendNext();
+    });
+  }
 
-      const item = q.shift();
-      if (!item) continue;
-
-      // Check cancellation before writing to subprocess
-      if (item.token?.isCancellationRequested) {
-        const parsed: { id: number } = JSON.parse(item.payload);
-        const pending = this.pending.get(parsed.id);
-        if (pending) {
-          clearTimeout(pending.timeout);
-          this.pending.delete(parsed.id);
-        }
-        item.resolve({ id: parsed.id, error: { code: LSPErrorCodes.RequestCancelled, message: "Request cancelled" } });
-        this.drainQueue();
-        return;
-      }
-
-      this.sending = true;
-
-      // Once written, processBuffer resolves it through the pending map.
-      this.writeToStdin(item.payload).catch((err) => {
-        item.reject(err instanceof Error ? err : new Error(String(err)));
-        this.sendNext();
-      });
-
-      // Found an item to send — stop scanning sub-queues.
-      return;
+  /** The next one that somebody still needs. */
+  private takeNext(): QueueItem | undefined {
+    // Bounded: every round takes one from the queue.
+    for (;;) {
+      const item = this.queue.next(this.config.backgroundWaitMsMax, Date.now());
+      if (!item?.token?.isCancellationRequested) return item;
+      item.resolve({ id: item.id, error: { code: LSPErrorCodes.RequestCancelled, message: "Request cancelled" } });
     }
   }
 
-  /** The worker is done with a request: send another. */
-  private sendNext(): void {
-    this.sending = false;
-    this.drainQueue();
+  protected backoffError(): Error {
+    return new Error(`Pike worker is in crash-loop backoff until ${new Date(this.health.backoffUntilMs).toISOString()}`);
   }
 
   protected writeToStdin(payload: string): Promise<void> {
@@ -342,7 +331,7 @@ export abstract class PikeWorkerProcess {
   resetIdleTimer(): void {
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
-      if (shouldEvictIdle(this.proc, this.pending.size, this.queues.map(q => q.length))) {
+      if (shouldEvictIdle(this.proc, this.inFlight ? 1 : 0, [this.queue.length])) {
         this.stop();
       }
     }, this.config.idleTimeoutMs);
@@ -350,25 +339,16 @@ export abstract class PikeWorkerProcess {
     this.lastRequestTime = Date.now();
   }
 
-  /** Reject all pending requests and clear the pending map. */
-  protected rejectAllPending(error: Error): void {
-    if (this.pending.size === 0) return;
-    for (const [, pending] of this.pending) {
-      clearTimeout(pending.timeout);
-      pending.reject(error);
-    }
-    this.pending.clear();
+  /** Take the request the worker has from it. */
+  private takeInFlight(): QueueItem | undefined {
+    const item = this.inFlight?.item;
+    clearTimeout(this.inFlight?.timer);
+    this.inFlight = null;
+    return item;
   }
 
-  /** Reject all queued items across all priority sub-queues. */
-  protected rejectAllQueued(error: Error): void {
-    for (const q of this.queues) {
-      for (const item of q) {
-        clearTimeout(item.timeout);
-        item.reject(error);
-      }
-      q.length = 0;
-    }
+  protected rejectInFlight(error: Error): void {
+    this.takeInFlight()?.reject(error);
   }
 
   protected clearIdleTimer(): void {
@@ -397,22 +377,20 @@ export abstract class PikeWorkerProcess {
   /**
    * Force-kill the Pike process when a request times out.
    * A hung process gets SIGKILL — SIGTERM may never deliver under load.
-   * Rejects all pending/queued requests truthfully.
+   * What waits behind the request goes to a fresh process.
    */
   forceKillForTimeout(timedOutRequestId: number): void {
-    if (!this.proc || this.proc.killed) return;
-
     const dying = this.proc;
     this.onWarning?.(
       "worker.timeoutForceKill",
-      `Request id=${timedOutRequestId} timed out — force-killing Pike process (pid=${dying.pid})`,
+      `Request id=${timedOutRequestId} timed out — force-killing Pike process (pid=${dying?.pid})`,
     );
 
-    try { dying.kill("SIGKILL"); } catch { /* may have already exited */ }
-    // abandonWorker nulls proc, so the exit handler knows this was intentional.
-    this.abandonWorker(
-      new Error(`Pike worker force-killed after timeout on request id=${timedOutRequestId}`),
-    );
+    try { dying?.kill("SIGKILL"); } catch { /* may have already exited */ }
+    // The exit handler then knows that this was intended.
+    this.proc = null;
+    this.rejectInFlight(new Error(`TIMEOUT: Pike worker timeout for id=${timedOutRequestId}`));
+    this.sendNext();
   }
 
   // ---------------------------------------------------------------------------
@@ -449,7 +427,6 @@ export abstract class PikeWorkerProcess {
   protected processBuffer(): void {
     this.buffer = processResponseBuffer(
       this.buffer,
-      this.pending,
       {
         malformedRestartThreshold: PikeWorkerProcess.MALFORMED_RESTART_THRESHOLD,
         onCriticalError: this.onCriticalError,
@@ -457,15 +434,13 @@ export abstract class PikeWorkerProcess {
           this.consecutiveMalformed = 0;
           // Successful response means the worker is healthy — reset crash counter.
           this.health.resetCrashes();
-          const pending = this.pending.get(response.id);
-          if (pending) {
-            clearTimeout(pending.timeout);
-            this.pending.delete(response.id);
-            pending.resolve(response);
-          } else {
-            console.debug(`[pike-worker] Discarding response for timed-out request id=${response.id}`);
+          if (this.inFlight?.item.id !== response.id) {
+            console.debug(`[pike-worker] Discarding response to no request, id=${response.id}`);
+            return;
           }
-          this.sendNext();
+          this.takeInFlight()?.resolve(response);
+          // After whoever waited for it has seen it: that may answer the next one, too.
+          queueMicrotask(() => this.sendNext());
         },
         onMalformed: (err, line, consecutiveMalformed) => {
           this.consecutiveMalformed = consecutiveMalformed;
@@ -479,9 +454,6 @@ export abstract class PikeWorkerProcess {
             this.restart().catch((restartErr) => {
               this.onCriticalError?.('worker.autoRestart', restartErr);
             });
-          } else {
-            // It may have been the answer: do not hold the queue for it.
-            this.sendNext();
           }
         },
       },

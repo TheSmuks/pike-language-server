@@ -3,7 +3,7 @@
  * (ADR 0051), for what the syntax tree cannot type.
  */
 
-import type { CancellationToken, Position } from "vscode-languageserver/node";
+import { CancellationTokenSource, type CancellationToken, type Position } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Node } from "web-tree-sitter";
@@ -88,14 +88,17 @@ export async function compilerTypeAt(
   ctx: CompilerTypeContext, uri: string, expression: PlacedExpression, token: CancellationToken,
 ): Promise<TypeAtResult | null> {
   if (expression.source.length > COMPILED_LENGTH_MAX) return null;
+  const question = new CancellationTokenSource();
+  const cancelled = token.onCancellationRequested(() => question.cancel());
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<TypeAtResult>(resolve => {
-    timer = setTimeout(() => resolve({ status: "timedOut" }), COMPILE_WAIT_MS_MAX);
+    timer = setTimeout(() => { ctx.worker.keepLate(question); resolve({ status: "timedOut" }); }, COMPILE_WAIT_MS_MAX);
   });
   try {
-    return await Promise.race([askWorker(ctx, uri, expression, token), late]);
+    return await Promise.race([askWorker(ctx, uri, expression, question.token), late]);
   } finally {
     clearTimeout(timer);
+    cancelled.dispose();
   }
 }
 

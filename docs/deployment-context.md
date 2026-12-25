@@ -60,7 +60,8 @@ All values are configurable via `PikeWorkerConfig`:
 | `idleTimeoutMs` | 300000 (5 min) | Kill worker after this idle time |
 | `maxRequestsBeforeRestart` | 100 | Force restart after this many requests |
 | `maxActiveMinutes` | 30 | Force restart after this many active minutes |
-| `requestTimeoutMs` | 5000 (5s) | Per-request timeout |
+| `requestTimeoutMs` | 5000 (5s) | Per-request timeout, from when the request is sent |
+| `backgroundWaitMsMax` | 1000 (1s) | A diagnose that has waited this long goes before hover and completion |
 | `niceValue` | 5 | Linux nice value for Pike subprocess |
 
 Cache limits are in `server.ts`:

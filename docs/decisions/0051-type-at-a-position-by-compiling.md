@@ -28,7 +28,7 @@ The compiler does know the type of every expression, and it evaluates the condit
 
 **The trust gate covers it.** Compiling runs the file's compile-time code, as it does for diagnostics (ADR 0046). Typing an expression adds nothing to what runs: calls, constructors, lambdas called in place, overloaded operators, casts and splices in it are not evaluated. The request goes through the worker's `start()`, which asserts the gate. The filter for dangerous names is gone.
 
-**Answers are kept in the worker's client**, at most 512 and 8 MB. The key is a hash of all that is sent: the file name, the source with the probe in it (which stands for source, position and expression), the paths, and the texts of the open files the source uses. Errors are kept too. Files on disk are not in the key, so a diagnose, a changed file and a stopped worker empty the cache. Timeouts are not kept.
+**Answers are kept in the worker's client**, at most 512 and 8 MB. The key is a hash of all that is sent: the file name, the source with the probe in it (which stands for source, position and expression), the paths, and the texts of the open files the source uses. Errors are kept too, and timeouts, because asking again would hang again and end another process. Files on disk are not in the key, so a diagnose, a changed file and a stopped worker empty the cache.
 
 **A dependency is compiled again only when it changed.** The worker remembers the text it last compiled each one from. It starts at the first that differs and does all that follow, because the list is leaf-first. Files on disk count as changed when the server says so (`files_version`). A diagnose still refreshes all of them.
 
@@ -52,7 +52,14 @@ A variable that `foreach` fills has the members of the array's elements. For any
 
 **A request waits 500 ms at most.** Then hover shows the declaration alone, and a completion list is marked incomplete, so the editor asks again. The compile goes on and its answer is kept, so whoever asks next has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
 
-**Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. Type queries count like any other request, because each leaves a compiled program's memory behind. The replacement waits until nothing is under way.
+**The worker has one request at a time** (`pikeWorkerQueue.ts`). The next is written when the last is answered. Until now each was written to the pipe at once. The worker reads the pipe in order, so an urgent request could not overtake a compile, nor could a cancelled one be left out.
+
+- Hover and completion go before diagnostics. A diagnose that has waited for 1 s goes next, and then an urgent one again. Otherwise a moving pointer keeps diagnostics away for as long as it moves.
+- The time limit of 5 s begins when a request is sent. When it began in the queue, a request that never got its turn ended a healthy process and was reported as a compile that took too long.
+- A process that hangs or dies takes only the request it had with it. What waited goes to the next one.
+- A question that nobody waits for any more stays in the queue only until the next such question.
+
+**Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. It now happens between two requests. Not counting type queries was the other way: but each leaves a compiled program's memory behind, which is what the limit is for.
 
 An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `typeof` would answer for one element.
 
@@ -90,4 +97,16 @@ A 3,000-line file, 12 rounds, a new receiver each time so that nothing is cached
 | only the compiler has it, finished | 98 / 107 ms, no members | 102 / 120 ms, members |
 | only the compiler has it, half-typed | 153 / 195 ms, no members | 151 / 202 ms, members |
 
-An editing session in Roxen (`tools/perf/session-probe.mjs`), three runs of each build, alternated: 8,443 → 8,320 ms of CPU on average, where single runs of one build differ by 2,000 ms.
+What it costs. CPU is that of the server and of every Pike process it started. The builds ran in turn:
+
+| 32 library files, two runs each | Before | After |
+|---|---|---|
+| completion (356), median / p95 | 1.0, 0.8 / 6.6, 5.2 ms | 1.4, 1.4 / 7.3, 8.2 ms |
+| completions with an answer | 211 | 224 |
+| completion, CPU | 850, 680 ms | 1,230, 1,260 ms |
+| hover (338), median / p95 | 0.9, 0.8 / 4.8, 4.5 ms | 2.7, 2.9 / 8.1, 7.9 ms |
+| hovers with an answer | 155 | 257 |
+| hover, CPU | 530, 560 ms | 1,390, 1,380 ms |
+| whole run with opening and diagnosing, CPU | 7,310, 6,500 ms | 8,880, 8,710 ms |
+
+The whole run costs a fifth to a quarter more CPU: 27 % in these runs, 21 % over all five pairs measured. The requests themselves cost twice as much, 1,310 → 2,630 ms on average, about half of the increase in Pike and half in the server. The rest of the whole run differs by less than two runs of one build do. An editing session in Roxen (`tools/perf/session-probe.mjs`) shows none of this: it asks nothing about Roxen code, and it counts the server process alone.
