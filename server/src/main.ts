@@ -11,6 +11,8 @@ import { installFailFastHandlers } from "./serverLifecycle.js";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { saveCache, computeWasmHash } from "./features/persistentCache.js";
+import { SERVER_VERSION } from "./version.js";
+import { commandLineAnswer } from "../../bin/commandLine.mjs";
 
 // Either signal starts the server: PIKE_LSP_STDIO=1 (what the VSCode client
 // sets) or an explicit --stdio flag (what every other LSP client passes).
@@ -19,7 +21,13 @@ function shouldListen(): boolean {
   return process.env.PIKE_LSP_STDIO === "1" || process.argv.includes("--stdio");
 }
 
-if (shouldListen()) {
+// --help and --version win over both signals: whoever asks for them wants text,
+// not a server that waits on stdin.
+const answer = commandLineAnswer(process.argv.slice(2), SERVER_VERSION);
+
+if (answer !== null) {
+  process.stdout.write(answer);
+} else if (shouldListen()) {
   // Install fail-fast handlers before anything else so we catch startup errors.
   // These log uncaughtException/unhandledRejection to the ErrorLog ring buffer
   // and then exit(1) — see serverLifecycle.ts for details.
