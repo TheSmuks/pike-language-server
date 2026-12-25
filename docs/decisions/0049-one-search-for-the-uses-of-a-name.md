@@ -37,7 +37,7 @@ What Pike does, each point checked by running 8.0.1116:
 
 **References also lists doubts, but only near the declaration:** in its file and in the files that depend on it. A wrong line there costs a glance.
 
-**Go to Definition does not guess a member either.** When nothing says what `x` is, `x->name` has no answer. It used to open a `name` that the file inherits, and references then had to agree with a guess. On Roxen this drops 299 of 12,153 answers for member accesses; in the first 70 read by hand about a quarter were right.
+**Go to Definition does not guess a member either.** When nothing says what `x` is, `x->name` has no answer. It used to open a `name` that the file inherits, a module file called `name`, or the member of a module file called `x` (#312, #317). References then had to agree with a guess. On Roxen this drops 299 of 12,153 answers for member accesses; in the first 70 read by hand about a quarter were right.
 
 **A name that Roxen's loader gives a value in place is a target:** in `add_constant("roxenp", lambda() …)` the string is the declaration. References work from it, and rename is refused.
 

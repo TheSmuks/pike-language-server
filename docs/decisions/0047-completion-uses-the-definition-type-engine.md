@@ -38,7 +38,7 @@ There was a second cause. While `if (id->` is being typed the code does not pars
 ## Consequences
 
 - What Go to Definition learns about a receiver, completion offers too. The corpus sweep runs in the test suite and accepts no miss.
-- An untyped receiver (`object o`, `mapping args`) offers nothing (#313). Go to Definition still guesses by name for some of them (#312). It used to offer the members of a wrong class at times.
+- An untyped receiver (`object o`, `mapping args`) offers nothing (#313). Go to Definition answers nothing for them either (ADR 0049). It used to offer the members of a wrong class at times.
 - A receiver typed as a class no longer lists macros and names of inherits, which Pike cannot index.
 - `this->` inside a condition that is still open can leave out the function being typed: something was found, so nothing is repaired.
 - After `::`, and for bare names, completion still reads the wired symbol table (#265).

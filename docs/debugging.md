@@ -274,6 +274,3 @@ Roxen, take the same sample of accesses with both builds (about a minute):
 bun tools/lsp-audit/completion-parity-sweep.ts --root /path/to/roxen/server \
   --server server/dist/server.mjs --sample 2000 --seed 280 --jobs 8 --out after.jsonl
 ```
-
-A miss is not always completion's: Go to Definition guesses by name for some
-receivers of unknown type.

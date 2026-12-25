@@ -168,3 +168,51 @@ describe("a dotted module path binds its member", () => {
     }
   });
 });
+
+// #312, #317: `throttler.pike` and `shared.pike` are module files of the
+// workspace. Pike 8.0.1116 looks a member up in the value, never in them: with
+// `throttler = .other();` it calls the `throttle` of other.pike.
+describe("a module file with the name of the receiver or the member is no answer", () => {
+  const FILES = {
+    "vars.pike": "object throttler;\n",
+    "throttler.pike": "void throttle(int a) { }\n",
+    "shared.pike": "int shared() { return 1; }\n",
+    "Tool.pmod": "class Box { int size() { return 1; } }\nint shared() { return 2; }\n",
+    "user.pike": `inherit "vars.pike";
+void f(mapping args, object o) {
+  throttler->throttle(1); // inherited variable
+  args->shared; // mapping key
+  o->shared(); // object
+  args["x"].shared; // indexed
+  o->self().shared; // called
+  .Tool.shared(); // module
+  Tool.Box()->size(); // class
+}
+`,
+  };
+  let root: string;
+  let own: TestServer;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "pike-arrow-files-"));
+    for (const [name, text] of Object.entries(FILES)) writeFileSync(join(root, name), text);
+    own = await createTestServer({ rootUri: pathToFileURL(root).href });
+    own.openDoc(pathToFileURL(join(root, "user.pike")).href, FILES["user.pike"]);
+  });
+  afterAll(async () => {
+    await own.teardown();
+    rmSync(root, { recursive: true, force: true });
+  });
+  test.each([
+    ["inherited variable", "throttle(", null], ["mapping key", "shared", null], ["object", "shared", null],
+    ["indexed", "shared", null], ["called", "shared", null],
+    ["module", "shared", "Tool.pmod"], ["class", "size", "Tool.pmod"],
+  ])("%s", async (label, member, expected) => {
+    const lines = FILES["user.pike"].split("\n");
+    const line = lines.findIndex(text => text.endsWith(`// ${label}`));
+    const answer = await own.client.sendRequest("textDocument/definition", {
+      textDocument: { uri: pathToFileURL(join(root, "user.pike")).href },
+      position: { line, character: lines[line].indexOf(member) + 1 },
+    }) as DefinitionResult | null;
+    expect(answer?.uri.split("/").pop() ?? null).toBe(expected);
+  });
+});

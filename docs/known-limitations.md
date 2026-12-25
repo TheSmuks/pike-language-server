@@ -23,7 +23,6 @@ fix.
 - `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
 - Rename does not check whether the new name is already in use: [#301](https://github.com/TheSmuks/pike-language-server/issues/301)
 - Go to Definition opens a `private` member through `->`, which Pike does not reach: [#310](https://github.com/TheSmuks/pike-language-server/issues/310)
-- Go to Definition on a member of an untyped `object` can use a module file that has the variable's name: [#317](https://github.com/TheSmuks/pike-language-server/issues/317)
 - References on a function that Roxen registers under another name (`roxen_perror`, used as `werror`) leave those uses out: [#316](https://github.com/TheSmuks/pike-language-server/issues/316)
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)
 - "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)

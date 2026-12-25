@@ -10,7 +10,6 @@
  */
 
 import { outlineUriOf } from "./fileOutline";
-import { liveSymbolTable } from "./liveSymbolTable";
 import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Location as LspLocation } from "vscode-languageserver/node";
@@ -22,7 +21,6 @@ import { resolveMemberAccess, resolveLhsTypeName, elementTypeOf } from "./typeRe
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { parse } from "../parser";
 import { resolveAccessTarget } from "./accessTarget";
-import { MODULE_PATH_RE } from "./modulePathText";
 import { readSource } from "../util/sourceDecoder";
 import { uriToPath } from "../util/uri";
 import type { Tree, Node } from "web-tree-sitter";
@@ -80,13 +78,7 @@ export async function resolveAccessCore(
   if (!site) return null;
 
   const lhsDecl = await resolveLhsDeclaration(site.lhsNode, table, site.typeCtx, 0);
-  if (!lhsDecl) {
-    // The LHS names no declaration in any symbol table. It may be a module
-    // reference (`.Util.member` — Pike's relative-module syntax — or a
-    // module-path like `Foo.Bar.member`): resolve it as a module file and
-    // look the member up among that module's top-level symbols.
-    return resolveModuleMemberAccess(ctx, site, uri);
-  }
+  if (!lhsDecl) return null;
 
   const targetDecl = await resolveMemberAccess(
     site.lhsNode.type === 'identifier' ? site.lhsNode.text : '',
@@ -272,37 +264,6 @@ function findLhsNode(postfixNode: Node, target: Node): Node | null {
         children[i + 1].startPosition.row === target.startPosition.row &&
         children[i + 1].startPosition.column === target.startPosition.column) {
       return children[i - 1] ?? null;
-    }
-  }
-  return null;
-}
-
-/**
- * Resolve `Module.member` / `.Module.member` where the LHS is a module
- * reference rather than a declaration. The module resolver maps the path to
- * a file; the member is then looked up among that file's top-level symbols
- * (file scope only — `Module.member` cannot name a member of a class inside
- * the module).
- */
-async function resolveModuleMemberAccess(
-  ctx: ResolutionContext,
-  site: AccessSite,
-  uri: string,
-): Promise<AccessResult | null> {
-  const lhsText = site.lhsNode.text;
-  if (!MODULE_PATH_RE.test(lhsText)) return null;
-
-  const moduleUri = await ctx.index.resolveModule(lhsText, uri);
-  if (!moduleUri) return null;
-  const moduleTable = await liveSymbolTable(ctx.index.resolutionCtx(), moduleUri);
-  if (!moduleTable) return null;
-
-  const fileScope = moduleTable.scopes.find(s => s.kind === 'file');
-  if (!fileScope) return null;
-  for (const declId of fileScope.declarations) {
-    const decl = moduleTable.declById.get(declId);
-    if (decl && decl.name === site.memberName) {
-      return { decl, uri: moduleUri };
     }
   }
   return null;
