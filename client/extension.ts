@@ -35,6 +35,7 @@ import {
 
 import { setCompilerChecks, onCompilerChecksChange, onServerState } from "./compilerChecksState";
 import { registerPikeCommands } from "./runPike";
+import { registerPikeSetup, showPikeNotFound } from "./pikeSetup";
 import { registerServerCommands } from "./serverCommands";
 import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
@@ -178,6 +179,8 @@ function getSettings(): Record<string, unknown> {
     showReferencesCommand: true,
     // It also shows pike/compilerChecks in the status bar.
     compilerChecksNotification: true,
+    // It asks the user itself what to do when there is no Pike: it can open the setting.
+    pikeNotFoundNotification: true,
     pike: vscode.workspace.getConfiguration("pike"),
   };
 }
@@ -225,6 +228,7 @@ function listenToServer(newClient: LanguageClient): void {
   newClient.onNotification("pike/errorCount", ({ count }: { count: number }) => setErrorCount(count));
   newClient.onNotification("pike/resourceState", setResourceState);
   newClient.onNotification("pike/compilerChecks", setCompilerChecks);
+  newClient.onNotification("pike/pikeNotFound", ({ message }: { message: string }) => showPikeNotFound(message));
   // In the same output channel, tagged [SERVER], so that both sides read alike.
   newClient.onNotification("pike/log", ({ level, lines }: { level: string; lines: string[] }) => {
     const shown = level === "WARN" ? "warn" : level === "ERROR" ? "error" : level === "DEBUG" ? "debug" : "info";
@@ -407,6 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
     restart: (reason) => restartServer(context, reason),
   });
   registerPikeCommands(context);
+  registerPikeSetup(context);
 
   // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(

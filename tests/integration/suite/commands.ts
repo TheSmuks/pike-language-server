@@ -246,6 +246,47 @@ function trustTests(): void {
   });
 }
 
+function setupTests(): void {
+  it("the walkthrough opens the sample as a new file", async function () {
+    await vscode.commands.executeCommand("pike.openSample");
+    const { document } = vscode.window.activeTextEditor;
+    assert.equal(document.languageId, "pike");
+    assert.equal(document.isUntitled, true);
+    assert.match(document.getText(), /class Greeter/);
+  });
+
+  async function clickUnderNotFound(button: string, tab: string): Promise<void> {
+    const settings = vscode.workspace.getConfiguration("pike.languageServer");
+    const pike = settings.inspect("path").workspaceValue;
+    try {
+      await answering("showWarningMessage", button, async (said) => {
+        await settings.update("path", path.join(scratch, "no-pike"), vscode.ConfigurationTarget.Workspace);
+        await until("the message", () => said.some((message) => /Pike binary not found/.test(message)));
+        await until("the tab", () => vscode.window.tabGroups.activeTabGroup.activeTab?.label === tab);
+      });
+    } finally {
+      await settings.update("path", pike, vscode.ConfigurationTarget.Workspace);
+    }
+  }
+
+  it('"Set path" under the message that Pike is missing opens the settings', async function () {
+    this.timeout(TEST_MS_MAX);
+    await clickUnderNotFound("Set path", "Settings");
+  });
+
+  it('"How to install" under the message that Pike is missing opens the walkthrough', async function () {
+    this.timeout(TEST_MS_MAX);
+    const { id, packageJSON } = extension();
+    const opened: unknown[][] = [];
+    // The tab of every walkthrough is called "Welcome", so the command is looked at too.
+    const execute = vscode.commands.executeCommand;
+    await replacing(vscode.commands, "executeCommand", (...args: Parameters<typeof execute>) => { opened.push(args); return execute(...args); },
+      () => clickUnderNotFound("How to install", "Welcome"));
+    assert.deepEqual(opened.filter(([command]) => command === "workbench.action.openWalkthrough").map((args) => args[1]),
+      [`${id}#${packageJSON.contributes.walkthroughs[0].id}`]);
+  });
+}
+
 export function describeCommands(): void {
   describe("Pike Language Server — Commands", function () {
     before(() => { scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "commands-"))); });
@@ -257,5 +298,6 @@ export function describeCommands(): void {
     runFileTests();
     hilfeTests();
     trustTests();
+    setupTests();
   });
 }

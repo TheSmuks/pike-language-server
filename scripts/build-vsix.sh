@@ -125,6 +125,9 @@ if grep -q "web-tree-sitter" "$STAGE/client/dist/extension.cjs"; then
   exit 1
 fi
 
+# Copy the pages and the sample of the walkthrough, at the path the manifest names
+cp -R "$ROOT/client/walkthrough" "$STAGE/client/"
+
 # Copy TextMate grammar (instant syntax highlighting before WASM loads)
 if [ -d "$ROOT/client/syntaxes" ]; then
   mkdir -p "$STAGE/syntaxes"

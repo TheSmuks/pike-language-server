@@ -295,6 +295,49 @@
         "fileLocation": "absolute"
       }
     ],
+    "walkthroughs": [
+      {
+        "id": "pike.gettingStarted",
+        "title": "Get started with Pike",
+        "description": "Find or install Pike, open a sample and run it.",
+        "steps": [
+          {
+            "id": "pike.install",
+            "title": "Find or install Pike",
+            "description": "The editor uses the Pike on your PATH. The status says which one that is.\n[Show Server Status](command:pike.showServerStatus)\nInstalled somewhere else?\n[Set the Path](command:workbench.action.openSettings?%5B%22%40id%3Apike.languageServer.path%22%5D)",
+            "media": {
+              "markdown": "client/walkthrough/install-pike.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.showServerStatus",
+              "onSettingChanged:pike.languageServer.path"
+            ]
+          },
+          {
+            "id": "pike.sample",
+            "title": "Open a sample",
+            "description": "A small program with a class. Hover over a name to see its type, and Ctrl+click it to see where it is declared.\n[Open the Sample](command:pike.openSample)",
+            "media": {
+              "markdown": "client/walkthrough/sample.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.openSample"
+            ]
+          },
+          {
+            "id": "pike.run",
+            "title": "Run it",
+            "description": "Runs the file of the active editor. A new file asks for a name first.\n[Run File in Terminal](command:pike.runFile)",
+            "media": {
+              "markdown": "client/walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.runFile"
+            ]
+          }
+        ]
+      }
+    ],
     "keybindings": [
       {
         "key": "alt+up",
