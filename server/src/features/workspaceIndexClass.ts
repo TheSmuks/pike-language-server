@@ -228,14 +228,16 @@ export class WorkspaceIndex {
     return entry;
   }
 
-  /** Remove a file from the index and invalidate dependents. */
+  /**
+   * Remove a file from the index. Who depends on it stays known: those files
+   * still name it, and have to be found when it returns or changes (#248).
+   */
   removeFile(uri: string): void {
     const normalizedUri = normUri(uri);
     const entry = this.files.get(normalizedUri);
     if (!entry) return;
     removeDependencies(this.dependents, entry, normUri);
     this.files.delete(normalizedUri);
-    this.dependents.delete(normalizedUri);
     this.generation++;
   }
 
@@ -415,9 +417,14 @@ export class WorkspaceIndex {
     this.files.clear();
     this.dependents.clear();
     this.moduleMap.clear();
-    this.scopedResolvers.clear();
     this.globalPrepDone = false;
     this.generation++;
+    this.forgetResolvedNames();
+  }
+
+  /** Look names up on disk again: a file has appeared or is gone. */
+  forgetResolvedNames(): void {
+    this.scopedResolvers.clear();
     this.resolver.clearCache();
     forgetRealUris();
   }

@@ -377,7 +377,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Dispose any previous watcher before creating a new one (prevents leak on restart).
   fileWatcher?.dispose();
-  fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{pike,pmod,mmod}");
+  fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{pike,pmod,mmod,h,inc}");
   context.subscriptions.push(fileWatcher);
 
   const clientOptions: LanguageClientOptions = {

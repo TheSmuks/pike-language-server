@@ -12,7 +12,7 @@ import type { Connection } from "vscode-languageserver/node";
 import { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
-import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
+import { WorkspaceIndex, ModificationSource, type FileEntry } from "./features/workspaceIndex";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
@@ -437,6 +437,15 @@ export function cacheClear(ctx: ServerContext): void {
 // ---------------------------------------------------------------------------
 
 /**
+ * A table holds copies of the names its file includes, so a header changed
+ * further down makes it wrong (#251). Inherited names are looked up when asked
+ * for: a file that only inherits keeps its table while the user types.
+ */
+function holdsOldIncludes({ stale, symbolTable }: FileEntry): boolean {
+  return stale && symbolTable !== null && symbolTable.declarations.some(({ kind }) => kind === "include");
+}
+
+/**
  * Get or build the symbol table for a document.
  * Uses the workspace index for lazy rebuild.
  */
@@ -450,7 +459,7 @@ export async function getSymbolTable(
     // Open documents are authoritative. Returning an older indexed table for
     // the current document lets semantic token ranges from a previous edit get
     // cached under the new version, which paints partial words after rapid edits.
-    if (!doc || entry.version === doc.version) return entry.symbolTable;
+    if (!doc || (entry.version === doc.version && !holdsOldIncludes(entry))) return entry.symbolTable;
   }
 
   const inFlight = ctx.upsertInFlight.get(uri);

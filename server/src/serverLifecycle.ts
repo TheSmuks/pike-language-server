@@ -30,6 +30,7 @@ import type { ResourceStateTracker } from "./features/resourceState";
 import { createHeapPressureGovernor } from "./features/memoryGovernor";
 import type { HibernationManager } from "./features/hibernation";
 import type { ClientFeatures } from "./clientFeatures";
+import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
 // Fail-fast error handlers (T040)
@@ -231,10 +232,7 @@ function registerFileWatchersStep(connection: Connection, client: ClientFeatures
     connection.client.register(
       DidChangeWatchedFilesNotification.type,
       {
-        watchers: [
-          { globPattern: '**/*.pike' },
-          { globPattern: '**/*.pmod' },
-        ],
+        watchers: PIKE_FILE_GLOBS.map((globPattern) => ({ globPattern })),
       },
     ).catch(() => {
       // Registration may still fail (e.g., client rejects it)

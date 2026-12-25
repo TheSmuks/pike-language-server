@@ -72,6 +72,20 @@ vim.api.nvim_create_autocmd("FileType", {
 
 Options go in `init_options`, not in `settings`.
 
+### Files changed outside Neovim
+
+The server asks the editor to report changes on disk: a `git checkout`, or a
+header edited in another program. On Linux, Neovim leaves this off, and answers
+about such a file stay old until you edit the file that uses it. To turn it on,
+pass this to `vim.lsp.start` (checked with Neovim 0.10.4; it watches with
+`inotifywait` when that is installed):
+
+```lua
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+capabilities.workspace.didChangeWatchedFiles.dynamicRegistration = true
+-- vim.lsp.start({ ..., capabilities = capabilities })
+```
+
 ### Highlighting with tree-sitter (optional)
 
 Neovim highlights Pike without it: it ships a syntax file, and the server adds
@@ -187,6 +201,10 @@ Written from the LSP package's manual, not run:
 - **Files:** `.pike` and `.pmod`
 - **Workspace root:** the folder with `pike.json` or `.git`, sent as the first
   of `workspaceFolders`, or as `rootUri` or `rootPath`
+- **Files to watch:** the server registers `**/*.pike`, `**/*.pmod`, `**/*.h` and
+  `**/*.inc` when the client announces
+  `workspace.didChangeWatchedFiles.dynamicRegistration`. A client that takes them
+  from its own settings needs the same list
 - **Options:** `initializationOptions`, below
 
 ## Options

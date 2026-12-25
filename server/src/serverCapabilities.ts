@@ -13,6 +13,7 @@ import {
 import type { InitializeResult } from "vscode-languageserver/node";
 import { SEMANTIC_TOKENS_LEGEND } from "./features/semanticTokens";
 import type { ClientFeatures } from "./clientFeatures";
+import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
 // Sub-helpers
@@ -69,20 +70,11 @@ function buildWorkspaceFileOperations(): object {
     fileOperations: {
       didRename: {
         filters: [
-          {
-            scheme: "file",
-            pattern: {
-              glob: '**/*.pike',
-              matches: FileOperationPatternKind.file,
-            },
-          },
-          {
-            scheme: "file",
-            pattern: {
-              glob: '**/*.pmod',
-              matches: FileOperationPatternKind.file,
-            },
-          },
+          ...PIKE_FILE_GLOBS.map((glob) => ({
+            scheme: "file", pattern: { glob, matches: FileOperationPatternKind.file },
+          })),
+          // A folder may be a module, and its new name is the module's.
+          { scheme: "file", pattern: { glob: "**/*.pmod", matches: FileOperationPatternKind.folder } },
         ],
       },
     },

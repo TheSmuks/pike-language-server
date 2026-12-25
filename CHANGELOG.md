@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A header changed outside the editor is noticed.** After a `git checkout` or an edit in another program, names from a `.h` or `.inc` file kept their old place, and hover showed an empty box (#285).
+  - Files that include it through another header follow too, also when the header is edited in the editor (#251).
+  - So do the files that include a header you had open and closed (#248), and those that named it before it existed (#247).
+  - Renaming a header or a module folder in the editor is followed as renaming a `.pike` file was.
+  - Neovim on Linux reports no changes on disk unless told to: see [Other editors](./docs/other-editors.md#files-changed-outside-neovim).
 - **The server says that positions count UTF-16 code units** (#287, ADR 0057). They always did; an editor that offers other encodings had to assume it.
 - **Editors get only what they said they support** (#287, ADR 0056). In Neovim without a snippet plugin, completion inserted text such as `write(${1:fmt}, ${2:args})`. It inserts the name now. An editor that shows no markdown gets plain text, one without a symbol tree gets a flat outline, and progress, refreshes, commit characters, preselection and newer symbol kinds go only to those that announced them. An editor that relied on more than it announces has to announce it.
 - **A client that sends only `workspaceFolders` has a workspace.** The server read `rootUri` and `rootPath`, which LSP has deprecated, so such a client got no workspace symbols and no references outside its open files. The first folder is used now; more than one folder is still to come (#291).
