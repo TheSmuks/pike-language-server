@@ -30,6 +30,7 @@ import type { ResourceStateTracker } from "./features/resourceState";
 import { createHeapPressureGovernor } from "./features/memoryGovernor";
 import type { HibernationManager } from "./features/hibernation";
 import type { ClientFeatures } from "./clientFeatures";
+import { tellPikeNotFound } from "./pikeNotFound";
 import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
@@ -157,6 +158,8 @@ export interface InitializedContext {
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
   clientFeatures: ClientFeatures;
+  /** The client handles `pike/pikeNotFound` (its option says so). */
+  clientTellsPikeNotFound: boolean;
   backgroundIndexCts?: import("vscode-languageserver-protocol").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   /** Phase 3: resource config for memory-budget checks. */
@@ -206,19 +209,14 @@ async function indexOpenDocumentsStep(
   }
 }
 
-function probePikeBinaryStep(connection: Connection, worker: PikeWorker): void {
+function probePikeBinaryStep({ connection, worker, clientFeatures, clientTellsPikeNotFound }: InitializedContext): void {
   logInfo(connection, "[init] step 7c: probing Pike binary");
   worker.ping().catch((err: unknown) => {
     if (err instanceof PikeUnavailableError) {
       logInfo(connection, "[init] step 7c: Pike binary NOT found — degraded mode");
-      try {
-        connection.window.showWarningMessage(
-          "Pike binary not found. Syntax highlighting and navigation still work. " +
-          "Install Pike for diagnostics, hover info, and completion.",
-        );
-      } catch {
-        // Connection may be closed during teardown
-      }
+      tellPikeNotFound(connection, clientFeatures, clientTellsPikeNotFound).catch((error: unknown) => {
+        logInfo(connection, `[init] step 7c: the client did not show it: ${String(error)}`);
+      });
     } else {
       logError(connection, ErrorCategory.Worker, "[init] step 7c: Pike ping failed", err);
     }
@@ -377,7 +375,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
   await initParserStep(connection);
   await indexOpenDocumentsStep(connection, documents, index);
   if (isPikeAllowed()) {
-    probePikeBinaryStep(connection, worker);
+    probePikeBinaryStep(ctx);
   } else {
     // Not in `initialize`: vscode-languageclient drops notifications until then.
     logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");

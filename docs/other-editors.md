@@ -4,7 +4,7 @@ The server speaks LSP over stdin and stdout, so any editor with an LSP client
 can run it. For VS Code, use the
 [extension](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server).
 
-[Install](#install) · [Neovim](#neovim) · [Helix](#helix) · [Emacs](#emacs-eglot) · [Kate](#kate) · [Sublime Text](#sublime-text) · [Any other client](#any-other-client) · [Options](#options) · [Trust](#trust) · [Features](#features) · [Troubleshooting](#troubleshooting)
+[Install](#install) · [Neovim](#neovim) · [Helix](#helix) · [Emacs](#emacs-eglot) · [Kate](#kate) · [Sublime Text](#sublime-text) · [Any other client](#any-other-client) · [Options](#options) · [Trust](#trust) · [Features](#features) · [Commands](#commands) · [Troubleshooting](#troubleshooting)
 
 ## Install
 
@@ -270,13 +270,14 @@ becomes the nearest one in range.
 | `roxenPath` | `roxen.path` | a string | `""` | Path to a Roxen installation (the directory containing server/). Leave empty to detect one from pike.json, the workspace's ancestors, or /usr/local/roxen*. Roxen symbols work without an installation; a detected one adds go-to-definition into real sources. |
 <!-- settings:end -->
 
-These three are read from `initializationOptions` only:
+These four are read from `initializationOptions` only:
 
 | Option | Accepted | Default |
 |---|---|---|
 | `trust` | `"full"`, or `"syntaxOnly"` to [never start Pike](#trust) | `"full"` |
 | `showReferencesCommand` | `true` if the client can [list references](#reference-counts-code-lens) | `false` |
 | `compilerChecksNotification` | `true` if the client shows [files that are not compiled](#files-that-are-not-compiled) itself | `false` |
+| `pikeNotFoundNotification` | `true` if the client says [that there is no Pike](#when-there-is-no-pike) itself | `false` |
 
 ## Trust
 
@@ -337,6 +338,19 @@ when it compiles it again or the document is closed.
 In any other file, a line that uses a name only Roxen provides gets one
 Information diagnostic (source `pike-lsp`, code `roxen-name`) instead of errors.
 
+## When there is no Pike
+
+Without Pike the server runs, and warns once that compiler errors and inferred
+types are missing. A client that announces `window.showDocument` and
+`window.showMessage.messageActionItem` gets the button "How to install", which
+opens [the guide](../client/walkthrough/install-pike.md) in the browser. Any
+other client gets its address in the message. If Pike is installed and only not
+on the editor's `PATH`, set `pikeBinaryPath`.
+
+A client that wants to show this itself, for example to open its settings, sets
+`pikeNotFoundNotification: true`. In place of the message it then gets the
+notification `pike/pikeNotFound` with `{ "message": string }`.
+
 ## Features
 
 What the server announces. An editor shows the ones it supports.
@@ -378,6 +392,35 @@ completion plugin gives you `capabilities` to pass to the client.
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
+
+## Commands
+
+The server runs two commands with `workspace/executeCommand`:
+
+| Command | Argument | Answer |
+|---|---|---|
+| `pike.serverStatus` | optional `{ "redactPaths": true }` | a text: the versions of the server and of Pike, the paths in use, Roxen, trust, the index, the cache directory and memory. With `redactPaths` it has no home directory, user name or workspace name, for a report |
+| `pike.clearCache` | none | `{ "directory": string }`: what was deleted, or `null` without a workspace. Only the cache of this workspace is deleted. The server then writes none until it is restarted, so restart it next |
+
+With [`trust: "syntaxOnly"`](#trust) the status is given without starting Pike.
+In Neovim (run with 0.10.4), `:PikeStatus` prints the status and
+`:PikeClearCache` deletes the cache:
+
+```lua
+local function pike_command(command, show)
+  local client = vim.lsp.get_clients({ name = "pike" })[1]
+  if not client then return vim.notify("The Pike server is not running") end
+  client.request("workspace/executeCommand", { command = command }, function(err, result)
+    vim.notify(err and err.message or show(result))
+  end)
+end
+vim.api.nvim_create_user_command("PikeStatus", function()
+  pike_command("pike.serverStatus", function(status) return status end)
+end, {})
+vim.api.nvim_create_user_command("PikeClearCache", function()
+  pike_command("pike.clearCache", function(cleared) return "Deleted " .. tostring(cleared.directory) .. ". Restart the server." end)
+end, {})
+```
 
 ## Troubleshooting
 

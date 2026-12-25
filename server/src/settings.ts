@@ -60,6 +60,8 @@ export interface StartOptions {
   showReferencesCommand: boolean;
   /** The client handles `pike/compilerChecks`; any other is told through `window/*`. */
   compilerChecksNotification: boolean;
+  /** The client handles `pike/pikeNotFound`: it can open the setting for the path. */
+  pikeNotFoundNotification: boolean;
 }
 
 export type SettingRule<T> = { default: T } & (
@@ -111,6 +113,7 @@ export const START_OPTION_RULES: Rules<StartOptions> = {
   trust: { type: "string", default: "full", accepted: ["full", "syntaxOnly"], ifWrong: "syntaxOnly" },
   showReferencesCommand: { type: "boolean", default: false },
   compilerChecksNotification: { type: "boolean", default: false },
+  pikeNotFoundNotification: { type: "boolean", default: false },
 };
 
 /** Settings below `pike.` that the VS Code extension reads itself, and sends along. */

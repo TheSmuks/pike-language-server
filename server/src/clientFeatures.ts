@@ -43,6 +43,9 @@ export interface ClientFeatures {
   diagnosticTags: ReadonlySet<number>;
 
   workDoneProgress: boolean;
+  /** Buttons under a message, and a page opened outside the editor. */
+  messageActions: boolean;
+  showDocument: boolean;
   configuration: boolean;
   configurationRegistration: boolean;
   fileWatcherRegistration: boolean;
@@ -118,6 +121,8 @@ export function readClientFeatures(capabilities: ClientCapabilities = {}): Clien
     // These snippets travel in `documentChanges`; `changes` holds plain edits only.
     editSnippets: edits?.snippetEditSupport === true && edits.documentChanges === true,
     workDoneProgress: window?.workDoneProgress === true,
+    messageActions: window?.showMessage?.messageActionItem !== undefined,
+    showDocument: window?.showDocument?.support === true,
     configuration: workspace?.configuration === true,
     configurationRegistration: workspace?.didChangeConfiguration?.dynamicRegistration === true,
     fileWatcherRegistration: workspace?.didChangeWatchedFiles?.dynamicRegistration === true,

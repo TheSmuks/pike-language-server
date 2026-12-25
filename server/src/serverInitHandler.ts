@@ -70,6 +70,7 @@ async function handleInitialize(
   const read = readSettings(params.initializationOptions, "initializationOptions");
   const start = { ...DEFAULT_START_OPTIONS, ...read.startOptions };
   ctx.settings.atStart = read.values;
+  ctx.settings.startOptions = start;
   ctx.settings.waiting = read.problems;
   ctx.clientOpensReferences = start.showReferencesCommand;
   ctx.clientShowsCompilerChecks = start.compilerChecksNotification;

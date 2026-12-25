@@ -106,6 +106,7 @@ function initializedContext(connection: Connection, ctx: ServerContext): Initial
     get backgroundIndexEnabled() { return ctx.backgroundIndexEnabled; },
     get backgroundIndexBatchSize() { return ctx.backgroundIndexBatchSize; },
     get clientFeatures() { return ctx.clientFeatures; },
+    get clientTellsPikeNotFound() { return ctx.settings.startOptions.pikeNotFoundNotification; },
     resourceConfig: ctx.resourceConfig,
     resourceState: ctx.resourceState,
     get backgroundIndexCts() { return ctx.backgroundIndexCts; },
