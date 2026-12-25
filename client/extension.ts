@@ -295,8 +295,6 @@ function restartInBackground(context: vscode.ExtensionContext, reason: string): 
 }
 
 async function replaceClient(context: vscode.ExtensionContext, reason: string): Promise<void> {
-  // First `replacing` has to be set: stop() reports the new state before it returns.
-  await Promise.resolve();
   log("info", "EXT", `${reason} — restarting server...`);
   try {
     if (client) await stopClientForRestart(client);
@@ -317,6 +315,9 @@ function startClient(newClient: LanguageClient): void {
  * `start()` resolves later than the state says Running. A client stopped in
  * between registers its features after it has cleared them: they stay behind,
  * and the next client cannot register the commands of the server.
+ *
+ * `stop()` reports "Stopped" before it returns. By then `replacing` is set, as
+ * something was awaited, and the restart is not taken for a crash.
  */
 async function stopClientForRestart(activeClient: LanguageClient): Promise<void> {
   if (activeClient.state === State.Stopped) return;
