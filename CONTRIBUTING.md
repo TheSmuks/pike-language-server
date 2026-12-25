@@ -16,12 +16,13 @@ You need [Bun](https://bun.sh/) and, for the Pike-backed tests, Pike 8.0 or newe
 
 ```bash
 bun install          # install dependencies
+pmp install          # Pike modules, in every new worktree too; needs pmp 0.6.0 or newer
 bun run build        # build server and client
 bun run typecheck    # type-check
 bun run fmt:check    # check formatting
 bun test             # TypeScript tests, run serially: this is the gate
 bun run test:fast    # the same tests in parallel, for local iteration
-bun run test:pike    # Pike tests; needs the modules from `pmp install`
+bun run test:pike    # Pike tests
 ```
 
 Expected results in the tests come from `pike` itself, not from hand-written expectations.
