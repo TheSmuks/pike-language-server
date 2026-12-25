@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hover shows an initialiser as it is written** (#341). `mixed y = map(({ "a" }), f);` was cut at its first brace, and `string url = "http://…"` at the slashes. A value over several lines is still cut there, now with a `…`. The same for a macro.
 - **The server no longer exits when the Pike worker dies with a request still in the pipe** (#381). The request gets an error, and the next one a fresh worker.
 - **"Diagnostics are being updated…" no longer stays in place of the compiler's messages.** It did after two saves in a row, or a save together with a changed setting, when Pike was slow. A document now has one compile at a time. One that is closed and opened again no longer gets the messages of its earlier text.
 - **Rename keeps programs working, or says why it cannot** (ADR 0049, #282, #244). It edits every use or nothing. On the test corpus, 88 of 957 renames broke or changed a program; now none does.
