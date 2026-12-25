@@ -42,6 +42,7 @@ import {
 import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
 import { canAskCompiler } from "./compilerType";
+import { isAccessOperator } from "./expressionType";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
@@ -134,6 +135,8 @@ function identifierAtPosition(
     if (node.type === "identifier" || node.type === "predef_identifier") {
       return node.text;
     }
+    // `value->`+` is an operator of the value's class, not Pike's own.
+    if (node.type === "backtick_identifier") return isAccessOperator(node.previousSibling) ? null : node.text;
     node = node.parent;
   }
   return null;

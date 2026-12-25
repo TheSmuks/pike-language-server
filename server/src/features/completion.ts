@@ -42,6 +42,7 @@ import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
 import { isNonCodePosition } from "./completionNonCode";
+import { subModuleNames } from "./moduleResolverInternal";
 import { isRelativeModulePosition, completeRelativeModule } from "./completion-relativeModule";
 
 // Re-export for backward compatibility
@@ -179,6 +180,7 @@ async function completeUnqualified(
 
   collectLocalScopeItems(table, line, character, items, seenNames);
   await collectImportedItems(table, ctx, items, seenNames);
+  await collectImportedModules(table, ctx, items, seenNames);
   collectMagicConstantItems(items, seenNames);
   collectPredefBuiltinItems(ctx, items, seenNames);
   collectRoxenItems(ctx, items, seenNames);
@@ -220,6 +222,27 @@ async function collectImportedItems(
       if (seenNames.has(decl.name)) continue;
       seenNames.add(decl.name);
       items.push(declToCompletionItem(decl, 20, targetTable));
+    }
+  }
+}
+
+/**
+ * Add the modules in each imported folder. Only an `import` brings them into
+ * scope: with an `inherit` of the folder, Pike does not know the names.
+ */
+async function collectImportedModules(
+  table: SymbolTable, ctx: CompletionContext,
+  items: CompletionItem[], seenNames: Set<string>,
+): Promise<void> {
+  for (const { kind, name: path } of table.declarations) {
+    if (kind !== "import") continue;
+    const folder = await ctx.index.resolveImport(path, ctx.uri);
+    for (const name of folder ? await subModuleNames(folder) : []) {
+      if (seenNames.has(name)) continue;
+      seenNames.add(name);
+      items.push({
+        label: name, kind: CompletionItemKind.Module, detail: `module in ${path}`, sortText: padSortKey(20) + name,
+      });
     }
   }
 }

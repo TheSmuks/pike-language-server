@@ -23,6 +23,15 @@ class DiagnosticHandler {
   void compile_warning(string file, int line, string msg) {
     warnings += ({ ([ "file": file, "line": line, "message": msg ]) });
   }
+
+  //! An exception that the text being compiled causes, such as a constant that
+  //! cannot be computed. The compiler reports an error for it as well. Without
+  //! this function the master prints the backtrace, which reads as a mistake
+  //! in the worker. Zero lets the compiler report the exception's own message:
+  //! that is needed for an error of cpp() or compile(), and doubles the others.
+  int compile_exception(array|object trace) {
+    return !(objectp(trace) && trace->is_cpp_or_compilation_error);
+  }
 }
 
 //! Base name of a path, so a reported origin is machine-independent.
