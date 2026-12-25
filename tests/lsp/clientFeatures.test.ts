@@ -64,8 +64,8 @@ async function askEverything(capabilities: object): Promise<Run> {
   });
   try {
     server.open(uri, SOURCE);
-    // The parser loads after `initialized`, and a request before that fails.
-    await poll(() => server.client.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }).catch(() => null));
+    // The parser loads after `initialized`. Until then the outline is empty and other requests fail.
+    await poll(async () => (await server.client.sendRequest<any[]>("textDocument/documentSymbol", { textDocument: { uri } }))[0]);
     const answers = await sendRequests(server.client);
     // The server asks for a refresh when a file changes that an open one needs.
     writeFileSync(base, "int inherited() { return 1; }\nint added_later() { return 2; }\n");
