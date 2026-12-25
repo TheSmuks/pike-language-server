@@ -100,6 +100,16 @@ describe("wireInheritance", () => {
     expect(inheritedNames(tables.get("file:///Endd.pmod")!)).toEqual(["in_base"]);
   });
 
+  test("a chain is followed through a file that was indexed before its base", () => {
+    // Midd's own table has nothing of Base.X, only the copy of Midd's `inherit` leads there.
+    const tables = build({
+      "Midd.pmod": "class X { inherit Base.X; int in_midd; }\n",
+      "Base.pmod": "class X { int in_base; }\n",
+      "Endd.pmod": "class X { inherit Midd.X; }\n",
+    }, 1);
+    expect(inheritedNames(tables.get("file:///Endd.pmod")!)).toEqual(["in_base", "in_midd"]);
+  });
+
   test("a copy of a copy says which file its range is in", () => {
     // `Inner` is on the line where Base.X begins, so Midd's copy of Base.X counts as declared there.
     const tables = build({

@@ -45,7 +45,10 @@ async function start(files: Record<string, string>): Promise<void> {
       if (method === "pike/log" && params.level === "ERROR") errors.push(params.lines.join("\n"));
     },
   });
-  await client.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: {} });
+  // Without the compiler: what Pike says about these programs is logged as an error too, some seconds later.
+  await client.request("initialize", {
+    processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: {}, initializationOptions: { trust: "syntaxOnly" },
+  });
   client.notify("initialized", {});
 }
 
