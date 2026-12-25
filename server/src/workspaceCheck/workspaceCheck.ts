@@ -6,7 +6,7 @@
  * until a change may have made them untrue. Then those files are checked again.
  */
 
-import { CancellationToken, type WorkDoneProgressReporter } from "vscode-languageserver/node";
+import { CancellationToken, MessageType, ShowMessageNotification, type WorkDoneProgressReporter } from "vscode-languageserver/node";
 import type { FileAnswer, FilesAnswer, WorkspaceJob } from "../check/jobProtocol";
 import { isPikeAllowed } from "../features/pikeTrust";
 import type { ServerContext } from "../serverContext";
@@ -59,7 +59,7 @@ export class WorkspaceCheck {
   async check(token: CancellationToken): Promise<CheckAnswer | { text: string }> {
     if (this.isChecking) {
       const text = "The workspace is being checked already.";
-      this.context().connection.window.showInformationMessage(text);
+      this.show(MessageType.Info, text);
       return { text };
     }
     this.isChecking = this.isUsed = true;
@@ -114,14 +114,19 @@ export class WorkspaceCheck {
     return progress;
   }
 
+  /** Not `connection.window.show…Message`: those are questions, and Emacs waits for an answer to one without any choice. */
+  private show(type: MessageType, message: string): void {
+    void this.context().connection.sendNotification(ShowMessageNotification.type, { type, message });
+  }
+
   /** To every client in the way all of them have, and the files by name in the log. */
   private tell({ text, isComplete, notChecked }: CheckAnswer): void {
-    const { connection, index } = this.context();
     if (this.isDisposed) return;
-    if (isComplete) connection.window.showInformationMessage(text);
-    else connection.window.showWarningMessage(text);
+    this.show(isComplete ? MessageType.Info : MessageType.Warning, text);
     if (notChecked.length === 0) return;
-    const lines = notChecked.map(({ path, reason }) => `  ${shownPath(index.workspaceRoot, path)}: ${reason}`);
+    const { connection, index } = this.context();
+    // Pike's own words can be a whole backtrace.
+    const lines = notChecked.map(({ path, reason }) => `  ${shownPath(index.workspaceRoot, path)}: ${reason.split("\n", 1)[0]}`);
     connection.console.warn(`Check workspace: not looked at in full:\n${lines.join("\n")}`);
   }
 
@@ -141,14 +146,14 @@ export class WorkspaceCheck {
       return true;
     }
     if (!this.listed.set(realPath, { path, uri, diagnostics, uses })) {
-      this.show(realPath, uri, []);
+      this.publish(realPath, uri, []);
       return false;
     }
-    this.show(realPath, uri, diagnostics);
+    this.publish(realPath, uri, diagnostics);
     return true;
   }
 
-  private show(realPath: string, uri: string, diagnostics: FileAnswer["diagnostics"]): void {
+  private publish(realPath: string, uri: string, diagnostics: FileAnswer["diagnostics"]): void {
     // An open file has its live ones, for the text in the editor.
     if (this.isDisposed || this.openPaths().has(realPath)) return;
     void this.context().diagnosticDelivery.send({ uri, diagnostics });
@@ -156,7 +161,7 @@ export class WorkspaceCheck {
 
   private drop(realPath: string): void {
     const file = this.listed.delete(realPath);
-    if (file) this.show(realPath, file.uri, []);
+    if (file) this.publish(realPath, file.uri, []);
   }
 
   private keepOnly(isKept: (realPath: string, path: string) => boolean): void {

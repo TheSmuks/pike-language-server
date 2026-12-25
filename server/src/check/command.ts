@@ -91,13 +91,18 @@ async function check(args: string[]): Promise<{ status: number; output: string }
   for (const file of files) checked.push(await session.check(file));
 
   const notChecked = [...checked.flatMap(({ path, notChecked: why }) => why ? [{ path, ...why }] : []), ...passedBy]
-    .map((entry: NotChecked) => ({ ...entry, isFailure: failsCheck(entry, options) }));
+    .map((entry: NotChecked) => ({ ...entry, reason: withWayOut(entry), isFailure: failsCheck(entry, options) }));
   const report: Report = {
     cwd, root, files: checked, notChecked, serverVersion: SERVER_VERSION, pikeVersion: session.pikeVersion,
     exitStatus: notChecked.some(({ isFailure }) => isFailure) ? COULD_NOT_CHECK : exitStatus(checked, options),
   };
   await writeAll(STDERR, summary(report, options, performance.now() - startedAt));
   return { status: report.exitStatus, output: RENDER[options.format](report) };
+}
+
+/** The reason, and the option for a user who can live with it. An editor shows the reason too, and has no options. */
+function withWayOut({ kind, reason }: NotChecked): string {
+  return kind === "roxen" || kind === "roxen-lines" ? `${reason} (--allow-roxen accepts that)` : reason;
 }
 
 /** The gate of the server decides (ADR 0046). It stays closed for the rest of the process if this is ever passed by. */

@@ -19,20 +19,22 @@ export interface ServerAccess {
 const ANSWER_MS_MAX = 5_000;
 const STATUS_URI = vscode.Uri.from({ scheme: "pike-status", path: "Pike Server Status" });
 
-async function askServer<T>(server: ServerAccess, command: ServerCommand, ...args: unknown[]): Promise<T> {
+/** Resolves when the server has done it, however long that takes. */
+async function runOnServer<T>(server: ServerAccess, command: ServerCommand, args: unknown[] = []): Promise<T> {
   await server.settled();
   const client = server.client();
   if (!client || client.state === State.Stopped) throw new Error("The Pike server is not running.");
-  const ask = async (): Promise<T> => {
-    await client.start(); // Returns at once when it has started.
-    return client.sendRequest(ExecuteCommandRequest.type, { command, arguments: args }) as Promise<T>;
-  };
+  await client.start(); // Returns at once when it has started.
+  return client.sendRequest(ExecuteCommandRequest.type, { command, arguments: args }) as Promise<T>;
+}
+
+async function askServer<T>(server: ServerAccess, command: ServerCommand, ...args: unknown[]): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`The Pike server did not answer in ${ANSWER_MS_MAX / 1000} s.`)), ANSWER_MS_MAX);
   });
   try {
-    return await Promise.race([ask(), limit]);
+    return await Promise.race([runOnServer<T>(server, command, args), limit]);
   } finally {
     clearTimeout(timer);
   }
@@ -74,6 +76,8 @@ export function registerServerCommands(context: vscode.ExtensionContext, server:
     }),
     vscode.commands.registerCommand("pike.restartServer", () => server.restart("Asked to restart")),
     vscode.commands.registerCommand("pike.clearCacheAndRestart", () => clearCacheAndRestart(server)),
+    // The server shows the progress, with a way to cancel, and says what it found.
+    vscode.commands.registerCommand("pike.checkWholeWorkspace", () => runOnServer(server, "pike.checkWorkspace")),
     vscode.commands.registerCommand("pike.showServerStatus", async () => {
       statusText = await askServer<string>(server, "pike.serverStatus");
       statusChanged.fire(STATUS_URI);

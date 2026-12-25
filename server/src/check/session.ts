@@ -235,7 +235,7 @@ function notChecked(file: CheckedFile, reason: string): CheckedFile {
 function withOutcome(file: CheckedFile, outcome: CompilerOutcome): CheckedFile {
   switch (outcome.kind) {
     case "failed": return notChecked(file, outcome.reason);
-    case "roxen": return { ...file, notChecked: { kind: "roxen", reason: "Roxen code, which Pike cannot compile outside a running Roxen (--allow-roxen accepts that)" } };
+    case "roxen": return { ...file, notChecked: { kind: "roxen", reason: "Roxen code, which Pike cannot compile outside a running Roxen" } };
     case "optedOut": return { ...file, notChecked: { kind: "require", reason: "Pike compiles nothing of it, because a #require in it is not met" } };
     case "compiled": return outcome.truncated && !file.found.includes(DiagnosticSeverity.Error)
       ? notChecked(file, "Pike stopped at its limit of errors, and none of those it printed is an error here")
@@ -250,7 +250,7 @@ function withUncheckedLines(file: CheckedFile, lines: { file?: string; line: num
     ...file,
     notChecked: {
       kind: "roxen-lines",
-      reason: `lines with names that only Roxen provides: ${places.join(", ")} (--allow-roxen accepts that)`,
+      reason: `lines with names that only Roxen provides: ${places.join(", ")}`,
       lines: lines.filter(({ file: included }) => included === undefined).map(({ line }) => line).sort((a, b) => a - b),
     },
   };

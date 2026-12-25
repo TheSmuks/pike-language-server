@@ -22,6 +22,8 @@ It needs [Pike](https://pike.lysator.liu.se/) 8.0 on `PATH`, or its path in
 
 [Trust](#trust) · [What is checked](#what-is-checked) · [Options](#options) · [Exit status](#exit-status) · [Settings](#settings) · [Outputs](#outputs) · [pre-commit](#pre-commit) · [GitHub Actions](#github-actions) · [Limits](#limits) · [What `check` cannot see](#what-check-cannot-see)
 
+In an editor, ["Check Workspace"](other-editors.md#check-the-workspace) does the same with the editor's settings.
+
 ## Trust
 
 Compiling Pike code runs parts of it: compile-time assertions, and the modules

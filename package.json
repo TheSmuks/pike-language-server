@@ -225,6 +225,10 @@
         "title": "Pike: Show Error Log"
       },
       {
+        "command": "pike.checkWholeWorkspace",
+        "title": "Pike: Check Workspace"
+      },
+      {
         "command": "pike.restartServer",
         "title": "Pike: Restart Server"
       },

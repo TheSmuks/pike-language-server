@@ -10,4 +10,5 @@ int main() {
   object obj = foo;
   obj->missingMember();
   return total + foo.method(3);
+  int editedSemanticToken = total;
 }

@@ -398,7 +398,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | Format the file | `textDocument/formatting` |  |
 | Format the selection | `textDocument/rangeFormatting` |  |
 | Errors, warnings and lint of an open file, when the client asks | `textDocument/diagnostic` | for clients that have `workspace/diagnostic/refresh`, which is sent when another file changes them |
-| [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache` |
+| [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache`, `pike.checkWorkspace` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
@@ -407,16 +407,38 @@ completion plugin gives you `capabilities` to pass to the client.
 
 ## Commands
 
-The server runs two commands with `workspace/executeCommand`:
+The server runs three commands with `workspace/executeCommand`:
 
 | Command | Argument | Answer |
 |---|---|---|
 | `pike.serverStatus` | optional `{ "redactPaths": true }` | a text: the versions of the server and of Pike, the paths in use, Roxen, trust, the index, the cache directory and memory. With `redactPaths` it has no home directory, user name or workspace name, for a report |
 | `pike.clearCache` | none | `{ "directory": string }`: what was deleted, or `null` without a workspace. Only the cache of this workspace is deleted. The server then writes none until it is restarted, so restart it next |
+| `pike.checkWorkspace` | none | finds the problems of every `.pike` and `.pmod` file in all folders, open or not, and pushes those of the files that are not open. Answers when it is done: `{ "text", "isComplete", "files", "checked", "problems", "notChecked" }`. The text is also shown with `window/showMessage` |
 
-With [`trust: "syntaxOnly"`](#trust) the status is given without starting Pike.
+With [`trust: "syntaxOnly"`](#trust) the status is given without starting Pike,
+and a check looks at the syntax only, and says so.
+
+### Check the workspace
+
+`pike.checkWorkspace` compiles what is saved on disk, in a process of its own, so
+the editor stays quick. It is the [`check`](check.md) of the command line with the
+settings of the editor, and finds the same.
+
+- **Progress:** with `window.workDoneProgress` the client shows how far it is,
+  and `window/workDoneProgress/cancel` stops it. `$/cancelRequest` does too.
+  What was found until then stays.
+- **What stays listed is true.** A file is checked again when it, or a file it
+  depends on, is saved or changes on disk, when a Pike file appears or
+  disappears, when a setting changes, and when it is closed after it was open.
+  This needs `workspace/didChangeWatchedFiles` for changes outside the editor.
+- **What is new needs the command.** A file that had no problem is looked at
+  again by the next `pike.checkWorkspace`, not after every save.
+- **Limits:** 10,000 files, 15 minutes and 10,000 listed problems. The message
+  says when one was reached, and which files were not looked at in full: too
+  large, Roxen code, or without an answer from Pike. The log names them.
 In Neovim (run with 0.10.4), `:PikeStatus` prints the status and
-`:PikeClearCache` deletes the cache:
+`:PikeClearCache` deletes the cache. `:PikeCheckWorkspace` lists the problems
+of all files in the quickfix window:
 
 ```lua
 local function pike_command(command, show)
@@ -428,6 +450,12 @@ local function pike_command(command, show)
 end
 vim.api.nvim_create_user_command("PikeStatus", function()
   pike_command("pike.serverStatus", function(status) return status end)
+end, {})
+vim.api.nvim_create_user_command("PikeCheckWorkspace", function()
+  pike_command("pike.checkWorkspace", function(answer)
+    vim.diagnostic.setqflist()
+    return answer.text
+  end)
 end, {})
 vim.api.nvim_create_user_command("PikeClearCache", function()
   pike_command("pike.clearCache", function(cleared) return "Deleted " .. tostring(cleared.directory) .. ". Restart the server." end)

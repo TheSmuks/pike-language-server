@@ -56,10 +56,12 @@ A process of its own takes its memory with it when it ends, so the memory govern
 
 **When results go away.** What the check found in a file that is not open is checked again when
 
-- a file it depends on, directly or not, or the file itself is saved or changes on disk;
-- any Pike file appears or disappears, because a name may lead elsewhere now;
-- the file is closed again after it was open, as closing takes its live problems away;
+- a file it depends on, through however many others, or the file itself is saved or changes on disk;
+- any file appears or disappears, because a name may lead elsewhere now;
+- the file is closed after it was open, as closing takes its live problems away;
 - a setting or the list of folders changes. Results of a folder that is removed go at once.
+
+That runs in the background, half a second after the last change, in one more process for all of them.
 
 Files *without* a problem are not checked again before the next "Check workspace". That would mean a compile of every dependent at each save, and the dependencies of every file kept in memory. So what is listed is true, and what is new needs the command. This is the same promise as that of a build.
 
@@ -73,9 +75,9 @@ Files *without* a problem are not checked again before the next "Check workspace
 | Time of one check | 15 minutes | the rest is counted and named in the log as not checked |
 | Time without a sign of life | three compile limits and 10 s | the process is ended, the same |
 | Problems kept for files that are not open | 10,000 | the files beyond are counted |
-| Files checked again after a save | 500 | the others are checked by the next "Check workspace" |
+| Files whose names of dependencies are kept | 1,000 for one file, 200,000 in all | the file is checked again after every change |
 
-**The message at the end is a warning when anything was not checked**, with the numbers. The reason for each file is in the log. A check that was cancelled keeps what it found, and says how far it came.
+**The message at the end is a warning when anything was not checked**, with the numbers. The reason for each file is in the log. It is sent as `window/showMessage`, not as the request that asks for a choice: Emacs would wait for an answer. A check that was cancelled keeps what it found, and says how far it came.
 
 ## Alternatives considered
 

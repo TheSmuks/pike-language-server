@@ -84,8 +84,8 @@ const becomes = (server: StdioServer, path: string, wanted: object[]): Promise<t
   poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null);
 const checksAgain = ({ notifications }: StdioServer): number =>
   notifications.filter(({ method, params }) => method === "pike/log" && /\[check\] \d+ files again/.test(params.lines[0])).length;
-const messages = ({ requests }: StdioServer): string[] =>
-  requests.filter(({ method }) => method === "window/showMessageRequest").map(({ params }) => params.message);
+const messages = ({ notifications }: StdioServer): string[] =>
+  notifications.filter(({ method }) => method === "window/showMessage").map(({ params }) => params.message);
 
 describe.skipIf(!pikeAvailable)("check workspace", () => {
   test("reports a broken subclass that nobody has open, and takes it back when the base is saved right", async () => {
