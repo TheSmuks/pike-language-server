@@ -4,7 +4,7 @@
 Unused local variable leftover.
 ```
 
-A local variable is declared and never used. Pike warns when nothing is stored in it either; the server fades it in the editor in both cases.
+A local variable is declared and never used. Pike warns when nothing is stored in it either, and below `#pragma strict_types` in every case; the server always fades it in the editor.
 
 ## Example
 
