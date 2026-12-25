@@ -168,6 +168,8 @@ function stripBom(buf: Uint8Array): Uint8Array {
  */
 function findCharset(buf: Uint8Array): string | null {
   const head = Buffer.from(buf.subarray(0, 4096)).toString("latin1");
+  // Almost no file has one, and a search over a workspace reads them all.
+  if (!head.includes("charset") && !/\\\r?\n/.test(head)) return null;
   const stripped = stripCommentsAndStrings(head);
   const m = CHARSET_RE.exec(stripped);
   return m ? m[1]!.toLowerCase() : null;
