@@ -8,7 +8,7 @@
  * time limit, and what the server knows after the rename.
  */
 
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -107,14 +107,6 @@ describe("a rename that cannot be followed", () => {
       "sub/Dog.pike", "sub/Lynx.pike", 'sub/main.pike:1:10 names "Lynx.pike", and would find this file.'],
     ["code that asks for the new name", { ...MAIN, "ask.pike": "#if constant(Lynx)\nint has = 1;\n#endif\n" }, "Dog.pike", "Lynx.pike",
       '"Lynx" is already used at ask.pike:1:14, and could come to mean the file there.'],
-    ["a path that is a value", { "dog.pike": DOG, "main.pike": 'array all = ({ "dog.pike" });\n' }, "dog.pike", "lynx.pike",
-      'main.pike:1:17 has "dog.pike" in a string, and what the program does with it is not known.'],
-    ["a name for resolv()", { ...MAIN, "main.pike": 'object d = master()->resolv("Dog")();\n' }, "Dog.pike", "Lynx.pike",
-      'main.pike:1:30 has "Dog" in a string that becomes a program or a path when the program runs.'],
-    ["a path that leads nowhere", { "lib/dog.pike": DOG, "main.pike": 'inherit "dog.pike";\n' }, "lib/dog.pike", "lib/lynx.pike",
-      'main.pike:1:10 names "dog.pike", which leads nowhere that the server finds.'],
-    ["a name that only another module path has", { "lib/Dog.pike": DOG, "main.pike": "object d = Dog();\n" }, "lib/Dog.pike", "lib/Lynx.pike",
-      /^main\.pike:1:12 may name this "Dog" too: nothing the server finds declares it/],
   ];
 
   test.each(cases)("%s: no edit, and one message", async (_what, files, from, to, reason) => {
@@ -126,6 +118,37 @@ describe("a rename that cannot be followed", () => {
     const said = messages[0].slice(`${intro}${name} were not updated. `.length);
     if (typeof reason === "string") expect(said).toBe(reason);
     else expect(said).toMatch(reason);
+  });
+
+  const doubts: Array<[what: string, files: Record<string, string>, from: string, to: string, reason: string | RegExp]> = [
+    ["a path that is a value", { "dog.pike": DOG, "main.pike": 'array all = ({ "dog.pike" });\n' }, "dog.pike", "lynx.pike",
+      'main.pike:1:17 has "dog.pike" in a string, and what the program does with it is not known.'],
+    ["a name for resolv()", { ...MAIN, "main.pike": 'object d = master()->resolv("Dog")();\n' }, "Dog.pike", "Lynx.pike",
+      'main.pike:1:30 has "Dog" in a string that becomes a program or a path when the program runs.'],
+    ["a path that leads nowhere", { "lib/dog.pike": DOG, "main.pike": 'inherit "dog.pike";\n' }, "lib/dog.pike", "lib/lynx.pike",
+      'main.pike:1:10 names "dog.pike", which leads nowhere that the server finds.'],
+    ["a name that only another module path has", { "lib/Dog.pike": DOG, "main.pike": "object d = Dog();\n" }, "lib/Dog.pike", "lib/Lynx.pike",
+      /^main\.pike:1:12 may name this "Dog" too: nothing the server finds declares it/],
+    ["a name in pieces", { ...MAIN, "main.pike": 'inherit "Do" "g";\n' }, "Dog.pike", "Lynx.pike", 'main.pike:1:10 names "Dog" in pieces or with an escape.'],
+  ];
+
+  test.each(doubts)("%s: a place that nobody can decide is named", async (_what, files, from, to, reason) => {
+    const { ask, messages } = await start(files);
+    expect(await ask([from, to])).toBeNull();
+    const intro = `Lines that may name ${from.split("/").pop()} were not updated. `;
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toStartWith(intro);
+    const said = messages[0].slice(intro.length);
+    if (typeof reason === "string") expect(said).toBe(reason);
+    else expect(said).toMatch(reason);
+  });
+
+  test("beside such places the lines that are sure get the new name, and the message names ten at most", async () => {
+    const list = Array.from({ length: 14 }, () => '  "Dog.pike",').join("\n");
+    const { ask, messages } = await start({ ...MAIN, "list.pike": `array all = ({\n${list}\n});\n` });
+    expect(await ask(["Dog.pike", "Lynx.pike"])).toEqual({ "main.pike": ["inherit Lynx;"] });
+    expect(messages).toEqual(['Lines that may name Dog.pike too were not updated. list.pike:2:4 has "Dog.pike" in a string, and what the program does with it is not known. ' +
+      `Look at ${Array.from({ length: 9 }, (_, index) => `list.pike:${index + 3}:4`).join(", ")} and 4 more too.`]);
   });
 
   test("several files at once, one message for all", async () => {
@@ -226,6 +249,32 @@ describe("a search that is stopped", () => {
     // Demotion is not held for good (ADR 0039), and the next question is answered.
     expect(await session.ask(["Dog.pike", "Lynx.pike"])).toEqual({ "main.pike": ["inherit Lynx;"] });
     expect(session.server.server.index.demotionHold.isHeld()).toBe(false);
+  });
+
+  /** The clock of the search says that every step was long, so it lets go of the thread after each: the turns of the event loop count the steps. */
+  const LINE = '"dog",'.repeat(2_000);
+  test.each([
+    ["strings", { "dog.pike": DOG, "main.pike": 'inherit "dog.pike";\n', "long.pike": `array all = ({ ${LINE} });\n` }],
+    ["names", { "dog.pike": DOG, "main.pike": 'inherit "dog.pike";\n', "long.pike": `int dog; array all = ({ ${LINE.replaceAll('"', "")} });\n` }],
+  ])("by the time limit in the middle of one long line of %s", async (_what, files) => {
+    const session = await start(files);
+    // Everything is read and indexed, so that only the search is left.
+    expect(await askDirectly(session, "dog.pike", "lynx.pike", CancellationToken.None, NEVER)).not.toBeNull();
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => now += 1_000);
+    const limit = new AbortController();
+    let turns = 0;
+    const count = (): void => {
+      if (++turns === 1_000) limit.abort();
+      else setImmediate(count);
+    };
+    setImmediate(count);
+    const given = await askDirectly(session, "dog.pike", "lynx.pike", CancellationToken.None, limit.signal);
+    limit.abort();
+    clock.mockRestore();
+    expect(given).toBeNull();
+    await poll(() => session.messages[0]);
+    expect(session.messages).toEqual(["The lines that name dog.pike were not updated. Finding them took too long."]);
   });
 
   test("by the user: no edits, and nothing is said", async () => {

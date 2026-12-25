@@ -44,8 +44,8 @@ export interface Workspace {
 
 export interface AuditSession extends Workspace {
   request(method: string, file: string, params?: object): Promise<unknown>;
-  /** What an editor asks before it renames a file, and what the server says to the user meanwhile. Null when it does not offer to be asked. */
-  willRename(from: string, to: string): Promise<{ edit: unknown; messages: string[] } | null>;
+  /** What an editor asks before it renames files, and what the server says to the user meanwhile. Null when it does not offer to be asked. */
+  willRename(renames: ReadonlyArray<readonly [from: string, to: string]>): Promise<{ edit: unknown; messages: string[] } | null>;
   close(): Promise<void>;
 }
 
@@ -161,10 +161,10 @@ export async function openSession(workspace: Workspace, options: { serverPath?: 
     ...workspace,
     request: (method, asked, params = {}) =>
       transport.request(method, { textDocument: { uri: workspace.uriOf(asked) }, ...params }),
-    willRename: async (from, to) => {
+    willRename: async (renames) => {
       if (!transport.willRename) return null;
       const before = transport.messages.length;
-      const files = [{ oldUri: workspace.uriOf(from), newUri: workspace.uriOf(to) }];
+      const files = renames.map(([from, to]) => ({ oldUri: workspace.uriOf(from), newUri: workspace.uriOf(to) }));
       const edit = await transport.request("workspace/willRenameFiles", { files });
       return { edit, messages: transport.messages.slice(before) };
     },

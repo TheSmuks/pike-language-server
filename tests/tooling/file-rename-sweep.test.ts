@@ -2,9 +2,10 @@
  * Renaming a file breaks no program without a word, with Pike as the judge
  * (ADR 0066): every file of corpus/files and of the fixtures gets a new name in
  * its place, the edits of the answer are applied, and every program does what
- * it did before. Also with names that the workspace has already.
+ * it did before. Also with names that the workspace has already, and in small
+ * programs for each way to name a file (tests/fixtures/file-rename-programs).
  *
- * The renames for which the server declines, and why, are listed in
+ * The renames for which the server declines or names places to look at, and why, are listed in
  * tools/lsp-audit/known-failures/file-rename-*.json, with what breaks then.
  * After a change that is right: the sweep with `--write-known`.
  */
@@ -15,6 +16,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { RENAME_PROGRAMS } from "../fixtures/file-rename-programs/shapes";
+import type { ProgramsSweep } from "../../tools/lsp-audit/file-rename-programs";
 import type { FileRenameSweep } from "../../tools/lsp-audit/file-rename-sweep";
 import { compareFailures, readKnownFailures } from "../../tools/lsp-audit/known-failures";
 import { pikeAvailable } from "../helpers/pikeAvailable";
@@ -58,7 +61,18 @@ describe.skipIf(!pikeAvailable)("renaming a file", () => {
     expect(failures.disagrees).toEqual({});
     const known = readKnownFailures(join(TOOLS, "known-failures", `file-rename-${name}.json`));
     expect(compareFailures(failures.declined, known.declined)).toEqual({ unlisted: {}, passing: [] });
+    expect(compareFailures(failures.flagged, known.flagged)).toEqual({ unlisted: {}, passing: [] });
   });
+
+  test("whatever way a program names it: followed, or said where to look, or declined", async () => {
+    const { stdout } = await promisify(execFile)(process.execPath, [join(TOOLS, "file-rename-programs.ts")], { env: process.env });
+    const { programs, outcomes, broken, unexpected, unjudged } = JSON.parse(stdout) as ProgramsSweep;
+    expect({ broken, unexpected, unjudged }).toEqual({ broken: {}, unexpected: {}, unjudged: [] });
+    expect(programs).toBe(RENAME_PROGRAMS.length);
+    expect(outcomes).toEqual(Object.fromEntries(["edited", "untouched", "flagged", "declined"].map(outcome =>
+      [outcome, RENAME_PROGRAMS.filter(program => program.outcome === outcome).length])));
+    expect(programs).toBeGreaterThan(100);
+  }, SWEEP_TIMEOUT_MS);
 
   test("to a name in use breaks nothing either", () => {
     for (const { failures, edited, untouched, pikeRuns } of used) {
