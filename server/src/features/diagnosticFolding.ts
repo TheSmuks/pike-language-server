@@ -15,13 +15,22 @@ import type { Tree } from "../parser";
 import type { PikeDiagnostic } from "./pikeWorkerTypes";
 import { OPENING_BRACE } from "./diagnosticFindings";
 import { spelling } from "./diagnosticRanges";
+import { NO_MACROS, type MacroUses } from "./macroUses";
 
-/** For each message, the index of the one it follows from, or null. The input is in the order of Pike's lines. */
-export function headsOf(diagnostics: PikeDiagnostic[], tree?: Tree): (number | null)[] {
-  const heads = diagnostics.map((): number | null => null);
-  foldSequences(diagnostics, heads);
-  if (tree) foldMissingValues(diagnostics, heads, tree);
-  return heads;
+/** What follows from what. */
+export interface Folding {
+  /** For each message, the index of the one it follows from, or null. */
+  heads: (number | null)[];
+  /** The missing name that a message is about, by its index. */
+  names: Map<number, Node>;
+}
+
+/** The input is in the order of Pike's lines. */
+export function foldMessages(diagnostics: PikeDiagnostic[], tree?: Tree, macros: MacroUses = NO_MACROS): Folding {
+  const folding: Folding = { heads: diagnostics.map(() => null), names: new Map() };
+  foldSequences(diagnostics, folding.heads);
+  if (tree) foldMissingValues(diagnostics, folding, tree, macros);
+  return folding;
 }
 
 const sameLine = (a: PikeDiagnostic, b: PikeDiagnostic | undefined): boolean =>
@@ -90,28 +99,37 @@ interface Use extends Said { node: Node }
 
 /**
  * Give each message about a missing name what Pike says about its use. The
- * n-th message about a name is about its n-th place on the line; a line where
- * these two numbers differ proves nothing, and nothing is folded there.
+ * n-th message about a name is about its n-th place on the line. A line with
+ * fewer messages than places proves nothing, and nothing is folded there. One
+ * with more, and no macro that could hold the name, repeats a message: Pike
+ * compiles some expressions twice.
  */
-function foldMissingValues(diagnostics: PikeDiagnostic[], heads: (number | null)[], tree: Tree): void {
-  const said = new Set<string>();
+function foldMissingValues(diagnostics: PikeDiagnostic[], { heads, names }: Folding, tree: Tree, macros: MacroUses): void {
   diagnostics.forEach((diagnostic, i) => {
     const missing = missingName(diagnostic);
-    if (!missing || heads[i] !== null || diagnostic.file !== undefined) return;
-    const same = diagnostics.filter(other => other.message === diagnostic.message && sameLine(diagnostic, other));
+    if (!missing || diagnostic.file !== undefined) return;
+    const same = diagnostics.flatMap((other, j) => other.message === diagnostic.message && sameLine(diagnostic, other) ? [j] : []);
     const places = namesOnLine(tree, diagnostic.line - 1, missing);
-    if (places.length !== same.length) return;
-    for (const { message, got, node } of usesOf(places[same.indexOf(diagnostic)], missing.value)) {
+    const at = same.indexOf(i);
+    if (places.length === 0 || places.length > same.length) return;
+    if (places.length < same.length && macros.on(diagnostic.line - 1).length > 0) return;
+    if (at < places.length) names.set(i, places[at]);
+    else heads[i] = same[at % places.length];
+  });
+  const said = new Set<string>();
+  for (const [i, name] of names) {
+    const { value } = missingName(diagnostics[i])!;
+    for (const { message, got, node } of usesOf(name, value)) {
       // `f(nope, nope)` lacks arguments once.
       const once = `${message.source}:${node.id}`;
       if (said.has(once)) continue;
-      const at = diagnostics.findIndex((other, j) => j > i && heads[j] === null
-        && sameLine(diagnostic, other) && message.test(other.message.trim()) && (got ?? other.actual_type) === other.actual_type);
+      const at = diagnostics.findIndex((other, j) => j > i && heads[j] === null && sameLine(diagnostics[i], other)
+        && message.test(other.message.trim()) && (got ?? other.actual_type) === other.actual_type);
       if (at < 0) continue;
       said.add(once);
       heads[at] = i;
     }
-  });
+  }
 }
 
 function missingName({ message }: PikeDiagnostic): MissingName | null {

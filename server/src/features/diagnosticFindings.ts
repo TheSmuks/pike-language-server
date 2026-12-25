@@ -16,15 +16,19 @@ import { pathToUri, uriToPath } from "../util/uri";
 /** A diagnostic with the messages that follow from it. */
 export interface Finding extends Diagnostic { followUps?: Diagnostic[] }
 
+/** The message at the start of the chain that message `i` is in. */
+export function firstHead(heads: (number | null)[], i: number): number {
+  let head = i;
+  // Bounded: a message never follows from one of its own follow-ups.
+  for (let above = heads[head]; above !== null; above = heads[head]) head = above;
+  return head;
+}
+
 /** Join each message to the one it follows from. `heads` has the index of that one, or null. */
 export function joinFollowUps(diagnostics: Diagnostic[], heads: (number | null)[]): Finding[] {
   const findings = diagnostics.map((diagnostic): Finding => ({ ...diagnostic }));
   findings.forEach((finding, i) => {
-    let head = heads[i];
-    if (head === null) return;
-    // Bounded: a message never follows from one of its own follow-ups.
-    for (let above = heads[head]; above !== null; above = heads[head]) head = above;
-    (findings[head].followUps ??= []).push(finding);
+    if (heads[i] !== null) (findings[firstHead(heads, i)].followUps ??= []).push(finding);
   });
   return findings.filter((_, i) => heads[i] === null);
 }

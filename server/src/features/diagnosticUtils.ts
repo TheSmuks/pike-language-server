@@ -10,6 +10,7 @@ import {
   Diagnostic,
   DiagnosticSeverity,
   DiagnosticTag,
+  type Range,
   type PublishDiagnosticsClientCapabilities,
 } from "vscode-languageserver/node";
 
@@ -99,10 +100,11 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
-import { headsOf } from "./diagnosticFolding";
+import { foldMessages } from "./diagnosticFolding";
+import { MessagePlaces } from "./diagnosticPlacing";
+import { MacroUses } from "./macroUses";
 import { joinFollowUps, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
-import { compilerRange, unusedNameRange } from "./diagnosticRanges";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
@@ -146,16 +148,26 @@ export function mergeDiagnostics(
     return !pikeLines.has(diag.range.start.line);
   });
 
-  const taken = new Set<number>();
   const relatedLines = new RelatedLines(documentUri, lines);
-  const compilerDiags = pikeDiags.map(pd => {
-    const diagnostic = buildPikeDiagnostic(pd, taken, tree, lines, documentPath);
+  const macros = new MacroUses(lines ?? []);
+  const folding = foldMessages(pikeDiags, tree, macros);
+  const ranges = tree && lines
+    ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros).ranges()
+    : pikeDiags.map(({ line }) => startOfLine(line - 1, lines));
+  const compilerDiags = pikeDiags.map((pd, i) => {
+    const diagnostic = buildPikeDiagnostic(pd, ranges[i], lines, documentPath);
     return pd.related ? { ...diagnostic, relatedInformation: relatedLines.of(pd, diagnostic.range) } : diagnostic;
   });
   return [
     ...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags),
-    ...joinFollowUps(compilerDiags, headsOf(pikeDiags, tree)),
+    ...joinFollowUps(compilerDiags, folding.heads),
   ];
+}
+
+/** In the document: a line past the end gives a range that no client can show. */
+function startOfLine(line: number, lines?: string[]): Range {
+  const start = { line: Math.min(Math.max(0, line), lines?.length ? lines.length - 1 : Infinity), character: 0 };
+  return { start, end: start };
 }
 
 /**
@@ -247,24 +259,9 @@ function nameFailedFile({ related }: PikeDiagnostic, text: string): string {
 const UNUSED_CODES = new Set(["unused-local", "unused-private"]);
 
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
-function buildPikeDiagnostic(
-  pd: PikeDiagnostic,
-  taken: Set<number>,
-  tree?: Tree,
-  lines?: string[],
-  documentPath?: string,
-): Diagnostic {
-  const foreign = isForeignDiagnostic(pd, documentPath);
-  if (foreign && lines) return foreignDiagnostic(pd, lines);
-
-  // Pike: 1-based → LSP: 0-based, clamped into the document. A line past the
-  // end produces a range no client can render.
-  const lastLine = lines && lines.length > 0 ? lines.length - 1 : Number.MAX_SAFE_INTEGER;
-  const line = Math.min(Math.max(0, pd.line - 1), lastLine);
+function buildPikeDiagnostic(pd: PikeDiagnostic, range: Range, lines?: string[], documentPath?: string): Diagnostic {
+  if (isForeignDiagnostic(pd, documentPath) && lines) return foreignDiagnostic(pd, lines);
   const code = codeOf(pd);
-  const range = tree && lines
-    ? unusedNameRange(tree, lines, pd, taken) ?? compilerRange(tree, lines, pd, code)
-    : { start: { line, character: 0 }, end: { line, character: 0 } };
   return {
     range,
     ...severityAndSource(pd),

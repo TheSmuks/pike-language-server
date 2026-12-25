@@ -3,26 +3,31 @@
  *
  * "Bad type in assignment." is about an assignment, "Bad argument 2 to f." about
  * the second argument of a call of `f`. Each code has a rule that finds such
- * nodes on the reported line. If the line has several, and neither the names
- * nor the types in the message tell them apart, the range covers them all: Pike
- * did not say which one.
+ * nodes on the reported line: the candidates. The names, numbers and types in
+ * the message leave out those it cannot be about. diagnosticPlacing.ts then
+ * chooses among the rest.
  */
 
 import type { Node, Point } from "web-tree-sitter";
 import type { Tree } from "../parser";
 import type { PikeDiagnostic } from "./pikeWorkerTypes";
+import { spelling } from "./diagnosticRanges";
 
-interface Span {
+export interface Span {
   start: Point;
   end: Point;
+  /** What the rule matched. */
+  node: Node;
   /** The declared type of what is assigned to. */
   type?: string;
-  /** What is assigned or returned. */
+  /** What is assigned, returned or passed. */
   value?: Node;
+  /** The message fits this place better than one without the mark. */
+  better?: boolean;
 }
 type Rule = (node: Node, diagnostic: PikeDiagnostic, row: number) => Span | Span[] | null;
 
-const span = (from: Node, to: Node = from): Span => ({ start: from.startPosition, end: to.endPosition });
+const span = (from: Node, to: Node = from): Span => ({ start: from.startPosition, end: to.endPosition, node: from });
 const spanOf = (node: Node | null | undefined): Span | null => node ? span(node) : null;
 
 /** A node of one of these types, or its child in this field. */
@@ -45,9 +50,11 @@ const anyOf = (...rules: Rule[]): Rule => (node, diagnostic, row) => {
 // Calls
 // ---------------------------------------------------------------------------
 
+const isCall = (node: Node | null): boolean => node?.type === "postfix_expr" && node.child(1)?.type === "(";
+
 /** The last name before the `(` of a call: `map` in `Array.map(a)`. */
 function calleeName(node: Node): Node | null {
-  if (node.type !== "postfix_expr" || !node.children.some(child => child?.type === "(")) return null;
+  if (!isCall(node)) return null;
   let callee = node.child(0);
   while (callee && callee.childCount > 0) callee = callee.lastChild;
   return callee;
@@ -82,16 +89,45 @@ const argument: Rule = (node, { message }) => {
     return spanOf(at < 2 ? node.child(at * 2) : node);
   }
   if (calleeName(node)?.text !== name) return null;
-  return spanOf(listItems(node.children.find(child => child?.type === "argument_list"))[at] ?? node);
+  const value = argumentsOf(node)[at];
+  return value ? { ...span(value), value } : span(node);
 };
 
-const callee: Rule = node => spanOf(calleeName(node));
+const argumentsOf = (call: Node): Node[] => listItems(call.children.find(child => child?.type === "argument_list"));
+
+/** "Too few arguments to f (got 1)." is about a call of `f` with one, "(expected 2 arguments)" about one with more than two. */
+const argumentCount: Rule = (node, { message }) => {
+  const [, name, got, expected] = /^Too (?:few|many) arguments to (\S+)(?: \((?:got (\d+)|expected (\d+) arguments?)\))?/.exec(message) ?? [];
+  const called = calleeName(node);
+  if (name === undefined || called?.text !== name) return null;
+  const count = argumentsOf(node).length;
+  return { ...span(called), better: got !== undefined ? count === Number(got) : count > Number(expected) };
+};
+
+/** What is called. The result of another call has no name of its own. */
+const callee: Rule = (node, { message }) => {
+  const called = calleeName(node);
+  if (!called) return null;
+  const result = node.child(0);
+  if (result && isCall(result)) return { ...span(result), better: message.startsWith("Calling a void") };
+  return { ...span(called), better: message.endsWith("value local variable.") && isLocal(called) };
+};
+
+/** Whether the function around the name declares a variable of that name. */
+function isLocal(name: Node): boolean {
+  let scope: Node | null = name;
+  // Bounded: each step moves to the parent in a finite syntax tree.
+  while (scope && scope.type !== "function_decl") scope = scope.parent;
+  return scope?.descendantsOfType(["local_declaration", "for_init_decl", "typed_lvalue", "parameter"])
+    .some(declaration => declaration?.childrenForFieldName("name").some(declared => declared?.text === name.text)) ?? false;
+}
 
 // ---------------------------------------------------------------------------
 // Assignments
 // ---------------------------------------------------------------------------
 
-const DECLARATIONS = new Set(["local_declaration", "variable_decl", "constant_decl", "cond_decl", "for_init_decl"]);
+const VARIABLES = ["local_declaration", "variable_decl", "for_init_decl"];
+const DECLARATIONS = new Set([...VARIABLES, "constant_decl", "cond_decl"]);
 const ASSIGNS = /^(?:[-+*/%&|^]|<<|>>|\*\*)?=$/;
 
 /** `x = value`. Pike reports the line of the value, which may be below that of the name. */
@@ -101,21 +137,24 @@ const assignment: Rule = (node, _diagnostic, row) => {
   if (DECLARATIONS.has(node.type)) return declaredAssignments(node, row);
   const [target, value] = [node.child(operator - 1), node.child(operator + 1)];
   if (!target || !value) return null;
-  return { ...(target.startPosition.row === row ? span(target, value) : span(value)), value };
+  // The value of a statement is all of it below the name.
+  return { ...(target.startPosition.row === row ? span(target, value) : span(value)), node, value };
 };
 
 /** One declaration can hold several: `int a = 1, b = "x";`. */
 function declaredAssignments(node: Node, row: number): Span[] {
   const type = node.childForFieldName("type")?.text;
   return node.childrenForFieldName("value").flatMap(value => {
-    if (value?.startPosition.row !== row) return [];
+    if (!value || value.startPosition.row > row || value.endPosition.row < row) return [];
     const name = value.previousSibling?.previousSibling;
     return [{ ...(name?.startPosition.row === row ? span(name, value) : span(value)), type, value }];
   });
 }
 
 const assignedValue: Rule = (node, diagnostic, row) =>
-  [assignment(node, diagnostic, row) ?? []].flat().flatMap(({ value }) => value ? [span(value)] : []);
+  [assignment(node, diagnostic, row) ?? []].flat().flatMap(({ value }) => value ? [{ ...span(value), value }] : []);
+const compoundAssignment: Rule = (node, diagnostic, row) =>
+  node.children.some(child => child && child.type !== "=" && ASSIGNS.test(child.type)) ? assignment(node, diagnostic, row) : null;
 
 // ---------------------------------------------------------------------------
 // Tokens
@@ -147,6 +186,24 @@ const quotedText: Rule = (node, { message }) => {
   return node.childCount === 0 && node.text === text ? span(node) : null;
 };
 
+/** The keyword that "Case outside switch." starts with. */
+const firstWord: Rule = (node, { message }) =>
+  node.childCount === 0 && node.text === /^\w+/.exec(message)?.[0].toLowerCase() ? span(node) : null;
+
+/** The number with the digit of "Illegal octal digit '9'." */
+const octalNumber: Rule = (node, { message }) => {
+  const digit = /'(\d)'/.exec(message)?.[1];
+  if (node.type !== "integer_literal" || message.includes("escape")) return null;
+  return digit === undefined || new RegExp(`^0[0-7]*${digit}`).test(node.text) ? span(node) : null;
+};
+
+/** The string with the format that "z is not a format" names, or any with a format. */
+const formatString: Rule = (node, { message }) => {
+  if (node.type !== "string_literal") return null;
+  const letter = /, (\w) is not a format/.exec(message)?.[1];
+  return { ...span(node), better: letter ? new RegExp(`%[^a-zA-Z%]*${letter}`).test(node.text) : node.text.includes("%") };
+};
+
 const operatorIs = (...operators: string[]): Rule => node =>
   node.childCount === 3 && operators.includes(node.child(1)?.type ?? "") ? span(node) : null;
 
@@ -168,6 +225,34 @@ const returned: Rule = node => {
 const inherited = nodeOf("inherit_decl import_decl", "path");
 const looped = nodeOf("foreach_statement", "iterator");
 const caseLabel = nodeOf("case_clause", "value");
+/** A label that another one before it in the same `switch` has too. */
+const secondLabel: Rule = (node, { message }) => {
+  if (node.type !== (message.includes("default") ? "default_clause" : "case_clause")) return null;
+  const label = node.childForFieldName("value") ?? node.child(0);
+  const isSecond = node.parent?.children.some(other =>
+    other?.type === node.type && other.startIndex < node.startIndex && (other.childForFieldName("value") ?? other.child(0))?.text === label?.text);
+  return label ? { ...span(label), better: isSecond } : null;
+};
+/** The second declaration of the name in the message. */
+const secondDeclaration: Rule = (node, { message, line }) => {
+  const [, name, previous] = /^(?:Duplicate local variable |Variable |Identifier )(\S+?)(?:,| appears| defined)(?:.* on line (\d+))?/s.exec(message) ?? [];
+  if (node.type !== "identifier" || !spelling(name ?? "").test(node.text)) return null;
+  const isName = node.parent?.childrenForFieldName("name").some(child => child?.id === node.id);
+  if (!isName || !/_decl(?:aration)?$|^parameter$/.test(node.parent?.type ?? "")) return null;
+  const isOnFirstLine = previous !== undefined && Number(previous) !== line;
+  return { ...span(node), better: isOnFirstLine || message.startsWith("Identifier") || hasEarlierOnLine(node) };
+};
+const hasEarlierOnLine = (name: Node): boolean =>
+  scopeOf(name).descendantsOfType("identifier", { row: name.startPosition.row, column: 0 }, name.startPosition)
+    .some(other => other !== null && other.id !== name.id && other.text === name.text && other.startIndex < name.startIndex);
+/** The parameters, or the block, with the declaration. */
+const scopeOf = (name: Node): Node => name.parent?.parent ?? name;
+/** The path of an `inherit`; that of the file, when the message names one. */
+const failedFile: Rule = (node, { related, message }, row) => {
+  const place = inherited(node, { line: row + 1, message, severity: "error" }, row);
+  const file = related?.find(({ path }) => path !== undefined)?.file ?? /^Cast "([^"]*)"/.exec(message)?.[1];
+  return place && !Array.isArray(place) ? { ...place, better: file !== undefined && place.node.text.includes(file) } : null;
+};
 const constantValue = nodeOf("constant_decl", "value");
 
 const RULES: Readonly<Record<string, Rule>> = {
@@ -181,19 +266,21 @@ const RULES: Readonly<Record<string, Rule>> = {
   "void-call": callee,
   "not-a-function": callee,
   "deprecated": callee,
+  "too-few-arguments": argumentCount,
+  "too-many-arguments": argumentCount,
   "wrong-return-type": returned,
   "return-without-value": returned,
   "void-return": returned,
   "syntax-error": unexpected,
   "illegal-character": quotedText,
-  "invalid-digits": nodeOf("integer_literal"),
+  "invalid-digits": octalNumber,
   "illegal-index": anyOf(index, dottedType),
   "indexing-mixed": index,
   "void-index": index,
   "invalid-range": index,
   "suspicious-range": index,
   "automap-non-array": index,
-  "invalid-soft-cast": nodeOf("soft_cast_expr"),
+  "invalid-soft-cast": anyOf(nodeOf("soft_cast_expr"), compoundAssignment),
   "redundant-soft-cast": nodeOf("soft_cast_expr"),
   "void-cast": nodeOf("cast_expr"),
   "bad-splice": operand("@"),
@@ -205,17 +292,19 @@ const RULES: Readonly<Record<string, Rule>> = {
     node.type === "foreach_lvalues" ? spanOf(node.childForFieldName(message.includes(" index ") ? "key" : "value")) : null,
   "case-not-constant": caseLabel,
   "case-type-mismatch": caseLabel,
-  "duplicate-case": caseLabel,
+  "duplicate-case": secondLabel,
+  "duplicate-definition": secondDeclaration,
   "unequal-replace": node => calleeName(node)?.text === "replace" ? spanOf(calleeName(node)) : null,
-  "outside-loop-or-switch": nodeOf("break_statement continue_statement"),
+  "outside-loop-or-switch": firstWord,
   "constant-evaluation-failed": anyOf(constantValue, nodeOf("id_type this_program")),
-  "not-constant": constantValue,
+  "not-constant": anyOf(constantValue, nodeOf("enum_member", "value")),
   "not-a-program": anyOf(inherited, nodeOf("id_type")),
   "object-as-type": nodeOf("id_type"),
   "cyclic-dependency": inherited,
   "module-not-found": inherited,
   "program-not-found": inherited,
-  "bad-format-string": nodeOf("string_literal"),
+  "compilation-failed": failedFile,
+  "bad-format-string": formatString,
   "argument-after-rest": nodeOf("parameters"),
   "missing-argument-name": (node, { message }) => node.type === "parameters"
     ? spanOf(node.children.filter(child => child?.type === "parameter")[Number(/argument (\d+)/.exec(message)?.[1])]) : null,
@@ -224,10 +313,10 @@ const RULES: Readonly<Record<string, Rule>> = {
 /** Bound on the nodes read for one message; a line of 500 characters has about 3,000. */
 const NODES_MAX = 20_000;
 
-/** The place on `row` this message is about, or null when no rule finds one. */
-export function placeOf(tree: Tree, row: number, code: string, diagnostic: PikeDiagnostic): Span | null {
+/** The places on `row` this message can be about, from left to right. None when its code has no rule. */
+export function candidatesFor(tree: Tree, row: number, code: string, diagnostic: PikeDiagnostic): Span[] {
   const rule = RULES[code];
-  if (!rule) return null;
+  if (!rule) return [];
   const found: Span[] = [];
   const broken: Point[] = [];
   const nodes: Node[] = [tree.rootNode];
@@ -236,30 +325,59 @@ export function placeOf(tree: Tree, row: number, code: string, diagnostic: PikeD
     if (!node) break;
     if (node.startPosition.row > row || node.endPosition.row < row) continue;
     if (node.isError || node.isMissing) broken.push(node.startPosition);
-    const place = rule(node, diagnostic, row);
-    if (place) found.push(...[place].flat().filter(({ start }) => start.row === row));
+    found.push(...[rule(node, diagnostic, row) ?? []].flat());
     for (const child of node.children) if (child) nodes.push(child);
   }
-  return cover(code === "syntax-error" ? firstAfter(found, broken) : fitting(found, diagnostic));
+  // Pike gives the last line of a value that has several.
+  const starting = found.filter(({ start }) => start.row === row);
+  const spans = (starting.length > 0 ? starting : found.filter(({ start, end }) => start.row < row && end.row === row))
+    .sort((a, b) => before(a.start, b.start) ? -1 : before(b.start, a.start) ? 1 : 0);
+  if (code === "syntax-error") return firstAfter(spans, broken);
+  const better = spans.filter(place => place.better);
+  return fitting(better.length > 0 ? better : spans, diagnostic, tree);
 }
 
 /** Of several places, those that agree with the types in the message. */
-function fitting(spans: Span[], { message, expected_type, actual_type }: PikeDiagnostic): Span[] {
-  const expected = expected_type ?? /a variable of type (.+)\.$/.exec(message)?.[1];
+function fitting(spans: Span[], { message, expected_type, actual_type }: PikeDiagnostic, tree: Tree): Span[] {
+  if (spans.length < 2) return spans;
+  const [, strictActual, strictExpected] = /^An expression of type (.+) cannot be assigned to a variable of type (.+)\.$/s.exec(message) ?? [];
+  const expected = expected_type ?? strictExpected;
   const ofType = spans.filter(({ type }) => type !== undefined && type === expected);
   const candidates = ofType.length > 0 ? ofType : spans;
-  const actual = actual_type?.match(/^\w+/)?.[0];
-  const ofValue = candidates.filter(({ value }) => actual === undefined || [undefined, actual].includes(literalType(value)));
+  const actual = actual_type ?? strictActual;
+  if (actual === undefined) return candidates;
+  const possible = candidates.map(place => ({ place, fits: valueFits(place.value, actual, tree) })).filter(({ fits }) => fits !== false);
+  const certain = possible.filter(({ fits }) => fits);
+  const ofValue = (certain.length > 0 ? certain : possible).map(({ place }) => place);
   return ofValue.length > 0 ? ofValue : candidates;
 }
 
 const LITERALS: [RegExp, string][] = [
   [/^"/, "string"], [/^\d+\.\d/, "float"], [/^\d+$/, "int"], [/^\(\{/, "array"], [/^\(\[/, "mapping"], [/^\(</, "multiset"],
 ];
-const literalType = (value: Node | undefined): string | undefined =>
-  value && LITERALS.find(([start]) => start.test(value.text))?.[1];
 
-const before = (a: Point, b: Point): boolean => a.row < b.row || (a.row === b.row && a.column < b.column);
+/** Whether the value can have the type that Pike got; undefined when only Pike knows. */
+function valueFits(value: Node | undefined, actual: string, tree: Tree): boolean | undefined {
+  const text = value?.text ?? "";
+  const kind = /^\w+/.exec(actual)?.[0];
+  const literal = LITERALS.find(([start]) => start.test(text))?.[1];
+  if (literal === undefined) return /^\w+$/.test(text) && declaredTypeOf(text, tree) === kind ? true : undefined;
+  if (literal !== kind) return false;
+  // `string(97..99)` is a string from "a" to "c", `int(2..2)` a 2.
+  const [, low, high] = /^\w+\((\d+)\.\.(\d+)\)$/.exec(actual) ?? [];
+  if (low === undefined || text.includes("\\")) return true;
+  const values = literal === "int" ? [Number(text)] : [...text.slice(1, -1)].map(character => character.codePointAt(0)!);
+  return Math.min(...values) === Number(low) && Math.max(...values) === Number(high);
+}
+
+/** The first word of the type of the one variable with this name; undefined when there are more. */
+function declaredTypeOf(name: string, tree: Tree): string | undefined {
+  const declarations = tree.rootNode.descendantsOfType([...VARIABLES, "parameter"])
+    .filter(node => node?.childrenForFieldName("name").some(declared => declared?.text === name));
+  return declarations.length === 1 ? /^\w+/.exec(declarations[0]?.childForFieldName("type")?.text ?? "")?.[0] : undefined;
+}
+
+export const before = (a: Point, b: Point): boolean => a.row < b.row || (a.row === b.row && a.column < b.column);
 
 /** Of several `;`, the one where the other parser, tree-sitter, met the same error. */
 function firstAfter(spans: Span[], broken: Point[]): Span[] {
@@ -267,12 +385,4 @@ function firstAfter(spans: Span[], broken: Point[]): Span[] {
   const error = broken.reduce((first, point) => before(point, first) ? point : first);
   const after = spans.filter(({ start }) => !before(start, error));
   return after.length === 0 ? spans : [after.reduce((first, one) => before(one.start, first.start) ? one : first)];
-}
-
-function cover(spans: Span[]): Span | null {
-  if (spans.length === 0) return null;
-  return spans.reduce((all, { start, end }) => ({
-    start: before(start, all.start) ? start : all.start,
-    end: before(all.end, end) ? end : all.end,
-  }));
 }

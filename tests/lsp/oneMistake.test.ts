@@ -62,7 +62,7 @@ const MANY: [string, string, string[]][] = [
   ["two members two modules do not have", main("  mixed v = Array.nosuch(1) + String.nosuch(2);", "  v++;"),
     ["2 index-not-in-module", "2 index-not-in-module"]],
   ["two equal assignments", main('  int c = "x"; int d = "x";', "  c + d;"), ["2 bad-assignment-type", "2 bad-assignment-type"]],
-  ["two blocks left open", "int main() {\n  {\n    return 0;\n", ["4 missing-token", "4 missing-token"]],
+  ["two blocks left open", "int main() {\n  {\n    return 0;\n", ["3 missing-token", "3 missing-token"]],
 ];
 
 const textOf = ({ message }: Diagnostic): string => String(message);
@@ -138,8 +138,11 @@ function reasonToMove(root: string, { file, line, message }: PrintedLine): strin
   if (compilerCode(message, "warning").startsWith("unused-")) return "unused";
   // Pike gives the line it had read by then.
   if (message === "Opening '{' was here.") return "brace";
-  // The preprocessor counts lines past the end of the file.
-  if (line > readFileSync(join(root, file), "utf8").split("\n").length) return "past the end";
+  // Pike gives the end of the file. The comment is where it starts.
+  if (message === "End of file in comment.") return "comment";
+  // At the end of the file the last token is marked. The preprocessor counts lines past the end.
+  const text = readFileSync(join(root, file), "utf8").split("\n")[line - 1];
+  if (text === undefined || text.trim() === "") return "nothing on the line";
   return null;
 }
 

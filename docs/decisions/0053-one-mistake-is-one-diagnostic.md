@@ -39,7 +39,9 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 **A file that does not compile is named.** `inherit "lib.pike";` with an error in `lib.pike` gives `Error finding program`, `Compilation failed.` and `Illegal program pointer.` The diagnostic is "Compilation failed. (lib.pike)", because that says why, and the errors Pike printed for that file are related information with a link to their lines. The worker forgets a program that failed before each compile; the master would answer the next one without the reason.
 
-**A message that is printed twice is published twice.** Whether it is a repeat or a second mistake of the same kind is a question of places on the line.
+**Of several messages with the same words, the first is about the first place, the second about the second.** Pike gives a line and no column. The rules in `diagnosticPlaces.ts` find the places a message can be about, and the names, numbers and types in it leave out the others: `Bad argument 2 to add.` with `Got: string(113..113)` is about the `"q"` of `add(2, "q")`. With fewer messages than places Pike does not say which it means. The range then covers the places when they are in one statement, and is the first word of the line when they are not. It never reaches from one statement into another.
+
+**A message about a name that is printed more often than the name stands on the line is a repeat.** Pike compiles some expressions twice. It becomes a follow-up of the first, unless a macro on the line may hold the name.
 
 ## The check
 
@@ -51,7 +53,7 @@ The first version of this decision folded by a table of codes: a `Calling a void
 | small programs with mistakes | 372 | 6 | 45 | 0 |
 | Pike's `lib/` | 111 | 0 | 4 | 0 |
 
-Two kinds of line are published at another line than Pike's, on purpose: an unused name stands where it is declared, and an opening brace where it is. Lines the preprocessor counts past the end of the file stand on the last one. The heading `Function type:` and the call stack of the compiling process are not published; they say nothing about the program.
+Four kinds of line are published at another line than Pike's, on purpose: an unused name stands where it is declared, an opening brace where it is, a comment without an end where it starts, and a message on an empty line, or past the end of the file, on the last token before it. The heading `Function type:` and the call stack of the compiling process are not published; they say nothing about the program.
 
 ## Alternatives considered
 
