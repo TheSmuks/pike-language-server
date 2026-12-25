@@ -107,7 +107,9 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   }
   if (valueType !== null) {
     const root = isTyping ? repair.tree().rootNode : caret.root;
-    items.push(...keyItems({ root, table: file.table }, receiver, caret.at, valueType).filter(({ label }) => isIdentifier(label)));
+    // Of `mapping|Dog`, `x->bark` can be the method: that one says more.
+    const members = new Set(items.map(({ label }) => label));
+    items.push(...keyItems({ root, table: file.table }, receiver, caret.at, valueType).filter(({ label }) => isIdentifier(label) && !members.has(label)));
   }
   // After `if (stringp(x))` the compiler, asked what `x` was declared with, would answer for another value.
   const can = flow.settled?.name === receiver.text ? mayHaveMembers(flow.settled.values) : "object";

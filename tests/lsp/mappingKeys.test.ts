@@ -95,6 +95,7 @@ describe("keys are not offered", () => {
     ["of a mapping that has no strings as keys", "void f(mapping(int:string) args) { args->title; args->§; }"],
     ["of an object", "void f(object args) { args->title; args->§; }"],
     ["of something never said to be a mapping", "void f(mixed args) { args->title; args->§; }"],
+    ["in quotes, of a local with the name of a member", "object g() { return 0; } void f(mapping args) { args->title; g()->args[\"§\"]; }"],
     ["of what is not one variable", "mapping g() { return ([]); } void f() { g()->title; g()->§; }"],
   ])("%s", async (_, marked) => { expect(await keysIn(marked)).toEqual([]); });
 });
@@ -154,6 +155,13 @@ describe("on a key", () => {
     const renamed = await server.client.sendRequest("textDocument/prepareRename", placeIn(mark(2))).catch(() => null);
     expect(renamed).toBeNull();
   });
+});
+
+test("a name that is a method and a key is offered once, as the method", async () => {
+  // Pike: `args->bark()` calls the method of a Dog, and reads the key of a mapping.
+  const items = await itemsIn("class Dog { int bark() { return 1; } }\nvoid f(mapping|Dog args) { args->bark; args->title; args->§; }");
+  expect(items.map(({ label }) => label).sort()).toEqual(["bark", "title"]);
+  expect(items.find(({ label }) => label === "bark")?.detail).not.toContain("key");
 });
 
 test("the program of #313: a key is answered, a member of an object nobody describes is not", async () => {
