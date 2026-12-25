@@ -141,6 +141,9 @@ if (import.meta.main) {
   const generic = rows.filter(row => (GENERIC_CODES as readonly unknown[]).includes(row.code)).length;
   const numbered = rows.filter(row => NUMBERED.test(String(row.code))).length;
   console.log(`${rows.length} diagnostics, ${Object.keys(table).length} codes, ${numbered} with a number as code, ${generic} with a generic code`);
+  const fromPike = rows.filter(({ source }) => source === "pike");
+  const placeless = fromPike.filter(({ range: { start, end } }) => start.line === end.line && start.character === end.character).length;
+  console.log(`${fromPike.length} from the compiler, ${placeless} with a zero-width range`);
   const { lost, moved, repeated } = comparison;
   for (const [name, lines] of Object.entries({ lost, moved, repeated, "lost, one code off": switchedOff.lost, "still shown": switchedOff.still })) {
     for (const { file, line, message } of lines) console.log(`${name}\t${file}:${line}\t${message.replaceAll("\n", " ")}`);
