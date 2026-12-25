@@ -37,7 +37,7 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 **"Opening '{' was here." points to the brace.** The line Pike gives with it is the one it had read by then, often the last of the file (seen with 8.0.1116). The server looks for the innermost brace that is still open, and one further out for each further block.
 
-**A file that does not compile is named.** `inherit "lib.pike";` with an error in `lib.pike` gives `Error finding program`, `Compilation failed.` and `Illegal program pointer.` The diagnostic is "Compilation failed. (lib.pike)", because that says why, and the errors Pike printed for that file are related information with a link to their lines. The worker forgets a program that failed before each compile; the master would answer the next one without the reason.
+**A file that does not compile is named.** `inherit "lib.pike";` with an error in `lib.pike` gives `Error finding program`, `Compilation failed.` and `Illegal program pointer.` The diagnostic is "Compilation failed. (lib.pike)", because that says why, and the errors Pike printed for that file are related information with a link to their lines. Each of these errors is a message of its own that follows from the failure, so switching `compilation-failed` off shows them on the line of the `inherit`. The worker forgets a program that failed before each compile; the master would answer the next one without the reason.
 
 **Of several messages with the same words, the first is about the first place, the second about the second.** Pike gives a line and no column. The rules in `diagnosticPlaces.ts` find the places a message can be about, and the names, numbers and types in it leave out the others: `Bad argument 2 to add.` with `Got: string(113..113)` is about the `"q"` of `add(2, "q")`. With fewer messages than places Pike does not say which it means. The range then covers the places when they are in one statement, and is the first word of the line when they are not. It never reaches from one statement into another.
 
@@ -47,13 +47,19 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 ## The check
 
-`tools/lsp-audit/diagnostics-against-pike.ts` compiles each file with a separate `pike` and looks for every line of the output in what the server published: in a message or in related information, at Pike's line, and each published line stands for one printed line. The type steps of a deprecated value are the exception. `bun run audit:diagnostics` ends with an error when a line is lost, and `tests/lsp/oneMistake.test.ts` runs it over `corpus/files`, the programs of `tests/fixtures/mistakes.ts`, the examples of the pages and Pike's own library.
+`tools/lsp-audit/diagnostics-against-pike.ts` compiles each file with a separate `pike` and looks for every line of the output in what the server published: in a message or in related information, at Pike's line, and each published line stands for one printed line. A line about another file must name it. The type steps of a deprecated value are the exception. It then switches off each code of the file, one at a time, and looks again: only lines of that code may be absent (ADR 0054).
 
-| Lines of Pike's output | printed | lost before | swallowed by an equal one before | lost and swallowed now |
-|---|---|---|---|---|
-| `corpus/files` | 288 | 0 | 4 | 0 |
-| small programs with mistakes | 372 | 6 | 45 | 0 |
-| Pike's `lib/` | 111 | 0 | 4 | 0 |
+`bun run audit:diagnostics` prints the numbers and ends with an error when a line is lost. `tests/lsp/oneMistake.test.ts` does the same in the test suite, over `corpus/files`, the programs of `tests/fixtures/mistakes.ts`, the examples of the pages and the files of Pike's own library that draw a message, and once more over the small programs with a comment instead of the setting.
+
+| Lines of Pike's output | printed | lost on `main` before | lost now | with one code off: lines of other codes | lost |
+|---|---|---|---|---|---|
+| `corpus/files` | 288 | 0 | 0 | 139 | 0 |
+| small programs with mistakes | 531 | 12 | 0 | 941 | 0 |
+| the same, code suppressed by a comment | | | | 911 | 0 |
+| the examples of the pages | 158 | not measured | 0 | 46 | 0 |
+| Pike's `lib/` | 111 | 0 | 0 | 161 | 0 |
+
+The 12 lines were the types of a mistake in an included file or a used module.
 
 Four kinds of line are published at another line than Pike's, on purpose: an unused name stands where it is declared, an opening brace where it is, a comment without an end where it starts, and a message on an empty line, or past the end of the file, on the last token before it. The heading `Function type:` and the call stack of the compiling process are not published; they say nothing about the program.
 

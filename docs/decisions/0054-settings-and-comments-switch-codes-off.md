@@ -13,7 +13,7 @@ A project that does not want one kind of problem could only live with it or turn
 
 **One setting maps a code to a severity.** `diagnosticSeverity` is an object: `{ "unused-parameter": "off", "missing-return": "error" }`. The values are `off`, `hint`, `information`, `warning` and `error`. It holds for the compiler's messages and the server's alike. It is a setting of VS Code (`pike.languageServer.diagnosticSeverity`, with the codes offered while typing), an initialization option for other editors, and part of `workspace/didChangeConfiguration`, after which open files are published again without a new compile.
 
-**What is wrong in the setting is logged, once each**, and ignored: a code that does not exist, a value that is no severity. The rest of the setting holds.
+**What is wrong in the setting is written to the client's log, once each**, and ignored: a code that does not exist, a value that is no severity. The rest of the setting holds.
 
 **A comment suppresses codes in one place**:
 
@@ -27,7 +27,7 @@ A project that does not want one kind of problem could only live with it or turn
 - `ignore-next-line` is about the line after it, or after a group of such comments. Above the documentation (`//!`) of a declaration it is about the declaration, and that is where the quick fix puts it. Between the two it would work as well for Pike, but the hover of this server then took the documentation of another declaration. `ignore-file` works anywhere in the file; the quick fix writes it at the top.
 - Text inside a string or a block comment is not a suppression.
 
-**Both work on one message, not on one diagnostic.** A diagnostic can hold messages that follow from its first one ([0053](0053-one-mistake-is-one-diagnostic.md)), and each has its own code. When the first one is switched off, what followed from it is shown as a diagnostic of its own; when a follow-up is switched off, only its line goes. A follow-up that the user makes more severe than its first message stands by itself. So switching `undefined-identifier` off never hides an `Assigning a void expression.`
+**Both work on one message, not on one diagnostic.** A diagnostic can hold messages that follow from its first one ([0053](0053-one-mistake-is-one-diagnostic.md)), and each has its own code. When the first one is switched off, what followed from it is shown as a diagnostic of its own; when a follow-up is switched off, only its line goes. A follow-up that the user makes more severe than its first message stands by itself. So switching `undefined-identifier` off never hides an `Assigning a void expression.`, and switching `compilation-failed` off does not hide the errors of the file that did not compile. The check of [0053](0053-one-mistake-is-one-diagnostic.md) proves this for each code of each file.
 
 **Two quick fixes write the comment**, "Suppress … for this line" and "Suppress … in this file", after the real fixes. They have the kind `quickfix` and are never part of `source.fixAll`. They name the codes of all messages in the diagnostic, so that the follow-ups do not come up instead. If a comment is there, they add the codes to it. Where a line cannot be inserted, inside a string or a macro of several lines, only the second is offered.
 

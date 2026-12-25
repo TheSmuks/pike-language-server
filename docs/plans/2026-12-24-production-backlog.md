@@ -189,8 +189,15 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Release binaries started in CI on their own system: 0 → 5 of 5, Windows among them (#343).
   - Release files with a checksum and a build attestation: none → all, shown in a dry run (#345). The first real release still has to show the attached `SHA256SUMS` and the publishing steps.
   - Tooling: `bun test` reads only `tests/` (#330), the Helix check and the health check end and report (#334, #335), and the CI guide describes the workflows that exist (#331). The test that failed in about 4 of 10 CI runs (#337) was a real defect of the server: found and fixed in #362, merged with #338.
-- [x] 2026-12-25 G1 stable diagnostic codes (#284, [ADR 0052](../decisions/0052-diagnostic-codes-name-the-rule.md)). `tests/tooling/diagnosticCodes.test.ts` and `bun run audit:diagnostics`: the same message on two lines has one code, no → yes. Corpus, 280 diagnostics: codes made of a line number 280 → 0, distinct codes 61 → 20, equal to the message families; generic 0. Pike's `lib/`, 1,415 diagnostics: line-number codes 1,415 → 0, generic 10 → 0. Pages: 0 → 95, each with a program for which `pike` prints the message.
-- [x] 2026-12-25 G2 diagnostics quality (#286, #230, [ADR 0053](../decisions/0053-one-mistake-is-one-diagnostic.md), [ADR 0054](../decisions/0054-settings-and-comments-switch-codes-off.md)). `bun run audit:diagnostics` over the corpus and over Pike's `lib/`. Unused names with a zero-width range or without the Unnecessary tag: corpus 171 of 195 → 0 of 192; reported twice 3 → 0. Lines where one mistake was several messages: corpus 10 (19 extra) → 0, `lib/` 19 (34 extra) → 0. Compiler messages on the first token of the line instead of on what they are about: corpus 51 of 68 → 0 of 48, `lib/` 49 of 65 → 0 of 65. Deprecated declarations marked in outline, workspace symbols and completion: `lib/` 0 → 95, uses marked 0 → 38. Codes that a setting can switch off or give another severity: 0 → all 96; codes that a comment can suppress: 0 → 92 (`tests/lsp/diagnosticRules.test.ts` applies both quick fixes to the example of every page and compiles the result with `pike`). The hover part of the item is #293 and is not in here.
+- [x] 2026-12-25 G1 stable diagnostic codes (#284, [ADR 0052](../decisions/0052-diagnostic-codes-name-the-rule.md)). `tests/tooling/diagnosticCodes.test.ts` and `bun run audit:diagnostics`: the same message on two lines has one code, no → yes. Codes made of a line number on the corpus: 270 of 270 → 0 of 257. The audit, which switches every rule on, finds 267 diagnostics with 18 codes on the corpus and 1,428 with 16 codes in Pike's `lib/`: none made of a line number, none generic. Pages: 0 → 97, each with a program for which `pike` prints the message.
+- [x] 2026-12-25 G2 diagnostics quality (#286, #230, [ADR 0053](../decisions/0053-one-mistake-is-one-diagnostic.md), [ADR 0054](../decisions/0054-settings-and-comments-switch-codes-off.md)). Replaces the stack #357, #361, #365, #367, #370, #374. Measured on `main` before (579e7af) and on the branch, same files, built servers over stdio:
+  - Unused names with a zero-width range on the corpus: 171 of 171 → 0 of 171. Without the Unnecessary tag: 171 → 0.
+  - Diagnostics published for the same lines of Pike, where each one less was a second entry for one mistake: corpus 239 → 229, Pike's `lib/` 98 → 71, 102 small programs with mistakes 429 → 234. A syntax error can still have several, because nothing proves that they are one mistake.
+  - Lines Pike prints that no diagnostic shows: corpus 0 of 288 → 0, `lib/` 0 of 111 → 0, small programs 12 of 531 → 0. The first version of the stack lost 6 and swallowed 45 of the 372 these programs printed then. With one code switched off, lines of another code that go with it: 0 of 1,287 by the setting, 0 of 911 by a comment. `bun run audit:diagnostics` and `tests/lsp/oneMistake.test.ts` print these.
+  - Compiler messages with a zero-width range, unused names left out: corpus 51 of 68 → 0 of 58, `lib/` 80 of 98 → 0 of 71, small programs 291 of 422 → 0 of 227.
+  - Codes that a setting can switch off or give another severity: 0 → all 97. Codes that a comment can suppress: 0 → 93 (`tests/lsp/diagnosticRules.test.ts` applies both quick fixes to the example of every page and compiles the result with `pike`).
+  - Deprecated declarations marked in outline, workspace symbols and completion: `lib/` 0 → 95, uses marked 0 → 38 (measured in #370, not again).
+  - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
 
 ## Surprises & Discoveries
 
@@ -248,6 +255,16 @@ From G7 (#392):
 - The flat outline has no `detail` (LSP has no such field there); Neovim on Linux reports no file changes until `dynamicRegistration = true` is set (`docs/other-editors.md` says how); #285's other two proposals (watching included files with other extensions, no hover on a stale position) were not done.
 - The message of commit 895b31a says no editor uses the 11 names; 3 of them were in use.
 - The Pike 8.0.1956 CI job builds Pike from source in every run, and its module download failed once with truncated tarballs five times in a row (#390's first run).
+
+From G1/G2 (`feat/land-diagnostics`):
+
+- With an error in an included header and in an inherited file, "Compilation failed. (broken.h)" names the header, not the inherited file (`nameFailedFile` in `diagnosticUtils.ts`). Program: `#include "broken.h"` and `inherit "broken_lib.pike";`.
+- Four rare messages have the generic code `pike-error`: "Invalid char _ in constant.", "Expected constant, got local variable.", "Identifier _ is not a constant", "Expected integer range." Found by changing the corpus files at random (`diagnosticCodes.ts`).
+- "Type mismatch in argument 1 to _." on a call over several lines has a zero-width range.
+- A mistake in the expansion of a macro shows as two diagnostics, the undefined name and the void call. ADR 0053 joins only what is proved.
+- An unterminated comment or string also shows tree-sitter's parse error, on another line than the compiler's message.
+- A suppression comment below an unterminated string is not recognised; at the top of the file, where the quick fix writes it, it works.
+- Hover on a name still shows the neighbouring function (#293).
 
 ## Outcomes & Retrospective
 
