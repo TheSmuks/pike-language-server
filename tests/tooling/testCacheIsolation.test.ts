@@ -13,6 +13,11 @@
  * started without XDG_CACHE_HOME or TMPDIR, as a developer's shell would be,
  * and after it exits the cache and the workspace it reported must be gone, and
  * the cache must not have been in ~/.cache.
+ *
+ * The removal must not fail the run when it is slow. A second child runs with
+ * a limit of 200 ms per test and a preload that makes the removal take 600 ms
+ * longer (fixtures/slowRemoval.preload.ts): the run must pass and the
+ * directory must be gone.
  */
 
 import { test, expect } from "bun:test";
@@ -57,4 +62,25 @@ test("a test run removes the caches and temp workspaces its servers wrote", () =
   expect(cachePath!.startsWith(join(homedir(), ".cache"))).toBe(false);
   expect(existsSync(cachePath!)).toBe(false);
   expect(existsSync(cacheHome!)).toBe(false);
+}, 60000);
+
+test("a removal slower than the limit of a test does not fail the run", () => {
+  const child = Bun.spawnSync({
+    cmd: [
+      process.execPath, "test", "--timeout", "200",
+      "--preload", "./tests/tooling/fixtures/slowRemoval.preload.ts",
+      "./tests/tooling/fixtures/removalTime.fixture.ts",
+    ],
+    cwd: REPO_ROOT,
+    env: process.env,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const output = child.stdout.toString() + child.stderr.toString();
+  const runDir = /RUN_DIR=(.+)/.exec(output)?.[1];
+  expect(runDir).toBeDefined();
+  expect(output).not.toContain("hook timed out");
+  expect(output).toContain(" 0 fail");
+  expect(child.exitCode).toBe(0);
+  expect(existsSync(runDir!)).toBe(false);
 }, 60000);

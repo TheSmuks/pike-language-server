@@ -269,14 +269,14 @@ When an AI agent is working in this repository:
 
 ## Operating Principles
 
-1. **Tests are ground truth.** Pike is the oracle. pike-ai-kb is the interface to the oracle. Every test derives expected output from pike.
+1. **Tests are ground truth.** Pike is the oracle, and you ask it by running `pike`. Every test derives expected output from pike.
 2. **No phase begins until the previous phase is 100% complete.** "Mostly working" is not done.
 3. **Specific failures, not category labels.** Describe failures precisely: input X produces output Y at position Z, when it should produce W.
 4. **The oracle tooling can be wrong.** Audit it. Canary tests catch tooling bugs.
 5. **Decisions go in decisions/.** Write the decision document before committing.
-6. **Check pike-ai-kb before generating Pike code.** The knowledge base is runtime-verified; agent priors on Pike are unreliable.
+6. **Run Pike code through `pike` before you rely on it.** Agent priors on Pike are unreliable; the compiler on this machine is not.
 7. **Consult docs/lsp-references.md before designing an LSP architectural pattern.** Other LSPs have solved most hard problems; understand their solutions before inventing your own.
-8. **File findings in dependency projects.** When work surfaces a bug or limitation in tree-sitter-pike or pike-ai-kb, don't work around it silently. File an issue against the dependency. The issue must include: (a) a minimal reproduction, (b) expected vs actual behavior, (c) a link back to the LSP test or finding that surfaced it. Add a TODO in the LSP code or an entry in docs/known-limitations.md referencing the upstream issue URL. When the upstream fix lands, remove the workaround.
+8. **File findings in dependency projects.** When work surfaces a bug or limitation in a dependency (tree-sitter-pike, pmp, pike-introspect, punit-tests), don't work around it silently. File an issue against the dependency. The issue must include: (a) a minimal reproduction, (b) expected vs actual behavior, (c) a link back to the LSP test or finding that surfaced it. Add a TODO in the LSP code or an entry in docs/known-limitations.md referencing the upstream issue URL. When the upstream fix lands, remove the workaround.
 9. **No silently ignored pre-existing defects.** When a pre-existing issue is discovered during work, you MUST either (a) file it as a GitHub issue with context, (b) fix it if within scope of the current task, or (c) file it and add one line with the issue link to `docs/known-limitations.md`, when users should know about it. Never pass silently. Triggers include: `test.skip`/`test.skipIf` without documented reason, commented-out tests, workarounds missing upstream issue links, bare `// TODO`/`// FIXME` comments without linked issues. The `pike-no-ignored-defects` skill has detailed examples.
 
 ## Conventions

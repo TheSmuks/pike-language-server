@@ -1,7 +1,7 @@
 # Decision 0003: pike-ai-kb Integration Strategy
 
 **Date:** 2026-04-26
-**Status:** Accepted
+**Status:** Superseded by Decision 0011. The server talks to `pike` through its own worker and never used pike-ai-kb; since 2026-12-25 the project's rules do not name it either (see the note at the end).
 **Context:** Phase 0 investigation — how to interface with pike
 
 ## Decision
@@ -81,6 +81,8 @@ function createOracle(): PikeOracle {
 ## Supersession Note
 
 The `PikeOracle` MCP-backed interface described above was superseded by the `PikeWorker` long-lived subprocess (introduced in Phase 5, Decision 0011). PikeWorker communicates directly with the `pike` binary over stdio using a JSON-based protocol, eliminating the MCP layer. The fallback strategy and oracle abstraction concepts remain valid, but the implementation path diverged from the original MCP-first design.
+
+On 2026-12-25 the owner dropped pike-ai-kb from the project. Nothing in the server, the tests or CI ever called it, agents in this repository do not have its tools, and what its tools do (evaluate, check syntax, describe a symbol) an agent does by running `pike`. AGENTS.md now says to run `pike`; the documents that described pike-ai-kb as a part of the server say that it is not.
 
 ## Consequences
 

@@ -2,7 +2,7 @@
 
 ## 1. Summary
 
-Pike 8.0.1116 provides no structured (JSON, AST, or machine-readable) output mode. All compiler diagnostics are human-readable text to stderr in a stable `<filepath>:<line>:<message>` format. Type information is primarily a compile-time artifact; runtime introspection via `typeof()` works for locals and expressions but degrades to `mixed` for object members. The `pike-ai-kb` MCP server exposes seven tools that partially cover diagnostics, hover, and completion needs, but cross-file navigation, workspace-wide symbol resolution, and reliable hover for object members remain uncovered gaps. Any language server must parse the text-based error format and accept that some type information is fundamentally unavailable outside the compiler internals.
+Pike 8.0.1116 provides no structured (JSON, AST, or machine-readable) output mode. All compiler diagnostics are human-readable text to stderr in a stable `<filepath>:<line>:<message>` format. Type information is primarily a compile-time artifact; runtime introspection via `typeof()` works for locals and expressions but degrades to `mixed` for object members. In Phase 0 the `pike-ai-kb` MCP server was assessed as a way to reach Pike (section 8); the server never used it and talks to `pike` through its own worker (Decision 0011). Cross-file navigation, workspace-wide symbol resolution, and reliable hover for object members are things Pike does not answer on demand. Any language server must parse the text-based error format and accept that some type information is fundamentally unavailable outside the compiler internals.
 
 ## 2. Pike Command-Line Flags
 
@@ -284,6 +284,8 @@ Accessed via `pike -x hilfe`. Supports:
 **Not batch-friendly.** Hilfe is designed for interactive use and does not have a clean batch/eval mode. For LSP purposes, `pike -e '...'` is preferable.
 
 ## 8. What pike-ai-kb Already Covers
+
+> History. This is the Phase 0 assessment (2026-04). The server does not use pike-ai-kb: it runs `pike` through its own worker (Decision 0011), and the project dropped pike-ai-kb from its rules on 2026-12-25 (Decision 0003). The table is kept because it records which questions a running Pike can answer.
 
 | MCP Tool | What it provides | LSP Feature Mapping |
 |----------|-------------------|---------------------|
