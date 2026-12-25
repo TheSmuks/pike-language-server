@@ -248,7 +248,7 @@ bun run audit:rename --fixtures tests/fixtures/rename   # 41 programs of their o
 bun run audit:rename-used --sample 2000   # the same renames, to names in use
 bun run audit:file-rename                 # every file of the corpus, to a new name
 bun run audit:file-rename --fixtures tests/fixtures/file-rename
-bun run audit:file-rename-programs        # 147 ways to name a file, about 30 s
+bun run audit:file-rename-programs        # 162 ways to name a file, about 30 s
 bun run audit:references                  # 819 uses in three states
 bun run audit:references --root /path/to/roxen/server --sample 400 --uses uses.json --missing missing.tsv
 ```

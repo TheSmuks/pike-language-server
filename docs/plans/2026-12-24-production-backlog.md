@@ -261,12 +261,12 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
 - [x] 2026-12-25 **G8** renaming a file updates the lines that name it ([ADR 0066](../decisions/0066-renaming-a-file-updates-the-lines-that-name-it.md), [guide](../other-editors.md#renaming-a-file)). The instrument is `bun run audit:file-rename`: every file renamed in its place, and `pike` run before and after.
   - Renames that break a program without a word: corpus 13 of 87 → 0, `tests/fixtures/rename` with the two-folder fixtures of #399 68 of 118 → 0, `tests/fixtures/file-rename` 18 of 29 → 0. Programs broken: 15, 90 and 27 → 0.
-  - After the review of #403: 147 more programs, each one way to name a file or one new name in use (`audit:file-rename-programs`), 0 broken without a word on Pike 8.0.1116 and 8.0.1956. The first version broke 83 of them. 50 are edited, 44 flagged, 45 declined, 8 untouched.
+  - After the review of #403: 162 more programs, each one way to name a file or one new name in use (`audit:file-rename-programs`), 0 broken without a word on Pike 8.0.1116 and 8.0.1956. The first version broke 83 of the first 147. 50 are edited, 59 flagged, 45 declined, 8 untouched. The other 15 have the name in a string that is compiled: the round of fixes had lost the message for ten of them.
   - What cannot be decided no longer cancels the sure edits: a message names the places. Flagged and declined: corpus 0 and 2 of 87, the two fixture trees 6 and 7 of 118, 6 and 1 of 29. The two of the corpus are `module.pmod` files, which have the name of their folder.
-  - On Roxen 6.1, 463 files to a new name: with a message 24 % → 56 %, with edits 53 → 111 renames. In 21 of 45 messages read by hand the first place names the file. So on Roxen about half of the messages are needless.
+  - On Roxen 6.1, 463 files to a new name: with a message 24 % → 58 %, with edits 53 → 111 renames. In 21 of 45 messages read by hand the first place names the file. So on Roxen about half of the messages are needless.
   - To names that the workspace has already (`--used`, samples): 1,713 renames, 243 on the corpus, 1,188 and 282 on the two fixture trees; 367 with edits, 55 of the others flagged, 585 declined, 0 broken. The first runs found a file renamed to `this.pike`, and the label below.
   - To names that Pike cannot read in a path (`de"fs.h`, `größe.h`): edits that broke the program → declined, with 6 tests that failed first.
-  - Time to the answer: corpus 40 ms (median), 96 ms at most; Roxen 6.1 559 ms, 95 % within 944 ms, 5.6 s at most, soon after the start of a server without a cache. After 15 s the server declines, also in the middle of one long line.
+  - Time to the answer: corpus 40 ms (median), 96 ms at most; Roxen 6.1 655 ms, 95 % within 1,018 ms, 5.8 s at most, soon after the start of a server without a cache. After 15 s the server declines, also in the middle of one long line. A file with 300 KB of white space after a string: no answer in 48 s, and none to any other request → 127 ms, the other request after 52 ms.
   - Rename and references: the numbers of `main`. In VS Code: 35 → 38 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.988, heap after a collection 1.008, peak RSS 1.014.
   - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart; and a bare `write` beside a `write.pike` was taken for the file; and `dog::` was taken for the program of `inherit "dog.pike"`, which Pike gives no such label.
   - The last replay of `--used` found one more kind that broke without a word, in neither set of programs: a new name that is the label of another inherit (`inherit A : cat; inherit "dog"; cat::f()`). 36 programs about labels cover it, of which 11 broke.
@@ -322,6 +322,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
 - 2026-12-25 The owner asked whether Lean or something like it can prove the server. Nothing proves existing TypeScript; Dafny and Quint were looked at and not taken; G17 is what was taken, and the wiring fix got a generated test. Evidence: research note `proving-or-model-checking-a-typescript-language-server-what`.
 - 2026-12-25 The owner asked for faster landings. From here the remaining items land in batches by dependency, one branch, one pull request and one review per batch, commits still one concern each so that a part with a blocker can be cut. This sets aside AGENTS.md rule 5 (one pull request per item) for this backlog only.
+- 2026-12-25 A blocker is something that makes a user worse off than `main`: a program lost that `main` keeps, a crash, a hang, a security regression, a broken release. Wrong output that `main` has too is tracked with its reproduction and does not stop a landing.
 
 ## Noticed, not done
 
@@ -504,8 +505,20 @@ From G16 (`feat/definition-c-symbols`):
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
 - A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
 
-From G8 (`feat/file-rename`):
+From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <cases> [filter]` in `~/work/pike-audit-prototypes/review-403/`. In the first three the program breaks as it does without a file rename in the server:
 
+- **C3, issue after the landing.** A rename says nothing of a name that only exists while the program runs: `registry["dog"]` filled from `get_dir`, `compile(cpp(Stdio.read_file("plugins/" + n + ".pike")))`, a list such as `constant PLUGINS = "cow dog"`, `low_cast_to_program("dog")`, `root_module["Dog"]`. Replay: `cases4.ts`, 22 of 72 cases.
+- **C4, issue after the landing.** A module folder linked in from outside the workspace: `w/m.pmod` leads to `../real`, and `real/kid.pike` has `inherit "Dog.pike"`, which keeps the old name without a word. Issue #407, one file known under two paths, may have the same cause. Replay: `cases7.ts "linked module folder"`.
+- **C5, issue after the landing.** From the eleventh doubtful place on the message only counts, so the one line that breaks can sit in "and 2 more". Replay: `cases8.ts`.
+- `write("dog.pike")` and `report_plugin("dog.pike")` are silent when the workspace inherits its own function of that name that loads the argument. The check for an own declaration looks in the same file only. Replay: `cases4.ts "own write() elsewhere"`.
+- `##` of three parts (`D##X##gBig`) and of two arguments that are not next to each other is silent. Replay: `cases4.ts "paste"`.
+- Files read by name (`Stdio.read_file("plugins/" + n + ".pike")`, a template `n + ".h"`, a process) are silent. Replay: `cases4.ts "read_file"` and `cases4.ts "process"`.
+- A macro of 300 KB took 10 s, continued over many lines, and 24 s on one line, most of it without answering. Fixed with the hang in this branch: under 1 s. Replay: a `#define M` with `a \` on each line, in a file that names the module.
+- 60 KB of import lines in one file that names the module, or 12,000 files that name it, end at the 15 s limit with its message. With 40 KB of imports the server did not answer anything else for up to 14 s: `resolveInheritedProgram` looks each import up through all those above it. Find References on `main` has the same.
+- On Roxen the first question after the start reached the limit once (`module.pike`, 18 s, with two other test runs on the machine); asked again it took 2.4 s.
+- `willRenameFiles` with `file:///%zz.pike` answers with the error "URI malformed", not `null`; the server lives. No editor is known to send one.
+- The parser needs 26 s for 60 KB of `/* a /* a`, of `"/*` or of `#include <` lines without an end, for any request that reads the file, also on `main`. Each one is read to the end of the file.
+- The parser fails with "memory access out of bounds" on 2,500 `#define` lines after a declaration, or on 2,500 calls inside each other, also on `main`. After that it fails for every file until the server is restarted, and a file rename answers with that error.
 - A move to another folder, another extension and a rename of a module folder are declined with a message. Each needs its own search: the file's own relative lines change too, and a module can leave the module path.
 - F2 on the name of a module could rename the file (`RenameFile` in the edit), on the same search. Today it says to rename the file.
 - A folder that is not a module, `lib/` in `inherit "lib/dog.pike"`, can be renamed without a word: the server asks to be told of Pike files, headers and `.pmod` folders only.
@@ -518,7 +531,6 @@ From G8 (`feat/file-rename`):
 - An undeclared `Dog` beside a folder `Dog.pmod/` flags a rename of `Dog.pike` that could be followed.
 - In a workspace of 12,000 files that all name the file the search ends at 15 s and the server declines, on every try. It keeps nothing of the search for the next one.
 - On Roxen a request soon after the start takes up to 5.6 s, and `base_server/module.pike` took 8.4 s on a loaded machine.
-- A malformed URI in `willRenameFiles` (`file:///%zz.pike`) gets an error, not `null`. No editor is known to send one.
 - F2 on a class, to the label of a later inherit, changes what `dog::f()` calls and is not refused: `class dog`, `inherit dog; inherit A : cat;`, renamed to `cat`. The same on `main`; the rename of a file checks it.
 - `strftime` and `strptime` are builtins in Pike 8.0.1956 and not in 8.0.1116. The server takes them for builtins in both.
 - A name with letters outside ASCII is always declined. With `#charset utf-8` in every file that names it, all but a cast would work.
