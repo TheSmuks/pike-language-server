@@ -222,7 +222,7 @@ async function groupsNamed(ctx: ResolutionContext, file: SourceFile, name: strin
  * to. Read from the headers: a table that was indexed before them, as in a scan,
  * has no copies of their names.
  */
-async function includedNamed(
+export async function includedNamed(
   ctx: ResolutionContext, { table, uri }: SourceFile, name: string,
 ): Promise<Array<{ scopeId: number; located: Located }>> {
   return (await includedHeaders(ctx, table, uri)).flatMap(header => {

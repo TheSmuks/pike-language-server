@@ -14,6 +14,7 @@ import { resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms 
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { accessedMembers } from "./accessTarget";
 import { readDocument } from "./accessResolver";
+import type { Located } from "./crossFileDefinition";
 import { ExpressionTyper } from "./expressionType";
 import { includedHeaders, PATH_KINDS } from "./includedName";
 import {
@@ -23,11 +24,12 @@ import { hasProgram } from "./nameInStrings";
 import { usesOfMacros } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
 import { spelled, type Occurrences } from "./occurrences";
-import { keyOf } from "./overrideFamily";
+import { includedNamed, keyOf } from "./overrideFamily";
 import { countsAt, isProgram, pathsInScope, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, isWrittenInFile } from "./query";
 import { placeOfUse } from "./renameRefusal";
 import { holds } from "./scope-helpers";
+import { inheritMatchesQualifier } from "./scopeQualifier";
 import { selfLookup } from "./selfLookup";
 import { declarationsNamed, pathDeclarations, writtenPaths } from "./tableLookup";
 import { RequestTurn } from "../util/requestTurn";
@@ -92,7 +94,7 @@ async function replacedByMacro(check: Check): Promise<string | null> {
   const { found: { declarations, files }, newName } = check;
   for (const { uri, decl } of declarations) {
     if (decl.kind !== "macro" && decl.kind !== "macro_parameter") continue;
-    for (const file of decl.kind === "macro" ? files : files.filter(each => each.uri === uri)) {
+    for (const file of decl.kind === "macro" ? await filesAround(check, uri) : files.filter(each => each.uri === uri)) {
       const text = decl.kind === "macro" ? undefined : file.table.scopeById.get(decl.scopeId)?.range;
       const places = [
         ...(await spelled(check, file, newName)).map(({ loc }) => loc),
@@ -103,6 +105,16 @@ async function replacedByMacro(check: Check): Promise<string | null> {
     }
   }
   return null;
+}
+
+/** The files whose text the preprocessor joins with that of a file: `#include` is textual, in both directions. */
+async function filesAround({ ctx, found: { files } }: Check, home: string): Promise<SourceFile[]> {
+  const around = new Set([home]);
+  for (const { table, uri } of files) {
+    const texts = [uri, ...(await includedHeaders(ctx, table, uri)).map(header => header.uri)];
+    if (texts.includes(home)) texts.forEach(text => around.add(text));
+  }
+  return files.filter(({ uri }) => around.has(uri));
 }
 
 const usedAt = ({ index, found, newName }: Check, uri: string, at: Location): string =>
@@ -125,16 +137,17 @@ async function declaredBeside(check: Check): Promise<string | null> {
     const scope = table?.scopeById.get(decl.scopeId);
     if (!table || !scope) continue;
     if (decl.kind === "inherit") {
-      // Labels are names of their own: `inherit A : main;` leaves the function `main` alone.
-      const other = writtenPaths(table).find(path => path.scopeId === decl.scopeId && (path.alias ?? path.name.split(".").pop()) === newName);
-      if (other) return declaredAt(check, uri, other);
+      const other = otherLabel(check);
+      if (other) return declaredAt(check, other.uri, other.decl);
       continue;
     }
     if (!isProgram(scope)) continue;
-    const program = programAround(placeOf({ kind: "declaration", table, uri, decl }));
-    const member = program && await memberOf(ctx, program, newName);
-    const target = member && targetOf(member, newName);
-    if (target) return declaredAt(check, target.uri, target.decl);
+    const place = placeOf({ kind: "declaration", table, uri, decl });
+    for (const program of [programAround(place), ...await programsIncluding(check, { uri, decl })]) {
+      const member = program && await memberOf(ctx, program, newName);
+      const target = member && targetOf(member, newName);
+      if (target) return declaredAt(check, target.uri, target.decl);
+    }
   }
   for (const { table, uri } of found.files) {
     for (const decl of declarationsNamed(table, newName)) {
@@ -144,8 +157,39 @@ async function declaredBeside(check: Check): Promise<string | null> {
         return declaredAt(check, uri, decl);
       }
     }
+    for (const { scopeId, located: { uri: header, decl } } of await includedNamed(ctx, { table, uri }, newName)) {
+      const isMember = decl.kind !== "macro" && isProgram(table.scopeById.get(scopeId));
+      if (isMember && await hasOurs(check, programAround({ table, uri, scopeId, at: decl.nameRange.start }))) return declaredAt(check, header, decl);
+    }
   }
   return null;
+}
+
+/**
+ * A class or another inherit that `newName::` could mean. Labels are names of
+ * their own: `inherit A : main;` leaves the function `main` alone. Pike looks
+ * for them in what a program inherits and in the classes around the place, so
+ * one in any of the files counts.
+ */
+function otherLabel({ found, newName }: Check): Located | null {
+  for (const { table, uri } of found.files) {
+    const decl = [...writtenPaths(table).filter(path => inheritMatchesQualifier(path, newName)),
+      ...declarationsNamed(table, newName).filter(({ kind }) => kind === "class")].find(each => isWrittenInFile(table, each));
+    if (decl) return { uri, decl };
+  }
+  return null;
+}
+
+/** The programs that have a declaration because they include its header. */
+async function programsIncluding({ ctx, found }: Check, { uri: header, decl }: Located): Promise<Array<Entity | null>> {
+  const programs: Array<Entity | null> = [];
+  for (const { table, uri } of found.files) {
+    for (const { scopeId, located } of await includedNamed(ctx, { table, uri }, decl.name)) {
+      if (located.uri !== header || keyOf(located) !== keyOf({ uri: header, decl })) continue;
+      programs.push(programAround({ table, uri, scopeId, at: decl.nameRange.start }));
+    }
+  }
+  return programs;
 }
 
 /** Pike: "Duplicate local variable a", also for a parameter and a variable of the body. */

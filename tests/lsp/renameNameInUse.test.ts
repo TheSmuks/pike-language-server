@@ -26,6 +26,19 @@ const otherwise = (name: string, at: string): string => `"${name}" means somethi
 const declared = (name: string, at: string): string => `"${name}" is already declared at ${at}`;
 
 const REFUSED: Array<[why: string, newName: string, message: string, files: Files]> = [
+  ["a member, to one that a subclass has from a header in its body", "twice", declared("twice", "val.h:1:5"), {
+    "val.h": "int twice() { return 6; }\n",
+    "main.pike": `class Zero { int §seen() { return 1; } int ask() { return seen(); } }\nclass Over {\n  inherit Zero;\n#include "val.h"\n}\n${main("write(\"%d\", Over()->ask());")}` }],
+  ["a function of a header in the body of a class, to one that the class inherits", "seen", declared("seen", "main.pike:1:18"), {
+    "val.h": "int §twice() { return 6; }\n",
+    "main.pike": `class Zero { int seen() { return 1; } int ask() { return seen(); } }\nclass Over {\n  inherit Zero;\n#include "val.h"\n}\n${main("write(\"%d\", Over()->ask() + Over()->twice());")}` }],
+  ["the name of an inherit, to a class around a use in another file", "Inner", declared("Inner", "main.pike:2:7"), {
+    "base.pike": "int rate() { return 4; }\n", "mid.pike": "inherit \"base.pike\" : §low;\n",
+    "main.pike": `inherit "mid.pike";\nclass Inner { int ask() { return low::rate(); } }\n${main("write(\"%d\", Inner()->ask());")}` }],
+  ["the name of an inherit, to that of one nearer to a use", "near", declared("near", "side.pike:1:9"), {
+    "base.pike": "int rate() { return 4; }\n", "other.pike": "int rate() { return 9; }\n",
+    "mid.pike": "inherit \"base.pike\" : §low;\n", "side.pike": "inherit \"other.pike\" : near;\n",
+    "main.pike": `inherit "mid.pike";\ninherit "side.pike";\n${main("write(\"%d\", low::rate());")}` }],
   ["a parameter, to a global that the function reads", "count", inUse("count", "main.pike:2:29"), {
     "main.pike": `int count = 1;\nint add(int §n) { return n + count; }\n${main("write(\"%d\", add(5));")}` }],
   ["a global, to a parameter of a function that reads it", "n", otherwise("n", "main.pike:2:29"), {
@@ -68,7 +81,7 @@ const REFUSED: Array<[why: string, newName: string, message: string, files: File
     "main.pike": `class A { int tag_a = 1; int §other = 2; array names() { return glob("tag_*", indices(this)); } }\n${main("write(\"%d\", sizeof(A()->names()));")}` }],
   ["a local, to a macro", "LIMIT", "\"LIMIT\" is a macro, defined at main.pike:1:9", {
     "main.pike": `#define LIMIT 10\n${main("int §n = 1; write(\"%d\", n + LIMIT);")}` }],
-  ["a macro, to a variable", "n", inUse("n", "main.pike:2:25"), {
+  ["a macro, to a variable", "n", inUse("n", "main.pike:2:46"), {
     "main.pike": `#define §LIMIT 10\n${main("int n = 1; write(\"%d%d\", LIMIT, n);")}` }],
   ["a macro's parameter, to a name in its text", "base", inUse("base", "main.pike:2:23"), {
     "main.pike": `int base = 7;\n#define ADD(§x) ((x) + base)\n${main("write(\"%d\", ADD(1));")}` }],
@@ -87,6 +100,9 @@ const REFUSED: Array<[why: string, newName: string, message: string, files: File
 ];
 
 const KEPT: Array<[why: string, newName: string, files: Files]> = [
+  ["a macro, to a name that only a file without the macro uses", "depth", {
+    "other.pike": "int depth = 3;\nint twice() { return depth * 2; }\n",
+    "main.pike": `#define §LIMIT 10\n${main("write(\"%d\", LIMIT);")}` }],
   ["a parameter, to a global that the function does not read", "count", {
     "main.pike": `int count = 1;\nint twice(int §n) { return n + n; }\n${main("write(\"%d\", twice(5) + count);")}` }],
   ["a global, to a local of a function that does not read it", "n", {
