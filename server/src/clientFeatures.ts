@@ -49,6 +49,8 @@ export interface ClientFeatures {
   configuration: boolean;
   configurationRegistration: boolean;
   fileWatcherRegistration: boolean;
+  /** Tells which folders are added and removed. */
+  workspaceFolders: boolean;
   codeLensRefresh: boolean;
   semanticTokensRefresh: boolean;
 }
@@ -126,6 +128,7 @@ export function readClientFeatures(capabilities: ClientCapabilities = {}): Clien
     configuration: workspace?.configuration === true,
     configurationRegistration: workspace?.didChangeConfiguration?.dynamicRegistration === true,
     fileWatcherRegistration: workspace?.didChangeWatchedFiles?.dynamicRegistration === true,
+    workspaceFolders: workspace?.workspaceFolders === true,
     codeLensRefresh: workspace?.codeLens?.refreshSupport === true,
     semanticTokensRefresh: workspace?.semanticTokens?.refreshSupport === true,
   };

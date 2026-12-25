@@ -20,6 +20,7 @@
 
 import { join, dirname, parse as parsePath } from "node:path";
 import { readdir, readFile, stat } from "node:fs/promises";
+import { foldersOf, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -221,10 +222,10 @@ export async function deriveRoxenPaths(roxenHome: string): Promise<RoxenPaths> {
 // The four sources, in precedence order
 // ---------------------------------------------------------------------------
 
-/** Read a `roxen` path declaration from the workspace's `pike.json`. */
-async function readPikeJsonRoxenPath(workspaceRoot: string): Promise<string | null> {
+/** Read a `roxen` path declaration from a folder's `pike.json`. */
+async function readPikeJsonRoxenPath(folder: string): Promise<string | null> {
   try {
-    const text = (await readFile(join(workspaceRoot, "pike.json"))).toString("utf-8");
+    const text = (await readFile(join(folder, "pike.json"))).toString("utf-8");
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== "object" || parsed === null) return null;
     const roxen = (parsed as Record<string, unknown>)["roxen"];
@@ -241,13 +242,13 @@ async function readPikeJsonRoxenPath(workspaceRoot: string): Promise<string | nu
 }
 
 /**
- * Walk up from the workspace root looking for an enclosing Roxen tree.
+ * Walk up from a workspace folder looking for an enclosing Roxen tree.
  *
  * This is what catches the common case of editing modules in place inside an
  * installation, where nothing is configured because nothing needed to be.
  */
-async function findAncestorRoxenTree(workspaceRoot: string): Promise<string | null> {
-  let dir = workspaceRoot;
+async function findAncestorRoxenTree(folder: string): Promise<string | null> {
+  let dir = folder;
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth++) {
     if (await isRoxenTree(dir)) return dir;
     const parent = dirname(dir);
@@ -303,7 +304,8 @@ export async function discoverInstalledRoxen(
  *
  * Precedence: an explicit setting, then the workspace's `pike.json`, then an
  * ancestor of the workspace root, then filesystem discovery. The first source
- * that yields a real Roxen tree wins.
+ * that yields a real Roxen tree wins. With several folders each source is asked
+ * for one after the other, so the session has one installation.
  *
  * A configured path that holds no Roxen tree does not stop the search — it is
  * reported via `misconfiguredPath` and the next source is tried, so a stale
@@ -313,7 +315,7 @@ export async function discoverInstalledRoxen(
  * machines and must leave the server starting normally.
  */
 export async function detectRoxenPaths(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   options?: RoxenDetectionOptions,
 ): Promise<RoxenDetectionResult> {
   let misconfiguredPath: string | undefined;
@@ -326,17 +328,19 @@ export async function detectRoxenPaths(
     misconfiguredPath = explicit;
   }
 
-  const declared = await readPikeJsonRoxenPath(workspaceRoot);
-  if (declared) {
-    const resolved = parsePath(declared).root ? declared : join(workspaceRoot, declared);
+  for (const folder of foldersOf(workspaceRoot)) {
+    const declared = await readPikeJsonRoxenPath(folder);
+    if (!declared) continue;
+    const resolved = parsePath(declared).root ? declared : join(folder, declared);
     if (await isRoxenTree(resolved)) {
       return { paths: await deriveRoxenPaths(resolved), source: "pike_json", ...(misconfiguredPath ? { misconfiguredPath } : {}) };
     }
     misconfiguredPath ??= resolved;
   }
 
-  const ancestor = await findAncestorRoxenTree(workspaceRoot);
-  if (ancestor) {
+  for (const folder of foldersOf(workspaceRoot)) {
+    const ancestor = await findAncestorRoxenTree(folder);
+    if (!ancestor) continue;
     return { paths: await deriveRoxenPaths(ancestor), source: "workspace_ancestor", ...(misconfiguredPath ? { misconfiguredPath } : {}) };
   }
 
@@ -362,10 +366,10 @@ let cachedPromise: Promise<RoxenDetectionResult> | null = null;
  * workspace or the configured path changes.
  */
 export function getRoxenPaths(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   options?: RoxenDetectionOptions,
 ): Promise<RoxenDetectionResult> {
-  const key = `${workspaceRoot}\0${options?.explicitPath ?? ""}\0${JSON.stringify(options?.discoveryRoots ?? null)}`;
+  const key = `${JSON.stringify(foldersOf(workspaceRoot))}\0${options?.explicitPath ?? ""}\0${JSON.stringify(options?.discoveryRoots ?? null)}`;
   if (key !== cachedKey || !cachedPromise) {
     cachedKey = key;
     cachedPromise = detectRoxenPaths(workspaceRoot, options);

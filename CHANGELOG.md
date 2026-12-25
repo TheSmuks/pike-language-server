@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A workspace can have several folders** (#291, ADR 0062). Definition, hover, completion and diagnostics find modules, inherited programs and headers of every folder, and workspace symbols, references, rename, call hierarchy and the reference lens search all of them. A folder that is added or removed counts at once, without a restart. When two folders have a module of the same name, a file means the one in its own folder, and a rename is refused where a program of the other folder would mean the other one. Up to 32 folders are searched. A relative path in `modulePaths`, `includePaths` or `programPaths` is looked for in each folder; before, the compiler never found it, and Go to Definition did only when the server was started in the folder.
 - **Six commands in VS Code** (ADR 0063).
   - "Run File in Terminal" and "Send Selection to Hilfe" run Pike on your code. File names and code reach Pike as they are, never through a shell. They need a trusted workspace.
   - "Show Server Status" says which Pike is used and where it looks. "Copy Report for an Issue" copies the same without your name and paths.

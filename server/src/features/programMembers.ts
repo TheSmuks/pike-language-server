@@ -6,7 +6,6 @@
 import type { Declaration, Scope, SymbolTable } from "./symbolTable";
 import { includedHeaders, PATH_KINDS } from "./includedName";
 import { liveSymbolTable } from "./liveSymbolTable";
-import { subModuleNames } from "./moduleResolverInternal";
 import { libraryPathOf } from "./libraryPath";
 import { entityOf, programScope, type Entity } from "./nameBinding";
 import { isWrittenInFile } from "./query";
@@ -53,7 +52,7 @@ export async function membersOf(ctx: ResolutionContext, entity: Entity): Promise
     if (isIndexable(decl)) members.set(name, { kind: "declaration", name, decl, table });
     else hidden.push(name);
   }
-  for (const name of entity.kind === "file" ? await subModuleNames(entity.uri) : []) {
+  for (const name of entity.kind === "file" ? await ctx.resolver.subModuleNames(entity.uri) : []) {
     if (!members.has(name)) members.set(name, { kind: "module", name });
   }
   return { members: [...members.values()], hidden, libraries: [...walk.libraries] };

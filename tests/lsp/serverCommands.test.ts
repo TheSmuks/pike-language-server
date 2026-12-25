@@ -14,6 +14,7 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { getCachePath } from "../../server/src/features/cachePaths";
 import { SERVER_COMMANDS } from "../../server/src/serverCommands";
+import type { WorkspaceRoot } from "../../server/src/util/workspaceFolders";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 import { startStdioServer, type StdioServer } from "../helpers/stdioClient";
 
@@ -23,6 +24,9 @@ const TIMEOUT_MS = 60_000;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "server-commands-")));
 const home = join(scratch, "alice");
 const workspace = join(home, "secretproject");
+/** A second folder. Its name, too, says something about the user. */
+const second = join(home, "otherclient");
+const twoFolders = { workspaceFolders: [workspace, second].map((folder) => ({ uri: pathToFileURL(folder).href, name: "x" })) };
 const cacheHome = join(home, ".cache");
 const pikeStarts = join(scratch, "pike-starts.log");
 const pikeWrapper = join(scratch, "pike-wrapper");
@@ -35,7 +39,7 @@ function writeScript(file: string, lines: string[]): void {
 }
 
 beforeAll(() => {
-  mkdirSync(workspace, { recursive: true });
+  for (const folder of [workspace, second]) mkdirSync(folder, { recursive: true });
   writeFileSync(join(workspace, "main.pike"), SOURCE);
   writeScript(pikeWrapper, [`echo "$*" >> "${pikeStarts}"`, `exec "${PIKE_BINARY}" "$@"`]);
   writeScript(hangingPike, [`case "$1" in --*) exec "${PIKE_BINARY}" "$@";; esac`, "exec sleep 30"]);
@@ -43,9 +47,9 @@ beforeAll(() => {
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Run `use` in a server that has the program open, and end the server. */
-async function withServer<T>(use: (server: StdioServer) => Promise<T>, options: Record<string, unknown> = {}, rootUri: string | null = pathToFileURL(workspace).href): Promise<T> {
+async function withServer<T>(use: (server: StdioServer) => Promise<T>, options: Record<string, unknown> = {}, root: object = { rootUri: pathToFileURL(workspace).href }): Promise<T> {
   const server = await startStdioServer({
-    cacheHome, initialize: { rootUri, initializationOptions: { pikeBinaryPath: pikeWrapper, ...options } },
+    cacheHome, initialize: { ...root, initializationOptions: { pikeBinaryPath: pikeWrapper, ...options } },
   });
   try {
     server.open(program, SOURCE);
@@ -69,12 +73,12 @@ function field(status: string, name: string): string[] {
   return lines.slice(start, next < 0 ? undefined : next).map((line, index) => (index === 0 ? line.slice(name.length + 1) : line).trim());
 }
 
-/** The directory of this workspace's cache below the test's cache home. */
-function cacheDirectory(): string {
+/** The directory of a workspace's cache below the test's cache home. */
+function cacheDirectory(root: WorkspaceRoot = workspace): string {
   const before = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = cacheHome;
   try {
-    return getCachePath(workspace);
+    return getCachePath(root);
   } finally {
     if (before === undefined) delete process.env.XDG_CACHE_HOME;
     else process.env.XDG_CACHE_HOME = before;
@@ -116,6 +120,19 @@ describe("pike.serverStatus", () => {
     }
   }, TIMEOUT_MS);
 
+  test("with two folders it lists both, and with redactPaths it names neither", async () => {
+    const options = { modulePaths: ["lib"], trust: "syntaxOnly" };
+    const status = await withServer((server) => run<string>(server, "pike.serverStatus"), options, twoFolders);
+    expect(field(status, "Workspace")).toEqual([workspace, second]);
+    expect(field(status, "Module paths").slice(0, 4)).toEqual([workspace, join(workspace, "lib"), second, join(second, "lib")]);
+    expect(field(status, "Cache")).toEqual([cacheDirectory([workspace, second])]);
+
+    const redacted = await withServer((server) => run<string>(server, "pike.serverStatus", { redactPaths: true }), options, twoFolders);
+    expect(redacted).not.toMatch(/alice|secretproject|otherclient|server-commands/i);
+    expect(field(redacted, "Workspace")).toEqual(["<workspace 1>", "<workspace 2>"]);
+    expect(field(redacted, "Module paths").slice(0, 4)).toEqual(["<workspace 1>", "<workspace 1>/lib", "<workspace 2>", "<workspace 2>/lib"]);
+  }, TIMEOUT_MS);
+
   test("with trust syntaxOnly it does not start Pike", async () => {
     rmSync(pikeStarts, { force: true });
     const status = await withServer((server) => run<string>(server, "pike.serverStatus"), { trust: "syntaxOnly" });
@@ -149,9 +166,21 @@ describe("pike.clearCache", () => {
     expect(existsSync(join(directory, "cacheIndex.json"))).toBe(true);
   }, TIMEOUT_MS);
 
+  test("with two folders it removes the cache of the two, and neither folder's own", async () => {
+    await withServer(async () => {});
+    await withServer(async () => {}, {}, twoFolders);
+    const directory = cacheDirectory([workspace, second]);
+    const others = readdirSync(join(cacheHome, "pike-lsp")).filter((name) => name !== basename(directory));
+    expect(others).toContain(basename(cacheDirectory()));
+    expect(existsSync(join(directory, "cacheIndex.json"))).toBe(true);
+
+    expect(await withServer((server) => run(server, "pike.clearCache"), {}, twoFolders)).toEqual({ directory });
+    expect(readdirSync(join(cacheHome, "pike-lsp")).sort()).toEqual(others.sort());
+  }, TIMEOUT_MS);
+
   test("without a workspace there is nothing to clear", async () => {
     const before = readdirSync(join(cacheHome, "pike-lsp"));
-    expect(await withServer((server) => run(server, "pike.clearCache"), {}, null)).toEqual({ directory: null });
+    expect(await withServer((server) => run(server, "pike.clearCache"), {}, { rootUri: null })).toEqual({ directory: null });
     expect(readdirSync(join(cacheHome, "pike-lsp"))).toEqual(before);
   }, TIMEOUT_MS);
 });

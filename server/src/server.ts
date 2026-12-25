@@ -37,6 +37,7 @@ import { LRUCache } from "./util/lruCache";
 import type { WorkspaceIndex } from "./features/workspaceIndex";
 import type { DiagnosticManager } from "./features/diagnosticManager";
 import { registerInitHandler } from "./serverInitHandler";
+import { listenForFolderChanges } from "./folderChanges";
 import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
@@ -91,7 +92,11 @@ function registerPostInitHandler(
   ctx: ServerContext,
 ): void {
   const started = initializedContext(connection, ctx);
-  connection.onInitialized(() => startWithSettings(ctx, started, () => handleInitialized(started)));
+  connection.onInitialized(() => {
+    const start = startWithSettings(ctx, started, () => handleInitialized(started));
+    listenForFolderChanges(ctx, started);
+    return start;
+  });
   connection.onDidChangeConfiguration(({ settings }) => updateSettings(ctx, started, settings));
 }
 

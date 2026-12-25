@@ -13,6 +13,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
 import { isIdentifier, nameAtCaret } from "./identifierText";
 import { occurrencesAt, type Occurrences } from "./occurrences";
+import { otherFolderRefusal } from "./meaningByFolder";
 import { newNameRefusal } from "./newNameRefusal";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { reasonForNothing, refusal, type ProtectedNames } from "./renameRefusal";
@@ -93,6 +94,7 @@ export async function planRename(
   }
   const locations = renameLocations(found);
   const reason = await refusal(index, found, locations, protectedNames) ??
+    await otherFolderRefusal(index, found, newName) ??
     (newName === undefined || newName === found.name ? null : await newNameRefusal(index, found, newName, token));
   return reason === null ? { kind: "edits", name: found.name, ...at, locations } : { kind: "refused", reason };
 }

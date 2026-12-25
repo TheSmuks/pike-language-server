@@ -88,6 +88,21 @@ describe("dependency overlay cap", () => {
     expect(warnings).toEqual([]);
   });
 
+  // `/test2` begins with the letters of `/test` and is another directory.
+  test("a file beside the folder, whose name goes on where the folder's ends, is no overlay", () => {
+    const { connection } = captureConnection();
+    const graph = {
+      "file:///test/a.pike": ["file:///test/b.pike", "file:///test2/c.pike"],
+      "file:///test/b.pike": [],
+      "file:///test2/c.pike": [],
+    };
+    const deps = collectDependencyOverlays(
+      "file:///test/a.pike", stubIndex(graph), NO_DOCUMENTS, { connection },
+    );
+
+    expect(deps.map((d) => d.file)).toEqual(["/test/b.pike"]);
+  });
+
   test("truncation is reported with the count dropped and the file", () => {
     const { connection, warnings } = captureConnection();
     const deps = collectDependencyOverlays(

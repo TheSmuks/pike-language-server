@@ -93,6 +93,10 @@ export interface ServerContext {
   backgroundIndexBatchSize: number;
   /** What the client said about settings, and what applies. */
   settings: SettingsState;
+  /** The folders the client has open, in its order: more, maybe, than the index searches. */
+  clientFolders: string[];
+  /** While folders were added or removed and the index is not yet that of the new list. */
+  foldersChanging?: Promise<void>;
   /** What the client announced. Set by `initialize`. */
   clientFeatures: ClientFeatures;
   /** The client has the command `pike.showReferences` (its option says so). */
@@ -411,6 +415,7 @@ function mutableContextDefaults() {
     formattingConfig: { insertFinalNewline: DEFAULT_SETTINGS.formatInsertFinalNewline, operatorSpacing: DEFAULT_SETTINGS.formatOperatorSpacing },
     backgroundIndexEnabled: DEFAULT_SETTINGS.backgroundIndexEnabled,
     backgroundIndexBatchSize: DEFAULT_SETTINGS.backgroundIndexBatchSize,
+    clientFolders: [],
     clientFeatures: readClientFeatures(),
     clientOpensReferences: false,
     clientShowsCompilerChecks: false,

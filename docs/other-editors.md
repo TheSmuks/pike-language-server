@@ -205,8 +205,13 @@ Written from the LSP package's manual, not run:
 
 - **Command:** `pike-language-server --stdio`
 - **Files:** `.pike` and `.pmod`
-- **Workspace root:** the folder with `pike.json` or `.git`, sent as the first
-  of `workspaceFolders`, or as `rootUri` or `rootPath`
+- **Workspace folders:** each folder with `pike.json` or `.git`, sent as
+  `workspaceFolders`, or one as `rootUri` or `rootPath`. Every folder is searched
+  and on Pike's module, include and program paths, up to 32 of them. One without
+  a path on this machine is left out, with a line in the log. A client that
+  announces `workspace.workspaceFolders` can add and remove folders while the
+  server runs, with `workspace/didChangeWorkspaceFolders`. A relative path in
+  `modulePaths`, `includePaths` or `programPaths` is looked for in each folder
 - **Files to watch:** the server registers `**/*.pike`, `**/*.pmod`, `**/*.h` and
   `**/*.inc` when the client announces
   `workspace.didChangeWatchedFiles.dynamicRegistration`. A client that takes them
@@ -389,6 +394,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | Format the selection | `textDocument/rangeFormatting` |  |
 | [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
+| Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
