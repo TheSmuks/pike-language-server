@@ -66,7 +66,7 @@ The second rule asks the whole workspace, because the string and the cast can be
 
 **Only for a client that asks.** The server offers `willRename` to a client that announces it. For that client the refusal of F2 on such a name says that the lines follow the file. Any other client gets the text and the capabilities it had.
 
-**15 seconds at most.** The rename waits, so the search then stops, and the server declines. For the limit to fire, the search gives way to other events between files and within a long line, and what it does per string and per file is bounded: in the first version one line of 800 KB held the server for more than a minute, and the limit could not fire. The tests stop the search at a chosen step of such a line, so they do not depend on how fast the machine is. The slowest answer measured took 5.3 s (below), and a slower machine should still get its edits.
+**15 seconds at most.** The rename waits, so the search then stops, and the server declines. For the limit to fire, the search gives way to other events between files and within a long line, and what it does per string and per file is bounded: in the first version one line of 800 KB held the server for more than a minute, and the limit could not fire. The tests stop the search at a chosen step of such a line, so they do not depend on how fast the machine is. The slowest answer measured took 5.6 s (below), and a slower machine should still get its edits.
 
 **No Pike process.** Everything is read from the files, so `trust: "syntaxOnly"` changes nothing.
 
@@ -96,7 +96,7 @@ The flagged and declined ones can break programs all the same, since the editor 
 
 In Roxen 56 % of the renames now come with a message, against 24 %. Three of the 188 are declined (`module.pmod`); for the others the server found no line that is sure. Twice as many renames get edits, 111 against 53, because a doubt no longer cancels them. Roxen loads its modules by strings (`dump("base_server/x.pike")`, `(program)name`), so its short file names, `cache.pike`, `config.h`, are doubts wherever the word is a string. In 45 of these messages, drawn at random and read by hand, the first place named the file in 21. So about half of the messages on Roxen point at a line that is about something else. In a workspace that loads nothing by a string, like the corpus, the word alone is never a doubt.
 
-Time to the answer: the corpus 34 ms (median) and 62 ms at most. Roxen: 580 ms, 95 % within 984 ms, 4.0 s at most; as the first request of a server without a cache, 5.5 s.
+Time to the answer: the corpus 40 ms (median) and 96 ms at most. Roxen: 559 ms, 95 % within 944 ms, and 5.6 s at most, soon after the start of a server without a cache.
 
 ## Alternatives
 
