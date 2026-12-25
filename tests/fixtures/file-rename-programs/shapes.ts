@@ -87,6 +87,12 @@ const LABELS: RenameProgram[] = [
   one("declined", "new name is the label of a member of the file", prints("Cat::k", "inherit Dog.Klass : Cat;\ninherit .Dog;"), ["Dog.pmod", "Cat.pmod"]),
   one("declined", "new name is a label of what the file is inherited with", prints("cat::f()", 'inherit "base.pike";\ninherit "dog";'), LOWER, { "base.pike": `${OTHER}inherit A : cat;\n` }),
   one("declined", "new name is a label, and a header inherits the file", prints("cat::f()", `${OTHER}inherit A : cat;\n#include "h.h"`), LOWER, { "h.h": 'inherit "dog";\n' }),
+  one("declined", "new name is a class around the only use of the label", prints("cat()->g()", 'inherit "dog";\nclass cat { int f() { return 1; } int g() { return dog::f(); } }')),
+  one("declined", "new name is a class around a class with the label", prints("cat()->In()->g()", 'inherit "dog";\nclass cat { int f() { return 1; } class In { int g() { return dog::f(); } } }')),
+  // Pike would still find the file: a label is no function. The server refuses more than it has to, and says so.
+  one("declined", "new name is a function beside the label", prints("dog::f() + cat()", 'inherit "dog";\nint cat() { return 3; }')),
+  ...["global", "local", "predef", "this", "this_program"].map(word =>
+    one("declined", `new name is what ${word}:: means`, prints("K()->g()", `int f() { return 9; }\nclass K { inherit "dog"; int f() { return 1; } int g() { return dog::f(); } }`), ["dog.pike", `${word}.pike`])),
   one("declined", "new name is a class around the file's label", prints("cat()->g()", 'class cat { inherit "dog"; int f() { return 1; } int g() { return dog::f() + cat::f(); } }')),
 ];
 
