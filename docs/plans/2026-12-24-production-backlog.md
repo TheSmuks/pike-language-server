@@ -243,6 +243,13 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Restart when the server hangs (SIGSTOP): never → 4 s. The extension also took its own restarts for crashes; that is gone.
   - Selections over 1 kB, sent to Hilfe in one write: stopped in all → pass in all 32 combinations tried of length, chunk and start, on both versions.
   - Cost against `main`: CPU 1.016, heap after a collection 1.008, peak RSS 0.993.
+- [x] 2026-12-25 **G9** ([ADR 0064](../decisions/0064-pull-for-open-files-push-for-the-rest.md)). `textDocument/diagnostic` answered: no → yes. A broken subclass in a file that is not open, reported after "Check workspace": no → yes, also when it is in another folder of the workspace, and gone when the base is right again (`tests/lsp/checkWorkspace.test.ts`).
+  - Pulled and pushed diagnostics of the corpus: the same in 87 of 87 files. `bun run audit:diagnostics -- --pull`: 288 lines from `pike`, 0 lost.
+  - The Problems list of a VS Code 1.151.1 with pull on: each problem once. With a server that pushes a file that is asked for, the test sees two. Neovim 0.10.4 lists the problems of a closed file with the example in the guide.
+  - "Check workspace" against `check --trust`: the same diagnostics and the same list of what was not checked in 87 of 87 files of the corpus and 442 of 442 of Roxen 6.1.
+  - Roxen 6.1: 16.3 s, 20.6 s of CPU and 385 MB at the peak in the process that checks, 21 MB for its Pike. The server's heap after a collection 53.6 → 55.7 MB, its RSS 310 → 310 MB. Hover meanwhile p95 3.3 ms, completion 24.5 ms; `main` without a check 5.0 and 25.7 ms (`tools/perf/check-workspace.mjs`). Corpus: 1.1 s.
+  - Without trust: 0 Pike processes, 0 marker files, for a pull and for a check, which says that it saw the syntax only.
+  - Cost against `main`: CPU 1.016, heap after a collection 1.012, peak RSS 1.021. `worker-wait.ts` the same to 2 ms, but for one maximum of 4 ms.
 
 ## Surprises & Discoveries
 
@@ -279,6 +286,8 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 G2: `w++` and `if (w)` on a deprecated variable draw no warning from Pike, and `@deprecated` in the documentation alone draws none at all. The server marks these uses itself, as hints.
 - 2026-12-25 G6: one compile cannot answer for both modes. Under `#pike 7.8` the pragma turns warnings into errors, and after an error Pike drops the warnings that follow, so what it says without the pragma is not a part of what it says with it (ADR 0061).
 - 2026-12-25 G6: the worker's answer has a limit of 1 MB, and one library file has 11,000 messages more under the pragma. The first version lost the real messages of that file with the preview.
+- 2026-12-25 G9: VS Code and Neovim keep what they pull and what they are pushed in two lists, and show both. A server that starts to answer pulls and goes on pushing shows every problem twice.
+- 2026-12-25 G9: the engine of `check` cannot run inside the server: the trust gate, the index cache switch and the unpacked Pike files belong to a process. A second process also gives its memory back.
 
 ## Decision Log
 
@@ -443,6 +452,15 @@ From G5 (`feat/editor-commands`):
 - The integration suite writes to `corpus/files/.integration-fixtures/runtime-e2e.pike`, which is in git, and leaves it changed.
 - **Worth an issue.** The edit fuzzer fails now and then in CI on seed 24 (`cross-inherit-chain-b.pike`), without any edit left in the script: a fresh server misses what `cross-inherit-chain-c.pike` inherits, here one semantic token (run 51789410193), and on `fix/rename-name-in-use` references (run 51738542708). 12 of 12 replays pass on a fast machine. An answer about the end of the chain seems to be given before the chain is wired.
 - A run in a window without a folder was tried by hand, not in the integration suite: that needs a second start of VS Code.
+
+From G9 (`feat/pull-diagnostics`):
+
+- Pike itself aborts now and then on Roxen's `modules/scripting/cgi.pike` with `pike.roxen.mode: off`: 2 of 6 runs of `check` had no answer for it, which `check` says. In the default mode it is not compiled.
+- With the same setting `base_server/roxen.pike` gets no answer in any run: Pike's `master.pike` throws `Cannot index unknown with "warnings"` in the worker.
+- VS Code no longer asks for a document that it keeps open after its tab was closed. Its problems are gone until it closes the document. It does so with every server that is pulled.
+- Helix announces the refresh as `workspace.diagnostic`, the protocol has `workspace.diagnostics`. So Helix is pushed to, as before.
+- The message about too many folders is a request (`window/showMessageRequest`) also in clients that announce none. Emacs then waits for an answer. "Check workspace" sends a notification.
+- What a check finds *new* after a save, in a file that had no problem, needs the command again. Following every file's dependencies in the server would make it automatic.
 
 ## Outcomes & Retrospective
 

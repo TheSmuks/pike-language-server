@@ -21,7 +21,7 @@ const AT_POSITION = [
 const OF_DOCUMENT = [
   "textDocument/documentSymbol", "textDocument/semanticTokens/full", "textDocument/semanticTokens/range",
   "textDocument/foldingRange", "textDocument/formatting", "textDocument/codeAction", "textDocument/inlayHint",
-  "textDocument/codeLens", "textDocument/documentLink",
+  "textDocument/codeLens", "textDocument/documentLink", "textDocument/diagnostic",
 ];
 const POLL_MS = 150;
 
