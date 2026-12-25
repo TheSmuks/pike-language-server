@@ -3,10 +3,8 @@
 import type { CancellationToken, Hover, MarkupContent, Position } from "vscode-languageserver/node";
 import { MarkupKind } from "vscode-languageserver/node";
 import type { Node, Tree } from "web-tree-sitter";
-import { basename } from "node:path";
-import { uriToPath } from "../util/uri";
-import { canAskCompiler, compilerTypeAt, placedExpression, type CompilerTypeContext } from "./compilerType";
-import { isAccessOperator } from "./expressionType";
+import { canAskCompiler, compilerTypeAt, placedExpression, readableType, type CompilerTypeContext } from "./compilerType";
+import { isAccessOperator, valueSource } from "./expressionType";
 import type { Declaration } from "./symbolTable";
 import { typeAlternatives } from "./typeText";
 
@@ -27,11 +25,9 @@ export async function withInitialiserType(
 ): Promise<Hover> {
   const declared = decl.declaredType ?? "mixed";
   if (decl.kind !== "variable" || !typeAlternatives(declared).some(type => VAGUE.has(type))) return hover;
-  const { line, character } = decl.nameRange.start;
-  const equals = tree.rootNode.descendantForPosition({ row: line, column: character })?.nextSibling;
-  const initialiser = equals?.type === "=" ? equals.nextSibling : null;
-  if (!initialiser) return hover;
-  const type = await shownTypeOf(ctx, uri, source, initialiser, token);
+  const value = valueSource(tree.rootNode, decl);
+  if (!value || value.isIterated) return hover;
+  const type = await shownTypeOf(ctx, uri, source, value.expression, token);
   if (type === null || type === declared) return hover;
   const contents = hover.contents as MarkupContent;
   return { ...hover, contents: { ...contents, value: `${contents.value}\n\nInferred from the initialiser: \`${type}\`` } };
@@ -65,15 +61,7 @@ async function shownTypeOf(
   const answer = await compilerTypeAt(ctx, uri, placedExpression(source, node), token);
   if (answer?.status !== "typed" || EMPTY.test(answer.type)) return null;
   if (typeAlternatives(answer.type).includes("mixed")) return null;
-  return readable(answer.type, basename(uriToPath(uri)));
-}
-
-/** A type with the classes by name: `object(is Stdio.File)` → `Stdio.File`, and this file's without the file. */
-function readable(type: string, file: string): string {
-  return type
-    .replace(/\{ (\w+) = [^{}]* \}/g, "$1")
-    .replace(/object\((?:is|implements) ([^()]*(?:\(\)[^()]*)*)\)/g, "$1")
-    .replaceAll(`${file}()->`, "");
+  return readableType(answer.type, uri);
 }
 
 /**

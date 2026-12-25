@@ -47,6 +47,8 @@ export interface NavigationContext {
   roxenIndex: import("./roxenIndex").RoxenIndexData;
   /** Which open documents are Roxen files, by URI. */
   roxenActive: Map<string, boolean>;
+  /** What a document has to do with Roxen, as diagnostics decide it. */
+  roxenOrigin(uri: string, source: string): Promise<import("./roxenActivation").RoxenOrigin>;
   /** Enables verbose internal telemetry logs for race/staleness debugging. */
   debugTelemetry: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */

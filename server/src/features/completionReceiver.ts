@@ -14,6 +14,8 @@ export interface MemberAccess {
   operator: "dot" | "arrow";
   /** The expression before the operator, or null when nothing there has members. */
   receiver: string | null;
+  /** Where the receiver starts in the source. */
+  start: number;
 }
 
 /** Steps read backwards for one receiver: a name, a bracket or an operator each. */
@@ -37,7 +39,12 @@ export function memberAccessAt(root: Node, source: string, offset: number): Memb
   if (operator === null || operator === "::") return null;
   const end = reader.at;
   const start = receiverStart(reader);
-  return { operator: operator === "." ? "dot" : "arrow", receiver: start === null ? null : source.slice(start, end).trim() };
+  const text = source.slice(start ?? end, end);
+  return {
+    operator: operator === "." ? "dot" : "arrow",
+    receiver: start === null ? null : text.trim(),
+    start: end - text.trimStart().length,
+  };
 }
 
 /**

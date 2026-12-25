@@ -10,6 +10,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import type { ResolveResult } from "./pikeWorker";
 import { type StdlibEntry, resetStdlibCache, resetAutoImportCache } from "./completion-stdlib";
 import type { RoxenIndexData } from "./roxenIndex";
+import type { AskCompiler } from "./completion-compiler";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -39,6 +40,8 @@ export interface CompletionContext {
    * the worker, so repeated completions on the same type hit memory.
    */
   memberResolver?: (typeName: string) => Promise<ResolveResult | null>;
+  /** Asks the compiler for the type of an expression in this file, for a limited time. Absent when it cannot tell. */
+  askCompiler?: AskCompiler;
 }
 
 // ---------------------------------------------------------------------------

@@ -85,6 +85,7 @@ Multi-stage completion: (1) keyword, (2) scoped local symbols from symbol table,
 - `completion-stdlib.ts` — stdlib index loading and search
 - `completionReceiver.ts` — reads the receiver before `->` or `.` backwards from the caret
 - `completion-members.ts` — types that receiver and lists its members
+- `completion-compiler.ts` — asks the compiler for the members of a receiver the source does not type ([ADR 0051](decisions/0051-type-at-a-position-by-compiling.md))
 - `programMembers.ts` — every member of a class or file, by the rules Go to Definition finds one by
 - `completion-callArgs.ts` — argument-list completion
 - `completion-scopeAccess.ts` — `::` scope access completion
@@ -122,7 +123,7 @@ Centralized type inference: resolves member access (`obj.field`), arrow access (
 
 ### PikeWorker (`pikeWorker*.ts`, 3 modules)
 
-Manages the Pike compiler subprocess with priority queue, idle eviction, and SIGKILL escalation. Supports `warmUp()` for pre-warming during initialization. All responses validated at runtime via `jsonValidation.ts`.
+Manages the Pike compiler subprocess with a priority queue (one request at a time), idle eviction, and SIGKILL escalation. Supports `warmUp()` for pre-warming during initialization. All responses validated at runtime via `jsonValidation.ts`.
 
 - `pikeWorker.ts` — public API
 - `pikeWorkerProcess.ts` — subprocess lifecycle and communication

@@ -38,6 +38,7 @@ The compiler does know the type of every expression, and it evaluates the condit
 |---|---|---|
 | Hover on a variable of this file | its declared type is `mixed` or a bare `object`, `array`, `mapping`, `multiset`, `function` or `program` | its initialiser, not the variable: that is `mixed` for the compiler too |
 | Hover on a member name, bracket, arrow or operator | no other source has a hover | the expression up to there |
+| Completion after `->` or `.` | the engine of ADR 0047 has no member, in the file as it is and in the repaired one | the receiver; for a vague variable its initialiser, or what `foreach` iterates over |
 
 The declared type stays, and the other is labelled "Inferred from the initialiser", because a later assignment may store something else. Hover says nothing for `mixed`, for `0` and for empty containers. It names classes as the source does: `Conf` for `{ Conf = object(implements main.pike()->Conf) }`.
 
@@ -45,7 +46,9 @@ The declared type stays, and the other is labelled "Inferred from the initialise
 
 **So a question can run a compile-time assertion that the diagnose of the same file does not reach.** Pike stops evaluating at the first error. When that error is in the body of a function above, diagnostics stop there. The compile for hover leaves that body out and goes on to the assertions behind it, in the body around the expression and at class level. The code that runs is the document's own, behind the same trust gate, and it runs in a diagnose as soon as the error is corrected. The README and `docs/other-editors.md` say so. The other way round, assertions in the bodies left out do not run.
 
-**A request waits 500 ms at most.** Then hover shows the declaration alone. The compile goes on and its answer is kept, so the next hover has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
+**Completion does not ask what has no answer.** To the compiler a `mixed` variable is `mixed` too, so a parameter, a variable without an initialiser and whatever is looked up in one (`args->x->`) cost nothing. Nor do numbers, strings and mappings. The name being typed is replaced by `x` in the compiled text, so every letter of it asks the same question.
+
+**A request waits 500 ms at most.** Then hover shows the declaration alone, and a completion list is marked incomplete, so the editor asks again. The compile goes on and its answer is kept, so whoever asks next has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
 
 **Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. Type queries count like any other request, because each leaves a compiled program's memory behind. The replacement waits until nothing is under way.
 
@@ -64,9 +67,25 @@ An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `t
 - An error that Pike reports before the expression leaves it without an answer: any error above it, and a syntax error, a missing include or an unknown inherit anywhere.
 - `typeof(list[*]->f())` is the type for one element. Pike 8.0.1116 refuses that expression in a program ("[\*] not supported here"), so there is no right answer to give. Hover shows nothing for `list[*]` before `->` or alone.
 - Signature help lost its type callback. Nothing read it.
+- A chain that starts at a vague variable has no members even when the initialiser has a type: `mixed a = (x + y)[0]; a->f()->`. The probe would have to stand at the initialiser with the chain behind it.
 
 ## Evidence
 
 `tests/lsp/typeAt.test.ts`: the nine expressions of audit finding `C1-type-at-position`, with expected types printed by `pike`. Typed correctly: 0 of 9 with `typeof`, 9 of 9 with `typeAt`. The same file pins with a marker file what is not evaluated, the bounds of the cache and of the member list, and when a dependency is compiled again.
 
 `tests/lsp/hoverCompilerType.test.ts`: hover on seven vague declarations and on eleven expressions, against the types `pike` prints.
+
+`tests/lsp/completionCompilerFallback.test.ts`: nine receivers, each typed in five ways, against `indices()` of the running program. `tests/lsp/workerQueue.test.ts`: order and withdrawal.
+
+`completion-parity-sweep.ts` also counts accesses where neither definition nor completion has an answer. In 1,500 accesses of Pike's own library (`--root <pike>/lib/modules --sample 1500 --seed 280`) that is 437 → 418. Of the 418, 336 start at a variable that nothing gives a type. The compiler was asked about 82: it says `mixed`, a bare `object`, a mapping or another type without members to 53, and cannot compile 29, most of them behind an `#if` or in a macro. Those compiles took 9 ms at the median, 82 ms at p95 and 122 ms at most.
+
+A 3,000-line file, 12 rounds, a new receiver each time so that nothing is cached:
+
+| Completion, median / slowest | Before | After |
+|---|---|---|
+| the engine has the type, code finished | 99 / 113 ms | 93 / 102 ms |
+| the engine has the type, half-typed | 133 / 159 ms | 128 / 171 ms |
+| only the compiler has it, finished | 98 / 107 ms, no members | 102 / 120 ms, members |
+| only the compiler has it, half-typed | 153 / 195 ms, no members | 151 / 202 ms, members |
+
+An editing session in Roxen (`tools/perf/session-probe.mjs`), three runs of each build, alternated: 8,443 → 8,320 ms of CPU on average, where single runs of one build differ by 2,000 ms.
