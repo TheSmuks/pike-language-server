@@ -64,7 +64,7 @@ What Pike does, each point checked by running 8.0.1116:
 - when Pike calls a function of that name, or a class finds its members by name and would find this one;
 - when it is `this`, `this_object`, `this_program` or `this_function`.
 
-A name that is merely hidden is no obstacle. `prepareRename` does not know the new name, so the editor shows these reasons after it was typed. The check errs towards refusing: of 3,000 renames of the corpus to names of the same programs none changes a program, 670 are refused, and for 57 of those Pike sees no difference.
+A name that is merely hidden is no obstacle. `prepareRename` does not know the new name, so the editor shows these reasons after it was typed. The check errs towards refusing: of 3,000 renames of the corpus to names of the same programs none changes a program, 664 are refused, and for 68 of those Pike sees no difference.
 
 **The answer does not depend on the session.** The index can hold a file as a stub, with edges and no names, when an earlier session cached it. A search by name restores the stubs that spell the name first. The sweeps ask in three states: every file open, one file open without a cache, and one file open on the cache of an earlier session.
 
