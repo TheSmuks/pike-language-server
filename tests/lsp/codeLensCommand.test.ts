@@ -58,7 +58,8 @@ describe("the command of a reference lens", () => {
   test("a client that has pike.showReferences gets it, with the lens position", async () => {
     expect(await lensCommands({ showReferencesCommand: true })).toEqual([
       { title: "2 references", command: "pike.showReferences", arguments: [uri, { line: 0, character: 4 }] },
-      { title: "0 references", command: "pike.showReferences", arguments: [uri, { line: 1, character: 4 }] },
+      // Nothing to open: a click would do nothing.
+      { title: "0 references", command: "" },
     ]);
   }, 30_000);
 

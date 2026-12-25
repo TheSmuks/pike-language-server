@@ -204,6 +204,7 @@ ones most often needed:
 | `indexingMode` | `"openFiles"`, `"full"` or `"auto"` | `"openFiles"` |
 | `roxenMode` | `"auto"`, `"on"` or `"off"` | `"auto"` |
 | `showReferencesCommand` | `true` if the client can [list references](#reference-counts-code-lens) | `false` |
+| `compilerChecksNotification` | `true` if the client shows [files that are not compiled](#files-that-are-not-compiled) itself | `false` |
 
 ## Trust
 
@@ -224,8 +225,8 @@ command that opens a list of references, so by default the lens is a title
 without a command, and a click does nothing.
 
 A client that can open the list says so with the initialization option
-`showReferencesCommand: true`. The lens then carries the command
-`pike.showReferences` with two arguments: the document URI and the position of
+`showReferencesCommand: true`. A lens that counts at least one then carries the
+command `pike.showReferences` with two arguments: the document URI and the position of
 the function's name. The client has to provide that command. In Neovim, with
 `init_options = { showReferencesCommand = true }`, this one puts the references
 into the quickfix list when you run `vim.lsp.codelens.run()` on the line:
@@ -242,6 +243,24 @@ vim.lsp.commands["pike.showReferences"] = function(command, ctx)
   end)
 end
 ```
+
+## Files that are not compiled
+
+Pike cannot compile Roxen code outside a running Roxen. A file that includes a
+Roxen header, inherits Roxen's `"module"`, sets `module_type` to a `MODULE_*`
+constant or lies in a Roxen installation therefore shows no compiler errors. The
+server says so: one `window/logMessage` for each such file, and one
+`window/showMessage` for the first in a session. To compile these files anyway,
+start the server with the initialization option `roxenMode: "off"`.
+
+A client that wants to show the state itself, in a status bar for example, sets
+`compilerChecksNotification: true`. In place of the two messages it then gets the
+notification `pike/compilerChecks` with `{ "uri": string, "off": boolean }`:
+`off` is `true` when the server stops compiling an open document, and `false`
+when it compiles it again or the document is closed.
+
+In any other file, a line that uses a name only Roxen provides gets one
+Information diagnostic (source `pike-lsp`, code `roxen-name`) instead of errors.
 
 ## Features
 
