@@ -49,7 +49,7 @@ The command `pike-language-server check` gives the editor's diagnostics for a tr
 
 ## Consequences
 
-- The time limit cannot interrupt the server's own code: a file on which the parser or an analysis blocks holds the command as it would hold the editor. Two such shapes are in the plan's list.
+- The time limit cannot interrupt the server's own code: a file on which the parser or an analysis blocks holds the command as it would hold the editor. One such shape is in the plan's list.
 - One worker compiles all files, as in the editor. So a module's side effects reach the files after it, and the server's own modules can be seen. The guide lists this and more under "What `check` cannot see".
 - `--trust` on a pull request from outside runs its code. The [guide](../check.md) says where that is acceptable.
 - Every package runs `check` once in `scripts/check-distributions.sh`. A package without the Pike worker fails there.

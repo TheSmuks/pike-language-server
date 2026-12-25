@@ -23,6 +23,12 @@ describe("quality gate detector fixtures", () => {
     expect(result.stderr).toContain("bad.ts");
   });
 
+  test("flags a loop over a list that the file grows, in its body or through a call", async () => {
+    const { stderr } = await runGateFixture("loop-bounds", "--loops");
+    expect(stderr).toContain("bad-growing.ts:4 ");
+    expect(stderr).toContain("bad-growing.ts:16 ");
+  });
+
   test("allows bounded collection and range loops", async () => {
     const result = await runGateFixture("loop-bounds", "--loops");
     expect(result.stderr).not.toContain("clean-bounded.ts");

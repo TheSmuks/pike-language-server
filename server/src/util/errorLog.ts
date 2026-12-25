@@ -103,6 +103,7 @@ export class ErrorLog {
   /** Count of ERROR-level entries. */
   errorCount(): number {
     let n = 0;
+    // Bounded: at most MAX_ENTRIES, and nothing is logged here.
     for (const e of this.entries) {
       if (e.level === "ERROR") n++;
     }
