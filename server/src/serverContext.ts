@@ -19,12 +19,7 @@ import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
 import type { SymbolTable } from "./features/symbolTable";
-import {
-  loadStdlibAutodocIndex,
-  loadPredefBuiltinIndex,
-  loadPredefAutodocIndex,
-} from "./util/staticDataValidation.js";
-import * as bundledData from "./bundledData";
+import { loadStaticIndices } from "./staticIndices";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
@@ -37,7 +32,7 @@ import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation
 import { CancellationTokenSource } from "vscode-languageserver/node";
 import { roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
 import { fileURLToPath } from "node:url";
-import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
+import type { RoxenIndexData } from "./features/roxenIndex";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -233,39 +228,6 @@ function createDiagnosticManager(
     },
     getSymbolTable: uri => getSymbolTable(context(), uri),
   });
-}
-
-// ---------------------------------------------------------------------------
-// Static data loading helper
-// ---------------------------------------------------------------------------
-
-function loadStaticIndices(connection: Connection) {
-  return {
-    stdlibIndex: loadStdlibAutodocIndex(bundledData.stdlibAutodoc, connection),
-    predefBuiltins: loadPredefBuiltinIndex(bundledData.predefBuiltins, connection),
-    predefAutodoc: loadPredefAutodocIndex(bundledData.predefAutodoc, connection),
-    roxenIndex: loadRoxenIndex(connection),
-  };
-}
-
-/**
- * Validate and return the bundled Roxen index.
- *
- * `asRoxenIndex` already degrades to an empty index on a malformed file, but
- * silently — and silence here looks exactly like "this file is not a Roxen
- * file", which is the state a user would spend a long time trying to explain.
- * The other three static indices say what a failed load costs; this one now
- * does too.
- */
-function loadRoxenIndex(connection: Connection): RoxenIndexData {
-  const index = asRoxenIndex(bundledData.roxenIndex);
-  if (Object.keys(index.symbols).length > 0) return index;
-
-  logWarn(
-    connection,
-    "roxen-index.json validation failed — Roxen constants and API symbols will be unavailable",
-  );
-  return index;
 }
 
 // ---------------------------------------------------------------------------
