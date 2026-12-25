@@ -206,6 +206,7 @@ async function handleOpenedOrChangedContent(
     return;
   }
 
+  const followed = ctx.index.getFile(doc.uri)?.dependencies;
   let included: ReadonlySet<string> = new Set();
   const prepareOpened = async (tree: Tree): Promise<void> => {
     included = await indexIncludedFiles(ctx, doc.uri, tree, content);
@@ -232,22 +233,38 @@ async function handleOpenedOrChangedContent(
     logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (change in ${doc.uri})`);
   }
 
-  if (isOpenEvent) indexDependenciesOfOpened(ctx, doc.uri, included);
+  if (isOpenEvent || hasNewDependency(ctx, doc.uri, followed)) indexDependencies(ctx, doc.uri, included);
 
   triggerDiagnostics(ctx, doc.uri);
 }
 
 /**
- * Index in the background what an opened document depends on.
+ * Whether the text now in the index depends on a file that nobody has followed:
+ * one without a table, or with a table that a request built on its own.
+ *
+ * Only what the text before it did not depend on counts. Some dependencies never
+ * get a table, and those would start a walk on every keystroke.
+ */
+function hasNewDependency(ctx: ServerContext, uri: string, followed: ReadonlySet<string> = new Set()): boolean {
+  for (const dependency of ctx.index.getFile(uri)?.dependencies ?? []) {
+    if (followed.has(dependency)) continue;
+    if (ctx.indexedOnDemand.has(dependency)) return true;
+    if (!ctx.index.getFile(dependency)?.symbolTable) return true;
+  }
+  return false;
+}
+
+/**
+ * Index in the background what a document depends on.
  *
  * Both its own upsert and this walk can drop the symbol table of an open
  * document that depends on what they indexed, so one repair follows the two.
- * On open only: on a keystroke it would rebuild every open dependent per
- * edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
- * awaited: diagnostics for the document the user just opened must not queue
- * behind its dependencies.
+ * On open and for a new dependency only: on a keystroke it would rebuild every
+ * open dependent per edit, which the stale-mark plus lazy-rebuild design exists
+ * to avoid. Not awaited: diagnostics for the document must not queue behind its
+ * dependencies.
  */
-function indexDependenciesOfOpened(ctx: ServerContext, uri: string, included: ReadonlySet<string>): void {
+function indexDependencies(ctx: ServerContext, uri: string, included: ReadonlySet<string>): void {
   void indexDependencyClosure(ctx, uri, included)
     .then(() => requestIndexRepair(ctx))
     .catch((err) => {

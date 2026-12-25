@@ -1,10 +1,11 @@
 /**
- * An edit that overtakes the opening of a file does not cost it its inherits.
+ * What an edit makes a file inherit is known, as what it inherited when opened.
  *
  * When a file is opened, the server indexes its headers and what it inherits. An
  * edit that came before that had begun replaced the opening, and the work was
  * dropped for good: `::close` had no meaning, and no colour, until the file was
- * closed and opened again. Found by tools/edit-fuzz, seed 162 on Roxen 6.1.
+ * closed and opened again. The same went for an inherit typed into an open file.
+ * Found by tools/edit-fuzz, seeds 162 and 634 on Roxen 6.1.
  *
  * The server is a process of its own: only then do the messages reach it in one
  * piece, as they do from an editor.
@@ -59,15 +60,31 @@ function hasToken(data: number[], place: { line: number; character: number }): b
   return false;
 }
 
+/** Whether `::close` gets its colour, given time. */
+async function becomesColoured(uri: string): Promise<boolean> {
+  const isColoured = async () =>
+    hasToken((await client.request("textDocument/semanticTokens/full", { textDocument: { uri } })).data, INHERITED);
+  const deadline = Date.now() + WAIT_MS_MAX;
+  while (!(await isColoured()) && Date.now() < deadline) await Bun.sleep(50);
+  return isColoured();
+}
+
+test.skipIf(!pikeAvailable)("an inherit typed into an open file is known", async () => {
+  const uri = pathToFileURL(join(root, "typed.pike")).href;
+  // The inherit is a comment of the same length at first, so that every place stays.
+  const before = SOURCE.replace("  inherit", "//inherit");
+  client.notify("textDocument/didOpen", { textDocument: { uri, languageId: "pike", version: 1, text: before } });
+  // The answer needs the table, so the opening is over when it comes.
+  await client.request("textDocument/semanticTokens/full", { textDocument: { uri } });
+  client.notify("textDocument/didChange", { textDocument: { uri, version: 2 }, contentChanges: [{ text: SOURCE }] });
+  expect(await becomesColoured(uri)).toBe(true);
+}, 30_000);
+
 test.skipIf(!pikeAvailable)("a file edited right after it is opened knows what its class inherits", async () => {
   const uri = pathToFileURL(join(root, "cache.pike")).href;
   client.notify("textDocument/didOpen", { textDocument: { uri, languageId: "pike", version: 1, text: SOURCE } });
   client.notify("textDocument/didChange", {
     textDocument: { uri, version: 2 }, contentChanges: [{ text: `${SOURCE}// edited\n` }],
   });
-  const isColoured = async () =>
-    hasToken((await client.request("textDocument/semanticTokens/full", { textDocument: { uri } })).data, INHERITED);
-  const deadline = Date.now() + WAIT_MS_MAX;
-  while (!(await isColoured()) && Date.now() < deadline) await Bun.sleep(50);
-  expect(await isColoured()).toBe(true);
+  expect(await becomesColoured(uri)).toBe(true);
 }, 30_000);
