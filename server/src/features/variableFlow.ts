@@ -11,7 +11,7 @@
 import type { Node } from "web-tree-sitter";
 import { checksOf, type Check } from "./typeChecks";
 import type { Declaration, Location } from "./symbolTable";
-import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, type Assignment } from "./variableWrites";
+import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, Parents, type Assignment } from "./variableWrites";
 import { hasWord, wordsAt } from "./identifierText";
 import { codeOf } from "./receiverText";
 import { offsetAt } from "./typeProbe";
@@ -48,6 +48,7 @@ interface Walk extends Flow {
   name: string;
   /** In the order of the text. */
   mentions: Mention[];
+  parents: Parents;
   directives: Directives;
   place: number;
 }
@@ -68,9 +69,10 @@ export function variableFlow(root: Node, name: string, declared: Location, use: 
   if (places.length < 2 || places.length > NAMES_MAX) return null;
   // Then the tree says nothing about paths.
   if (scope.hasError) return null;
-  const mentions = mentionsAt(scope, places.filter(at => !isPlainRead(code, at + name.length)), declaration);
+  const parents = new Parents(scope);
+  const mentions = mentionsAt(scope, places.filter(at => !isPlainRead(code, at + name.length)), declaration, parents);
   if (!mentions) return null;
-  const walk: Walk = { scope, name, mentions, place, code, assigned: null, checks: [], directives: new Directives(text, scope.startIndex) };
+  const walk: Walk = { scope, name, mentions, parents, place, code, assigned: null, checks: [], directives: new Directives(text, scope.startIndex) };
   walkUp(walk);
   return walk.assigned || walk.checks.length > 0 ? walk : null;
 }
@@ -126,26 +128,27 @@ function isPlainRead(code: string, end: number): boolean {
 }
 
 /** Each place and what it does to the variable, or null when that can happen at any time or is not known. */
-function mentionsAt(scope: Node, places: number[], declaration: Node): Mention[] | null {
+function mentionsAt(scope: Node, places: number[], declaration: Node, parents: Parents): Mention[] | null {
   const mentions: Mention[] = [];
   for (const at of places) {
     const index = scope.startIndex + at;
     const node = scope.descendantForIndex(index, index + 1);
     // In the text of a macro, or in code the parser reads as something else.
     if (node?.type !== "identifier") return null;
-    const write = assignmentAt(node, declaration);
+    parents.add(node);
+    const write = assignmentAt(node, declaration, parents);
     if (write === "declared") return null;
-    if (write !== null && isInClosure(node, scope)) return null;
+    if (write !== null && isInClosure(node, scope, parents)) return null;
     mentions.push({ node, write });
   }
   return mentions;
 }
 
-function isInClosure(node: Node, scope: Node): boolean {
+function isInClosure(node: Node, scope: Node, parents: Parents): boolean {
   let at: Node | null = node;
   for (let level = 0; at && at.id !== scope.id && level < LEVELS_MAX; level++) {
-    if (isClosure(at)) return true;
-    at = at.parent;
+    if (isClosure(at, parents)) return true;
+    at = parents.of(at);
   }
   return false;
 }
@@ -157,9 +160,10 @@ function isInClosure(node: Node, scope: Node): boolean {
 function walkUp(walk: Walk): void {
   const around = walk.scope.descendantForIndex(Math.max(walk.scope.startIndex, walk.place - 1), walk.place);
   // Before the first name of a statement is only the block it stands in.
+  if (around) walk.parents.add(around);
   let child = around?.children.find(({ startIndex }) => startIndex === walk.place) ?? around;
   for (let level = 0; child && child.id !== walk.scope.id && level < LEVELS_MAX; level++) {
-    const { parent } = child;
+    const parent = walk.parents.of(child);
     if (!parent || !passSiblings(walk, parent, child) || !leave(walk, parent, child)) return;
     child = parent;
   }
@@ -206,7 +210,7 @@ function isOtherBranch(parent: Node, sibling: Node): boolean {
 
 function passSibling(walk: Walk, parent: Node, child: Node, sibling: Node, mentions: Mention[]): boolean {
   const { directives, place } = walk;
-  const isSure = !(parent.parent?.type === "switch_statement" && hasLabelBetween(parent, sibling, child)) &&
+  const isSure = !(walk.parents.of(parent)?.type === "switch_statement" && hasLabelBetween(parent, sibling, child)) &&
     directives.isSure(sibling.startIndex, place) && !isMaybeBody(directives, sibling);
   const writes = mentions.filter(mention => reaches(walk, sibling, mention));
   if (writes.length === 0) {
@@ -215,7 +219,7 @@ function passSibling(walk: Walk, parent: Node, child: Node, sibling: Node, menti
   }
   const [{ node, write }] = writes;
   if (writes.length === 1 && isSure && write !== null && write !== "unknown" && directives.isSure(node.startIndex, place) &&
-    isAlwaysRun(node, sibling, isPassed(parent, child, sibling))) walk.assigned = write;
+    isAlwaysRun(node, sibling, isPassed(parent, child, sibling), walk.parents)) walk.assigned = write;
   return false;
 }
 
@@ -227,14 +231,15 @@ function isMaybeBody(directives: Directives, statement: Node): boolean {
 }
 
 /** Whether what is written there can be in the variable at the place. */
-function reaches({ directives, place }: Walk, sibling: Node, { node, write }: Mention): boolean {
+function reaches({ directives, place, parents }: Walk, sibling: Node, { node, write }: Mention): boolean {
   if (write === null || directives.areApart(node.startIndex, place)) return false;
   // In `x = x->next` the place reads what was there before.
   if (write !== "unknown" && write.expression.startIndex <= place && place <= write.expression.endIndex) return false;
   let hasLeft = false;
   let at = node;
-  for (let level = 0; at.id !== sibling.id && at.parent && level < LEVELS_MAX; level++) {
-    const { parent } = at;
+  for (let level = 0; at.id !== sibling.id && level < LEVELS_MAX; level++) {
+    const parent = parents.of(at);
+    if (!parent) break;
     const isBranch = parent.type === "if_statement" && at.previousSibling?.type !== "(";
     // A branch that ends in `return`. One that ends in `break` leads here when the loop is inside the sibling.
     if (isBranch && leavesBlock(at) && !directives.hasAny(parent)) hasLeft = true;
@@ -283,13 +288,13 @@ function checksPassed({ name, directives }: Walk, parent: Node, child: Node, sib
  * around, whose rounds share the variable.
  */
 function leave(walk: Walk, parent: Node, child: Node): boolean {
-  if (!isClosure(child)) return true;
+  if (!isClosure(child, walk.parents)) return true;
   if (isWritten(walk, child.startIndex, walk.scope.endIndex)) return false;
   let at: Node | null = parent;
   for (let level = 0; at && level < LEVELS_MAX; level++) {
     if (LOOPS.has(at.type) && isWritten(walk, at.startIndex, at.endIndex)) return false;
     if (at.id === walk.scope.id) return true;
-    at = at.parent;
+    at = walk.parents.of(at);
   }
   return true;
 }

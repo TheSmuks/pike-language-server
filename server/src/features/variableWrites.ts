@@ -8,25 +8,55 @@ export interface Assignment { expression: Node; isIterated: boolean }
 /** Parents looked at from a name up. */
 const LEVELS_MAX = 400;
 
+/**
+ * The parents of some nodes of a function. The parser looks for a parent from
+ * the root of the file each time, which is slow for each level of each name;
+ * this goes down to a node once and remembers the way.
+ */
+export class Parents {
+  private readonly found = new Map<number, Node>(); // Bounded: as many as the levels above the nodes that are added.
+  private readonly way: Node[];
+
+  constructor(scope: Node) {
+    this.way = [scope];
+  }
+
+  /** Quickest in the order of the text, where two nodes share the most of the way. */
+  add(node: Node): void {
+    const last = (): Node => this.way[this.way.length - 1];
+    while (this.way.length > 1 && (node.startIndex < last().startIndex || node.endIndex > last().endIndex)) this.way.pop();
+    for (let level = 0; last().id !== node.id && level < LEVELS_MAX; level++) {
+      const child = last().childWithDescendant(node);
+      if (!child) return;
+      this.found.set(child.id, last());
+      this.way.push(child);
+    }
+  }
+
+  of(node: Node): Node | null {
+    return this.found.get(node.id) ?? node.parent;
+  }
+}
+
 /** Functions and classes inside a function. What they do runs when they are called. */
-export function isClosure(node: Node): boolean {
+export function isClosure(node: Node, parents: Parents): boolean {
   if (node.type === "lambda_expr" || node.type === "local_function_decl" || node.type === "class_decl" || node.type === "anon_class") return true;
   // `call(x) { … }` passes a function.
-  return node.type === "block" && node.parent?.type === "postfix_expr";
+  return node.type === "block" && parents.of(node)?.type === "postfix_expr";
 }
 
 /**
  * What the name does to its variable: nothing (null), give it a value, something
  * else that changes it ("unknown"), or declare another variable ("declared").
  */
-export function assignmentAt(name: Node, declaration: Node): Assignment | "unknown" | "declared" | null {
-  const whole = unwrapped(name);
-  const { parent } = whole;
+export function assignmentAt(name: Node, declaration: Node, parents: Parents): Assignment | "unknown" | "declared" | null {
+  const whole = unwrapped(name, parents);
+  const parent = parents.of(whole);
   if (!parent) return "unknown";
   if (DECLARATIONS.has(parent.type) && whole.id === name.id) {
     const previous = name.previousSibling;
     const isDeclaring = previous !== null && previous.type !== "=" && previous.type !== "..";
-    if (isDeclaring) return name.id === declaration.id ? declared(name, parent) : "declared";
+    if (isDeclaring) return name.id === declaration.id ? declared(name, parent, parents) : "declared";
   }
   if (NAMING.has(parent.type) && name.id !== declaration.id) return "declared";
   switch (parent.type) {
@@ -40,14 +70,18 @@ export function assignmentAt(name: Node, declaration: Node): Assignment | "unkno
     // The first is read from, the second the format.
     case "sscanf_expr": return parent.children.filter(({ isNamed }) => isNamed).findIndex(({ id }) => id === whole.id) > 1 ? "unknown" : null;
     case "foreach_lvalues": return iteratedOver(whole, parent);
-    default: return isInTargets(whole) ? "unknown" : null;
+    default: return isInTargets(parent) ? "unknown" : null;
   }
 }
 
 /** The expression that is this name alone: each level of precedence wraps it once. */
-function unwrapped(name: Node): Node {
+function unwrapped(name: Node, parents: Parents): Node {
   let node = name;
-  for (let level = 0; node.parent?.childCount === 1 && level < LEVELS_MAX; level++) node = node.parent;
+  for (let level = 0; level < LEVELS_MAX; level++) {
+    const parent = parents.of(node);
+    if (parent?.childCount !== 1) break;
+    node = parent;
+  }
   return node;
 }
 
@@ -56,10 +90,13 @@ const DECLARATIONS: ReadonlySet<string> = new Set(["local_declaration", "for_ini
 const NAMING: ReadonlySet<string> = new Set(["local_function_decl", "class_decl", "constant_decl", "typedef_decl", "enum_member"]);
 
 /** The value the variable is declared with. Without one there is nothing to read from it yet. */
-function declared(name: Node, parent: Node): Assignment | "unknown" {
+function declared(name: Node, parent: Node, parents: Parents): Assignment | "unknown" {
   // A default is what it has only when the caller gives nothing.
   if (parent.type === "parameter") return "unknown";
-  if (parent.type === "typed_lvalue") return parent.parent?.type === "foreach_lvalues" ? iteratedOver(parent, parent.parent) : "unknown";
+  if (parent.type === "typed_lvalue") {
+    const lvalues = parents.of(parent);
+    return lvalues?.type === "foreach_lvalues" ? iteratedOver(parent, lvalues) : "unknown";
+  }
   const expression = name.nextSibling?.type === "=" ? name.nextSibling.nextSibling : null;
   return expression ? { expression, isIterated: false } : "unknown";
 }
@@ -72,9 +109,9 @@ function iteratedOver(lvalue: Node, lvalues: Node): Assignment | "unknown" {
   return expression && isValue ? { expression, isIterated: true } : "unknown";
 }
 
-/** One of the names of `[x, y] = …`, or of a `foreach` over lists. */
-function isInTargets(name: Node): boolean {
-  let at = name.parent;
+/** Whether the parent of a name is `[x, y] = …`, or a `foreach` over lists. */
+function isInTargets(parent: Node): boolean {
+  let at: Node | null = parent;
   // In an index or a call it is read.
   for (let level = 0; at?.type === "comma_expr" && level < LEVELS_MAX; level++) at = at.parent;
   return at?.type === "array_destructure";
@@ -96,29 +133,29 @@ export function leavesBlock(statement: Node): boolean {
  * Does `node` run whenever `within` does? `isTrue` says that `within` is a
  * condition known to have been true (or false): then what it takes for that ran.
  */
-export function isAlwaysRun(node: Node, within: Node, isTrue: boolean | null): boolean {
+export function isAlwaysRun(node: Node, within: Node, isTrue: boolean | null, parents: Parents): boolean {
   let isKnown = true;
   for (let at = node, level = 0; at.id !== within.id && level < LEVELS_MAX; level++) {
-    const { parent } = at;
+    const parent = parents.of(at);
     if (!parent) return false;
     const isFirst = parent.child(0)?.id === at.id;
-    if (parent.type === "land_expr" && !isFirst && !(isTrue === true && isOutermost(parent, within, "land_expr"))) isKnown = false;
-    if (parent.type === "lor_expr" && !isFirst && !(isTrue === false && isOutermost(parent, within, "lor_expr"))) isKnown = false;
+    if (parent.type === "land_expr" && !isFirst && !(isTrue === true && isOutermost(parent, within, "land_expr", parents))) isKnown = false;
+    if (parent.type === "lor_expr" && !isFirst && !(isTrue === false && isOutermost(parent, within, "lor_expr", parents))) isKnown = false;
     if (parent.type === "cond_expr" && !isFirst) isKnown = false;
     if (SOMETIMES.has(parent.type) && !isUnconditionalPart(at, parent)) isKnown = false;
-    if (isClosure(parent)) isKnown = false;
+    if (isClosure(parent, parents)) isKnown = false;
     at = parent;
   }
   return isKnown;
 }
 
 /** Is it `a && b && c` up to the whole condition? */
-function isOutermost(node: Node, within: Node, type: string): boolean {
+function isOutermost(node: Node, within: Node, type: string, parents: Parents): boolean {
   let at: Node | null = node;
   for (let level = 0; at && level < LEVELS_MAX; level++) {
     if (at.childCount > 1 && at.type !== type && at.type !== "primary_expr") return false;
     if (at.id === within.id) return true;
-    at = at.parent;
+    at = parents.of(at);
   }
   return false;
 }
