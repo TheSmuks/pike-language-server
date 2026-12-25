@@ -7,8 +7,8 @@ export interface Assignment { expression: Node; isIterated: boolean }
 
 /** Parents looked at from a name up. */
 const LEVELS_MAX = 400;
-/** Parents remembered: 50 levels above each of the 400 names that are looked at. */
-const PARENTS_MAX = 20_000;
+/** Parents remembered: 50 levels above each of 400 names, for the few variables of a function that an expression names. */
+const PARENTS_MAX = 100_000;
 
 /**
  * The parents of some nodes of a function. The parser looks for a parent from

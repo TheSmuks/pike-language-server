@@ -8,13 +8,14 @@
  * found so far.
  */
 
-import type { Node } from "web-tree-sitter";
+import type { Node, Tree } from "web-tree-sitter";
 import { checksOf, type Check } from "./typeChecks";
 import type { Declaration, Location } from "./symbolTable";
 import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, Parents, type Assignment } from "./variableWrites";
-import { hasWord, wordsAt } from "./identifierText";
-import { codeOf } from "./receiverText";
+import { wordsAt } from "./identifierText";
+import { codeOf, type ReceiverSource } from "./receiverText";
 import { offsetAt } from "./typeProbe";
+import { firstIndexAtOrAfter } from "../util/sortedSearch";
 
 /** The places that spell the variable that are looked at; a variable with more has no flow. */
 const NAMES_MAX = 400;
@@ -61,20 +62,55 @@ export function variableFlow(root: Node, name: string, declared: Location, use: 
   const declaration = root.descendantForPosition({ row: declared.line, column: declared.character });
   const scope = declaration?.text === name ? scopeOf(declaration) : null;
   if (!scope || !declaration || scope.endIndex - scope.startIndex > SCOPE_CHARS_MAX) return null;
-  const text = scope.text;
-  const place = scope.startIndex + offsetIn(text, scope, use);
-  if (place <= declaration.endIndex || place > scope.endIndex) return null;
-  const code = codeOf(text);
-  const places = placesOf(code, name);
-  if (places.length < 2 || places.length > NAMES_MAX) return null;
   // Then the tree says nothing about paths.
   if (scope.hasError) return null;
-  const parents = new Parents(scope);
-  const mentions = mentionsAt(scope, places.filter(at => !isPlainRead(code, at + name.length)), declaration, parents);
+  const read = scopeRead(scope);
+  const { text, code, parents } = read;
+  const place = scope.startIndex + offsetIn(text, scope, use);
+  if (place <= declaration.endIndex || place > scope.endIndex) return null;
+  const mentions = mentionsOf(read, scope, declaration);
   if (!mentions) return null;
-  const walk: Walk = { scope, name, mentions, parents, place, code, assigned: null, checks: [], directives: new Directives(text, scope.startIndex) };
+  const walk: Walk = { scope, name, mentions, parents, place, code, assigned: null, checks: [], directives: new Directives(read.arms, place) };
   walkUp(walk);
   return walk.assigned || walk.checks.length > 0 ? walk : null;
+}
+
+/** What is read of the code that sees a variable, whichever of its variables is asked for, and where. */
+interface ScopeRead {
+  text: string;
+  code: string;
+  parents: Parents;
+  arms: ArmStart[];
+  /** By where the variable is declared. */
+  mentions: Map<number, Mention[] | null>;
+}
+
+/** By the lines of the scope. One expression can name hundreds of variables, and each is asked for. */
+const reads = new WeakMap<Tree, Map<string, ScopeRead>>();
+
+function scopeRead(scope: Node): ScopeRead {
+  const known = reads.get(scope.tree) ?? new Map<string, ScopeRead>();
+  reads.set(scope.tree, known);
+  const key = `${scope.startIndex}-${scope.endIndex}`;
+  let read = known.get(key);
+  if (!read) {
+    const { text } = scope;
+    read = { text, code: codeOf(text), parents: new Parents(scope), arms: armStarts(text, scope.startIndex), mentions: new Map() };
+    known.set(key, read);
+  }
+  return read;
+}
+
+/** The places that can write or check the variable, or null when nothing can be told of it. */
+function mentionsOf({ code, parents, mentions }: ScopeRead, scope: Node, declaration: Node): Mention[] | null {
+  const known = mentions.get(declaration.startIndex);
+  if (known !== undefined) return known;
+  const { text: name, startIndex } = declaration;
+  const places = placesOf(code, name);
+  const found = places.length < 2 || places.length > NAMES_MAX ? null
+    : mentionsAt(scope, places.filter(at => !isPlainRead(code, at + name.length)), declaration, parents);
+  mentions.set(startIndex, found);
+  return found;
 }
 
 function offsetIn(text: string, { startPosition: { row, column } }: Node, { line, character }: Location): number {
@@ -102,24 +138,37 @@ function placesOf(code: string, name: string): number[] {
 
 const GIVEN_AFTER = /\s*(?:=(?!=)|\))/y;
 const CHECK_BEFORE = /\w+p\s*\(\s*$/;
-const FOREACH_BEFORE = /\bforeach\b/;
+const FOREACH = /\bforeach\b/;
+
+/** Where the first sign of flow of a variable is, by where it is declared: the text does not change. */
+const firstSigns = new WeakMap<ReceiverSource, Map<number, number>>();
 
 /**
  * Whether the text from the declaration to a place has any sign of a flow:
  * `x =`, `foreach (list, x)` or `stringp(x)`. Without one there is none, and
- * most variables have none: they are passed on and asked for members. The
- * `foreach` of `foreach (list, T x)` stands before the text, as its `)` tells.
+ * most variables have none: they are passed on and asked for members.
  */
-export function hasSignOfFlow(text: string, { name, kind }: Declaration): boolean {
-  if (text.length > SCOPE_CHARS_MAX || !hasWord(text, name)) return false;
-  const code = codeOf(text);
-  return wordsAt(code, name).some(at => {
+export function hasSignOfFlow(source: ReceiverSource, declaration: Declaration, use: Location): boolean {
+  const start = source.offsetOf(declaration.nameRange.start);
+  const end = source.offsetOf(use);
+  if (end - start > SCOPE_CHARS_MAX) return false;
+  const known = firstSigns.get(source) ?? new Map<number, number>();
+  firstSigns.set(source, known);
+  const first = known.get(start) ?? start + firstSign(source.code.slice(start, start + SCOPE_CHARS_MAX), declaration);
+  known.set(start, first);
+  return first < end;
+}
+
+/** Infinity without one. The `foreach` of `foreach (list, T x)` stands before the text, as its `)` tells. */
+function firstSign(code: string, { name, kind }: Declaration): number {
+  const foreachAt = code.search(FOREACH);
+  return wordsAt(code, name).find(at => {
     GIVEN_AFTER.lastIndex = at + name.length;
     const [after] = GIVEN_AFTER.exec(code) ?? [];
     if (after === undefined) return false;
     if (after.endsWith("=") || (at === 0 && kind === "variable")) return true;
-    return CHECK_BEFORE.test(code.slice(Math.max(0, at - 100), at)) || FOREACH_BEFORE.test(code.slice(0, at));
-  });
+    return (foreachAt >= 0 && foreachAt < at) || CHECK_BEFORE.test(code.slice(Math.max(0, at - 100), at));
+  }) ?? Infinity;
 }
 
 /** `x->` and `x[`: whatever it is in, this only reads the variable and checks nothing. */
@@ -209,16 +258,16 @@ function isOtherBranch(parent: Node, sibling: Node): boolean {
 }
 
 function passSibling(walk: Walk, parent: Node, child: Node, sibling: Node, mentions: Mention[]): boolean {
-  const { directives, place } = walk;
+  const { directives } = walk;
   const isSure = !(walk.parents.of(parent)?.type === "switch_statement" && hasLabelBetween(parent, sibling, child)) &&
-    directives.isSure(sibling.startIndex, place) && !isMaybeBody(directives, sibling);
+    directives.isSure(sibling.startIndex) && !isMaybeBody(directives, sibling);
   const writes = mentions.filter(mention => reaches(walk, sibling, mention));
   if (writes.length === 0) {
     if (isSure && mentions.every(({ write }) => write === null)) walk.checks.push(...checksPassed(walk, parent, child, sibling));
     return true;
   }
   const [{ node, write }] = writes;
-  if (writes.length === 1 && isSure && write !== null && write !== "unknown" && directives.isSure(node.startIndex, place) &&
+  if (writes.length === 1 && isSure && write !== null && write !== "unknown" && directives.isSure(node.startIndex) &&
     isAlwaysRun(node, sibling, isPassed(parent, child, sibling), walk.parents)) walk.assigned = write;
   return false;
 }
@@ -232,7 +281,7 @@ function isMaybeBody(directives: Directives, statement: Node): boolean {
 
 /** Whether what is written there can be in the variable at the place. */
 function reaches({ directives, place, parents }: Walk, sibling: Node, { node, write }: Mention): boolean {
-  if (write === null || directives.areApart(node.startIndex, place)) return false;
+  if (write === null || directives.areApart(node.startIndex)) return false;
   // In `x = x->next` the place reads what was there before.
   if (write !== "unknown" && write.expression.startIndex <= place && place <= write.expression.endIndex) return false;
   let hasLeft = false;
@@ -305,43 +354,58 @@ function leave(walk: Walk, parent: Node, child: Node): boolean {
 
 const DIRECTIVE = /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif|elseif|endif)\b/gm;
 
-/** The arms of the `#if`s of a text: the tree holds the code of all of them. */
-class Directives {
-  private readonly found: { at: number; word: string }[];
+/** An arm of an `#if` that stands at `opened`, in the arm `around` it. */
+interface Arm { opened: number; around: Arm | null }
 
-  constructor(text: string, start: number) {
-    this.found = text.includes("#") ? [...text.matchAll(DIRECTIVE)].map(({ index, 1: word }) => ({ at: start + index, word })) : [];
+/** A directive, and the arm that the code after it is in: null outside of every `#if`. */
+interface ArmStart { at: number; arm: Arm | null }
+
+function armStarts(text: string, start: number): ArmStart[] {
+  const starts: ArmStart[] = [];
+  let arm: Arm | null = null;
+  for (const { index, 1: word } of text.includes("#") ? text.matchAll(DIRECTIVE) : []) {
+    const at = start + index;
+    if (word.startsWith("if")) arm = { opened: at, around: arm };
+    else if (arm) arm = word === "endif" ? arm.around : { opened: arm.opened, around: arm.around };
+    starts.push({ at, arm });
+  }
+  return starts;
+}
+
+/** The arms of the `#if`s of a text, seen from a place: the tree holds the code of all of them. */
+class Directives {
+  private readonly places: number[];
+  /** The arms the place is in, by where their `#if` stands. */
+  private readonly own = new Map<number, Arm>();
+
+  constructor(private readonly starts: readonly ArmStart[], place: number) {
+    this.places = starts.map(({ at }) => at);
+    for (let arm = this.armAt(place); arm; arm = arm.around) this.own.set(arm.opened, arm);
   }
 
   hasBetween(from: number, to: number): boolean {
-    return this.found.some(({ at }) => at >= from && at < to);
+    return firstIndexAtOrAfter(this.places, from) < firstIndexAtOrAfter(this.places, to);
   }
 
   hasAny({ startIndex, endIndex }: Node): boolean {
     return this.hasBetween(startIndex, endIndex);
   }
 
-  /** The arms a place is in, from the outside in: where the `#if` stands, and which arm of it. */
-  private armsAt(place: number): { opened: number; arm: number }[] {
-    const arms: { opened: number; arm: number }[] = [];
-    for (const { at, word } of this.found) {
-      if (at >= place) break;
-      if (word.startsWith("if")) { arms.push({ opened: at, arm: 0 }); continue; }
-      const last = arms.pop();
-      if (last && word !== "endif") arms.push({ opened: last.opened, arm: last.arm + 1 });
-    }
-    return arms;
+  private armAt(at: number): Arm | null {
+    return this.starts[firstIndexAtOrAfter(this.places, at) - 1]?.arm ?? null;
   }
 
-  /** Is the code at `other` compiled wherever that at `place` is? */
-  isSure(other: number, place: number): boolean {
-    const around = this.armsAt(place);
-    return this.armsAt(other).every(({ opened, arm }) => around.some(each => each.opened === opened && each.arm === arm));
+  /** Is the code at `other` compiled wherever that at the place is? The arms around its own then hold the place too. */
+  isSure(other: number): boolean {
+    const arm = this.armAt(other);
+    return arm === null || this.own.get(arm.opened) === arm;
   }
 
   /** Are the two in different arms of one `#if`, so that no program has both? */
-  areApart(other: number, place: number): boolean {
-    const around = this.armsAt(place);
-    return this.armsAt(other).some(({ opened, arm }) => around.some(each => each.opened === opened && each.arm !== arm));
+  areApart(other: number): boolean {
+    let arm = this.armAt(other);
+    // Bounded: each step goes one `#if` out.
+    while (arm && !this.own.has(arm.opened)) arm = arm.around;
+    return arm !== null && this.own.get(arm.opened) !== arm;
   }
 }

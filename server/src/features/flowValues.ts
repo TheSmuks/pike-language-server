@@ -10,7 +10,6 @@ import { PRIMITIVE_TYPES } from "./scope-helpers";
 import type { Location } from "./symbolTable";
 import type { Check, CheckedType } from "./typeChecks";
 import { programName, typeAlternatives } from "./typeText";
-import { offsetAt } from "./typeProbe";
 import { hasSignOfFlow, variableFlow, type Flow } from "./variableFlow";
 import type { Assignment } from "./variableWrites";
 import type { ResolutionContext } from "./workspaceResolution";
@@ -72,10 +71,9 @@ async function flowOf(
 ): Promise<Flow | null> {
   const { decl, uri } = entity;
   if ((decl.kind !== "variable" && decl.kind !== "parameter") || decl.varargs || uri !== use.uri) return null;
-  const text = await typer.sources.readText(uri);
-  if (text === null) return null;
+  const source = await typer.sources.sourceOf(uri);
   // Nothing before what is typed differs in the finished copy.
-  if (!hasSignOfFlow(text.slice(offsetAt(text, decl.nameRange.start), offsetAt(text, use.at)), decl)) return null;
+  if (!source || !hasSignOfFlow(source, decl, use.at)) return null;
   const tree = options.finished?.() ?? await typer.sources.treeAround(entity);
   const flow = tree && variableFlow(tree.rootNode, decl.name, decl.nameRange.start, use.at);
   if (!flow) return null;
