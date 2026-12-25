@@ -38,12 +38,6 @@ export interface TypeResolutionContext {
   index: WorkspaceIndex;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
   /**
-   * Optional async type inferrer (typically PikeWorker.typeof_()).
-   * Called when static type resolution fails — e.g., a variable declared
-   * `mixed` with no assignedType. Returns the inferred type name or null.
-   */
-  typeInferrer?: (varName: string) => Promise<string | null>;
-  /**
    * Optional per-request cache for type resolution results.
    * Prevents re-resolving the same type across chained member accesses.
    */
@@ -132,7 +126,7 @@ export async function resolveMemberAccess(
 ): Promise<Declaration | null> {
   if (depth >= MAX_RESOLUTION_DEPTH) return null;
 
-  const declaredTypeName = await resolveLhsTypeName(lhsName, lhsDecl, context);
+  const declaredTypeName = resolveLhsTypeName(lhsName, lhsDecl, context);
   // Through a subscript the member belongs to the ELEMENT type: `items` is a
   // mapping, `items[k]` is what it holds. Looking the member up on the
   // container searches for a class literally named `mapping(string:Item)`.
@@ -174,21 +168,12 @@ export function elementTypeOf(typeName: string): string | null {
   return null;
 }
 
-export async function resolveLhsTypeName(
+export function resolveLhsTypeName(
   lhsName: string,
   lhsDecl: Declaration | null,
   context: TypeResolutionContext,
-): Promise<string | null> {
+): string | null {
   let typeName = lhsDecl ? resolveTypeName(lhsDecl) : null;
-
-  // Runtime type inferrer fallback
-  if (!typeName && lhsDecl?.name && context.typeInferrer) {
-    if (lhsDecl.kind === 'variable' || lhsDecl.kind === 'parameter') {
-      try {
-        typeName = await context.typeInferrer(lhsDecl.name);
-      } catch { /* Worker unavailable — proceed without */ }
-    }
-  }
 
   // Function return type fallback
   if (!typeName && lhsName) {

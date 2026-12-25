@@ -8,7 +8,8 @@
 
 /** What can hold a brace that is no brace, then words and the marks between statements. */
 const TOKEN = new RegExp([
-  String.raw`^[ \t]*#(?!")(?:[^\\\n]|\\[^])*`, // A directive, with its continuation lines.
+  // A directive, with its continuation lines and a comment that runs over its end.
+  String.raw`^[ \t]*#(?!")(?:"(?:[^"\\\n]|\\[^])*"|//[^\n]*|/\*[^]*?\*/|[^\\\n]|\\[^])*`,
   String.raw`//[^\n]*`, String.raw`/\*[^]*?\*/`,
   String.raw`"(?:[^"\\]|\\[^])*"`, String.raw`'(?:[^'\\\n]|\\.)+'`,
   String.raw`\bclass\b`, String.raw`[{}();]`,
@@ -20,6 +21,9 @@ const TOKEN = new RegExp([
  * itself when its braces do not balance, as with one `#if` branch opening what
  * another closes: then they say nothing about where a body ends.
  *
+ * Directives stay, also in an emptied body: the preprocessor does not know
+ * bodies, and what one defines holds for all that follows.
+ *
  * The body that `keptAt` lies in is kept.
  */
 export function outlineText(text: string, keptAt = -1): string {
@@ -27,10 +31,15 @@ export function outlineText(text: string, keptAt = -1): string {
   let keptUntil = 0;
   let depth = 0;
   let bodyDepth: number | null = null;
+  let directives: { start: number; end: number }[] = []; // Of the body being read.
   let isClassHead = false;
   let previous = "";
   const keepUntil = (end: number) => { kept.push(text.slice(keptUntil, end)); keptUntil = end; };
   const blankUntil = (end: number) => { kept.push(blank(text.slice(keptUntil, end))); keptUntil = end; };
+  const emptyBodyUntil = (bodyEnd: number) => {
+    for (const { start, end } of directives) { blankUntil(start); keepUntil(end); }
+    blankUntil(bodyEnd);
+  };
   for (const match of text.matchAll(TOKEN)) {
     const [token] = match;
     if (token.startsWith("/")) {
@@ -39,10 +48,14 @@ export function outlineText(text: string, keptAt = -1): string {
       blankUntil(match.index + token.length);
       continue;
     }
-    if (token.trimStart().startsWith("#")) continue;
+    if (token.trimStart().startsWith("#")) {
+      directives.push({ start: match.index, end: match.index + token.length });
+      continue;
+    }
     if (token === "{") {
       if (bodyDepth === null && previous === ")" && !isClassHead) {
         bodyDepth = depth;
+        directives = [];
         keepUntil(match.index + 1);
       }
       depth++;
@@ -51,7 +64,7 @@ export function outlineText(text: string, keptAt = -1): string {
       if (depth < 0) return text;
       if (depth === bodyDepth) {
         if (keptUntil <= keptAt && keptAt <= match.index) keepUntil(match.index);
-        else blankUntil(match.index);
+        else emptyBodyUntil(match.index);
         bodyDepth = null;
       }
     }
@@ -64,7 +77,7 @@ export function outlineText(text: string, keptAt = -1): string {
 
 /** Only the line breaks, and on the last line the columns before what follows. */
 function blank(text: string): string {
-  if (text.startsWith("//")) return ""; // Nothing follows it on its line.
+  if (/^\/\/[^\n]*$/.test(text)) return ""; // Nothing follows it on its line.
   const lines = text.split("\n");
   return "\n".repeat(lines.length - 1) + " ".repeat(lines[lines.length - 1].length);
 }

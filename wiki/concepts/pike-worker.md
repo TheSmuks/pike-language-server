@@ -25,7 +25,7 @@ PikeWorker provides three primary operations:
 | Operation | Method | Description |
 |-----------|--------|-------------|
 | Compilation | `compile()` / diagnostics | Compiles source via `compile_string` with `CompilationHandler`, returns structured diagnostics |
-| Typeof | `typeof_(source, expression)` | Evaluates `typeof()` in the Pike runtime for a given expression in context |
+| Type at a place | `typeAt(source, position, expression)` | The type the compiler gives an expression where it stands, and its members (ADR 0051) |
 | Describe | `autodoc()` | Extracts AutoDoc XML from a file for hover documentation |
 
 ## Lifecycle Management
