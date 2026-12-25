@@ -83,6 +83,7 @@ async function useSettings(ctx: ServerContext, said: Record<string, unknown>): P
   const changes = (names: readonly (keyof Settings)[]): boolean => names.some((name) => changed.includes(name));
 
   await applySettings(ctx, ctx.index.workspaceRoot, after);
+  ctx.workspaceCheck.changed();
   // The process keeps the module paths it was told. The next request starts another.
   if (changes(WORKER_SETTINGS) || changes(INDEX_SETTINGS)) ctx.worker.stop();
   if (changes(INDEX_SETTINGS)) {

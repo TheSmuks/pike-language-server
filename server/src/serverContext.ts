@@ -14,17 +14,14 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
 import { withDocumentVersions } from "./features/fitAnswers";
+import { DiagnosticDelivery, throughDelivery } from "./features/diagnosticDelivery";
 import { holdsOldIncludes } from "./features/workspaceTypes";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
 import type { SymbolTable } from "./features/symbolTable";
-import {
-  loadStdlibAutodocIndex,
-  loadPredefBuiltinIndex,
-  loadPredefAutodocIndex,
-} from "./util/staticDataValidation.js";
-import * as bundledData from "./bundledData";
+import { WorkspaceCheck } from "./workspaceCheck/workspaceCheck";
+import { loadStaticIndices } from "./staticIndices";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
@@ -37,7 +34,7 @@ import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation
 import { CancellationTokenSource } from "vscode-languageserver/node";
 import { roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
 import { fileURLToPath } from "node:url";
-import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
+import type { RoxenIndexData } from "./features/roxenIndex";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -75,6 +72,10 @@ export interface ServerContext {
   pikeCache: LRUCache<PikeCacheEntry>;
   index: WorkspaceIndex;
   diagnosticManager: DiagnosticManager;
+  /** Every list of diagnostics goes to the client through it. */
+  diagnosticDelivery: DiagnosticDelivery;
+  /** What "Check workspace" has found in files that are not open. */
+  workspaceCheck: WorkspaceCheck;
   upsertInFlight: Map<string, Promise<any>>;
   /** Per document, its newest open or edit while the index does not hold it yet. */
   editsInFlight: Map<string, Promise<void>>;
@@ -236,39 +237,6 @@ function createDiagnosticManager(
 }
 
 // ---------------------------------------------------------------------------
-// Static data loading helper
-// ---------------------------------------------------------------------------
-
-function loadStaticIndices(connection: Connection) {
-  return {
-    stdlibIndex: loadStdlibAutodocIndex(bundledData.stdlibAutodoc, connection),
-    predefBuiltins: loadPredefBuiltinIndex(bundledData.predefBuiltins, connection),
-    predefAutodoc: loadPredefAutodocIndex(bundledData.predefAutodoc, connection),
-    roxenIndex: loadRoxenIndex(connection),
-  };
-}
-
-/**
- * Validate and return the bundled Roxen index.
- *
- * `asRoxenIndex` already degrades to an empty index on a malformed file, but
- * silently — and silence here looks exactly like "this file is not a Roxen
- * file", which is the state a user would spend a long time trying to explain.
- * The other three static indices say what a failed load costs; this one now
- * does too.
- */
-function loadRoxenIndex(connection: Connection): RoxenIndexData {
-  const index = asRoxenIndex(bundledData.roxenIndex);
-  if (Object.keys(index.symbols).length > 0) return index;
-
-  logWarn(
-    connection,
-    "roxen-index.json validation failed — Roxen constants and API symbols will be unavailable",
-  );
-  return index;
-}
-
-// ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
@@ -343,9 +311,10 @@ export function createServerContext(
   // ref so everything built before then — the hibernation hooks below — follows
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
+  const diagnosticDelivery = new DiagnosticDelivery(
+    withDocumentVersions(connection, documents, () => context.clientFeatures), documents, () => context.clientFeatures.diagnosticPull);
   const diagnosticManager = createDiagnosticManager(
-    worker, documents, withDocumentVersions(connection, documents, () => context.clientFeatures), indexRef.current, pikeCache,
-    () => context,
+    worker, documents, throughDelivery(connection, diagnosticDelivery), indexRef.current, pikeCache, () => context,
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 
@@ -370,6 +339,8 @@ export function createServerContext(
     get index() { return indexRef.current; },
     set index(next: WorkspaceIndex) { indexRef.current = next; },
     diagnosticManager,
+    diagnosticDelivery,
+    workspaceCheck: new WorkspaceCheck(() => context),
     stdlibIndex,
     predefBuiltins,
     predefAutodoc,

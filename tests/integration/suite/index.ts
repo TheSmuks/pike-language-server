@@ -14,6 +14,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as vscode from "vscode";
+import { describeCheckWorkspace } from "./checkWorkspace";
 import { describeCommands } from "./commands";
 import Mocha = require("mocha");
 
@@ -425,6 +426,7 @@ describe("Pike Language Server — Settings", function () {
 });
 
 describeCommands();
+describeCheckWorkspace();
 
 function extensionNotFoundMessage(): string {
   const available = vscode.extensions.all

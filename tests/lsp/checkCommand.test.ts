@@ -364,7 +364,7 @@ describe.skipIf(!pikeAvailable)("check when the server breaks", () => {
       import { CheckSession } from "${REPOSITORY}/server/src/check/session";
       import { DEFAULT_SETTINGS } from "${REPOSITORY}/server/src/settings";
       const settings = { ...DEFAULT_SETTINGS, pikeBinaryPath: "${PIKE_BINARY}", diagnosticMode: "saveOnly", workerRequestTimeoutMs: 1_000 };
-      const session = CheckSession.create("${root}", settings, true);
+      const session = CheckSession.create({ folders: ["${root}"], settings, isTrusted: true, shows: {} });
       await session.start();
       const { diagnosticManager, context } = session.server;
       ${breakIt}

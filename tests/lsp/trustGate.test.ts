@@ -222,6 +222,30 @@ describe("trust gate", () => {
     expect(evidence()).toEqual(NOTHING_RAN);
   }, TIMEOUT_MS * 4);
 
+  /** Asks for the diagnostics of an open file, and for a check of all files, in its second process. */
+  const askForAll = async ({ connection }: Session): Promise<string> => {
+    await connection.sendRequest("textDocument/diagnostic", { textDocument: { uri: assertionUri } });
+    return (await connection.sendRequest("workspace/executeCommand", { command: "pike.checkWorkspace" }) as { text: string }).text;
+  };
+
+  test("syntaxOnly: neither a pull nor \"Check workspace\" starts Pike", async () => {
+    await withServer({ trust: "syntaxOnly" }, async (session) => {
+      expect(await askForAll(session)).toContain("Checked 3 Pike files");
+      expect(evidence()).toEqual(NOTHING_RAN);
+    });
+    expect(evidence()).toEqual(NOTHING_RAN);
+  }, TIMEOUT_MS * 2);
+
+  test.skipIf(!pikeAvailable)("control: by default \"Check workspace\" runs their code", async () => {
+    await withServer({}, async (session) => {
+      await waitUntil(() => markerCount() === 2, "both markers");
+      resetEvidence();
+      await askForAll(session);
+      expect(markerCount()).toBe(2);
+      expect(pikeStarts().length).toBeGreaterThan(0);
+    });
+  }, TIMEOUT_MS * 2);
+
   test.each(["off", "hint", "warning"])("syntaxOnly: the strict types preview does not start Pike either (%s)", async (strictTypesPreview) => {
     await withServer({ trust: "syntaxOnly", strictTypesPreview }, async ({ connection, log }) => {
       const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
@@ -249,6 +273,9 @@ describe("trust gate cannot be bypassed by a new call site", () => {
   /** The files that may start a process; each asks the gate first. */
   const SPAWNING_FILES = ["features/pikeDetection.ts", "features/pikeWorkerSpawn.ts"];
 
+  /** Starts this server's own program, and tells it what `trust` is. The tests above look at what that one does. */
+  const STARTS_ITSELF = "workspaceCheck/jobProcess.ts";
+
   test("only the two gated files can start a process", () => {
     const src = join(ROOT, "server", "src");
     const files = (readdirSync(src, { recursive: true }) as string[]).filter((file) => file.endsWith(".ts"));
@@ -261,7 +288,7 @@ describe("trust gate cannot be bypassed by a new call site", () => {
     });
     // To start a process elsewhere, go through one of these, or call
     // assertPikeAllowed() before it and add the file here.
-    expect(spawning.sort()).toEqual(SPAWNING_FILES);
+    expect(spawning.sort()).toEqual([...SPAWNING_FILES, STARTS_ITSELF]);
     for (const file of SPAWNING_FILES) {
       expect(readFileSync(join(src, file), "utf8").includes("assertPikeAllowed();"), file).toBe(true);
     }

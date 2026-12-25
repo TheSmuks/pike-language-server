@@ -15,7 +15,10 @@
  * With `--strict-types-preview hint` or `warning` all this runs with the preview
  * on, and what the preview adds is compared too (strict-types-against-pike.ts).
  *
- *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl] [--strict-types-preview level]
+ * With `--pull` the client asks for the diagnostics of each file, once, instead
+ * of waiting for what is pushed (ADR 0065).
+ *
+ *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl] [--strict-types-preview level] [--pull]
  *
  * tests/tooling/diagnosticCodes.test.ts and tests/lsp/oneMistake.test.ts run
  * it over corpus/files and over small programs.
@@ -24,9 +27,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Diagnostic } from "vscode-languageserver/node";
+import { DocumentDiagnosticRequest, type Diagnostic } from "vscode-languageserver/node";
 import { LiveDiagnostics } from "../../tests/helpers/liveQuickFixes";
-import { createTestServer } from "../../tests/lsp/helpers";
+import { createTestServer, type TestServer } from "../../tests/lsp/helpers";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
 import { codesOf, compareSwitchedOff, compareWithPike, pikeOutput, type Comparison, type SwitchedOff } from "./diagnostics-against-pike";
@@ -44,6 +47,8 @@ export interface SweepOptions {
   /** What to open instead of the text on disk. */
   textOf?: (path: string) => string;
   initializationOptions?: Record<string, unknown>;
+  /** Ask for the diagnostics instead of waiting for them. */
+  pull?: boolean;
 }
 
 export const textOnDisk = (path: string): string => decodeSource(readFileSync(path)).text;
@@ -65,23 +70,37 @@ export function wording(diagnostic: Diagnostic): string {
     .replace(/^\S+(?= is (?:a reserved|private|provided))/, "_");
 }
 
+/** The diagnostics of the file once `act` was called. */
+type Reader = (uri: string, act: () => void) => Promise<Diagnostic[]>;
+
+function readerOf(server: TestServer, pull: boolean): Reader {
+  const live = new LiveDiagnostics(server, () => true);
+  if (!pull) return (uri, act) => live.after(uri, act);
+  return async (uri, act) => {
+    act();
+    const report = await server.client.sendRequest(DocumentDiagnosticRequest.type, { textDocument: { uri } });
+    if (report.kind !== "full") throw new Error(`unchanged, without an earlier result: ${uri}`);
+    return report.items;
+  };
+}
+
 /** Open the files on one server, one after the other, and collect what it publishes about each. */
 async function sweepOnServer(
-  root: string, queue: string[], { codesToSwitchOff, textOf = textOnDisk, initializationOptions }: SweepOptions,
+  root: string, queue: string[], { codesToSwitchOff, textOf = textOnDisk, initializationOptions, pull = false }: SweepOptions,
 ): Promise<Row[]> {
   const rows: Row[] = [];
   const server = await createTestServer({
     rootUri: pathToFileURL(root).href,
     initializationOptions: { maxNumberOfProblems: PROBLEMS_MAX, roxenMode: "off", diagnosticDebounceMs: 1, ...initializationOptions },
   });
-  const live = new LiveDiagnostics(server, () => true);
+  const read = readerOf(server, pull);
   try {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
       const uri = pathToFileURL(path).href;
-      const published = await live.open(uri, textOf(path));
+      const published = await read(uri, () => server.openDoc(uri, textOf(path)));
       rows.push(...published.map(diagnostic => ({ file: relative(root, path), ...diagnostic })));
       for (const off of codesToSwitchOff?.(path) ?? []) {
-        const left = await live.after(uri, () => { server.server.context.diagnosticManager.configureRules({ [off]: "off" }); });
+        const left = await read(uri, () => { server.server.context.diagnosticManager.configureRules({ [off]: "off" }); });
         rows.push(...left.map(diagnostic => ({ file: relative(root, path), off, ...diagnostic })));
       }
       server.server.context.diagnosticManager.configureRules({});
@@ -125,12 +144,12 @@ export interface Audit { rows: Row[]; comparison: Comparison; switchedOff: Switc
  * prints nothing can lose nothing, and `onlyWithOutput` leaves those out.
  */
 export async function auditDiagnostics(
-  root: string, jobs: number, onlyWithOutput: boolean, initializationOptions: Record<string, unknown> = {},
+  root: string, jobs: number, onlyWithOutput: boolean, initializationOptions: Record<string, unknown> = {}, pull = false,
 ): Promise<Audit> {
   const output = await pikeOutput(root, 2 * jobs);
   const codesToSwitchOff = (path: string): string[] => codesOf(output.get(path) ?? []);
   const files = [...output].filter(([, messages]) => messages.length > 0 || !onlyWithOutput).map(([path]) => path);
-  const all = await sweepDiagnostics(root, jobs, { files, codesToSwitchOff, initializationOptions });
+  const all = await sweepDiagnostics(root, jobs, { files, codesToSwitchOff, initializationOptions, pull });
   const rows = all.filter(({ off }) => off === undefined);
   // What the preview says is no answer to what `pike` prints about the file as it is.
   const ofPike = all.filter(({ source }) => source !== PREVIEW_SOURCE);
@@ -151,7 +170,7 @@ if (import.meta.main) {
   const root = resolve(flag("root", "corpus/files"));
   const jobs = Number(flag("jobs", "4"));
   const level = flag("strict-types-preview", "off");
-  const audit = await auditDiagnostics(root, jobs, false, { strictTypesPreview: level });
+  const audit = await auditDiagnostics(root, jobs, false, { strictTypesPreview: level }, process.argv.includes("--pull"));
   const { rows, comparison, switchedOff } = audit;
   const out = flag("out", "");
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");

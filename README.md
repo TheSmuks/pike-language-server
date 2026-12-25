@@ -107,6 +107,7 @@ In the command palette (Ctrl+Shift+P):
 |---|---|
 | **Pike: Run File in Terminal** | Saves the file and runs it. Errors are also in the Problems panel |
 | **Pike: Send Selection to Hilfe** | Runs the selection, or the line, in Pike's interactive prompt. The next one goes to the same prompt |
+| **Pike: Check Workspace** | Finds the problems of every Pike file in all folders, open or not, and lists them in the Problems panel. Click its progress in the status bar to cancel |
 | **Pike: Show Server Status** | Which Pike is used, where it looks for modules, Roxen, trust, the index, the cache and memory |
 | **Pike: Restart Server** | Also when the server hangs |
 | **Pike: Clear Cache and Restart Server** | Deletes the stored index of this workspace only |
@@ -120,7 +121,7 @@ To run a file with arguments, or as a build task, add a task of the type `pike` 
 
 A shell task that starts Pike, such as `make`, gets clickable errors with `"problemMatcher": "$pike"`.
 
-Running code needs a trusted workspace. Other editors can ask for the status and clear the cache too: see [Commands](./docs/other-editors.md#commands).
+Running code needs a trusted workspace. Without one, "Check Workspace" looks at the syntax only. Other editors can check the workspace, ask for the status and clear the cache too: see [Commands](./docs/other-editors.md#commands).
 
 ## Configuration
 

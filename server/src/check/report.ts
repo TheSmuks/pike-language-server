@@ -21,7 +21,7 @@ export interface Report {
   exitStatus: number;
 }
 
-const SEVERITY_NAMES = { 1: "error", 2: "warning", 3: "information", 4: "hint" } as const;
+export const SEVERITY_NAMES = { 1: "error", 2: "warning", 3: "information", 4: "hint" } as const;
 export type SeverityName = (typeof SEVERITY_NAMES)[DiagnosticSeverity];
 
 export function severityName({ severity }: Diagnostic): SeverityName {

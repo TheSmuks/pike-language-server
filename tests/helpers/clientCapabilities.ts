@@ -12,6 +12,7 @@ export function everyCapability(): ClientCapabilities {
     workspace: {
       codeLens: { refreshSupport: true },
       configuration: true,
+      diagnostics: { refreshSupport: true },
       didChangeConfiguration: { dynamicRegistration: true },
       didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true },
       semanticTokens: { refreshSupport: true },
@@ -35,6 +36,7 @@ export function everyCapability(): ClientCapabilities {
         completionItemKind: { valueSet: upTo(25) as never },
       },
       declaration: { linkSupport: true },
+      diagnostic: { dynamicRegistration: true, relatedDocumentSupport: false },
       definition: { linkSupport: true },
       documentLink: { tooltipSupport: true },
       documentSymbol: {
