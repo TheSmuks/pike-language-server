@@ -24,7 +24,10 @@ const STEPS_MAX = 4_000;
 /** `..` is a range, and has no members after it. */
 const OPERATOR = /(?:->\?|\?->|->|(?<!\.)\.|::)$/;
 
-const CLOSER = { "(": ")", "[": "]", "{": "}" } as const;
+const CLOSER: Readonly<Record<string, string | undefined>> = { "(": ")", "[": "]", "{": "}", "<": ">" };
+
+/** The statements that begin with a condition or a list in brackets. */
+const HEADER = /^(?:if|while|for|foreach|switch)$/;
 
 /** Words that a parenthesis can follow without being called. */
 const KEYWORDS: ReadonlySet<string> = new Set(["return", "if", "while", "for", "foreach", "switch", "case", "else", "do", "in"]);
@@ -47,24 +50,86 @@ export function memberAccessAt(root: Node, source: string, offset: number): Memb
   };
 }
 
+/** The rest of a line that ends the expression: nothing, or the brackets an editor closed by itself, and perhaps a block's `{`. */
+const LINE_REST = /^((?:[^\S\n]|[)\]]|[}>](?=[)\]]))*)((?:\{[^\S\n]*)?)(?:\/\/[^\n]*)?(?:\n|$)/;
+
+const BLANKS = /^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*/;
+
+/** What no statement begins with, so that nothing below is the body of an `if (…)`. */
+const BODYLESS = /^(?:$|[}#]|(?:case|default|else)\b)/;
+
+/** An operator or comma on a later line, which goes on with the expression above. */
+const CONTINUATION = /^(?:[,?*%&|^=<>]|!=|\/(?![/*])|\+(?!\+)|-(?!-)|:(?!:))/;
+
+/** Strings and comments, then the characters that open, close or end something. */
+const BRACKETS = /"(?:[^"\\]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\/[^\n]*|\/\*[^]*?\*\/|>(?=\))|[()[\]{};]/g;
+
+/** Characters read below the caret for the brackets that end there. */
+const BELOW_CHARS_MAX = 20_000;
+
 /**
  * `source` with the expression at an offset finished: a name after a bare
  * operator, and at the end of a line's code the brackets still open and a `;`. Without
  * them `if (id->` makes the parser lose the function around it, and with it the
- * type of `id`. Nothing before the offset moves.
+ * type of `id`. The brackets an editor closed after the caret are written anew
+ * with the others. Nothing before the offset moves.
  */
 export function finishedSource(root: Node, source: string, offset: number): string {
-  const name = wordBefore(source, offset) === "" ? "x" : "";
-  const isLineEnd = /^[^\S\n]*(?:\/\/[^\n]*)?(?:\n|$)/.test(source.slice(offset, source.indexOf("\n", offset) + 1 || undefined));
-  if (!isLineEnd) return source.slice(0, offset) + name + source.slice(offset);
-  return `${source.slice(0, offset)}${name}${openBracketsBefore(root, source, offset)};${source.slice(offset)}`;
+  const named = source.slice(0, offset) + (wordBefore(source, offset) === "" ? "x" : "");
+  const rest = LINE_REST.exec(source.slice(offset, source.indexOf("\n", offset) + 1 || undefined));
+  if (!rest) return withBody(named, source.slice(offset));
+  const after = source.slice(offset + rest[1].length);
+  const below = source.slice(offset + rest[0].length);
+  const next = below.replace(BLANKS, "");
+  const reader = new BackwardReader(root, source);
+  reader.at = offset;
+  const { closers, unended, header } = reader.openBrackets();
+  if (rest[2] !== "") return named + closers.join("") + after;
+  const belowCount = closedBelow(below, closers);
+  const isContinued = CONTINUATION.test(next);
+  if (belowCount === 0 && !isContinued) return named + closers.join("") + unended + statementEnd(header, next) + after;
+  const comma = isContinued || /^[)\]}>]/.test(next) ? "" : ",";
+  return named + closers.slice(0, closers.length - belowCount).join("") + comma + after;
+}
+
+/** How many of the open brackets the text below closes, before its first statement ends or its first block begins. */
+function closedBelow(below: string, closers: string[]): number {
+  let count = 0;
+  let depth = 0;
+  for (const { 0: token, index } of below.slice(0, BELOW_CHARS_MAX).matchAll(BRACKETS)) {
+    if (/^["'/]/.test(token)) continue;
+    if (depth === 0 && /[;{]/.test(token)) break;
+    if (/[([{]/.test(token)) depth++;
+    else if (/[)\]}>]/.test(token) && depth > 0) depth -= token === ">" ? 0 : 1;
+    else if (count === closers.length || !closers.some(closer => closer.endsWith(token))) break;
+    // Only the `}` of `({ … })` is no block's.
+    else if (token === "}" && !/^\s*\)/.test(below.slice(index + 1, index + 200))) break;
+    else count++;
+  }
+  return count;
+}
+
+/** What ends a statement whose brackets are closed, before what stands on the lines below. */
+function statementEnd(header: string | null, next: string): string {
+  if (header === "switch") return next.startsWith("{") ? "" : "{}";
+  // The next statement is the body of `while (id->)`, and what it assigns counts.
+  return header !== null && !BODYLESS.test(next) ? "" : ";";
+}
+
+/** `if (id->, 1)` at the end of a block, where the statement after it is not typed yet. */
+function withBody(named: string, rest: string): string {
+  const lineLength = rest.includes("\n") ? rest.indexOf("\n") : rest.length;
+  const line = rest.slice(0, lineLength);
+  const isBodyless = line.trimEnd().endsWith(")") && BODYLESS.test(rest.slice(lineLength).replace(BLANKS, ""));
+  return `${named}${line}${isBodyless ? ";" : ""}${rest.slice(lineLength)}`;
 }
 
 /** What closes the brackets open at an offset, up to the statement's start. */
 export function openBracketsBefore(root: Node, source: string, offset: number): string {
   const reader = new BackwardReader(root, source);
   reader.at = offset;
-  return reader.openBrackets();
+  const { closers, unended } = reader.openBrackets();
+  return closers.join("") + unended;
 }
 
 /** Where the chain of names, calls and indexings that ends at the reader starts. */
@@ -88,6 +153,12 @@ function receiverStart(reader: BackwardReader): number | null {
     return operator.startsWith("-") || operator.startsWith("?") ? null : reader.at;
   }
   return null;
+}
+
+/** What `for (` and `foreach (` need besides their `)`, when this many `,` or `;` are typed. */
+function missingParts(keyword: string | null, separators: number): string {
+  if (keyword === "for") return ";".repeat(Math.max(0, 2 - separators));
+  return keyword === "foreach" && separators === 0 ? ", x" : "";
 }
 
 function wordBefore(source: string, end: number): string {
@@ -164,10 +235,17 @@ class BackwardReader {
     return false;
   }
 
-  /** What closes the brackets open here, up to the statement's start. */
-  openBrackets(): string {
-    let closers = "";
+  /**
+   * What closes the brackets open here, up to the statement's start, the inner
+   * ones first, and the word before the outermost, when it is `if`, `while` …
+   * and a body follows.
+   */
+  openBrackets(): { closers: string[]; unended: string; header: string | null } {
+    const closers: string[] = [];
+    let unended = ""; // What the current brackets need before they close.
+    let header: string | null = null;
     let colons = 0; // After the place that is looked at, in the same brackets.
+    let separators = 0; // `,` and `;`, counted the same way.
     for (let step = 0; step < STEPS_MAX && this.at > 0; step++) {
       if (this.closing()) continue;
       const start = this.string();
@@ -175,21 +253,55 @@ class BackwardReader {
       if (this.word() !== "" || this.at === 0) continue;
       const character = this.source[--this.at];
       const isLiteral = this.source[this.at - 1] === "(";
-      if (character === ";" || character === "}" || (character === "{" && !isLiteral)) break;
+      if (character === "}" || (character === "{" && !isLiteral)) break;
+      if (character === ";" && !this.isInForHeader()) break;
       const isArrow = this.source.startsWith("?->", this.at) || this.source.startsWith("->?", this.at - 2);
       // `a ? b->` still needs its other side.
       if (character === ":") colons++;
-      else if (character === "?" && !isArrow && --colons < 0) { closers += ":0"; colons = 0; }
-      if (character === "(" || character === "[" || character === "{") { closers += CLOSER[character]; colons = 0; }
-      else if (character === "<" && isLiteral) closers += ">";
+      else if (character === "?" && !isArrow && --colons < 0) { unended += ":0"; colons = 0; }
+      if (character === ";" || character === ",") separators++;
+      const closer = character === "<" && !isLiteral ? undefined : CLOSER[character];
+      if (closer === undefined) continue;
+      const keyword = character === "(" ? this.keywordBefore() : null;
+      closers.push(unended + missingParts(keyword, separators) + closer);
+      unended = "";
+      header = keyword;
+      colons = separators = 0;
     }
-    return closers;
+    return { closers, unended, header };
+  }
+
+  /** The word of the statement whose `(` ends here, or null. Does not move. */
+  private keywordBefore(): string | null {
+    const end = this.at;
+    const word = this.word();
+    this.at = end;
+    return HEADER.test(word) ? word : null;
+  }
+
+  /** Whether the `;` here parts a `for (a; b; c)` and ends no statement. Does not move. */
+  private isInForHeader(): boolean {
+    const end = this.at;
+    let keyword: string | null = null;
+    let semicolons = 1;
+    for (let step = 0; step < STEPS_MAX && this.at > 0 && semicolons <= 2; step++) {
+      if (this.closing()) continue;
+      const start = this.string();
+      if (start !== null) { this.at = start; continue; }
+      if (this.word() !== "" || this.at === 0) continue;
+      const character = this.source[--this.at];
+      if (character === "(") keyword = this.keywordBefore();
+      if (/[(){}[\]]/.test(character)) break;
+      if (character === ";") semicolons++;
+    }
+    this.at = end;
+    return keyword === "for" || keyword === "foreach";
   }
 
   /** Whether this is after the `)` of `if (x)`, which nothing calls. Does not move. */
   isAfterCondition(): boolean {
     const end = this.at;
-    const isAfter = this.source[end - 1] === ")" && this.closing() && /^(?:if|while|for|foreach|switch)$/.test(this.word());
+    const isAfter = this.source[end - 1] === ")" && this.closing() && HEADER.test(this.word());
     this.at = end;
     return isAfter;
   }

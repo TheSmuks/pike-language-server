@@ -269,6 +269,42 @@ test("in the arm of a ?: whose other side is not typed yet", async () => {
   }
 });
 
+/** Half a statement, with the brackets that an editor closes by itself, or without. */
+const HALF = [
+  "o->§", "see(o->§)", "see(o->§", "int k = see(see(o->§))", "return z ? (o->§)", "return z ? see(o->§)", "return z ? see(o->§",
+  "array a = ({ o->§ })", "mapping m = ([ \"a\": o->§ ])", "multiset m = (< o->§ >)", "string t = sprintf(\"%d\", o->§)",
+  "if (o->§)", "if (z && o->§", "if (o->§) {\n }", "if (o->§ && z)", "while (o->§)", "switch (o->§)", "switch (o->§) {\n }", "switch (o->§",
+  "for (int i = o->§)", "for (int i = 0; i < see(o->§)", "for (int i = 0; i < see(o->§", "for (int i = 0; i < z; o->§)",
+  "foreach (o->§)", "foreach (o->§", "foreach (o->§, int q)", "foreach (o->§; int k; int v)",
+];
+
+describe("in a statement that is half typed, the last assignment counts", () => {
+  const BELOW = { "nothing": "\n}\n", "a comment": "\n  // No more.\n  /* Really. */\n}\nint last() { return 1; }\n", "statements": "\n  see(1);\n  return 2;\n}\nint last() { return 1; }\n" };
+
+  test.each(HALF)("%s", async half => {
+    for (const [below, text] of Object.entries(BELOW)) {
+      const body = `${CLASSES}int see(mixed o) { return 1; }\nint f(int z) { object o = Cat(); o = Dog(); ${half}${text}`;
+      expect({ below, members: await offered(body.replace("§", "")) }).toEqual({ below, members: ["bark"] });
+    }
+  });
+
+  test.each([
+    ["the body of a loop that assigns, on the line below", "while (o->§)\n  o = Cat();\n}\n", ["bark", "meow"]],
+    ["a body in braces below", "while (o->§)\n{\n  o = Cat();\n}\n}\n", ["bark", "meow"]],
+    ["the rest of the expression below", "if (z &&\n see(o->§)\n && z) z++;\n}\n", ["bark"]],
+    ["the rest of the condition below, when this line's own bracket is open", "if (!z\n || !(o->§\n || !see(\"(\", z)\n ) z++;\n}\n", ["bark"]],
+    ["the other side of a ?: below", "z = see(z ? o->§\n : 3);\n}\n", ["bark"]],
+    ["the other side of a ?: below a call", "z = z ? see(o->§\n : 3;\n}\n", ["bark"]],
+    ["the next entry of a mapping below", "mapping m = ([\n \"a\": o->§\n \"b\": z ]);\n}\n", ["bark"]],
+    ["the other arguments below", "see(see(o->§),\n z);\n}\n", ["bark"]],
+    ["the end of a block inside brackets below", "if (catch {\n z = see(o->§\n }) z++;\n}\n", ["bark"]],
+    ["the brackets closed below", "see(({\n o->§\n}));\n}\n", ["bark"]],
+  ])("%s", async (_, rest, members) => {
+    const body = `${CLASSES}int see(mixed ... o) { return 1; }\nint f(int z) { object o = Cat(); o = Dog(); ${rest}`;
+    expect(await offered(body.replace("§", ""))).toEqual(members);
+  });
+});
+
 describe("while the rest is not typed yet, the names of this place are read", () => {
   const labelsAt = async (text: string, place: string): Promise<string[]> => {
     const { uri, positionOf } = open(text);
