@@ -375,7 +375,6 @@ From G3 (`feat/check-command`):
 - Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
 - In the editor, a program loses the warnings of a file it inherits while that file is open too: "base.pike:2: Unused local variable bare." is on `main.pike` when only that is open, and gone when `base.pike` is open with it. `check` opens one file at a time and has it.
 - "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
-- **Worth an issue, the first of these.** The server loops for ever, in the editor and in `check`, on a class that inherits its own name through its module. `Lib.pmod/module.pmod` is `class Simple { inherit Lib.Simple; }` and `Lib.pmod/Tree.pmod` is `inherit Lib;`: open `Tree.pmod`, then `module.pmod`, and the server answers nothing more and takes a whole core (`main` 3f5ad0a: no answer in 5 s, twice). Pike's own `lib/7.6/modules/Parser.pmod/XML.pmod` is such a pair, so `check` on Pike's whole `lib` never ends, not after the time for a file and not with SIGTERM. `wireInheritance` in `scopeBuilder.ts` walks `table.scopes` while `createSyntheticScope` adds to it, and the added class has the same inherit again.
 - **Worth an issue.** The server's own modules resolve in user code: `int main() { return !Introspect.Discover; }` and `import Common;` pass, while `pike` says "Undefined identifier Introspect." The worker starts with `-M` on its own folder. A user's own `Common.pmod` could be shadowed.
 - **Worth an issue.** What one file loads stays for the next: with `Globals.pmod` calling `add_constant("leaked", 1)` in `create()`, `b.pike` (`return leaked;`) is clean after a file that uses `Globals`, and wrong alone. Modules in a circle depend on the order too (2 of 266 pairs in generated trees).
 - **Worth an issue.** `void g(int unusedp) { return nope; }` with `undefined-identifier` off and `unused-parameter` as an error reports nothing; with a line break before `return` it reports the parameter (`withoutCompilerFindings` runs before the severities).
@@ -392,6 +391,13 @@ From the small fixes (#395), read in review:
 - When evaluating a constant throws, the diagnostic says "Error evaluating constant." without the reason that `pike` prints below it ("Attempt to index the empty array with 1.", "Cannot cast string to mapping."), and a failed `inherit "nonexistent.pike"` shows "Illegal program pointer." instead of pike's 'Cast "nonexistent.pike" to program failed'. `main` before #395 did the same. Programs: `constant c = ({})[1];`, `constant c = (mapping)"x";`, `inherit "nonexistent.pike";`.
 - Completion reads every imported folder from disk on each request (`collectImportedModules` in `completion.ts`); nothing is kept between requests.
 - The listener that keeps the server alive when the worker's stdin fails (`trySpawnWorker`) drops the error without a log line; the request is rejected by the exit or its timeout.
+
+From the wiring loop fix (`fix/inheritance-wiring-loop`):
+
+- In Pike's `lib/7.6`, `inherit Parser.XML.Simple;` in `Parser.pmod/XML.pmod/module.pmod` names the class of the newer version (`pike -V7.6` says `Parser._parser.XML.Simple`). The server takes it for the class the line is in, so that class shows no inherited members.
+- The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 868.
+- What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
+- The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
 
 ## Outcomes & Retrospective
 
