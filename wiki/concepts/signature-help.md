@@ -82,4 +82,3 @@ argument_list
 - [[pike]] — the language and its call expression syntax
 - [[type-inference]] — callee resolution for function signatures uses type inference
 - [[known-limitations]] — nested calls inside argument lists not fully supported
-- [[pike-ai-kb]] — provides the stdlib autodoc index for signature lookup

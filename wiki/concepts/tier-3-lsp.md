@@ -69,7 +69,6 @@ available type and never blocks a response.
 
 - [[pike]] — the language runtime providing the oracle subprocess
 - [[tree-sitter-pike]] — syntactic parser (WASM, v1.2.2)
-- [[pike-ai-kb]] — MCP tools for stdlib symbol queries
 - [[pike-worker]] — manages the Pike subprocess with idle eviction and caching
 
 ## Architectural Implications
@@ -77,5 +76,5 @@ available type and never blocks a response.
 The three-source architecture means hover response latency varies by source:
 tree-sitter is instant, the Pike oracle is debounced at ~500ms, and pre-built
 indices are in-memory lookups. The server maintains its own **project model**
-(symbol table, import graph, type cache) because Pike and pike-ai-kb cannot
+(symbol table, import graph, type cache) because Pike cannot
 provide cross-file visibility or preserve type information at runtime boundaries.

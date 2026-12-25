@@ -1,7 +1,7 @@
 ---
 source_url: docs/lsp-references.md
-ingested: 2026-05-15
-sha256: 8388152a662b472608dc922efaaab4e4f684617a59ade1be40a906d62a1c666b
+ingested: 2026-12-25
+sha256: 47a92950b5c5a1580b0a2258c2ba87dd558811011c303bf9dc5eaed9635cd1f1
 ---
 
 # LSP Architecture References
@@ -50,6 +50,14 @@ The pattern: each section names a problem, names the LSP(s) that solved it, and 
 
 **Apply to Pike LSP.** Phase 5. CompilationHandler-based diagnostics are fast but not free. Initial implementation can be save-only. Real-time-with-debouncing is a refinement once the basic pipeline works. Don't try to ship real-time-with-debouncing in phase 5 — get save-triggered working first.
 
+## Diagnostics: pushed or pulled
+
+**Problem.** A client that pulls (`textDocument/diagnostic`) keeps those diagnostics apart from the pushed ones and shows both. A server that does both shows each problem twice, and one that only answers cannot say when another file changed the answer.
+
+**What others do.** rust-analyzer lets the client pull its own findings when it can, pushes those of `cargo check`, and sends `workspace/diagnostic/refresh` when its state changes (`crates/rust-analyzer/src/main_loop.rs`). gopls and clangd push. All of them leave `workspaceDiagnostics` off.
+
+**Apply to Pike LSP.** Decided per file in [ADR 0065](decisions/0065-pull-for-open-files-push-for-the-rest.md).
+
 ## Cross-translation-unit indexing (relevant for cross-file resolution)
 
 **Problem.** Going from "this identifier" to "its definition somewhere in the workspace" requires an index. The index has to handle hundreds of thousands of symbols, update incrementally, and survive the user editing files.
@@ -86,7 +94,7 @@ The pattern: each section names a problem, names the LSP(s) that solved it, and 
 - gopls: in-process, less directly applicable.
 - pyright: github.com/microsoft/pyright. The `pyright-internal` package shares types between the checker and the server.
 
-**Apply to Pike LSP.** This is structurally what we're building. pike-ai-kb's MCP server is the closest analog — an out-of-process Pike runtime that the LSP queries. The typescript-language-server pattern of subprocess management is the most directly applicable: keep the pike process alive across requests, multiplex requests onto it, handle subprocess crashes, restart on failure. Read its src/lsp-server.ts for the pattern.
+**Apply to Pike LSP.** This is structurally what we're building. The server's Pike worker (`server/pike/worker.pike`) is that part here — an out-of-process Pike runtime that the LSP queries. The typescript-language-server pattern of subprocess management is the most directly applicable: keep the pike process alive across requests, multiplex requests onto it, handle subprocess crashes, restart on failure. Read its src/lsp-server.ts for the pattern.
 
 ## Preprocessor and macro handling
 

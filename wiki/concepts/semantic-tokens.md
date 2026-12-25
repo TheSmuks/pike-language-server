@@ -76,6 +76,5 @@ end of the legend; existing indices remain stable.
 ## Related
 
 - [[tier-3-lsp]] — semantic tokens are capability #8 in scope
-- [[pike-ai-kb]] — AutoDoc data populates the `deprecated` modifier
 - [[tree-sitter-pike]] — DeclKind values come from the tree-sitter grammar parse output
 - [[known-limitations]] — only class-scope symbols get tokens; block-scope not yet supported

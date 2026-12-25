@@ -31,7 +31,6 @@ The Pike language presents several challenges and constraints for language serve
 
 ## Relationships
 
-- [[pike-ai-kb]] -- MCP server that queries Pike at runtime for symbol and module information.
 - [[tree-sitter-pike]] -- Tree-sitter grammar providing fast syntactic parsing of Pike source files.
 - [[tier-3-lsp]] -- The tier-3 scope classification under which the Pike LSP operates.
 - [[two-speed-diagnostics]] -- Fast lint layer that Pike enables via CompilationHandler.
