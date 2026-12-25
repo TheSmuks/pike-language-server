@@ -127,8 +127,10 @@ export abstract class PikeWorkerProcess {
     if (!stdout || !stderr) {
       throw new Error("Pike worker: failed to create stdio streams");
     }
-    stdout.on("data", (data: Buffer) => {
-      this.buffer += data.toString();
+    // The stream decodes, because a chunk can end in the middle of a character.
+    stdout.setEncoding("utf8");
+    stdout.on("data", (data: string) => {
+      this.buffer += data;
       // Guard against unbounded buffer growth (e.g. Pike binary dump without
       // newlines). A >1MB line with no delimiter means the response stream is
       // desynced — the buffer can no longer be parsed into responses. Clearing
