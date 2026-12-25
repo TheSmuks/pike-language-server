@@ -108,6 +108,7 @@ async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boole
 /**
  * Prepare the index for a query that matches entries by `name` only: index,
  * resolve and restore the files that spell it. Without a name, every file.
+ * `otherName` is one more that the query matches: a rename's new name.
  *
  * Returns false when the request was cancelled meanwhile.
  */
@@ -115,21 +116,24 @@ export async function prepareNameQuery(
   ctx: NavigationContext,
   name: string | undefined,
   token: CancellationToken,
+  otherName?: string,
 ): Promise<boolean> {
-  await prepareGlobalQuery({
-    connection: ctx.connection,
-    index: ctx.index,
-    workspaceRoot: ctx.index.workspaceRoot,
-    cancellationToken: token,
-    identifier: name,
-  });
-  if (token.isCancellationRequested) return false;
+  for (const identifier of otherName === undefined ? [name] : [name, otherName]) {
+    await prepareGlobalQuery({
+      connection: ctx.connection,
+      index: ctx.index,
+      workspaceRoot: ctx.index.workspaceRoot,
+      cancellationToken: token,
+      identifier,
+    });
+    if (token.isCancellationRequested) return false;
+  }
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files
   // and that empties their dependents again.
   const filter: RestoreNameFilter | undefined = name === undefined
     ? undefined
-    : { name, openText: (uri) => ctx.documents.get(uri)?.getText() };
+    : { names: otherName === undefined ? [name] : [name, otherName], openText: (uri) => ctx.documents.get(uri)?.getText() };
   await restoreEmptyLiveEntries(ctx.index, filter);
   return !token.isCancellationRequested;
 }

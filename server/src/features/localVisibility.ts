@@ -14,7 +14,8 @@ const isBefore = (a: Location, b: Location): boolean =>
 
 /** Is `decl` the one a name at `at` means? `others` are the declarations of its scope. */
 export function isDeclaredAt(decl: Declaration, at: Location, others: () => Iterable<Declaration | undefined>): boolean {
-  if (isBefore(at, decl.range.start)) return false;
+  // The type before the name is not the new variable: `Box Box = Box();` runs.
+  if (isBefore(at, decl.nameRange.start)) return false;
   if (decl.kind !== "variable" || isBefore(at, decl.nameRange.end) || !isBefore(at, decl.range.end)) return true;
   for (const other of others()) {
     // Another variable of the same statement, between the two places.

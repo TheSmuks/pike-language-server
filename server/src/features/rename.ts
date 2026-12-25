@@ -13,6 +13,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
 import { isIdentifier, nameAtCaret } from "./identifierText";
 import { occurrencesAt, type Occurrences } from "./occurrences";
+import { newNameRefusal } from "./newNameRefusal";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { reasonForNothing, refusal, type ProtectedNames } from "./renameRefusal";
 import { writtenName } from "./renameText";
@@ -22,6 +23,9 @@ export type { ProtectedNames };
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
+
+/** Pike lets a program declare these, and then nothing in reach can use what they mean. */
+const THIS_NAMES: ReadonlySet<string> = new Set(["this", "this_object", "this_program", "this_function"]);
 
 /**
  * Validate that a name is a legal Pike identifier and not a reserved word.
@@ -36,6 +40,9 @@ export function validateRenameName(newName: string): string | null {
   }
   if (PIKE_KEYWORDS.has(newName)) {
     return `"${newName}" is a Pike reserved word.`;
+  }
+  if (THIS_NAMES.has(newName)) {
+    return `"${newName}" is how Pike code names the object or program it is in.`;
   }
   // Pike lexer treats any __foo__ pattern as reserved
   if (/^__[a-z].*__$/.test(newName)) {
@@ -68,11 +75,12 @@ export type RenamePlan =
 
 /**
  * Plan the rename of what the name at a position means: every place references
- * lists, or the reason why that would not keep the program working.
+ * lists, or the reason why that would not keep the program working. An editor
+ * asks first without a new name, and nothing is said about that then.
  */
 export async function planRename(
   index: WorkspaceIndex, uri: string, line: number, character: number,
-  protectedNames: ProtectedNames = new Set(), token?: CancellationToken,
+  protectedNames: ProtectedNames = new Set(), { newName, token }: { newName?: string; token?: CancellationToken } = {},
 ): Promise<RenamePlan> {
   const written = nameAtCaret((await readDocument(index, uri))?.split("\n")[line] ?? "", character);
   if (!written) return { kind: "none" };
@@ -84,7 +92,8 @@ export async function planRename(
     return reason === null ? { kind: "none" } : { kind: "refused", reason };
   }
   const locations = renameLocations(found);
-  const reason = await refusal(index, found, locations, protectedNames);
+  const reason = await refusal(index, found, locations, protectedNames) ??
+    (newName === undefined || newName === found.name ? null : await newNameRefusal(index, found, newName, token));
   return reason === null ? { kind: "edits", name: found.name, ...at, locations } : { kind: "refused", reason };
 }
 

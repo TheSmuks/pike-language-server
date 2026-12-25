@@ -166,7 +166,7 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
     const validationError = validateRenameName(params.newName);
     if (validationError) return new ResponseError(ErrorCodes.InvalidRequest, validationError);
 
-    const plan = await planAt(ctx, params, token);
+    const plan = await planAt(ctx, params, token, params.newName);
     if (!plan) return null;
     if (plan.kind === "none") return new ResponseError(ErrorCodes.InvalidRequest, "No renamable symbol at the given position");
     if (plan.kind === "refused") return new ResponseError(ErrorCodes.InvalidRequest, plan.reason);
@@ -183,13 +183,15 @@ async function planAt(
   ctx: NavigationContext,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
   token: CancellationToken,
+  newName?: string,
 ): Promise<RenamePlan | null> {
   if (token.isCancellationRequested) return null;
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return null;
   // Rename edits only what is spelled like the target, so indexing every file
   // that spells the name is complete; the others are skipped.
-  if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token)) return null;
+  // The new name matters where it is in use already.
+  if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token, newName)) return null;
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, token);
+  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, { newName, token });
 }

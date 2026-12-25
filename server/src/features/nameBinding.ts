@@ -142,7 +142,7 @@ function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Loca
   const isProgram = scope.kind === "class" || scope.kind === "file";
   for (const decl of scopeDeclarationsNamed(table, scope, name)) {
     if (PATH_KINDS.has(decl.kind)) continue;
-    if (isProgram || decl.kind === "parameter") return decl;
+    if (isProgram) return decl;
     if (isDeclaredAt(decl, at, () => scope.declarations.map(id => table.declById.get(id)))) return decl;
   }
   return null;

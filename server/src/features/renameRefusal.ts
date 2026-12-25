@@ -93,10 +93,10 @@ async function doubtRefusal(
   for (const doubt of found.doubts) if (!isBuiltin || !await isBuiltinUse(index, found, doubt)) doubts.push(doubt);
   if (doubts.length === 0) return null;
   const [first, ...others] = doubts;
-  const places = others.slice(0, PLACES_MAX - 1).map(({ uri, ref }) => placeOf(index, uri, ref.loc));
+  const places = others.slice(0, PLACES_MAX - 1).map(({ uri, ref }) => placeOfUse(index, uri, ref.loc));
   const rest = others.length - places.length;
   return [
-    `${placeOf(index, first.uri, first.ref.loc)} may name this "${found.name}" too: ${DOUBTS[first.doubt]}.`,
+    `${placeOfUse(index, first.uri, first.ref.loc)} may name this "${found.name}" too: ${DOUBTS[first.doubt]}.`,
     ...(places.length > 0 ? [`So may ${places.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`] : []),
     ...(doubts.every(({ doubt }) => UNTYPED.has(doubt)) ? [DECLARE_TYPE] : []),
     `Renaming could break ${others.length > 0 ? "these places" : "that place"}, ${NOTHING_CHANGED}`,
@@ -123,7 +123,7 @@ async function isBuiltinUse(index: WorkspaceIndex, found: Occurrences, { doubt, 
 }
 
 function lookupRefusal(index: WorkspaceIndex, { name, lookup }: Occurrences): string | null {
-  return lookup && `${placeOf(index, lookup.uri, lookup.loc)} looks its members up by name, and "${name}" can be ` +
+  return lookup && `${placeOfUse(index, lookup.uri, lookup.loc)} looks its members up by name, and "${name}" can be ` +
     `one of them. Renaming could break that place, ${NOTHING_CHANGED}`;
 }
 
@@ -135,11 +135,12 @@ async function textRefusal(
     return `"${found.name}" is a getter, a setter or an operator, which is written differently where it is used.`;
   }
   const spelling = await unrecordedSpelling(index, found);
-  return spelling && `${placeOf(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
+  return spelling && `${placeOfUse(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
     `Renaming could break that place, ${NOTHING_CHANGED}`;
 }
 
-function placeOf({ workspaceRoot }: WorkspaceIndex, uri: string, { line, character }: Location): string {
+/** `src/dog.pike:4:12`, as a message names it. */
+export function placeOfUse({ workspaceRoot }: WorkspaceIndex, uri: string, { line, character }: Location): string {
   const path = uriToPath(uri);
   const shown = workspaceRoot && path.startsWith(`${workspaceRoot}/`) ? path.slice(workspaceRoot.length + 1) : path;
   return `${shown}:${line + 1}:${character + 1}`;

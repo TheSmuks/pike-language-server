@@ -4,7 +4,8 @@
  * every file open, with one open and no cache, and with one open on the cache
  * an earlier session left:
  *
- * - a rename changes no program, with Pike as the judge;
+ * - a rename changes no program, with Pike as the judge, also when the new name
+ *   is in use already, which is asked of a sample;
  * - what definition resolves, references find.
  *
  * Each sweep has lists of known failures in tools/lsp-audit/known-failures.
@@ -28,6 +29,7 @@ import { disagreements, isExplained, refusals, type RenameAnswer } from "../../t
 import {
   judgeRenames, programFiles, type Rename, type RenameSweep,
 } from "../../tools/lsp-audit/rename-run-sweep";
+import type { UsedNamesSweep } from "../../tools/lsp-audit/rename-used-names";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -47,7 +49,10 @@ type Inverse = { sweeps: Partial<Record<ServerState, InverseSweep>>; failures: R
 describe.skipIf(!pikeAvailable)("a rename changes no program, and definition and references agree", () => {
   let renames: { corpus: RenameSweep; fixtures: RenameSweep };
   let inverse: { corpus: Inverse[]; fixtures: Inverse };
+  let usedNames: UsedNamesSweep[];
   beforeAll(async () => {
+    const used = Promise.all([["--sample", "300"], [...FIXTURES, "--sample", "12", "--state", "later"]].map(args =>
+      runSweep<UsedNamesSweep>("rename-used-names.ts", args)));
     const [corpus, fixtures, inverseFixtures, ...inverseCorpus] = await Promise.all([
       runSweep<RenameSweep>("rename-run-sweep.ts", []),
       runSweep<RenameSweep>("rename-run-sweep.ts", FIXTURES),
@@ -56,6 +61,7 @@ describe.skipIf(!pikeAvailable)("a rename changes no program, and definition and
     ]);
     renames = { corpus, fixtures };
     inverse = { corpus: inverseCorpus, fixtures: inverseFixtures };
+    usedNames = await used;
   }, SWEEP_TIMEOUT_MS);
 
   const expectKnown = (file: string, failures: Record<string, Failures>): void => {
@@ -86,6 +92,16 @@ describe.skipIf(!pikeAvailable)("a rename changes no program, and definition and
     expect(fixtures.unjudged).toEqual([]);
     expect(fixtures.compiled).toBe(0);
     expectKnown("rename-fixtures.json", fixtures.failures);
+  });
+
+  test("a rename to a name in use changes no program, and few are refused without need", () => {
+    for (const { asked, refused, unjudged, failures: { broken, needless } } of usedNames) {
+      expect(asked).toBeGreaterThanOrEqual(300);
+      expect(unjudged).toBeLessThan(asked / 10);
+      expect(broken).toEqual({});
+      expect(refused).toBeGreaterThan(asked / 5);
+      expect(Object.keys(needless).length).toBeLessThan(asked / 10);
+    }
   });
 
   test("uses that definition resolves and references miss are the known ones", () => {

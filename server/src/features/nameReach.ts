@@ -84,18 +84,25 @@ async function includesOneOf(ctx: ResolutionContext, file: SourceFile, homes: re
 export function isMacroUsedAround(files: readonly SourceFile[], declarations: readonly Located[], reads: readonly MacroRead[]): boolean {
   const scopes = declarations.map(located => ({ uri: located.uri, scope: scopeOf(files, located) }));
   if (scopes.some(({ scope }) => !scope || isProgram(scope))) return true;
+  return usesOfMacros(files, reads).some(({ file, ref }) =>
+    scopes.some(({ uri, scope }) => uri === file.uri && scope !== undefined && holds(scope.range, ref.loc)));
+}
+
+/** Where the macros that hold these references are used, also from within another macro. */
+export function usesOfMacros(files: readonly SourceFile[], reads: readonly MacroRead[]): MacroRead[] {
   const macros = new Set(reads.flatMap(({ file, ref }) => macroAround(file, ref)?.name ?? []));
+  const uses: MacroRead[] = [];
   // A Set iterates over what is added on the way, and holds each macro once.
   for (const macro of macros) {
     for (const file of files) {
       for (const ref of referencesNamed(file.table, macro)) {
-        if (scopes.some(({ uri, scope }) => uri === file.uri && scope !== undefined && holds(scope.range, ref.loc))) return true;
+        uses.push({ file, ref });
         const user = macroAround(file, ref);
         if (user) macros.add(user.name);
       }
     }
   }
-  return false;
+  return uses;
 }
 
 export interface MacroRead { file: SourceFile; ref: Reference }

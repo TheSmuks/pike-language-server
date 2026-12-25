@@ -48,7 +48,7 @@ const REASONS = [
   /is the name of a file/, /registered with add_constant/, /declared outside the workspace/, /Pike itself calls/,
   /overrides the one in/, /is a getter, a setter or an operator/, /may name this/,
   /in code that could not be read/, /is a builtin of Pike/, /is a keyword of Pike/, /declares no/, /Nothing here declares/,
-  /has a type that is not known/, /looks its members up by name/, /is too deep to follow/,
+  /has a type that is not known/, /looks its members up by name/, /is how Pike code names/, /is too deep to follow/, /Choose another name\.$/,
 ];
 
 export function isExplained(refusal: string): boolean {
@@ -70,11 +70,13 @@ export function namesIn(workspace: Workspace, file: string): Array<{ name: strin
     .map(({ symbol, line, character }) => ({ name: symbol, at: { line, character } }));
 }
 
-async function askForRename(session: AuditSession, file: string, name: string, at: Position): Promise<RenameAnswer> {
+export async function askForRename(
+  session: AuditSession, file: string, name: string, at: Position, newName = NEW_NAME,
+): Promise<RenameAnswer> {
   const edits = new Map<string, TextEdit[]>();
   let refusal: string | null = null;
   try {
-    const result = await session.request("textDocument/rename", file, { position: at, newName: NEW_NAME }) as
+    const result = await session.request("textDocument/rename", file, { position: at, newName }) as
       { changes?: Record<string, TextEdit[]> } | null;
     for (const [uri, list] of Object.entries(result?.changes ?? {})) edits.set(session.fileOf(uri) ?? uri, list);
     if (edits.size === 0) refusal = "no edits";

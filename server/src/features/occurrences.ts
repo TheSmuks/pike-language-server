@@ -233,7 +233,7 @@ async function inItsOwnFile(ctx: ResolutionContext, target: Located): Promise<Lo
 // ---------------------------------------------------------------------------
 
 /** The references called `name` in a file, those in `inherit` and `import` paths included. */
-async function spelled(query: Query, file: SourceFile, name: string): Promise<Reference[]> {
+export async function spelled(query: Pick<Query, "index">, file: SourceFile, name: string): Promise<Reference[]> {
   const places = new Set<string>();
   const found: Reference[] = [];
   for (const ref of referencesNamed(file.table, name)) {
@@ -251,7 +251,7 @@ async function spelled(query: Query, file: SourceFile, name: string): Promise<Re
 }
 
 /** The names in the path of an inherit or import, as references. */
-async function pathNames(query: Query, file: SourceFile, decl: Declaration): Promise<Reference[]> {
+async function pathNames(query: Pick<Query, "index">, file: SourceFile, decl: Declaration): Promise<Reference[]> {
   if (decl.name.startsWith('"')) return [];
   const { start, end } = decl.nameRange;
   const isPlain = start.line === end.line && end.character - start.character === decl.name.length;
@@ -269,15 +269,15 @@ async function pathNames(query: Query, file: SourceFile, decl: Declaration): Pro
 }
 
 /** What one name of a path leads to; `parent` of `inherit parent::Frame` is an earlier inherit. */
-async function pathTarget({ ctx, ...query }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
+async function pathTarget({ ctx, index }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
   // `#define BASE "base.pike"`, then `inherit BASE;`.
   const macro = declarationsNamed(table, ref.name).find(({ kind }) => kind === "macro");
   if (macro) return { uri: macro.sourceUri ?? uri, decl: macro };
   if (ref.scopeQualifier !== undefined) return await qualifiedProgram(ctx, ref, table, uri);
-  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ ctx, ...query }, uri));
+  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ index }, uri));
 }
 
-async function sourceOf({ index }: Query, uri: string): Promise<TextDocument | undefined> {
+async function sourceOf({ index }: Pick<Query, "index">, uri: string): Promise<TextDocument | undefined> {
   const text = await readDocument(index, uri);
   return text === null ? undefined : TextDocument.create(uri, "pike", 0, text);
 }

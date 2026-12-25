@@ -11,7 +11,7 @@ import { uriToPath } from "../util/uri";
  * time). It stays empty and stale; the on-demand path rebuilds it when asked.
  */
 export interface RestoreNameFilter {
-  name: string;
+  names: readonly string[];
   /** The open buffer's text, which wins over the disk copy. */
   openText: (uri: string) => string | undefined;
 }
@@ -21,9 +21,10 @@ const RESTORE_ROUNDS_MAX = 5;
 
 async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean> {
   const open = filter.openText(uri);
-  if (open !== undefined) return open.includes(filter.name);
+  if (open !== undefined) return filter.names.some(name => open.includes(name));
   try {
-    return (await readSource(uriToPath(uri))).includes(filter.name);
+    const text = await readSource(uriToPath(uri));
+    return filter.names.some(name => text.includes(name));
   } catch {
     // Unreadable: keep it, so the rebuild reports the failure as it always has.
     return true;

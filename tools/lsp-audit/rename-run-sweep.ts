@@ -54,7 +54,14 @@ const COMPILE = "mixed err = catch(compile_file(argv[-1])); exit(!!err);";
 interface Outcome { status: number | null; output: string; error: string }
 
 /** One distinct set of edits, and the states that gave it. */
-export interface Rename { key: string; name: string; edits: ReadonlyMap<string, TextEdit[]>; states: ServerState[] }
+export interface Rename {
+  key: string;
+  name: string;
+  edits: ReadonlyMap<string, TextEdit[]>;
+  states: ServerState[];
+  /** What the edits write, when it is not `NEW_NAME`. */
+  newName?: string;
+}
 
 export const FAILURE_LISTS = ["broken", "refused", "unexplained", "disagrees"] as const;
 
@@ -96,6 +103,14 @@ export function distinctRenames(answers: Record<ServerState, StateAnswers>): Ren
 }
 
 const signature = (answer: RenameAnswer): string => `${answer.name} ${editedPlaces(answer).join(" ")}`;
+
+/** The same edits, with another new name. */
+export function renamedTo({ edits, ...rename }: Rename, newName: string): Rename {
+  return {
+    ...rename, newName,
+    edits: new Map([...edits].map(([file, list]) => [file, list.map(edit => ({ ...edit, newText: newName }))])),
+  };
+}
 
 /** `text` with the edits applied, or what is wrong with them. */
 function applyEdits(text: string, edits: TextEdit[], name: string): { text: string } | { problem: string } {
@@ -225,18 +240,27 @@ function editedFiles({ root, texts }: Bench, { edits, name }: Rename): Map<strin
 /** Apply a rename in `directory`, and run or compile what is built from an edited file. */
 async function judge(bench: Bench, directory: string, rename: Rename): Promise<Verdict> {
   const edited = editedFiles(bench, rename);
+  const unused = editedFiles(bench, renamedTo(rename, NEW_NAME));
   if (typeof edited === "string") return { ran: 0, compiled: 0, why: edited };
+  if (typeof unused === "string") return { ran: 0, compiled: 0, why: unused };
+  const write = (files: Map<string, Buffer>): void => { for (const [file, bytes] of files) writeFileSync(join(directory, file), bytes); };
   const restore = (): void => { for (const file of edited.keys()) cpSync(join(bench.root, file), join(directory, file)); };
   const isBuiltFromEdited = (file: string): boolean => [...edited.keys()].some(each => bench.builtFrom.get(file)?.has(each));
   const programs = [...bench.stable].filter(([file]) => isBuiltFromEdited(file));
   const judges = programs.length > 0 ? programs : [...bench.compiles].filter(([file]) => isBuiltFromEdited(file));
   const run = programs.length > 0 ? runProgram : compileFile;
   const verdict: Verdict = { ran: programs.length, compiled: programs.length > 0 ? 0 : judges.length, why: null };
-  for (const [file, bytes] of edited) writeFileSync(join(directory, file), bytes);
+  write(edited);
   try {
     for (const [program, before] of judges) {
       const after = await run(directory, program);
       if (isSameRun(before, { ...after, output: after.output.replaceAll(NEW_NAME, rename.name) })) continue;
+      if (rename.newName !== undefined) {
+        // It may print its names, so compare with what it prints when nothing else has the new one.
+        write(unused);
+        const { output, ...outcome } = await run(directory, program);
+        if (isSameRun(after, { ...outcome, output: output.replaceAll(NEW_NAME, rename.newName) })) { write(edited); continue; }
+      }
       restore();
       // Unedited, it may print something else by now too.
       if (!isSameRun(before, await run(directory, program))) return { ...verdict, unstable: program };
