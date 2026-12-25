@@ -204,7 +204,7 @@ array(mapping) without_known(array(mapping) messages, array(mapping) known) {
 }
 
 //! Messages of the preview in one answer, and bytes of them. One file of Pike's
-//! own library has 13000. The server takes an answer of 1 MB, and the hints of
+//! own library has 11000. The server takes an answer of 1 MB, and the hints of
 //! one file that it publishes are 1000 at most.
 constant PREVIEW_MAX = 900;
 constant PREVIEW_BYTES_MAX = 400000;
