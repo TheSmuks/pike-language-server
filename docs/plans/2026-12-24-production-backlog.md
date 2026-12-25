@@ -398,6 +398,7 @@ From the wiring loop fix (`fix/inheritance-wiring-loop`):
 - The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 489.
 - What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
 - The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
+- The rename sweeps count a `pike` process that their own time limit kills as a program that changed ("exit null: other output"). `tests/tooling/rename-reference-sweeps.test.ts` failed so once in a full run at load 30 to 40, and passed alone.
 
 ## Outcomes & Retrospective
 
