@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Members of a library object no longer go missing now and then** (#337). The server restarts its Pike process after 100 requests, and the restart threw away whatever Pike was still answering: completion after `Crypto.SHA1.` then offered 1 member of 16. The restart now waits until nothing is under way.
 - **`worker.maxRequestsBeforeRestart` and `worker.maxActiveMinutes` set to `0` keep the Pike process running**, as the README says. `0` restarted it before every request.
 - **A file with half of an emoji keeps its diagnostics.** An edit that cuts an emoji in two leaves half of it in the text. Pike could not read the request, so the file showed no compiler message until that half was gone.
+- **Compiler messages arrive when they quote a name in another alphabet.** In a file with a `#charset` line, one message about a name such as `число` or `漢字` made all messages of the file disappear.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Compiler messages no longer stay behind the text.** When a file changed while the compiler was still busy with an older version, the new version was never compiled, so messages about the old text stayed until the next edit.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
