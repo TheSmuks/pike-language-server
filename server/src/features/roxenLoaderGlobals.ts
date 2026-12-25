@@ -8,11 +8,10 @@
  * (ADR 0044). Pike 8.0.1116 searches these names after a file's own, inherited
  * and imported ones and before the module path.
  *
- * Left out on purpose, because the name keeps its builtin meaning in a default
- * build: `destruct` (#ifdef TRACE_DESTRUCT), `throw` (#ifdef
- * INTERNAL_ERROR_DEBUG), `getuid`, `uname`, `callablep`, … (#if !constant(…)).
- * `rm`, `mv` and `file_stat` are registered only as `r_rm`, `r_mv` and
- * `r_file_stat`; `http_decode_string` is C code.
+ * Written from Roxen 6.1.248. With another version a name can be missing or
+ * lead nowhere; the tests that run with ROXEN_HOME compare the table with that
+ * tree in both directions. `rm`, `mv` and `file_stat` are registered only as
+ * `r_rm`, `r_mv` and `r_file_stat`.
  */
 
 import { join } from "node:path";
@@ -97,12 +96,33 @@ const MODULE_PATHS: Readonly<Record<string, string>> = {
   NewLDAP: "Protocols.LDAP",
 };
 
-/** Lambdas and other values that exist only inside the add_constant() call. */
-const REGISTERED_VALUES: Readonly<Record<string, { returns?: string }>> = {
+/** Lambdas and other values that exist only inside the add_constant() call, in the loader when no file is said. */
+const REGISTERED_VALUES: Readonly<Record<string, { file?: string; returns?: string }>> = {
   roxenp: { returns: "roxen" },
   Stat: {},
   grbz: {},
   _cur_rxml_context: {},
+  roxen_release: {},
+  // Set for `#if constant(NAME)` only.
+  WS_REPLICATE: { file: "base_server/roxen.pike" },
+  __pragma_save_parent__: {},
+  __ROXEN_SUPPORTS_IPV6__: {},
+  ROXEN_MYSQL_SUPPORTS_UNICODE: {},
+  HAVE_OLD__Roxen_make_http_headers: {},
+  PIKE_MODULE_RELOC: {},
+  has_Image_TTF: {},
+  __rbf: {},
+};
+
+/** What the loader registers and the table leaves out, with the reason. */
+export const LOADER_LEFT_OUT: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(["callablep", "getppid", "getuid", "getgid", "geteuid", "getegid", "gethostname", "uname", "chroot"]
+    .map(name => [name, "a builtin, replaced only where Pike lacks it"])),
+  _disable_threads: "a builtin, which the loader wraps",
+  destruct: "a builtin, replaced only with TRACE_DESTRUCT",
+  throw: "a builtin, replaced only with INTERNAL_ERROR_DEBUG",
+  http_decode_string: "written in C",
+  RoxenModule: "the class of prototypes.pike, registered again under its own name",
 };
 
 const FILE_OF_DECLARATION: ReadonlyMap<string, string> = new Map(
@@ -141,7 +161,7 @@ export function roxenLoaderGlobal(roxenHome: string, name: string, fromUri: stri
   const path = own(MODULE_PATHS, name);
   if (path) return { kind: "module", path };
   const value = own(REGISTERED_VALUES, name);
-  if (value) return { kind: "registration", uri: uriOf(LOADER), name, ...value };
+  if (value) return { kind: "registration", uri: uriOf(value.file ?? LOADER), name, returns: value.returns };
   // roxen.pike replaces the prototype once configuration.pike is compiled, so
   // only configuration.pike itself (`inherit Configuration;`) sees the old one.
   if (name === "Configuration" && fromUri !== uriOf(CONFIGURATION)) {
