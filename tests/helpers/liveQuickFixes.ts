@@ -71,11 +71,16 @@ export class LiveDiagnostics {
     }
   }
 
-  async open(uri: string, text: string): Promise<Diagnostic[]> {
+  open(uri: string, text: string): Promise<Diagnostic[]> {
+    return this.after(uri, () => this.server.openDoc(uri, text));
+  }
+
+  /** What is published next, with the compiler's answer, once `act` was called. */
+  async after(uri: string, act: () => void): Promise<Diagnostic[]> {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no compiler diagnostics for ${uri}`)), DIAGNOSE_TIMEOUT_MS);
       this.waiting.set(uri, () => { clearTimeout(timer); resolve(); });
-      this.server.openDoc(uri, text);
+      act();
     });
     // The parse errors are published before Pike has answered, and may be read
     // after it. The answer to a request comes behind both.

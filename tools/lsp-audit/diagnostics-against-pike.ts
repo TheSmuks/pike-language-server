@@ -13,6 +13,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Diagnostic } from "vscode-languageserver/node";
 import { runPike, type PikeMessage } from "../../tests/helpers/liveQuickFixes";
+import { compilerCode } from "../../server/src/features/diagnosticCodes";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
 
@@ -46,12 +47,22 @@ const TYPE_STEP = /^Using deprecated .+ value\.$/s;
 
 const textOf = ({ message }: Diagnostic): string => typeof message === "string" ? message : message.value;
 
+/** How the server begins a message about another file: `broken.h:3: `. */
+const ELSEWHERE = /^([^\s:]+\.\w+):(\d+): /;
+
+/** A published text with the place it is about. */
+function placed(text: string, { start, end }: Diagnostic["range"], path: string | null): ShownLine {
+  const [quoted, name, line] = ELSEWHERE.exec(text) ?? [];
+  if (quoted === undefined) return { text, from: start.line, to: end.line, path, used: false };
+  return { text: text.slice(quoted.length), from: Number(line) - 1, to: Number(line) - 1, path: name, used: false };
+}
+
 function shownLines(diagnostics: Diagnostic[], path: string): ShownLine[] {
   return diagnostics.flatMap(diagnostic => [
-    { text: textOf(diagnostic), from: diagnostic.range.start.line, to: diagnostic.range.end.line, path: null, used: false },
+    placed(textOf(diagnostic), diagnostic.range, null),
     ...(diagnostic.relatedInformation ?? []).map(({ message, location: { uri, range } }) => {
       const other = fileURLToPath(uri);
-      return { text: message, from: range.start.line, to: range.end.line, path: other === path ? null : other, used: false };
+      return placed(message, range, other === path ? null : other);
     }),
   ]).flatMap(({ text, ...place }) => blocks(text).map(block => ({ ...place, text: block })));
 }
@@ -64,13 +75,9 @@ const FAILED_FILE = /^(Compilation failed\.|Cpp\(\) failed) \([^()]+\)$/;
 
 /** The published line for a printed one: at Pike's line if there is one, unused if there is one. */
 function findShown(shown: ShownLine[], file: string, path: string, line: number, text: string): { shown: ShownLine; there: boolean } | null {
-  const foreign = file !== path;
-  const quoted = `${basename(file)}:${line}: ${text}`;
-  const same = shown.filter(({ text: said, path: other }) => foreign
-    ? said === quoted || (said === text && other !== null && basename(other) === basename(file))
-    : said === text);
-  const isThere = (candidate: ShownLine): boolean =>
-    candidate.text === quoted || (candidate.from <= line - 1 && line - 1 <= candidate.to);
+  const from = file === path ? null : basename(file);
+  const same = shown.filter(({ text: said, path: other }) => said === text && (other && basename(other)) === from);
+  const isThere = (candidate: ShownLine): boolean => candidate.from <= line - 1 && line - 1 <= candidate.to;
   const best = same.find(candidate => !candidate.used && isThere(candidate))
     ?? (TYPE_STEP.test(text) ? same.find(isThere) : undefined)
     ?? same.find(candidate => !candidate.used) ?? same.find(isThere) ?? same[0];
@@ -91,8 +98,66 @@ export async function pikeOutput(root: string, jobs: number): Promise<Map<string
   return output;
 }
 
+/** A published diagnostic, and the code that was switched off meanwhile. */
+export type PublishedRow = { file: string; off?: string } & Diagnostic;
+
+/** What Pike prints below a message and as a part of it. */
+const CONTINUES = /^(?:Expected: |Got +: |Index +: |Indexed module was: |Opening '|\(You probably have a cyclic|Error in (?:constant|enum) definition\.)/;
+
+/** What `pike` prints with the code of each line. A line that continues a message has the code of the message. */
+function withCodes(messages: PikeMessage[]): (PikeMessage & { code: string })[] {
+  const above: Partial<Record<PikeMessage["severity"], string>> = {};
+  return messages.filter(({ message }) => words(message) !== HEADING).map(message => {
+    const { severity } = message;
+    const own = compilerCode(withoutStack(message.message), severity);
+    const code = CONTINUES.test(message.message) ? above[severity] ?? own : own;
+    above[severity] = code;
+    return { ...message, code };
+  });
+}
+
+/** The codes of what `pike` prints about a file. */
+export const codesOf = (messages: PikeMessage[]): string[] => [...new Set(withCodes(messages).map(({ code }) => code))].sort();
+
+export interface SwitchedOff extends Comparison {
+  /** How often one code of one file was off. */
+  runs: number;
+  /** Lines of a code that was off. Only these may be absent. */
+  suppressed: number;
+  /** Diagnostics with the code that was off. */
+  still: PrintedLine[];
+}
+
+/**
+ * The same while one code of a file is off, for each of `codesOff`: every line
+ * with another code must still be published. `rows` has one set for each code.
+ */
+export function compareSwitchedOff(
+  root: string, rows: PublishedRow[], output: Map<string, PikeMessage[]>, codesOff: (path: string) => string[],
+): SwitchedOff {
+  const total: SwitchedOff = { runs: 0, suppressed: 0, printed: 0, lost: [], moved: [], repeated: [], still: [] };
+  for (const [path, messages] of output) {
+    const file = relative(root, path);
+    for (const off of codesOff(path)) {
+      const lines = withCodes(messages);
+      const left = lines.filter(({ code }) => code !== off);
+      const published = rows.filter(row => row.file === file && row.off === off);
+      const { printed, lost, moved, repeated } = compareWithPike(root, published, new Map([[path, left]]));
+      total.still.push(...published.filter(({ code }) => code === off).map(row => ({ file, line: row.range.start.line + 1, message: textOf(row) })));
+      total.runs++;
+      total.suppressed += lines.length - left.length;
+      total.printed += printed;
+      const say = (line: PrintedLine): PrintedLine => ({ ...line, message: `${line.message} [without ${off}]` });
+      total.lost.push(...lost.map(say));
+      total.moved.push(...moved.map(say));
+      total.repeated.push(...repeated.map(say));
+    }
+  }
+  return total;
+}
+
 /** Compare what was published about the files under `root` with what `pike` printed. */
-export function compareWithPike(root: string, rows: ({ file: string } & Diagnostic)[], output: Map<string, PikeMessage[]>): Comparison {
+export function compareWithPike(root: string, rows: PublishedRow[], output: Map<string, PikeMessage[]>): Comparison {
   const comparison: Comparison = { printed: 0, lost: [], moved: [], repeated: [] };
   for (const [path, messages] of output) {
     const file = relative(root, path);

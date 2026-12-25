@@ -15,6 +15,22 @@ const lines = (...text: string[]): string => text.join("\n") + "\n";
 const main = (...body: string[]): string => lines("int main() {", ...body.map(line => `  ${line}`), "  return 0;", "}");
 const of = (name: string, source: string, files?: Record<string, string>): Mistake => ({ name, source, files });
 
+/** Messages of several lines, and messages that follow from another, by what they are about. */
+const ELSEWHERE: Record<string, string> = {
+  "a block left open": lines("int f() {", "  return 1;"),
+  "a type that does not fit": lines("int f() {", '  int n = "x";', "  return n;", "}"),
+  "a member that is not there": lines("int f() { return Stdio.nosuch(); }"),
+  "an illegal character": lines("int f() { int a = 1 $ 2; }"),
+  "one argument twice": lines("int f(int a, int a) { return a; }"),
+  "a constant that divides by zero": lines("constant x = 1/0;"),
+};
+/** The same mistakes in another file: one that is inherited, one that is included, and a module. */
+const IN_ANOTHER_FILE: Mistake[] = Object.entries(ELSEWHERE).flatMap(([name, source]) => [
+  of(`${name}, in a file that is inherited`, lines('inherit "other.pike";', "int main() { return 0; }"), { "other.pike": source }),
+  of(`${name}, in a header`, lines('#include "other.h"', "int main() { return 0; }"), { "other.h": source }),
+  of(`${name}, in a module`, lines("int main() { return .Other.f(); }"), { "Other.pmod": source }),
+]);
+
 export const MISTAKES: readonly Mistake[] = [
   // One token missing, once and on lines that follow each other
   of("three arrays without a brace", main("array a = ({ 1, 2 );", "array b = ({ 3, 4 );", "array c = ({ 5, 6 );")),
@@ -119,6 +135,9 @@ export const MISTAKES: readonly Mistake[] = [
   of("including a file with an error", lines('#include "broken.h"', "int main() { return f(); }"), { "broken.h": "int f() { return nope; }\n" }),
   of("inheriting two files of which none compiles", lines('inherit "stopped_lib.pike";', 'inherit "broken_lib.pike";', "int main() { return 0; }"),
     { "stopped_lib.pike": '#error "stop here"\n', "broken_lib.pike": "int f() { return nope; }\n" }),
+  of("a header with an error, then inheriting a file with another", lines('#include "broken.h"', 'inherit "broken_lib.pike";', "int main() { return 0; }"),
+    { "broken.h": "array x = ({ 1, 2 );\n", "broken_lib.pike": "int f() { return nope; }\n" }),
+  ...IN_ANOTHER_FILE,
   of("inheriting from a class that is not there", lines("inherit Stdio.Nope.Foo;", "int main() { return 0; }")),
   of("inheriting a file that is not there", lines('inherit "nope.pike"; inherit "nada.pike";', "int main() { return 0; }")),
   of("inheriting an unknown name", lines("inherit Foo.Bar;", "inherit nope;", "import .Nada;")),

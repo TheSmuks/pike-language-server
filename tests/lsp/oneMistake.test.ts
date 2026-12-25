@@ -5,19 +5,20 @@
  * says what they are. The server must publish one diagnostic for a mistake,
  * one for each of two mistakes, and every line that `pike` prints must be in
  * one of them: in the message, or in the related information when the client
- * shows that.
+ * shows that. With one code switched off, only lines of that code may be gone.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { Diagnostic } from "vscode-languageserver/node";
 import { readPages } from "../../scripts/diagnostics-index";
 import { compilerCode } from "../../server/src/features/diagnosticCodes";
-import { compareWithPike, pikeOutput, type PrintedLine } from "../../tools/lsp-audit/diagnostics-against-pike";
-import { sweepDiagnostics } from "../../tools/lsp-audit/diagnostics-sweep";
+import { codesOf, compareSwitchedOff, pikeOutput, type PrintedLine } from "../../tools/lsp-audit/diagnostics-against-pike";
+import { auditDiagnostics, summary, sweepDiagnostics } from "../../tools/lsp-audit/diagnostics-sweep";
+import { isSuppressible } from "../../server/src/features/diagnosticSuppressions";
 import { MISTAKES } from "../fixtures/mistakes";
-import { compileAll, LiveDiagnostics, type PikeMessage } from "../helpers/liveQuickFixes";
+import { compileAll, LiveDiagnostics, runPike, type PikeMessage } from "../helpers/liveQuickFixes";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 import { inOwnFolder, programTree } from "../helpers/programFolders";
 import { createTestServer, type TestServer } from "./helpers";
@@ -160,20 +161,42 @@ describe.skipIf(!pikeAvailable)("every line that pike prints is published, at it
     return stdout.toString();
   };
 
-  /** The number of lines is a floor: less means that a file was not read. */
+  const nothingLost = { lost: [], repeated: [], still: [] };
+
+  /** The numbers of lines are floors: less means that a file was not read, or that no code was off. */
   test.each([
-    ["the corpus, which the goldens are made from", () => CORPUS, 250],
-    ["small programs with mistakes", () => programTree(MISTAKES), 300],
-    ["the examples of the pages", () => programTree(EXAMPLES), 100],
-    ["Pike's own library", libraryOf, 50],
-  ] as const)("%s", async (_name, rootOf, linesMin) => {
+    ["the corpus, which the goldens are made from", () => CORPUS, 250, 100],
+    ["small programs with mistakes", () => programTree(MISTAKES), 400, 600],
+    ["the examples of the pages", () => programTree(EXAMPLES), 100, 40],
+    ["Pike's own library", libraryOf, 50, 50],
+  ] as const)("%s", async (name, rootOf, linesMin, linesOfOtherCodesMin) => {
     const root = rootOf();
-    const output = await pikeOutput(root, 8);
-    // A file about which Pike prints nothing can lose nothing.
-    const files = [...output].filter(([, messages]) => messages.length > 0).map(([path]) => path);
-    const { printed, lost, moved, repeated } = compareWithPike(root, await sweepDiagnostics(root, 2, files), output);
+    const audit = await auditDiagnostics(root, 2, true);
+    const { comparison: { printed, lost, moved, repeated }, switchedOff } = audit;
+    console.log(`${name}\n${summary(audit)}`);
     expect(printed).toBeGreaterThan(linesMin);
     expect({ lost, repeated }).toEqual({ lost: [], repeated: [] });
     expect(moved.filter(line => reasonToMove(root, line) === null)).toEqual([]);
+
+    expect(switchedOff.printed).toBeGreaterThan(linesOfOtherCodesMin);
+    expect(switchedOff.suppressed).toBeGreaterThan(linesMin);
+    expect(switchedOff).toMatchObject(nothingLost);
+  }, 60_000);
+
+  test("small programs with mistakes, each code suppressed by a comment", async () => {
+    const said = await runPike(MISTAKES.map(({ source, files }) => inOwnFolder(source, files)));
+    // Above the program: below one, it can be inside a string or a comment that does not end.
+    const programs = MISTAKES.flatMap(({ source, files }, i) => codesOf(said[i].messages).filter(isSuppressible)
+      .map(code => ({ source: `// pike-lsp: ignore-file ${code}\n${source}`, files, code })));
+    const root = programTree(programs);
+    const codeOf = (path: string): string => programs[Number(relative(root, path).slice(0, 3))].code;
+    const output = new Map([...await pikeOutput(root, 4)].filter(([path]) => path.endsWith("main.pike")));
+    const rows = (await sweepDiagnostics(root, 2, { files: [...output.keys()] })).map(row => ({ ...row, off: codeOf(join(root, row.file)) }));
+    const switchedOff = compareSwitchedOff(root, rows, output, path => [codeOf(path)]);
+    console.log(`each code suppressed by a comment: ${switchedOff.runs} programs, ${switchedOff.suppressed} lines suppressed, ${switchedOff.printed} of other codes, ${switchedOff.lost.length} lost`);
+    expect(switchedOff.runs).toBe(programs.length);
+    expect(switchedOff.printed).toBeGreaterThan(600);
+    expect(switchedOff.suppressed).toBeGreaterThan(400);
+    expect(switchedOff).toMatchObject(nothingLost);
   }, 60_000);
 });

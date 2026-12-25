@@ -8,8 +8,9 @@
  * wordings, or a wording with two codes, is a mistake in the table.
  *
  * It then asks a separate `pike` process about each file: every line of its
- * output must be in a published diagnostic, at that line (ADR 0053). A line
- * that is not ends the run with an error.
+ * output must be in a published diagnostic, at that line (ADR 0053). It does so
+ * again with each code of a file switched off: only lines of that code may then
+ * be absent (ADR 0054). A line that is lost ends the run with an error.
  *
  *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl]
  *
@@ -25,11 +26,17 @@ import { LiveDiagnostics } from "../../tests/helpers/liveQuickFixes";
 import { createTestServer } from "../../tests/lsp/helpers";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
-import { compareWithPike, pikeOutput } from "./diagnostics-against-pike";
+import { codesOf, compareSwitchedOff, compareWithPike, pikeOutput, type Comparison, type SwitchedOff } from "./diagnostics-against-pike";
 import { GENERIC_CODES } from "../../server/src/features/diagnosticCodes";
 
 /** One published diagnostic. */
-export interface Row extends Diagnostic { file: string }
+export interface Row extends Diagnostic { file: string; /** The code that was switched off when this was published. */ off?: string }
+
+export interface SweepOptions {
+  files?: string[];
+  /** Publish a file again with each of these codes off by the setting, one at a time. */
+  codesToSwitchOff?: (path: string) => string[];
+}
 
 const PROBLEMS_MAX = 10_000;
 /** The codes of old: a letter and the line, or the place in a list. None at all is no better. */
@@ -49,7 +56,7 @@ export function wording(diagnostic: Diagnostic): string {
 }
 
 /** Open the files on one server, one after the other, and collect what it publishes about each. */
-async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
+async function sweepOnServer(root: string, queue: string[], { codesToSwitchOff }: SweepOptions): Promise<Row[]> {
   const rows: Row[] = [];
   const server = await createTestServer({
     rootUri: pathToFileURL(root).href,
@@ -61,6 +68,11 @@ async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
       const uri = pathToFileURL(path).href;
       const published = await live.open(uri, decodeSource(readFileSync(path)).text);
       rows.push(...published.map(diagnostic => ({ file: relative(root, path), ...diagnostic })));
+      for (const off of codesToSwitchOff?.(path) ?? []) {
+        const left = await live.after(uri, () => { server.server.context.diagnosticManager.configureRules({ [off]: "off" }); });
+        rows.push(...left.map(diagnostic => ({ file: relative(root, path), off, ...diagnostic })));
+      }
+      server.server.context.diagnosticManager.configureRules({});
       void server.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
     }
   } finally {
@@ -70,9 +82,9 @@ async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
 }
 
 /** Everything published about the Pike files under `root`, or about `files` of them, in a fixed order. */
-export async function sweepDiagnostics(root: string, jobs: number, files: string[] = pikeFiles(root)): Promise<Row[]> {
-  const queue = [...files];
-  const rows = (await Promise.all(Array.from({ length: jobs }, () => sweepOnServer(root, queue)))).flat();
+export async function sweepDiagnostics(root: string, jobs: number, options: SweepOptions = {}): Promise<Row[]> {
+  const queue = [...options.files ?? pikeFiles(root)];
+  const rows = (await Promise.all(Array.from({ length: jobs }, () => sweepOnServer(root, queue, options)))).flat();
   const place = (row: Row): string => `${row.file}:${String(row.range.start.line).padStart(6, "0")}`;
   return rows.sort((a, b) => place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0);
 }
@@ -93,10 +105,33 @@ function flag(name: string, fallback: string): string {
   return at >= 0 ? process.argv[at + 1] ?? fallback : fallback;
 }
 
+export interface Audit { rows: Row[]; comparison: Comparison; switchedOff: SwitchedOff }
+
+/**
+ * Sweep a tree, and look for every line of `pike` in it: with all codes on,
+ * and with each code of a file off by the setting. A file about which `pike`
+ * prints nothing can lose nothing, and `onlyWithOutput` leaves those out.
+ */
+export async function auditDiagnostics(root: string, jobs: number, onlyWithOutput: boolean): Promise<Audit> {
+  const output = await pikeOutput(root, 2 * jobs);
+  const codesToSwitchOff = (path: string): string[] => codesOf(output.get(path) ?? []);
+  const files = [...output].filter(([, messages]) => messages.length > 0 || !onlyWithOutput).map(([path]) => path);
+  const all = await sweepDiagnostics(root, jobs, { files, codesToSwitchOff });
+  const rows = all.filter(({ off }) => off === undefined);
+  return { rows, comparison: compareWithPike(root, rows, output), switchedOff: compareSwitchedOff(root, all, output, codesToSwitchOff) };
+}
+
+/** The numbers of the check, in two lines. */
+export function summary({ comparison, switchedOff: off }: Pick<Audit, "comparison" | "switchedOff">): string {
+  const { printed, lost, moved, repeated } = comparison;
+  return `${printed} lines from pike: ${lost.length} lost, ${moved.length} on another line, ${repeated.length} repeated and shown once\n`
+    + `one code off, ${off.runs} times: ${off.suppressed} lines of that code, ${off.still.length} still shown; ${off.printed} lines of other codes, ${off.lost.length} lost`;
+}
+
 if (import.meta.main) {
   const root = resolve(flag("root", "corpus/files"));
-  const jobs = Number(flag("jobs", "4"));
-  const [rows, output] = await Promise.all([sweepDiagnostics(root, jobs), pikeOutput(root, jobs)]);
+  const audit = await auditDiagnostics(root, Number(flag("jobs", "4")), false);
+  const { rows, comparison, switchedOff } = audit;
   const out = flag("out", "");
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
   const table = families(rows);
@@ -106,10 +141,10 @@ if (import.meta.main) {
   const generic = rows.filter(row => (GENERIC_CODES as readonly unknown[]).includes(row.code)).length;
   const numbered = rows.filter(row => NUMBERED.test(String(row.code))).length;
   console.log(`${rows.length} diagnostics, ${Object.keys(table).length} codes, ${numbered} with a number as code, ${generic} with a generic code`);
-  const { printed, lost, moved, repeated } = compareWithPike(root, rows, output);
-  for (const [name, lines] of Object.entries({ lost, moved, repeated })) {
-    for (const { file, line, message } of lines) console.log(`${name}\t${file}:${line}\t${message.split("\n")[0]}`);
+  const { lost, moved, repeated } = comparison;
+  for (const [name, lines] of Object.entries({ lost, moved, repeated, "lost, one code off": switchedOff.lost, "still shown": switchedOff.still })) {
+    for (const { file, line, message } of lines) console.log(`${name}\t${file}:${line}\t${message.replaceAll("\n", " ")}`);
   }
-  console.log(`${printed} lines from pike: ${lost.length} lost, ${moved.length} on another line, ${repeated.length} repeated and shown once`);
-  process.exit(lost.length === 0 ? 0 : 1);
+  console.log(summary(audit));
+  process.exit(lost.length + switchedOff.lost.length + switchedOff.still.length === 0 ? 0 : 1);
 }
