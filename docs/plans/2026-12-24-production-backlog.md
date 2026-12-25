@@ -20,12 +20,28 @@ the number was read by the named instrument, not when the code is merged.
    failures that may only get shorter.
 3. **Write the failing test, fix, then revert the fix and watch it go red.**
    Say in the pull request that this was done.
-4. **One concern per pull request**, with a `CHANGELOG.md` line for anything a
-   user can see. Close the linked issue from the pull request.
+4. **One pull request per backlog item, one concern per commit.** A stack or a
+   set of related fixes is combined into one branch and lands as one pull
+   request with one CI run; the pull requests it replaces are closed with a
+   pointer. `CHANGELOG.md` gets a line for anything a user can see. The pull
+   request body carries the closing references.
 5. **Tick the item in Progress** with the date and the measured number, in the
    same pull request.
-6. Work is delegated to Opus agents in worktrees, two at a time at most. Remove
-   the worktree when its branch is merged.
+6. **One review per landing, blockers only, at most one fix round.** A blocker
+   is: a user loses data or a correct program (a rename changes a program, a
+   mistake `pike` reports is not shown), a crash or a hang, a security
+   regression, or a release that would break. Everything else a reviewer or an
+   agent notices goes into [Noticed, not done](#noticed-not-done), not into an
+   issue and not into another round. If blockers remain after the fix round,
+   the offending part is cut out and the rest lands.
+7. **Issues are for user-visible defects with a reproduction that nothing open
+   covers.** A landing closes more issues than it opens.
+8. **Land before starting.** No new item while a finished one waits to be
+   merged. Progress is two numbers that go down: open pull requests and open
+   issues.
+9. Work is delegated to Opus agents in worktrees, two at a time at most,
+   reviews included. Agents commit and push after each step. Remove the
+   worktree when its branch is merged.
 
 The server targets stock standalone Pike. Do not design around pmp layouts.
 
@@ -156,6 +172,9 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-24 F1-F6 pike-fmt (pike-fmt#39-#47). Files with a token change: default 5 -> 0, operator mode 332 -> 0; string tokens changed 15 -> 0; not idempotent 37 -> 0; Roxen files corrupted by -w 241 -> 0; #define lines changed 652 -> 0; installed command starts; 14,296-line file 620-888 ms -> 156-285 ms. Default mode still rewrites 388 of 463 Roxen files, 162 of them only because tabs become spaces. F7 (release 0.2.0, server adoption) waits for the owner.
 - [x] 2026-12-25 D1 no file loses compiler diagnostics silently (#281, [ADR 0050](../decisions/0050-roxen-neighbours-are-compiled.md)). `tests/lsp/roxenNeighbours.test.ts` compares the server with `pike`: seven files that are not Roxen code (beside and below a module, Roxen in a comment or a string, `inherit "module"` of the project's own program) show all that `pike` says, 0 of 7 → 7 of 7; a file with one Roxen name shows its other errors, 0 of 1 → 1 of 1; with mode `off` nothing is skipped. Files not compiled without a word: all → 0, in VS Code (status bar) and in any other client (`window/logMessage`, `window/showMessage`). The 149 files of Roxen 6.1 without a marker, opened as an installation: 0 messages → 0. Outside one: 519 messages from `pike` in 93 files, shown as 304 messages and 108 notes. Left: after its first error Pike checks less, and the note says so.
 - [x] 2026-12-25 G4 type at position ([ADR 0051](../decisions/0051-type-at-a-position-by-compiling.md), #233). `tests/lsp/typeAt.test.ts`, expected types printed by `pike`: probe expressions typed 0 of 9 → 9 of 9. Hover shows the type of a vague variable's initialiser and of expressions that had no hover. Completion asks the compiler when the source gives no type: accesses in Pike's library with neither a definition nor a member to offer 437 → 418 of 1,500, close to what a compiler can tell. Parity with definition stays: corpus 0 misses, Roxen 32 of 1,014 → 32. CPU of the server and its Pike processes over 32 library files with 694 requests: 6,905 → 8,795 ms. Worker requests now wait in the queue, so an interactive one overtakes compiles. Inferred-type hints are #339: they need several probes in one compile.
+- [x] 2026-12-25 Tooling fixes found on the way (#330, #331, #334, #335, #376): `bun test` runs only `tests/`; the Helix check and the health check end and say why; the CI guide describes the workflows that exist; CI runs on a pull request into any branch.
+- [x] 2026-12-25 **Process changed** (see the Decision Log): 27 open pull requests and 76 open issues at the change. Landings from here on are one pull request per group.
+- [x] 2026-12-25 Landing E: a client that sends only `workspaceFolders` has a workspace (G7, first of seven; `tests/lsp/workspaceRoot.test.ts`, seven sets of initialize parameters), and a checkout without `modules/Introspect.pmod` stops the test run with the command to run instead of five unexplained failures. Replaces #387 and #383.
 
 ## Surprises & Discoveries
 
@@ -194,6 +213,22 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 **pike-fmt's default mode stops collapsing interior whitespace** (F4). A formatter that rewrites 421 of 463 files of the largest Pike codebase and destroys its alignment will not be adopted there.
 - 2026-12-24 pike-fmt default mode no longer joins `else` to `}` and no longer shortens runs of blank lines; it changes only leading indentation and trailing whitespace.
 - 2026-12-25 Go to Definition gets no fallback to the only reachable class that declares a member. The rule set beforehand was 9 of 10 right; a hand-read sample gave 7 of 35 (ADR 0049).
+- 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
+
+## Noticed, not done
+
+What reviews and agents saw and did not fix, one line each, with where the
+evidence is. Nothing here blocks a landing. The list is triaged once, when the
+waves are done: each line is fixed, filed as an issue, or dropped with a reason.
+
+From R1 to R3 and #301 (rename and references):
+
+- **Worth an issue.** Hover shows Roxen's bundled documentation by the member's bare name where the receiver's type is unknown: 189 of the 404 `->` accesses for which Go to Definition now answers nothing, for example `clear_memory_caches` at `base_server/configuration.pike:1532:17` and `roxen` at `base_server/cache.pike:718:26`.
+- Find References takes 50 to 55 ms of CPU at p95 on Roxen, against 21 ms before; typing the receivers costs about 0.3 ms each (ADR 0049).
+- 150 of the 226 refused renames in the Roxen sample are refused for a receiver of unknown type; #378 proposes a confirmation instead.
+- 57 of the 670 refusals of a name in use in the corpus sample were needless: `this` names as locals, a member named like a class that its class inherits, names of macros that are never expanded (`bun run audit:rename-used`).
+- The first rename to a common name in the default `openFiles` mode indexes every file that spells the new name; that time is not measured.
+- Go to Definition on the type in `void f(Box Box)` changed with the fix in `localVisibility.ts` and has no test of its own; rename has one.
 
 ## Outcomes & Retrospective
 

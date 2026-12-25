@@ -185,7 +185,8 @@ Written from the LSP package's manual, not run:
 
 - **Command:** `pike-language-server --stdio`
 - **Files:** `.pike` and `.pmod`
-- **Workspace root:** the folder with `pike.json` or `.git`, sent as `rootUri`
+- **Workspace root:** the folder with `pike.json` or `.git`, sent as the first
+  of `workspaceFolders`, or as `rootUri` or `rootPath`
 - **Options:** `initializationOptions`, below
 
 ## Options
