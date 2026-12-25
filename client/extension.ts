@@ -184,6 +184,7 @@ function getSettings(): Record<string, unknown> {
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
     maxNumberOfProblems: config.get<number>("maxNumberOfProblems", 100),
+    diagnosticSeverity: config.get<Record<string, string>>("diagnosticSeverity", {}),
 
     // Pike path overrides — when set, bypass auto-detection
     pikeHome: config.get<string>("pikeHome", ""),

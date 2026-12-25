@@ -61,12 +61,16 @@ export interface PublishOptions {
   maxProblems: number;
   /** The client shows `relatedInformation`. */
   relatedInformation: boolean;
+  /** The severities the user has set. */
+  rules: DiagnosticRules;
 }
 
-/** What a client gets: at most `maxProblems`, each with the page of its code. */
+/** What a client gets: what the user has on, at most `maxProblems`, each with the page of its code. */
 export function publishable(diagnostics: Diagnostic[], options: PublishOptions): Diagnostic[] {
+  const { rules } = options;
   const shown = options.relatedInformation ? diagnostics : diagnostics.map(relatedAsText);
-  return capDiagnostics(shown, options.maxProblems).map(withPage);
+  // Again after the cap, which adds a notice with a code of its own.
+  return rules.apply(capDiagnostics(rules.apply(shown), options.maxProblems)).map(withPage);
 }
 
 /** Placeholder shown while a slow diagnose is still running. */
@@ -96,6 +100,7 @@ import { foldFollowUps, openingBrace, pikeMessageText, relatedAsText } from "./d
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import { compilerRange, unusedNameRange } from "./diagnosticRanges";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
+import type { DiagnosticRules } from "./diagnosticRules";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------

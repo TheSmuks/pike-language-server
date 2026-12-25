@@ -17,6 +17,7 @@ import type {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { parse } from "../parser";
+import { isSuppressible, suppressForLine, suppressInFile } from "./diagnosticSuppressions";
 import { organizeImports, withoutOverlaps } from "./codeActionSourceActions";
 import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
 import { kindRequested } from "../util/codeActionKinds.js";
@@ -97,6 +98,9 @@ export async function produceCodeActions(
   // --- Quick fixes (individual) ---
   if (kindRequested(only, "quickfix")) {
     await collectQuickFixActions(diagnostics, ctx, actions);
+    // The compiler's, the lint's and the server's own; not another program's.
+    const own = params.context.diagnostics.filter(({ source }) => source?.startsWith("pike"));
+    collectSuppressActions(own, ctx.document, actions);
   }
 
   // --- source.fixAll: apply every fix with one right answer at once ---
@@ -158,6 +162,29 @@ async function collectQuickFixActions(
     offered.set(key, action);
     actions.push(action);
   }
+}
+
+/** After the fixes: every diagnostic can be switched off, on its line or in the file (ADR 0054). */
+function collectSuppressActions(diagnostics: Diagnostic[], document: TextDocument, actions: CodeAction[]): void {
+  if (diagnostics.length === 0) return;
+  const text = document.getText();
+  const tree = parse(text, document.uri);
+  const offered = new Map<string, CodeAction>();
+  for (const diagnostic of diagnostics) {
+    const code = String(diagnostic.code);
+    if (!isSuppressible(code)) continue;
+    const { line } = diagnostic.range.start;
+    const edits = { [`Suppress ${code} for this line`]: suppressForLine(text, tree, line, code), [`Suppress ${code} in this file`]: suppressInFile(text, tree, code) };
+    for (const [title, edit] of Object.entries(edits)) {
+      if (!edit) continue;
+      // Two on one line are one action.
+      const key = `${title} ${edit.range.start.line}`;
+      const action = offered.get(key) ?? { title, kind: "quickfix", diagnostics: [], edit: { changes: { [document.uri]: [edit] } } };
+      action.diagnostics?.push(diagnostic);
+      offered.set(key, action);
+    }
+  }
+  actions.push(...offered.values());
 }
 
 function workspaceEdit(candidate: QuickFixCandidate, document: TextDocument): WorkspaceEdit {

@@ -27,6 +27,8 @@ import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
 import { getParseDiagnostics } from "./diagnostics";
 import { safeLintDiagnostics, safeParse } from "./sourceFindings";
 import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
+import { DiagnosticRules } from "./diagnosticRules";
+import { suppress } from "./diagnosticSuppressions";
 import { parse } from "../parser";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
@@ -78,7 +80,7 @@ export class DiagnosticManager {
     this.debounceMs = options.debounceMs ?? 500;
     this.staleMs = options.staleMs ?? 2000;
     this.mode = options.mode ?? "realtime";
-    this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, relatedInformation: false };
+    this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, relatedInformation: false, rules: new DiagnosticRules(options.connection) };
     this.debugTelemetry = options.debugTelemetry ?? false;
     this.getSymbolTable = options.getSymbolTable;
     this.compilerChecks = new CompilerChecks(options.connection, options.compilerChecks);
@@ -123,6 +125,12 @@ export class DiagnosticManager {
     Object.assign(this.publishing, options);
   }
 
+  /** Set the severities of codes. Open files show them at once. */
+  configureRules(severities: unknown): void {
+    if (!this.publishing.rules.configure(severities)) return;
+    for (const { uri } of this.documents.all()) void this.republish(uri);
+  }
+
   /**
    * Called on didChange. In realtime mode, resets debounce timer.
    * Parse diagnostics are published immediately (they're cheap — tree-sitter ERROR scan).
@@ -149,7 +157,7 @@ export class DiagnosticManager {
         const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
-          diagnostics: publishable(merged, this.publishing),
+          diagnostics: publishable(suppress(merged, uri, source, "nobody"), this.publishing),
         });
       }
     } catch (err) {
@@ -261,12 +269,12 @@ export class DiagnosticManager {
   }
 
   private publishParseAndLintDiagnostics(
-    uri: string, source: string, doc: { version: number }, elsewhere: Diagnostic[], pikeDiagnostics: PikeDiagnostic[] = [],
+    uri: string, source: string, doc: { version: number }, elsewhere: Diagnostic[], pikeDiagnostics?: PikeDiagnostic[],
   ): void {
     const { tree: parseTree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
     const lintDiags = [...safeLintDiagnostics(this.connection, this.index, parseTree, uri, doc.version, source), ...elsewhere];
-    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
-    this.publishDiagnostics(uri, lspDiagnostics, doc.version);
+    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics ?? [], parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
+    this.publishDiagnostics(uri, suppress(lspDiagnostics, uri, source, pikeDiagnostics ? "compiler" : "lint"), doc.version);
   }
 
   private async findDeprecatedElsewhere(uri: string): Promise<Diagnostic[]> {
@@ -359,7 +367,7 @@ export class DiagnosticManager {
 
     if (result.timedOut) {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
-      this.publishDiagnostics(uri, [...parseDiags, buildTimeoutDiagnostic()], doc.version);
+      this.publishDiagnostics(uri, suppress([...parseDiags, buildTimeoutDiagnostic()], uri, source, "nobody"), doc.version);
       return;
     }
 

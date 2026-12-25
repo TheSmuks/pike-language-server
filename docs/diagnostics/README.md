@@ -6,6 +6,17 @@ Every diagnostic of the Pike language server has a code. It names the kind of
 problem and stays the same wherever the problem occurs. Editors show it beside
 the message, and link it to its page.
 
+To switch one off or change its severity, use the setting
+`pike.languageServer.diagnosticSeverity` (initialization option
+`diagnosticSeverity`), for example `{ "unused-parameter": "off" }`. To
+suppress it in one place, write a comment on a line of its own, or choose one of
+the two "Suppress" quick fixes, which write it:
+
+```pike
+// pike-lsp: ignore-next-line unused-local
+// pike-lsp: ignore-file unused-parameter, missing-return
+```
+
 | Code | Message, for example | Meaning |
 |---|---|---|
 | [argument-after-rest](./argument-after-rest.md) | `` Can't define more arguments after ... `` | `...` takes all remaining arguments, so nothing can follow it. |
@@ -93,6 +104,7 @@ the message, and link it to its page.
 | [unused-local](./unused-local.md) | `` Unused local variable leftover. `` | A local variable is declared and never used. |
 | [unused-parameter](./unused-parameter.md) | `` Parameter 'value' is unused `` | The function never uses this argument. |
 | [unused-private](./unused-private.md) | `` leftover is private but not used anywhere. `` | Nothing outside the class can use a `private` symbol, and nothing inside does. |
+| [unused-suppression](./unused-suppression.md) |  | A comment that suppresses a code has nothing to suppress, or names a code that does not exist. |
 | [variant-overridden](./variant-overridden.md) | `` Overriding variant function size() with non-variant in the same class. `` | A function marked `variant` and one that is not have the same name. |
 | [void-assignment](./void-assignment.md) | `` Assigning a void expression. `` | The expression on the right has no value, because the function returns `void`. |
 | [void-call](./void-call.md) | `` Calling a void expression. `` | What is called has no value. |
