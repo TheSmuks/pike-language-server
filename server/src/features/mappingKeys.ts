@@ -10,13 +10,14 @@ import type { ReadText } from "./expressionSources";
 import { ExpressionTyper } from "./expressionType";
 import type { Value } from "./expressionValue";
 import type { FlowOptions } from "./flowValues";
-import { NAME_CHARACTER } from "./identifierText";
+import { isNameCharacter, NAME_CHARACTER } from "./identifierText";
 import { scopeAt } from "./nameBinding";
 import { codeOf } from "./receiverText";
 import type { Location, Reference, SymbolTable } from "./symbolTable";
 import { declarationsNamed, referencesAt } from "./tableLookup";
 import { keyedType, mappedType, typeAlternatives } from "./typeText";
 import type { ResolutionContext } from "./workspaceResolution";
+import { firstIndexAtOrAfter } from "../util/sortedSearch";
 
 /** Characters of the function that are read. In a longer one no key is found. */
 const FUNCTION_CHARS_MAX = 200_000;
@@ -31,8 +32,10 @@ const FUNCTIONS: ReadonlySet<string> = new Set(["function_decl", "local_function
 const NAME = `(?!\\d)${NAME_CHARACTER}+`;
 const ARROW = String.raw`\s*(?:->\??|\?->)\s*`;
 /** A variable, or a chain of names that starts with one: `id->misc`. */
-export const CHAIN = `${NAME}(?:${ARROW}${NAME})*`;
-const WHOLE_CHAIN = new RegExp(`^${CHAIN}$`, "u");
+const WHOLE_CHAIN = new RegExp(`^${NAME}(?:${ARROW}${NAME})*$`, "u");
+/** What a member's name stands behind; `..` is a range. */
+const MEMBER_OPERATOR = /(?:->\??|\?->|::|(?:^|[^.])\.)$/;
+const ARROW_AT_END = /(?:->\??|\?->)$/;
 const STRING = String.raw`"([^"\\\n]*)"`;
 /** Key types that a string can be. */
 const STRING_KEYS = /^(?:string|mixed|any|auto|zero)\b/;
@@ -45,6 +48,21 @@ export interface KeyFile { root: Node; table: SymbolTable }
 
 export interface KeyUse { key: string; start: Location }
 
+/** The receiver that a text ends with, or null when more than names and arrows is before it: `f()->args`. */
+export function chainAtEnd(text: string): string | null {
+  let end = text.length;
+  for (let link = 0; link < LEVELS_MAX; link++) {
+    let start = end;
+    while (start > 0 && isNameCharacter(text[start - 1])) start--;
+    if (start === end || /\d/.test(text[start])) return null;
+    const before = text.slice(0, start).trimEnd();
+    const arrow = ARROW_AT_END.exec(before.slice(-3));
+    if (!arrow) return text.slice(start);
+    end = before.slice(0, -arrow[0].length).trimEnd().length;
+  }
+  return null;
+}
+
 /** The uses in the function around the receiver, in the order of the text. */
 export function keyUses({ root, table }: KeyFile, receiver: KeyReceiver): KeyUse[] {
   const body = functionAround(root, receiver.start);
@@ -55,9 +73,9 @@ export function keyUses({ root, table }: KeyFile, receiver: KeyReceiver): KeyUse
   const uses: KeyUse[] = [];
   const locate = locator(text, body);
   const isSame = sameVariable(table, names[0], receiver.start, body);
-  for (const { index, 0: { length } } of [...code.matchAll(placesOf(names))].slice(0, PLACES_MAX)) {
-    if (!isSame(locate(index))) continue;
-    uses.push(...keysAt(text, code, index + length).map(({ key, at }) => ({ key, start: locate(at) })));
+  for (const { start, end } of placesOf(code, names).slice(0, PLACES_MAX)) {
+    if (!isSame(locate(start))) continue;
+    uses.push(...keysAt(text, code, end).map(({ key, at }) => ({ key, start: locate(at) })));
   }
   return uses;
 }
@@ -74,14 +92,17 @@ function functionAround(root: Node, { line, character }: Location): Node | null 
 }
 
 /** Where the chain stands on its own: not the `args` of `x->args`, or of `..args`. */
-function placesOf(names: string[]): RegExp {
-  return new RegExp(`(?<!${NAME_CHARACTER}|->\\??\\s*|\\?->\\s*|(?<!\\.)\\.\\s*|::\\s*)${names.join(ARROW)}(?!${NAME_CHARACTER})`, "gu");
+function placesOf(code: string, names: string[]): { start: number; end: number }[] {
+  return [...code.matchAll(new RegExp(`${names.join(ARROW)}(?!${NAME_CHARACTER})`, "gu"))]
+    .map(({ index, 0: { length } }) => ({ start: index, end: index + length }))
+    // Not in the pattern: Bun tries what must not stand before from each blank of a long indentation.
+    .filter(({ start }) => !isNameCharacter(code[start - 1] ?? " ") && !MEMBER_OPERATOR.test(code.slice(0, start).trimEnd().slice(-3)));
 }
 
 function locator(text: string, { startPosition: { row, column } }: Node): (offset: number) => Location {
   const starts = [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)];
   return offset => {
-    const line = starts.filter(start => start <= offset).length - 1;
+    const line = firstIndexAtOrAfter(starts, offset + 1) - 1;
     return { line: row + line, character: offset - starts[line] + (line === 0 ? column : 0) };
   };
 }

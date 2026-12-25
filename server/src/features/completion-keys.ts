@@ -8,7 +8,7 @@ import { readText, resolutionFor } from "./completion-resolution";
 import { openBracketsBefore } from "./completionReceiver";
 import type { CompletionContext } from "./completionTrigger";
 import { ExpressionTyper } from "./expressionType";
-import { CHAIN, keyUses, mappingValueType, type KeyFile, type KeyReceiver } from "./mappingKeys";
+import { chainAtEnd, keyUses, mappingValueType, type KeyFile, type KeyReceiver } from "./mappingKeys";
 import { scopeAt } from "./nameBinding";
 import { codeOf } from "./receiverText";
 import { outlineText } from "./outlineText";
@@ -33,16 +33,21 @@ export function keyItems(file: KeyFile, receiver: KeyReceiver, at: Location, val
 /** An index whose string is being typed: `args["ti`. */
 interface OpenIndex { receiver: KeyReceiver; /** Where the text of the string starts. */ start: number }
 
-const OPEN_INDEX = new RegExp(String.raw`(${CHAIN})\s*\[\s*"([^"\\]*)$`, "u");
-
+/**
+ * Read from the caret back, a part at a time: this is asked at every completion,
+ * and a pattern tried from each character of the line took 4 s for 40 KB of hex.
+ */
 function openIndexAt(lineText: string, line: number, character: number): OpenIndex | null {
   const before = lineText.slice(0, character);
-  const found = OPEN_INDEX.exec(before);
-  if (!found) return null;
-  const start = character - found[2].length;
+  const start = before.lastIndexOf('"') + 1;
+  if (start === 0 || before.includes("\\", start)) return null;
+  const index = before.slice(0, start - 1).trimEnd();
+  if (!index.endsWith("[")) return null;
+  const text = chainAtEnd(index.slice(0, -1).trimEnd());
+  if (text === null) return null;
   // In `"args["` the last quote closes a string, and after `//` there is none.
   if (codeOf(before.slice(0, start)).at(-1) !== '"') return null;
-  return { receiver: { text: found[1], start: { line, character: found.index } }, start };
+  return { receiver: { text, start: { line, character: before.lastIndexOf(text, index.length) } }, start };
 }
 
 /** The keys to offer in `args["…`, or null where the caret is in no such index. */
