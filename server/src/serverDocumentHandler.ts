@@ -132,7 +132,12 @@ async function parseAndIndexDocument(
   source: ModificationSource,
   prepare?: (tree: Tree) => Promise<void>,
 ): Promise<number> {
+  const isReplaced = (): boolean => doc.getText() !== content;
   const promise = (async () => {
+    // Edits can arrive faster than they parse. The messages already in the pipe
+    // are read first, and only the last text of a burst is parsed.
+    await yieldToRequests();
+    if (isReplaced()) return 0;
     // Stored in the tree cache. Requests that need only the syntax (outline,
     // folding) get their turn here instead of waiting for the table, which
     // takes ten times as long. Requests that need the table wait for this
@@ -141,7 +146,7 @@ async function parseAndIndexDocument(
     await yieldToRequests();
     // Typing faster than the index builds: the edit that replaced this text has
     // its own event and indexes the newer one.
-    if (doc.getText() !== content) return 0;
+    if (isReplaced()) return 0;
     // Closed meanwhile: the index is back to the file on disk.
     if (ctx.documents.get(doc.uri) !== doc) return 0;
     if (prepare) await withBorrowedTree(parse(content, doc.uri), prepare);
@@ -235,6 +240,8 @@ async function handleOpenedOrChangedContent(
 
   if (isOpenEvent || hasNewDependency(ctx, doc.uri, followed)) indexDependencies(ctx, doc.uri, included);
 
+  // The edit that replaced this text brings its own diagnostics.
+  if (doc.getText() !== content) return;
   triggerDiagnostics(ctx, doc.uri);
 }
 
