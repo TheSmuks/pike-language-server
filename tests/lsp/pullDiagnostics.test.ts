@@ -1,5 +1,5 @@
 /**
- * `textDocument/diagnostic` (G9, ADR 0064).
+ * `textDocument/diagnostic` (G9, ADR 0065).
  *
  * Goal: a problem is in one of the client's two lists, pulled or pushed, never
  * in both and never in none. Method: a real server process and a client that

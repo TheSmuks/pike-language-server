@@ -1,4 +1,4 @@
-/** What the server and the process that checks its workspace say to each other (ADR 0064). */
+/** What the server and the process that checks its workspace say to each other (ADR 0065). */
 
 import type { Diagnostic } from "vscode-languageserver-types";
 import type { PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
@@ -31,7 +31,6 @@ export interface FileAnswer {
   /** The severity of each that was found, also of those that the list leaves out. */
   found: number[];
   notChecked?: Omit<NotChecked, "path">;
-  uses: string[] | null;
 }
 
 /** All files that are going to be checked, and what is passed by. */

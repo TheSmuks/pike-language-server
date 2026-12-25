@@ -1,5 +1,5 @@
 /**
- * How the diagnostics of a file reach the client: pulled or pushed (ADR 0064).
+ * How the diagnostics of a file reach the client: pulled or pushed (ADR 0065).
  *
  * The diagnostic manager makes one list for a file and hands it over here. A
  * client keeps what it pulled and what it was sent apart and shows both, so a

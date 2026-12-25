@@ -16,7 +16,7 @@
  * on, and what the preview adds is compared too (strict-types-against-pike.ts).
  *
  * With `--pull` the client asks for the diagnostics of each file, once, instead
- * of waiting for what is pushed (ADR 0064).
+ * of waiting for what is pushed (ADR 0065).
  *
  *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl] [--strict-types-preview level] [--pull]
  *

@@ -1,5 +1,5 @@
 /**
- * "Check workspace": the problems of files that nobody has open (G9, ADR 0064).
+ * "Check workspace": the problems of files that nobody has open (G9, ADR 0065).
  *
  * What `pike` 8.0.1116 and 8.0.1956 say about BASE and SUB: nothing. With
  * OTHER_BASE in place of BASE, about SUB: `sub.pike:3:Too few arguments to size
@@ -14,7 +14,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileChangeType, type ClientCapabilities, type Diagnostic, type DocumentDiagnosticReport } from "vscode-languageserver-protocol";
+import { FileChangeType, type ClientCapabilities, type Diagnostic, type DiagnosticSeverity, type DocumentDiagnosticReport } from "vscode-languageserver-protocol";
 import { CancellationToken } from "vscode-languageserver/node";
 import { DEFAULT_SETTINGS } from "../../server/src/settings";
 import { startJob, type JobEnd } from "../../server/src/workspaceCheck/jobProcess";
@@ -23,6 +23,7 @@ import type { CheckAnswer } from "../../server/src/workspaceCheck/summary";
 import { WorkspaceCheck, type WorkspaceCheckLimits } from "../../server/src/workspaceCheck/workspaceCheck";
 import { pathToUri } from "../../server/src/util/uri";
 import { everyCapability } from "../helpers/clientCapabilities";
+import { DEPENDENCY_CASES, type DependencyCase } from "../helpers/dependencyCases";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import { REPOSITORY, runCheck, type JsonReport } from "../helpers/runCheck";
 import { poll, startStdioServer, type StdioServer } from "../helpers/stdioClient";
@@ -80,8 +81,8 @@ function pushed(server: StdioServer, path: string): Diagnostic[] | undefined {
 }
 const brief = (diagnostics: Diagnostic[] | undefined): object[] | undefined =>
   diagnostics?.map(({ code, range }) => ({ code, line: range.start.line }));
-const becomes = (server: StdioServer, path: string, wanted: object[]): Promise<true> =>
-  poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null);
+const becomes = (server: StdioServer, path: string, wanted: object[], timeoutMs?: number): Promise<true> =>
+  poll(() => Bun.deepEquals(brief(pushed(server, path)), wanted) || null, timeoutMs);
 const checksAgain = ({ notifications }: StdioServer): number =>
   notifications.filter(({ method, params }) => method === "pike/log" && /\[check\] \d+ files again/.test(params.lines[0])).length;
 const messages = ({ notifications }: StdioServer): string[] =>
@@ -129,6 +130,62 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     notify(server, "workspace/didChangeWorkspaceFolders", { event: { added: [], removed: [{ uri: pathToUri(project), name: "project" }] } });
     await becomes(server, sub, []);
     expect(checksAgain(server), "it goes at once, not after a check").toBe(before);
+  }, TEST_MS_MAX);
+
+  test("an error that comes from a module used by its name goes when the module is saved right", async () => {
+    const root = folder({ "Util.pmod": "int h() { return 1; }\n", "x.pike": "int u() { return Util.g(); }\n", "y.pike": 'inherit "x";\n' });
+    const [util, x, y] = ["Util.pmod", "x.pike", "y.pike"].map((name) => join(root, name));
+    const server = await start([root]);
+    await check(server);
+    // pike: x.pike:1:Index 'g' not present in module Util.
+    expect([x, y].map((path) => pushed(server, path)?.length)).toEqual([1, 1]);
+    const right = "int g() { return 1; }\nint h() { return 1; }\n";
+    server.open(pathToUri(util), "int h() { return 1; }\n");
+    writeFileSync(util, right);
+    notify(server, "textDocument/didChange", { textDocument: { uri: pathToUri(util), version: 2 }, contentChanges: [{ text: right }] });
+    notify(server, "textDocument/didSave", { textDocument: { uri: pathToUri(util) } });
+    await becomes(server, x, []);
+    await becomes(server, y, []);
+  }, TEST_MS_MAX);
+
+  test("whatever way a file depends on the one that is fixed", async () => {
+    const isStillListed = async ({ files, fix }: DependencyCase): Promise<boolean> => {
+      const root = folder({ ...files, "other.pike": "" });
+      const [x, other] = [join(root, "x.pike"), join(root, "other.pike")];
+      const server = await start([root]);
+      await check(server);
+      expect(pushed(server, x)?.length).toBeGreaterThan(0);
+      for (const [name, text] of Object.entries(fix)) {
+        writeFileSync(join(root, name), text);
+        if (/\.txt$/.test(name)) onDisk(server, other, FileChangeType.Changed);
+        else onDisk(server, join(root, name), name in files ? FileChangeType.Changed : FileChangeType.Created);
+      }
+      const isGone = await becomes(server, x, [], 8_000).catch(() => false);
+      await running.splice(running.indexOf(server), 1)[0].stop();
+      return !isGone;
+    };
+    const waiting = Object.entries(DEPENDENCY_CASES);
+    const stale: string[] = [];
+    // Bounded: each turn takes one case off the list.
+    const work = async (): Promise<void> => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) if (await isStillListed(next[1])) stale.push(next[0]);
+    };
+    await Promise.all([work(), work(), work(), work()]);
+    expect(stale).toEqual([]);
+  }, 2 * TEST_MS_MAX);
+
+  test.each(["file://server/share/x.pike", "file:///tmp/a%2Fb.pike"])("is not held up by an open document that is no file here: %s", async (uri) => {
+    const root = folder(PROJECT);
+    const sub = join(root, "sub.pike");
+    const server = await start([root]);
+    server.open(uri, "int main() { return nowhere; }\n");
+    expect((await check(server)).text).toBe("Checked 2 Pike files: 1 error.");
+    expect(brief(pushed(server, sub))).toEqual(FOUND);
+    notify(server, "textDocument/didSave", { textDocument: { uri } });
+    notify(server, "textDocument/didClose", { textDocument: { uri } });
+    writeFileSync(join(root, "base.pike"), BASE);
+    onDisk(server, join(root, "base.pike"), FileChangeType.Changed);
+    await becomes(server, sub, []);
   }, TEST_MS_MAX);
 
   test("a file through others that it depends on, however far", async () => {
@@ -196,6 +253,21 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     expect(brief(pushed(server, sub))).toEqual(FOUND);
     notify(server, "workspace/didChangeConfiguration", { settings: { pike: { languageServer: { diagnosticSeverity: { "too-few-arguments": "off" } } } } });
     await becomes(server, sub, []);
+  }, TEST_MS_MAX);
+
+  test("does not keep what it can no longer check, and says so", async () => {
+    const root = folder(PROJECT);
+    // Pike, until the file `gone` is there.
+    const program = join(root, "pike.sh");
+    writeFileSync(program, `#!/bin/sh\ntest -e "${root}/gone" && exit 1\nexec pike "$@"\n`, { mode: 0o755 });
+    const sub = join(root, "sub.pike");
+    const server = await start([root], { pikeBinaryPath: program });
+    await check(server);
+    expect(brief(pushed(server, sub))).toEqual(FOUND);
+    writeFileSync(join(root, "gone"), "");
+    onDisk(server, join(root, "base.pike"), FileChangeType.Changed);
+    await becomes(server, sub, []);
+    await poll(() => messages(server).find((text) => text.startsWith("1 Pike file with problems could not be checked again after a change, and is not listed any more.")));
   }, TEST_MS_MAX);
 
   test("a file closed with a text that was never saved has the problems of the one that was", async () => {
@@ -352,7 +424,7 @@ describe("the process that checks", () => {
 test("the list of problems is no longer than its limit, and lets go of what it drops", () => {
   const list = new ProblemList();
   const file = (count: number): Parameters<ProblemList["set"]>[1] => ({
-    path: "/a", uri: "file:///a", uses: ["/a"], diagnostics: Array.from({ length: count }, () => ({ message: "", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } })),
+    path: "/a", uri: "file:///a", diagnostics: Array.from({ length: count }, () => ({ message: "", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } })),
   });
   expect(list.set("/a", file(PROBLEMS_MAX))).toBe(true);
   expect(list.set("/b", file(1))).toBe(false);
@@ -360,8 +432,14 @@ test("the list of problems is no longer than its limit, and lets go of what it d
   expect(list.set("/b", file(PROBLEMS_MAX - 1))).toBe(true);
   list.delete("/b");
   expect(list.set("/b", file(1))).toBe(true);
-  expect(list.dependingOn(new Set(["/a"])).map(([path]) => path)).toEqual(["/a", "/b"]);
-  // Too many names to keep: any change may be about it.
-  list.set("/c", { ...file(1), uses: Array.from({ length: 200_001 }, (_, at) => `/${at}`) });
-  expect(list.dependingOn(new Set(["/other"])).map(([path]) => path)).toEqual(["/c"]);
+});
+
+test("files with errors are checked again before those with hints", () => {
+  const list = new ProblemList();
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+  // The numbers of LSP: 1 is an error, 4 a hint. Without one it is an error.
+  for (const [path, severities] of Object.entries({ "/hint": [4], "/warning": [4, 2], "/error": [4, 1], "/none": [undefined] })) {
+    list.set(path, { path, uri: `file://${path}`, diagnostics: severities.map((severity) => ({ message: "", range, severity: severity as DiagnosticSeverity })) });
+  }
+  expect(list.worstFirst().map(([path]) => path)).toEqual(["/error", "/none", "/warning", "/hint"]);
 });

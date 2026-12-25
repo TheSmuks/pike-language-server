@@ -1,4 +1,4 @@
-# ADR 0064: Open files are pulled, the rest is pushed, and "Check workspace" is `check` in a process of its own
+# ADR 0065: Open files are pulled, the rest is pushed, and "Check workspace" is `check` in a process of its own
 
 **Date**: 2026-12-25
 **Status**: Accepted
@@ -54,16 +54,15 @@ A process of its own takes its memory with it when it ends, so the memory govern
 
 **It checks what is saved.** Pike reads the files from the disk, as in `check`. A file with unsaved changes has its live problems already, and its dependents are checked again when it is saved.
 
-**When results go away.** What the check found in a file that is not open is checked again when
+**When results go away.** All files that are listed are checked again when any Pike file is saved, changes on disk, appears or disappears, and when a setting or the list of folders changes. Results of a folder that is removed go at once. A file that was open is checked when it is closed, as closing takes its live problems away.
 
-- a file it depends on, through however many others, or the file itself is saved or changes on disk;
-- any file appears or disappears, because a name may lead elsewhere now;
-- the file is closed after it was open, as closing takes its live problems away;
-- a setting or the list of folders changes. Results of a folder that is removed go at once.
+That runs in the background, half a second after the last change, in one more process for all of them. Files with errors come first: on Roxen 6.1 nearly all listed files have only hints.
 
-That runs in the background, half a second after the last change, in one more process for all of them.
+It does not ask which file changed. The first version did, by the index's dependencies. Those are what a file inherits, includes and imports, and not the modules it reaches by a name: `Dep.g()` kept its error after `Dep.pmod` was fixed, in 9 of 23 ways to depend on a file (`tests/helpers/dependencyCases.ts`). Looking only at changed modules is not enough either, because a module can inherit the file that changed.
 
-Files *without* a problem are not checked again before the next "Check workspace". That would mean a compile of every dependent at each save, and the dependencies of every file kept in memory. So what is listed is true, and what is new needs the command. This is the same promise as that of a build.
+**A file for which Pike has no answer after a change is taken off the list**, and a message says how many there are. What was true before the change may not be, and a fixed error that stays is worse than one that the next check finds again.
+
+Files *without* a problem are not checked again before the next "Check workspace". That would mean a compile of the whole workspace at each save. So what is listed is true, and what is new needs the command. This is the same promise as that of a build.
 
 **Trust.** The job says whether Pike may start, and the process sets the gate ([0046](0046-trust-gate-for-the-compiler.md)) before anything else runs. With `syntaxOnly` it checks syntax and lint without Pike, and the message says so. `check` on the command line refuses instead ([0060](0060-check-is-the-server-without-an-editor.md)), because nobody reads the small print of a green check; here the message is the answer.
 
@@ -75,7 +74,6 @@ Files *without* a problem are not checked again before the next "Check workspace
 | Time of one check | 15 minutes | the rest is counted and named in the log as not checked |
 | Time without a sign of life | three compile limits and 10 s | the process is ended, the same |
 | Problems kept for files that are not open | 10,000 | the files beyond are counted |
-| Files whose names of dependencies are kept | 1,000 for one file, 200,000 in all | the file is checked again after every change |
 
 **The message at the end is a warning when anything was not checked**, with the numbers. The reason for each file is in the log. It is sent as `window/showMessage`, not as the request that asks for a choice: Emacs would wait for an answer. A check that was cancelled keeps what it found, and says how far it came.
 
@@ -91,5 +89,6 @@ Files *without* a problem are not checked again before the next "Check workspace
 ## Consequences
 
 - Starting the process costs about half a second for each check, also for the check after a save.
+- Every save compiles every listed file once more, at low priority: 287 files, 10 s and 14 s of CPU on Roxen 6.1, while hover stays at 3 ms. With nothing listed, a save costs nothing.
 - There are two Pike processes while a check runs.
 - A document that VS Code keeps open after its tab was closed is no longer pulled, and its problems are gone until it is closed. That is how VS Code treats every server that is pulled.

@@ -22,7 +22,7 @@ import { resetEmbeddedPikeRuntime } from "../features/pikeWorkerPaths";
 import type { CompilerOutcome } from "../features/diagnosticTypes";
 import type { Settings } from "../settings";
 import { decodeSource } from "../util/sourceDecoder";
-import { normalizeUri, pathToUri, uriToPath } from "../util/uri";
+import { pathToUri } from "../util/uri";
 import { COMPILES_PER_FILE_MAX } from "./jobProtocol";
 import type { NotChecked } from "./notChecked";
 import { CannotCheck } from "./options";
@@ -38,8 +38,6 @@ export interface CheckedFile {
   found: DiagnosticSeverity[];
   /** Why the diagnostics do not say all there is. Absent when the compiler has looked at the whole file. */
   notChecked?: Omit<NotChecked, "path">;
-  /** The files its diagnostics depend on, itself included, where links lead. Null when there are more than the limit. Itself only, when it has none. */
-  uses: string[] | null;
 }
 
 export interface SessionOptions {
@@ -56,9 +54,6 @@ export interface SessionOptions {
 export const SHOWS_ALL: PublishDiagnosticsClientCapabilities = {
   relatedInformation: true, codeDescriptionSupport: true, tagSupport: { valueSet: [1, 2] },
 };
-
-/** A file that depends on more than these is looked at again after every change. */
-const USES_MAX = 1_000;
 
 /** Lines of `pike/log` that say a part of the server failed. Those of the worker reach the compile's outcome. */
 const INTERNAL_FAILURE = /^\[(?:parse|diagnostics|index|system)\] /;
@@ -138,7 +133,7 @@ export class CheckSession {
 
   async check(path: string): Promise<CheckedFile> {
     const uri = pathToUri(path);
-    const file: CheckedFile = { path, uri, diagnostics: [], found: [], uses: [uriToPath(normalizeUri(uri))] };
+    const file: CheckedFile = { path, uri, diagnostics: [], found: [] };
     let text: string;
     try {
       const source = decodeSource(await readRegularFile(path, this.options.settings.indexMaxFileSizeBytes));
@@ -157,28 +152,10 @@ export class CheckSession {
     await this.serverIsHere();
     const diagnostics = this.takePublished();
     this.uri = "";
-    // Before the file is closed: the server forgets it then.
-    if (diagnostics !== null && diagnostics.length > 0) file.uses = await this.usesOf(uri);
     await this.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
     if (this.failure !== null && outcome.kind !== "failed") return notChecked(file, `the server failed: ${this.failure}`);
     if (diagnostics === null) return notChecked(file, "the server published nothing");
     return withOutcome({ ...file, diagnostics, found: this.found }, outcome);
-  }
-
-  /**
-   * With every file that one of its files depends on. Those the server has not
-   * read, because they are too far away for an editor, are read now.
-   */
-  private async usesOf(uri: string): Promise<string[] | null> {
-    const { index } = this.server;
-    const uses = new Set([normalizeUri(uri)]);
-    // Bounded: each file is in the set once, and the walk ends when it holds too many.
-    for (const used of uses) {
-      if (uses.size > USES_MAX) return null;
-      if (used !== normalizeUri(uri)) await index.getOrIndexSymbolTable(used);
-      for (const dependency of index.getFile(used)?.dependencies ?? []) uses.add(normalizeUri(dependency));
-    }
-    return [...uses].map(uriToPath);
   }
 
   private takePublished(): Diagnostic[] | null {

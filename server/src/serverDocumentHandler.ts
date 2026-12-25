@@ -38,7 +38,7 @@ export function registerDocumentHandlers(
     ctx.justOpenedDocuments.add(event.document.uri);
     ctx.workspaceCheck.opened(event.document.uri);
   });
-  documents.onDidSave((event) => { ctx.workspaceCheck.filesChanged([event.document.uri]); });
+  documents.onDidSave(() => { ctx.workspaceCheck.changed(); });
 
   documents.onDidChangeContent((event) => {
     ctx.hibernationManager.recordActivity();

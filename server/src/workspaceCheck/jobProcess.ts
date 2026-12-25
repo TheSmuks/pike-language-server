@@ -1,5 +1,5 @@
 /**
- * Starts this same program a second time, to check files (ADR 0064).
+ * Starts this same program a second time, to check files (ADR 0065).
  *
  * It starts no Pike itself, so it does not ask the trust gate: the job says
  * whether the other process may, and that one closes its own gate first.

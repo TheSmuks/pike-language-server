@@ -427,10 +427,14 @@ settings of the editor, and finds the same.
 - **Progress:** with `window.workDoneProgress` the client shows how far it is,
   and `window/workDoneProgress/cancel` stops it. `$/cancelRequest` does too.
   What was found until then stays.
-- **What stays listed is true.** A file is checked again when it, or a file it
-  depends on, is saved or changes on disk, when a Pike file appears or
-  disappears, when a setting changes, and when it is closed after it was open.
-  This needs `workspace/didChangeWatchedFiles` for changes outside the editor.
+- **What stays listed is true.** Every listed file is checked again when any Pike
+  file is saved, changes on disk, appears or disappears, and when a setting
+  changes. Files with errors come first. In a big project this takes a few
+  seconds in the background. A file that Pike gives no answer for is not listed
+  any more, and a message says so.
+  Changes outside the editor need `workspace/didChangeWatchedFiles`. A text file
+  that is taken in with `#include` or `#string` is watched by no editor: it is
+  seen with the next change to a Pike file.
 - **What is new needs the command.** A file that had no problem is looked at
   again by the next `pike.checkWorkspace`, not after every save.
 - **Limits:** 10,000 files, 15 minutes and 10,000 listed problems. The message

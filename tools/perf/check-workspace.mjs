@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * What "Check workspace" costs, and what the editor feels of it (ADR 0064).
+ * What "Check workspace" costs, and what the editor feels of it (ADR 0065).
  *
  * Opens three files of a workspace, asks for hover and completion one after the
  * other at the names in them, and does the same again while the workspace is
  * checked. Reports the time of the check, the CPU of the server and of the
  * processes it started, their peak RSS, the latencies in both states, and the
  * server's heap and RSS before the check and after it, each after a collection.
+ * Then it saves the first file, after which every listed file is checked again,
+ * and reports the same of that.
  *
  *   bun run build
  *   node tools/perf/check-workspace.mjs <repo> <workspace> <scratch> <file> <file> <file>
@@ -24,6 +26,8 @@ const SETTLE_MS = 5_000;
 const ROUND_MS = 12_000;
 const SAMPLE_MS = 50;
 const MS_PER_TICK = 10;
+/** None starts when nothing is listed. */
+const RECHECK_MS_MAX = 5 * 60_000;
 const REQUEST_TIMEOUT_MS = 15 * 60_000;
 
 const isCheck = !process.argv.includes("--no-check");
@@ -41,7 +45,12 @@ const reporter = `data:text/javascript,${encodeURIComponent(`
 const server = spawn("node", ["--expose-gc", "--import", reporter, join(repo, "server/dist/server.mjs"), "--stdio"], {
   env: { ...process.env, XDG_CACHE_HOME: session }, stdio: ["pipe", "pipe", "ignore"],
 });
-const client = createClient(server, { timeoutMs: REQUEST_TIMEOUT_MS });
+/** The server's own line about the files it has checked again. */
+let again = null;
+const client = createClient(server, {
+  timeoutMs: REQUEST_TIMEOUT_MS,
+  onNotification: ({ method, params }) => { if (method === "pike/log") again ??= /\[check\] \d+ files again: .*/.exec(params.lines[0])?.[0] ?? null; },
+});
 let isDemoted = false;
 server.stdout.on("data", (chunk) => { isDemoted ||= chunk.includes("demoted"); });
 
@@ -143,9 +152,20 @@ clearInterval(sampler);
 const cpuAfter = cpuMs();
 await sleep(1_000);
 const memoryAfter = await memory();
+
+let save = null;
+if (check) {
+  const cpuBeforeSave = cpuMs();
+  const savedAt = performance.now();
+  client.notify("textDocument/didSave", { textDocument: { uri: pathToFileURL(files[0]).href } });
+  const isOver = () => again !== null || performance.now() - savedAt > RECHECK_MS_MAX;
+  const during = await ask(isOver);
+  await sleep(500);
+  save = { again, cpuMs: cpuMs().children - cpuBeforeSave.children, during, memory: await memory() };
+}
 console.log(JSON.stringify({
   text: answer?.text, checkMs, cpuMs: { server: cpuAfter.server - cpuBefore.server, checker: cpuAfter.children - cpuBefore.children },
-  peakRssMb: peaks, quiet, during, memoryBefore, memoryAfter, isDemoted,
+  peakRssMb: peaks, quiet, during, memoryBefore, memoryAfter, save, isDemoted,
 }, null, 1));
 await client.request("shutdown", null).catch(() => {});
 client.notify("exit", null);

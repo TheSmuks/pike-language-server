@@ -50,7 +50,7 @@ The pattern: each section names a problem, names the LSP(s) that solved it, and 
 
 **What others do.** rust-analyzer lets the client pull its own findings when it can, pushes those of `cargo check`, and sends `workspace/diagnostic/refresh` when its state changes (`crates/rust-analyzer/src/main_loop.rs`). gopls and clangd push. All of them leave `workspaceDiagnostics` off.
 
-**Apply to Pike LSP.** Decided per file in [ADR 0064](decisions/0064-pull-for-open-files-push-for-the-rest.md).
+**Apply to Pike LSP.** Decided per file in [ADR 0065](decisions/0065-pull-for-open-files-push-for-the-rest.md).
 
 ## Cross-translation-unit indexing (relevant for cross-file resolution)
 

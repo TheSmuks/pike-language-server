@@ -195,9 +195,9 @@ A lint finding is left out where Pike reports the same thing in the same place, 
 
 Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch off and `diagnosticRules.ts` applies the severities of the user, before the cap ([0054](decisions/0054-settings-and-comments-switch-codes-off.md)).
 
-"Check workspace" is `workspaceCheck/`: it starts this program a second time (`jobProcess.ts`), where `check/workspaceJob.ts` runs the engine of `check`, and keeps what comes back for the files that are not open (`problemList.ts`) until something they depend on changes.
+"Check workspace" is `workspaceCheck/`: it starts this program a second time (`jobProcess.ts`), where `check/workspaceJob.ts` runs the engine of `check`, and keeps what comes back for the files that are not open (`problemList.ts`) until any Pike file changes. Then all of these files are checked again.
 
-`diagnosticDelivery.ts` is the one way out. It pushes the list of a file, or keeps it for the client that pulls that file and asks for a refresh when it changes, so that no problem is shown twice or lost ([0064](decisions/0064-pull-for-open-files-push-for-the-rest.md)).
+`diagnosticDelivery.ts` is the one way out. It pushes the list of a file, or keeps it for the client that pulls that file and asks for a refresh when it changes, so that no problem is shown twice or lost ([0065](decisions/0065-pull-for-open-files-push-for-the-rest.md)).
 
 ## External Integrations
 

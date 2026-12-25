@@ -37,8 +37,7 @@ export async function applyDiskChanges(ctx: ServerContext, changes: DiskChanges)
     deleteTree(uri);
     ctx.diagnosticManager.onDidClose(uri);
   }
-  if (deleted.length > 0 || changes.created.length > 0) ctx.workspaceCheck.everythingChanged();
-  else ctx.workspaceCheck.filesChanged(changes.written);
+  ctx.workspaceCheck.changed();
   // Workspace symbols and references scan again for files the index lacks.
   index.invalidateGlobalPrep();
 

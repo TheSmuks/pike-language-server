@@ -62,7 +62,7 @@ FLAGS
 # `check` ends by itself, so it needs its own look at each artifact (ADR 0060):
 # a package in which Pike or the parser is missing must not say 0. The finding
 # must be one of the compiler, because those of the parser need no Pike.
-# "Check workspace" starts the artifact a second time (ADR 0064), each kind of
+# "Check workspace" starts the artifact a second time (ADR 0065), each kind of
 # artifact in its own way, so it is asked for here too.
 write_check_probe() { # $1 = destination .mjs
   cp "$ROOT/tools/lsp-audit/lsp-stdio.mjs" "$(dirname "$1")/"

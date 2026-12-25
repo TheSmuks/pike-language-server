@@ -1,9 +1,9 @@
 /**
- * "Check workspace": the problems of every Pike file, open or not (ADR 0064).
+ * "Check workspace": the problems of every Pike file, open or not (ADR 0065).
  *
  * A process of its own finds them (jobProcess.ts). Here they go to the client,
- * for the files that are not open; an open file has its live ones. They stay
- * until a change may have made them untrue. Then those files are checked again.
+ * for the files that are not open; an open file has its live ones. After any
+ * change all of these files are checked again, so that what is listed is true.
  */
 
 import { CancellationToken, MessageType, ShowMessageNotification, type WorkDoneProgressReporter } from "vscode-languageserver/node";
@@ -25,8 +25,6 @@ const COMPILE_MS = 30_000;
 /** A save comes twice, from the editor and from the file watcher, and "Save all" is many of them. */
 const RECHECK_AFTER_MS = 500;
 const REPORT_EVERY_MS = 100;
-/** Past these it is simply everything. */
-const CHANGES_MAX = 1_000;
 
 type ProgressWithToken = WorkDoneProgressReporter & { token: CancellationToken };
 
@@ -34,10 +32,9 @@ export interface WorkspaceCheckLimits { filesMax: number; timeMs: number }
 
 export class WorkspaceCheck {
   private readonly listed = new ProblemList();
-  /** What has changed and was not looked at yet, by real path. */
-  private changed = new Set<string>();
-  private hasAllChanged = false;
-  /** To be checked, whatever has changed. */
+  /** Whether something has changed since the listed files were last asked about. */
+  private isOutdated = false;
+  /** To be checked, listed or not, by real path. */
   private due = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private job: JobProcess | undefined;
@@ -86,7 +83,7 @@ export class WorkspaceCheck {
     const onFiles = ({ files, notChecked }: FilesAnswer): void => {
       tally.files = files.length;
       for (const entry of notChecked) tally.addNotChecked(entry);
-      all = new Set(files.map((path) => realPathOf(pathToUri(path))));
+      all = new Set(files.flatMap((path) => realPathOf(pathToUri(path)) ?? []));
     };
     const onFile = (file: FileAnswer): void => {
       tally.add(file);
@@ -135,17 +132,15 @@ export class WorkspaceCheck {
   // -------------------------------------------------------------------------
 
   /** False when the list is full. */
-  private take({ path, uri, diagnostics, notChecked, uses }: FileAnswer): boolean {
+  private take({ path, uri, diagnostics }: FileAnswer): boolean {
     const realPath = realPathOf(uri);
     // The folder was closed meanwhile.
-    if (folderOf(this.context().index.workspaceRoot, path) === undefined) return true;
-    // No answer is no news. What it had stays.
-    if (notChecked?.kind === "failed" && this.listed.get(realPath)) return true;
+    if (realPath === undefined || folderOf(this.context().index.workspaceRoot, path) === undefined) return true;
     if (diagnostics.length === 0) {
       this.drop(realPath);
       return true;
     }
-    if (!this.listed.set(realPath, { path, uri, diagnostics, uses })) {
+    if (!this.listed.set(realPath, { path, uri, diagnostics })) {
       this.publish(realPath, uri, []);
       return false;
     }
@@ -171,25 +166,21 @@ export class WorkspaceCheck {
   }
 
   private openPaths(): Set<string> {
-    return new Set(this.context().documents.all().map(({ uri }) => realPathOf(uri)));
+    return new Set(this.context().documents.all().flatMap(({ uri }) => realPathOf(uri) ?? []));
   }
 
   // -------------------------------------------------------------------------
   // What makes it untrue
   // -------------------------------------------------------------------------
 
-  /** The files have other text on disk now. */
-  filesChanged(uris: readonly string[]): void {
-    if (!this.isListening()) return;
-    for (const uri of uris) this.changed.add(realPathOf(uri));
-    if (this.changed.size > CHANGES_MAX) this.hasAllChanged = true;
-    this.recheckSoon();
-  }
-
-  /** A name may lead elsewhere now, or a setting is another. */
-  everythingChanged(): void {
-    if (!this.isListening()) return;
-    this.hasAllChanged = true;
+  /**
+   * A file has other text on disk now, or a setting is another. Which file is
+   * not asked: a mistake can come from another file in more ways than the index
+   * follows, such as a name in a module that inherits the file (`Dep.g()`).
+   */
+  changed(): void {
+    if (this.listed.size === 0 && this.job === undefined) return;
+    this.isOutdated = true;
     this.recheckSoon();
   }
 
@@ -197,27 +188,23 @@ export class WorkspaceCheck {
   foldersChanged(): void {
     const { workspaceRoot } = this.context().index;
     this.keepOnly((_, path) => folderOf(workspaceRoot, path) !== undefined);
-    this.everythingChanged();
+    this.changed();
   }
 
   /** From now on the file has its live problems. */
   opened(uri: string): void {
-    const file = this.listed.get(realPathOf(uri));
+    const file = this.listed.get(realPathOf(uri) ?? "");
     // Under the same name the live ones take their place.
     if (file && file.uri !== uri) void this.context().diagnosticDelivery.send({ uri: file.uri, diagnostics: [] });
   }
 
   /** The live problems are gone, which were about a text that may never have been saved. */
   closed(uri: string, hadProblems: boolean): void {
-    if (!this.isUsed || !uri.startsWith("file:")) return;
     const realPath = realPathOf(uri);
+    if (!this.isUsed || realPath === undefined) return;
     if (!hadProblems && !this.listed.get(realPath)) return;
     this.due.add(realPath);
     this.recheckSoon();
-  }
-
-  private isListening(): boolean {
-    return this.listed.size > 0 || this.job !== undefined;
   }
 
   dispose(): void {
@@ -227,7 +214,7 @@ export class WorkspaceCheck {
   }
 
   private recheckSoon(): void {
-    if (this.isDisposed || (this.changed.size === 0 && !this.hasAllChanged && this.due.size === 0)) return;
+    if (this.isDisposed || (!this.isOutdated && this.due.size === 0)) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { void this.recheck(); }, RECHECK_AFTER_MS);
     this.timer.unref?.();
@@ -239,30 +226,43 @@ export class WorkspaceCheck {
     const paths = this.takeDue();
     if (paths.size === 0) return;
     const left = new Set(paths.values());
-    let found: ReadonlySet<string> | undefined;
+    let found: ReadonlySet<string> = left;
+    let unanswered = 0;
     const job = this.run([...left], ({ files }) => { found = new Set(files); }, (file) => {
       left.delete(file.path);
       this.take(file);
+      if (file.notChecked?.kind === "failed" && file.diagnostics.length === 0) unanswered++;
     });
     const end = await job.ended;
     for (const [realPath, path] of paths) {
-      // Deleted, or left out now.
-      if (found && !found.has(path)) this.drop(realPath);
-      else if (end.kind === "stopped" && left.has(path)) this.due.add(realPath);
+      if (!left.has(path)) continue;
+      if (end.kind === "stopped") this.due.add(realPath);
+      else {
+        // Deleted, or left out now. Or without an answer: what was true before the change may not be.
+        this.drop(realPath);
+        if (found.has(path)) unanswered++;
+      }
     }
-    if (end.kind === "cannot") logWarn(this.context().connection, `[check] ${left.size} files were not checked again: ${end.reason}`);
+    if (unanswered > 0) this.tellUnanswered(unanswered, end);
     this.recheckSoon();
+  }
+
+  /** Its problems are not listed any more, which must not look as if they were fixed. */
+  private tellUnanswered(files: number, end: JobEnd): void {
+    if (this.isDisposed) return;
+    const reason = end.kind === "cannot" ? end.reason : "Pike gave no answer";
+    logWarn(this.context().connection, `[check] ${files} files were not checked again: ${reason}`);
+    this.show(MessageType.Warning, `${files} Pike ${files === 1 ? "file" : "files"} with problems could not be checked again after a change, and ${files === 1 ? "is" : "are"} not listed any more. "Check Workspace" looks at all files again.`);
   }
 
   /** The paths to check again, by real path. An open file waits until it is closed. */
   private takeDue(): Map<string, string> {
-    const depending = this.hasAllChanged ? this.listed.entries() : this.listed.dependingOn(this.changed);
-    const paths = new Map(depending.map(([realPath, { path }]) => [realPath, path]));
+    const outdated = this.isOutdated ? this.listed.worstFirst() : [];
+    const paths = new Map(outdated.map(([realPath, { path }]) => [realPath, path]));
     for (const realPath of this.due) paths.set(realPath, this.listed.get(realPath)?.path ?? realPath);
     for (const realPath of this.openPaths()) paths.delete(realPath);
-    this.changed = new Set();
+    this.isOutdated = false;
     this.due = new Set();
-    this.hasAllChanged = false;
     return paths;
   }
 

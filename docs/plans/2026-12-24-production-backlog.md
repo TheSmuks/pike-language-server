@@ -243,7 +243,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Restart when the server hangs (SIGSTOP): never → 4 s. The extension also took its own restarts for crashes; that is gone.
   - Selections over 1 kB, sent to Hilfe in one write: stopped in all → pass in all 32 combinations tried of length, chunk and start, on both versions.
   - Cost against `main`: CPU 1.016, heap after a collection 1.008, peak RSS 0.993.
-- [x] 2026-12-25 **G9** ([ADR 0064](../decisions/0064-pull-for-open-files-push-for-the-rest.md)). `textDocument/diagnostic` answered: no → yes. A broken subclass in a file that is not open, reported after "Check workspace": no → yes, also when it is in another folder of the workspace, and gone when the base is right again (`tests/lsp/checkWorkspace.test.ts`).
+- [x] 2026-12-25 **G9** ([ADR 0065](../decisions/0065-pull-for-open-files-push-for-the-rest.md)). `textDocument/diagnostic` answered: no → yes. A broken subclass in a file that is not open, reported after "Check workspace": no → yes, also when it is in another folder of the workspace, and gone when the base is right again (`tests/lsp/checkWorkspace.test.ts`).
   - Pulled and pushed diagnostics of the corpus: the same in 87 of 87 files. `bun run audit:diagnostics -- --pull`: 288 lines from `pike`, 0 lost.
   - The Problems list of a VS Code 1.151.1 with pull on: each problem once. With a server that pushes a file that is asked for, the test sees two. Neovim 0.10.4 lists the problems of a closed file with the example in the guide.
   - "Check workspace" against `check --trust`: the same diagnostics and the same list of what was not checked in 87 of 87 files of the corpus and 442 of 442 of Roxen 6.1.
@@ -461,6 +461,15 @@ From G9 (`feat/pull-diagnostics`):
 - Helix announces the refresh as `workspace.diagnostic`, the protocol has `workspace.diagnostics`. So Helix is pushed to, as before.
 - The message about too many folders is a request (`window/showMessageRequest`) also in clients that announce none. Emacs then waits for an answer. "Check workspace" sends a notification.
 - What a check finds *new* after a save, in a file that had no problem, needs the command again. Following every file's dependencies in the server would make it automatic.
+- For *open* files `main` has the staleness that the review found in "Check workspace": `x.pike` is open and uses `Util.g()`, `Util.pmod` is fixed on disk, and the error stays, also after an edit of `x.pike`. The index's dependencies leave out modules reached by a name.
+- `#include "dep.txt"` and `#string "dep.txt"`: clients watch `.pike`, `.pmod`, `.h` and `.inc`, so a fix in the text file is seen with the next change to a Pike file.
+- After a check whose process was killed, its files are not queued again. They are taken off the list, and a message says so.
+- A folder opened through a link beside a second folder: results of a check carry the real path, not the name the user opened. They are not doubled when the file is opened by the link's name.
+- The single binary leaves its unpacked `pike-lsp-runtime-*` in `TMPDIR` when the server exits, as on `main`. The process that checks removes its own.
+- A file that times out in a check is listed with "Compilation timed out, will retry on next save.", also when it is not open, where no save of it follows.
+- `tests/lsp/pullDiagnostics.test.ts`, "to a client that pulls and can be asked to pull again", has bun's limit of 5 s and ran out of it once on a busy machine.
+- `worker.ldLibraryPath` reaches the check's Pike as `LD_LIBRARY_PATH`, as it reaches the server's own Pike on `main`.
+- A listed file that is renamed on disk loses its problems until the next "Check workspace": its new name counts as a new file.
 
 ## Outcomes & Retrospective
 

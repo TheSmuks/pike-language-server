@@ -41,7 +41,7 @@ export interface ClientFeatures {
   diagnosticCodeDescription: boolean;
   diagnosticVersion: boolean;
   diagnosticTags: ReadonlySet<number>;
-  /** Asks for diagnostics, and asks again when it is told to. One without the other is not enough (ADR 0064). */
+  /** Asks for diagnostics, and asks again when it is told to. One without the other is not enough (ADR 0065). */
   diagnosticPull: boolean;
 
   workDoneProgress: boolean;

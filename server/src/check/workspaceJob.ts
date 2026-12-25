@@ -1,5 +1,5 @@
 /**
- * The process that checks a workspace for the server (ADR 0064): `check`, with
+ * The process that checks a workspace for the server (ADR 0065): `check`, with
  * its answers one by one.
  *
  * The first line on stdin is the job. The answers are lines of JSON on stdout.

@@ -1,5 +1,5 @@
 /**
- * "Pike: Check Workspace" and the Problems list, in a real VS Code (ADR 0064).
+ * "Pike: Check Workspace" and the Problems list, in a real VS Code (ADR 0065).
  *
  * VS Code asks for the diagnostics of a file in a tab, and is pushed those of
  * the others. It keeps the two apart and lists both, so a server that does both

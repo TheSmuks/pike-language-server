@@ -40,7 +40,7 @@ describe("lifecycle: capabilities", () => {
   test("capability advertisement matches implemented protocol model", () => {
     const caps = buildServerCapabilities().capabilities;
     // Open files are pulled, by clients that can be asked to pull again. The
-    // rest is pushed: a pull for the whole workspace is not implemented (ADR 0064).
+    // rest is pushed: a pull for the whole workspace is not implemented (ADR 0065).
     expect(caps.diagnosticProvider).toEqual({ interFileDependencies: true, workspaceDiagnostics: false });
     // full/delta and range are each backed by a handler in
     // navigationDocumentFeatures.ts.
