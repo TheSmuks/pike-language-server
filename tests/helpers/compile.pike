@@ -56,6 +56,6 @@ int main() {
     if (item->run && compiled) result->output = run(compiled, item->secondsMax || RUN_SECONDS_MAX);
     results += ({ result });
   }
-  write("%s\n", Standards.JSON.encode(results));
+  write("%s\n", string_to_utf8(Standards.JSON.encode(results)));
   return 0;
 }
