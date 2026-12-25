@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Pike process is still replaced after 100 requests, but no request gets lost with it: a hover or a completion could be empty for that reason.
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
 - **Hover keeps showing your own doc comments while you edit and after you save.** The documentation of an open file disappeared from hover after its second change, and again when the editor reported a save, until the next save.
+- **Members of a library object no longer go missing now and then** (#337). The server restarts its Pike process after 100 requests, and the restart threw away whatever Pike was still answering: completion after `Crypto.SHA1.` then offered 1 member of 16. The restart now waits until nothing is under way.
+- **`worker.maxRequestsBeforeRestart` and `worker.maxActiveMinutes` set to `0` keep the Pike process running**, as the README says. `0` restarted it before every request.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Compiler messages no longer stay behind the text.** When a file changed while the compiler was still busy with an older version, the new version was never compiled, so messages about the old text stayed until the next edit.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
