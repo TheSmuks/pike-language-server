@@ -35,6 +35,11 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 **A client that does not announce `publishDiagnostics.relatedInformation` gets the same lines at the end of the message**, with the line, and the file if it is another, when they are about another place. No client gets an empty list.
 
+**Two wordings of a syntax error.** Pike 8.0.1116 prints `syntax error, unexpected TOK_RETURN, expecting ';'`, Pike 8.0.1956 prints `syntax error`. The server reads the message, never the version. Both differences are about the token that is not named:
+
+- *Is it about the illegal character before it?* With a token, `$undefined` says so. Without one, it is certain only when no syntax error came earlier: after one, the parser skips a while and says nothing about the character, and the next `syntax error` is another mistake (`int x = ) $ 3; int e = 6 int f;`). Then both stay.
+- *Where is it?* tree-sitter's error on the line gives the token: the second one in it, or the one after it when a bracket is left open. With no error on the line, it is the macro used there, or else the first token, because the cause is on a line above. In 1,181 corpus files and damaged copies this was the token that 8.0.1116 names in 569 of 773 syntax errors. Of the 463 compiler diagnostics on the corpus and the small programs, 458 are the same with both compilers, and 5 are on another token of the same line.
+
 **"Opening '{' was here." points to the brace.** The line Pike gives with it is the one it had read by then, often the last of the file (seen with 8.0.1116). The server looks for the innermost brace that is still open, and one further out for each further block.
 
 **A file that does not compile is named.** `inherit "lib.pike";` with an error in `lib.pike` gives `Error finding program`, `Compilation failed.` and `Illegal program pointer.` The diagnostic is "Compilation failed. (lib.pike)", because that says why, and the errors Pike printed for that file are related information with a link to their lines. Each of these errors is a message of its own that follows from the failure, so switching `compilation-failed` off shows them on the line of the `inherit`. The worker forgets a program that failed before each compile; the master would answer the next one without the reason.
@@ -60,6 +65,8 @@ The first version of this decision folded by a table of codes: a `Calling a void
 | Pike's `lib/` | 111 | 0 | 0 | 161 | 0 |
 
 The 12 lines were the types of a mistake in an included file or a used module.
+
+These are the numbers of Pike 8.0.1116. With 8.0.1956 they are the same, but for Pike's own `lib/`, which is another one: 105 lines, 0 lost, and 123 of other codes, 0 lost. No range has zero width with either.
 
 Four kinds of line are published at another line than Pike's, on purpose: an unused name stands where it is declared, an opening brace where it is, a comment without an end where it starts, and a message on an empty line, or past the end of the file, on the last token before it. The heading `Function type:` and the call stack of the compiling process are not published; they say nothing about the program.
 
