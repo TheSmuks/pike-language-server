@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An expression such as `map(rows, parse)[0]->name`, `(a + b)[0]` or `table["x"]` had no hover. Point at a member name, a bracket, an arrow or an operator to see the type up to there.
   - It waits half a second for the compiler at most. Not in Roxen modules, which stock Pike cannot compile, nor while the compiler is off.
 - **Release files can be checked.** Each release from now on has a `SHA256SUMS` file, and a signed attestation for the VSIX, the standalone programs and the tarball that says which commit and workflow built it (`gh attestation verify <file> --repo TheSmuks/pike-language-server`).
+- **An edit fuzzer checks that the server survives editing** (`bun run audit:edit-fuzz`). It edits Pike files at random, asks for things in between, and compares the answers with those of a fresh server. 24 fixed seeds run in the test suite.
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 - **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
   - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.
@@ -39,8 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.
   - "Compilation timed out" now means that the file took 5 seconds to compile, not that it waited for others. Only that file is given up on.
   - The Pike process is still replaced after 100 requests, but no request gets lost with it: a hover or a completion could be empty for that reason.
+- What an editor asks while the server is still starting gets its answer. With a slow start, folding failed
+  with "Parser not initialized", and the outline, definition and references came back empty.
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
+- **Hover keeps showing your own doc comments while you edit and after you save.** The documentation of an open file disappeared from hover after its second change, and again when the editor reported a save, until the next save.
+- **Members of a library object no longer go missing now and then** (#337). The server restarts its Pike process after 100 requests, and the restart threw away whatever Pike was still answering: completion after `Crypto.SHA1.` then offered 1 member of 16. The restart now waits until nothing is under way.
+- **`worker.maxRequestsBeforeRestart` and `worker.maxActiveMinutes` set to `0` keep the Pike process running**, as the README says. `0` restarted it before every request.
+- **A file with half of an emoji keeps its diagnostics.** An edit that cuts an emoji in two leaves half of it in the text. Pike could not read the request, so the file showed no compiler message until that half was gone.
+- **Compiler messages arrive when they quote a name in another alphabet.** In a file with a `#charset` line, one message about a name such as `число` or `漢字` made all messages of the file disappear.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
+- **Compiler messages no longer stay behind the text.** When a file changed while the compiler was still busy with an older version, the new version was never compiled, so messages about the old text stayed until the next edit.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
   - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.
   - `mixed f = Stdio.File();` offers the members of a file, not the functions of the module `Stdio`.
@@ -50,11 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Library modules that are objects, such as `Crypto.SHA1`, offer their members from C code.
   - Macros and the names of inherits are no longer offered as members: Pike cannot reach them with `->`.
   - Measured over the accesses whose member Go to Definition finds: completion lacked it at 28 of 110 in the test corpus, now 0, and at 575 of 1,014 in a sample of Roxen 6.1, now 32. In 30 of those 32 the type of the receiver is not known, or its class does not declare the name, and Go to Definition answers with something else of that name (#312).
+- **Importing a folder module without a `module.pmod` no longer logs an `EISDIR` error** each time completion runs in the file.
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
 - **"Extract to variable" no longer breaks the program** (#277). It worked on one line of text; it now works on the syntax tree, and every edit it offers on the test corpus compiles and leaves the program's output as it was.
   - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
   - It is not offered where the expression would run at another time or another number of times: a loop condition or increment, the right side of `&&`, `||` or `?:`, inside `catch(…)` or a macro's argument, or behind a call that could change its value.
   - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
+- **What an edit makes a file inherit is known at once.** After typing `inherit Stdio.File;` into an open file, or typing before the server had read a file just opened, names such as `::close` had no colour, and completion could lack inherited names, until the file was closed and opened again.
+- **A burst of edits in a large file no longer blocks the server.** It parsed the file once for each edit, 160 ms for the 8,000 lines of Roxen's `roxen.pike`, so 64 quick edits held up the outline for ten seconds. Now it parses only the last text of a burst.
 - **Clicking "2 references" above a function opens the references** (#279). In VS Code the click did nothing: it asked for the list and dropped it.
   - Other editors do not have the command behind the lens, so there it is now plain text instead of a button that fails. An editor that has the command says so with the initialization option `showReferencesCommand`; see [Other editors](./docs/other-editors.md#reference-counts-code-lens).
   - A lens that says "0 references" is plain text: there is nothing to open.

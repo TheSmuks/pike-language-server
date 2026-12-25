@@ -3,9 +3,13 @@
  * but neither a request that never ends nor a stream of them can stop it.
  */
 
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import type { Connection } from "vscode-languageserver/node";
 import { letRequestsGoFirst, trackRequests } from "../../server/src/features/requestPriority";
+import { initParser } from "../../server/src/parser";
+
+// Requests wait for the parser too: see requestsRightAfterStart.test.ts.
+beforeAll(() => initParser());
 
 /** A connection that only remembers what was registered on it. */
 function fakeConnection(): { connection: Connection; handlers: Map<string, (...args: unknown[]) => unknown> } {
