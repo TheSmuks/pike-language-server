@@ -51,6 +51,13 @@ const REFUSED: Array<[why: string, newName: string, message: string, files: File
     "main.pike": main("write(\"%O %O\", Feat.fast_path, Feat.answer());") }],
   ["a function, to a builtin that the file uses", "sizeof", inUse("sizeof", "main.pike:2:28"), {
     "main.pike": `int §half(int n) { return n / 2; }\n${main("write(\"%d%d\", sizeof(\"four\"), half(4));")}` }],
+  ["a global, to a builtin used where a parameter hides that global", "sizeof", inUse("sizeof", "main.pike:2:32"), {
+    "main.pike": `int §half(int n) { return n / 2; }\nint size(string half) { return sizeof(half); }\n${main("write(\"%d%d\", size(\"abc\"), half(4));")}` }],
+  ["a function of an imported module, to a builtin used beside another of its name", "write", inUse("write", "main.pike:2:14"), {
+    "Lib.pmod": "int §main() { return 1; }\n",
+    "main.pike": `import Lib;\n${main("write(\"%d\", Lib.main());")}` }],
+  ["a member, to a class that a class inherits beside its own", "B", inUse("B", "main.pike:3:30"), {
+    "main.pike": `class A { int §value() { return 1; } }\nclass B { int value() { return 2; } }\nclass C { inherit A; inherit B; int sum() { return value(); } }\n${main("write(\"%d\", C()->sum());")}` }],
   ["a class, to a module that the file uses", "String", inUse("String", "main.pike:2:20"), {
     "main.pike": `class §Text { int n = 1; }\n${main("write(String.capitalize(\"a\") + Text()->n);")}` }],
   ["a function, to one that Pike calls", "create", "Pike itself calls \"create\"", {

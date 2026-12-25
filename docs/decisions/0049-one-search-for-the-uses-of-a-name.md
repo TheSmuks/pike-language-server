@@ -51,6 +51,17 @@ What Pike does, each point checked by running 8.0.1116:
 
 `prepareRename` gives the same reason, so the editor shows it before asking for a new name.
 
+**The new name is looked up both ways** (`newNameRefusal.ts`, #301). Rename is refused
+
+- when the new name, at a place where the old one is used, reaches a declaration at least as near;
+- when a place that has the new name already would reach the renamed declaration. This covers a use of a builtin or module, and `x->name` on an object that has no such member yet;
+- when the same block, class, base class or subclass declares it;
+- when it is a macro in reach, or the renamed thing is a macro and the name stands anywhere in its reach. A name in a macro's text is looked up where the macro is used;
+- when Pike calls a function of that name, or a class finds its members by name and would find this one;
+- when it is `this`, `this_object`, `this_program` or `this_function`.
+
+A name that is merely hidden is no obstacle. `prepareRename` does not know the new name, so the editor shows these reasons after it was typed.
+
 **The answer does not depend on the session.** The index can hold a file as a stub, with edges and no names, when an earlier session cached it. A search by name restores the stubs that spell the name first. The sweeps ask in three states: every file open, one file open without a cache, and one file open on the cache of an earlier session.
 
 **One query, one reading.** Files are listed once while the client watches them, trees of expressions and masked texts are kept by their text, and what one query finds out about inherits, macros and undeclared names is kept until its end. A search lets other requests in every 20 ms and stops when it is cancelled. There is no limit on the number of candidates, because a list cut short looks like all of it.
@@ -81,7 +92,6 @@ What Pike does, each point checked by running 8.0.1116:
 - Refusing for strings and for classes that list their members has a price. Of 367 declarations from the outlines of Roxen 6.1, 176 could be renamed before that and 141 can now. 150 of the 226 refusals are for a receiver without a type. Offering the doubtful places for confirmation is [#378](https://github.com/TheSmuks/pike-language-server/issues/378).
 - Checking each candidate costs time, mostly for names that hundreds of receivers share (`name`, `id`, `create`). With all of Roxen open, 99 references queries take 19 to 21 ms of CPU each against 14 to 18 for the search before; the median answer is three times faster (4 to 5 ms against 13 to 16) and the slowest twentieth slower (p95 50 to 55 ms against 18 to 30). The next lever is the type of a receiver, about 0.3 ms each.
 - A file with a syntax error can block a rename of the same name elsewhere. The message names the line.
-- Renaming to a name that is already in use is not checked ([#301](https://github.com/TheSmuks/pike-language-server/issues/301)).
 - **Declared types are trusted.** Pike lets a variable of type `I` hold any object with the right members. When a class that does not inherit `I` is used that way, its member is not renamed with that of `I`.
 - A member that a string names is not seen when the object comes through a third file and the string is passed on to the program's own code, when `indices(x)` lists another object's members, and when the name is put together from parts, `x[prefix + "name"]` ([#377](https://github.com/TheSmuks/pike-language-server/issues/377)). A third of the members of Roxen have their name alone in some string of the workspace, so refusing for each would refuse most renames.
 - A name put together by a macro is not seen: `get_name` written as `GET(name)` with `#define GET(n) get_##n()`. The rename of `name` itself is refused there.

@@ -10,20 +10,20 @@
 
 import type { CancellationToken } from "vscode-jsonrpc";
 import type { Declaration, Location, Reference } from "./symbolTable";
-import type { ResolutionContext } from "./workspaceResolution";
+import { resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { accessedMembers } from "./accessTarget";
 import { readDocument } from "./accessResolver";
 import { ExpressionTyper } from "./expressionType";
 import { includedHeaders, PATH_KINDS } from "./includedName";
 import {
-  bindInScopes, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
+  bindInScopes, entityOf, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
 } from "./nameBinding";
 import { usesOfMacros } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
 import { spelled, type Occurrences } from "./occurrences";
 import { keyOf } from "./overrideFamily";
-import { isProgram, scopeChain, type SourceFile } from "./programPaths";
+import { countsAt, isProgram, pathsInScope, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, isWrittenInFile } from "./query";
 import { placeOfUse } from "./renameRefusal";
 import { holds } from "./scope-helpers";
@@ -39,6 +39,8 @@ interface Check {
   newName: string;
   /** The declarations that get the new name, by `keyOf` each. */
   family: ReadonlySet<string>;
+  /** What each inherit and import leads to, once per query. */
+  programs: ResolvedPrograms;
   turn: RequestTurn;
 }
 
@@ -50,7 +52,7 @@ export async function newNameRefusal(
   const ctx = index.resolutionCtx();
   const typer = new ExpressionTyper(ctx, uri => readDocument(index, uri));
   const family = new Set(found.declarations.map(keyOf));
-  const check: Check = { index, ctx, typer, found, newName, family, turn: new RequestTurn(token) };
+  const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
     return calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
       await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundByName(check);
@@ -225,9 +227,34 @@ async function comesToMeanOurs(check: Check, file: SourceFile, ref: Reference): 
   if (ref.kind === "scope_access") return await hasOurs(check, programAround(placeOfReference(table, uri, ref)));
   if (!isBare(ref)) return false;
   for (const place of lookupPlaces(check, file, ref)) {
-    const ours = await boundAt(ctx, place, found.name);
     const taken = await boundAt(ctx, place, newName);
-    if (ours ? family.has(ours.key) && (!taken || ours.level <= taken.level) : !taken && await isInHeaderOfOurs(check, file)) return true;
+    const level = await levelOfOurs(check, place);
+    if (level === null ? !taken && await isInHeaderOfOurs(check, file) : !taken || level <= taken.level) return true;
+  }
+  return false;
+}
+
+/**
+ * How many scopes out from a place the renamed declaration is, or null. It
+ * counts too where another of its old name hides it: the new name is not hidden.
+ */
+async function levelOfOurs(check: Check, place: Place): Promise<number | null> {
+  const { ctx, found, family } = check;
+  for (const [level, { id }] of scopeChain(place.table, place.scopeId).entries()) {
+    const bound = await boundAt(ctx, { ...place, scopeId: id }, found.name);
+    if (!bound) return null;
+    if (family.has(bound.key)) return level + bound.level;
+    if (await isFromPath(check, { ...place, scopeId: id })) return level;
+  }
+  return null;
+}
+
+/** Does an inherit or import of the scope itself bring in the renamed declaration? */
+async function isFromPath(check: Check, { table, uri, scopeId, at }: Place): Promise<boolean> {
+  const { ctx, programs } = check;
+  for (const path of pathsInScope(await programPaths(ctx, { table, uri }), scopeId ?? -1)) {
+    const target = countsAt(path, at) ? await resolveInheritedProgram(ctx, { table, uri }, path, programs) : null;
+    if (target && await hasOurs(check, await entityOf(ctx, target.uri, target.decl))) return true;
   }
   return false;
 }
