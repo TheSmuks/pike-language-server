@@ -161,7 +161,10 @@ export class PikeWorker extends PikeWorkerProcess {
   }
 
   private prepareRestart(): void {
-    if (this.shouldForceRestart()) {
+    // Stopping rejects what the worker still has to answer, and a completion
+    // whose question is rejected leaves members out (#337). A restart that is
+    // due keeps memory in bounds and can wait until nothing is under way.
+    if (this.pending.size === 0 && this.shouldForceRestart()) {
       this.restarting = true;
       try {
         this.stop();

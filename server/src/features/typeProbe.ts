@@ -25,7 +25,8 @@ export function withTypeProbe(source: string, position: Position, expression: st
   return source.slice(0, start) + probe + source.slice(start + expression.length);
 }
 
-function offsetAt(source: string, { line, character }: Position): number {
+/** Where a position is in `source`. */
+export function offsetAt(source: string, { line, character }: Position): number {
   let lineStart = 0;
   for (let at = 0; at < line; at++) {
     const lineEnd = source.indexOf("\n", lineStart);

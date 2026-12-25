@@ -32,6 +32,27 @@ The compiler does know the type of every expression, and it evaluates the condit
 
 **A dependency is compiled again only when it changed.** The worker remembers the text it last compiled each one from. It starts at the first that differs and does all that follow, because the list is leaf-first. Files on disk count as changed when the server says so (`files_version`). A diagnose still refreshes all of them.
 
+**The compiler is asked only where the source has no answer.** Every question is a compile.
+
+| Feature | When it asks | What it asks about |
+|---|---|---|
+| Hover on a variable of this file | its declared type is `mixed` or a bare `object`, `array`, `mapping`, `multiset`, `function` or `program` | its initialiser, not the variable: that is `mixed` for the compiler too |
+| Hover on a member name, bracket, arrow or operator | no other source has a hover | the expression up to there |
+
+The declared type stays, and the other is labelled "Inferred from the initialiser", because a later assignment may store something else. Hover says nothing for `mixed`, for `0` and for empty containers. It names classes as the source does: `Conf` for `{ Conf = object(implements main.pike()->Conf) }`.
+
+**The bodies of the other functions are left out** (`outlineText`, as in ADR 0047). An error in one of them would silence the probe, and they take time to compile. Their directives stay, because the preprocessor does not know functions: a `#define` or `#undef` in a body holds for all that follows and can change the type.
+
+**So a question can run a compile-time assertion that the diagnose of the same file does not reach.** Pike stops evaluating at the first error. When that error is in the body of a function above, diagnostics stop there. The compile for hover leaves that body out and goes on to the assertions behind it, in the body around the expression and at class level. The code that runs is the document's own, behind the same trust gate, and it runs in a diagnose as soon as the error is corrected. The README and `docs/other-editors.md` say so. The other way round, assertions in the bodies left out do not run.
+
+**A request waits 500 ms at most.** Then hover shows the declaration alone. The compile goes on and its answer is kept, so the next hover has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
+
+**Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. Type queries count like any other request, because each leaves a compiled program's memory behind. The replacement waits until nothing is under way.
+
+An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `typeof` would answer for one element.
+
+**Roxen code is not asked about**, by the same test as diagnostics (`roxenOrigin` is `own`, ADR 0050). An ordinary file beside it is.
+
 ## Alternatives considered
 
 - **Read the type from a deliberate error message.** `_Static_assert(0, sprintf("%O", typeof(e)))` gives the text but no type value, so no members. The tests use it as their second opinion.
@@ -41,9 +62,11 @@ The compiler does know the type of every expression, and it evaluates the condit
 ## Consequences
 
 - An error that Pike reports before the expression leaves it without an answer: any error above it, and a syntax error, a missing include or an unknown inherit anywhere.
-- `typeof(list[*]->f())` is the type for one element. Pike 8.0.1116 refuses that expression in a program ("[\*] not supported here"), so there is no right answer to give.
+- `typeof(list[*]->f())` is the type for one element. Pike 8.0.1116 refuses that expression in a program ("[\*] not supported here"), so there is no right answer to give. Hover shows nothing for `list[*]` before `->` or alone.
 - Signature help lost its type callback. Nothing read it.
 
 ## Evidence
 
 `tests/lsp/typeAt.test.ts`: the nine expressions of audit finding `C1-type-at-position`, with expected types printed by `pike`. Typed correctly: 0 of 9 with `typeof`, 9 of 9 with `typeAt`. The same file pins with a marker file what is not evaluated, the bounds of the cache and of the member list, and when a dependency is compiled again.
+
+`tests/lsp/hoverCompilerType.test.ts`: hover on seven vague declarations and on eleven expressions, against the types `pike` prints.

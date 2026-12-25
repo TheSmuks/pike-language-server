@@ -48,7 +48,8 @@ to `a`.
 
 The [[pike-worker]] compiles the source with a probe where the expression stands
 and answers with the type the compiler gives it, and its members. The expression
-is typed and not run. See ADR 0051. It replaced `typeof_()`, which never answered.
+is typed and not run. See ADR 0051. Hover asks it about the initialiser of a
+vague declaration, and about expressions that nothing else can type. It replaced `typeof_()`, which never answered.
 
 ### Layer 4: Depth Limits (`MAX_RESOLUTION_DEPTH = 5`)
 

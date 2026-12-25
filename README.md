@@ -178,7 +178,7 @@ vim.api.nvim_create_autocmd("FileType", {
 
 ## Security
 
-**Compiler diagnostics run code from the workspace.** Compiling a Pike file evaluates its compile-time assertions and loads the modules it refers to, so opening a file can run code, as build scripts do in other languages. Leave this on only for code you trust.
+**Compiler diagnostics run code from the workspace.** Compiling a Pike file evaluates its compile-time assertions and loads the modules it refers to, so opening a file can run code, as build scripts do in other languages. Hover compiles too, without the bodies of the other functions, so it can reach an assertion that diagnostics do not reach because of an error above it. Leave this on only for code you trust.
 
 - **VS Code** does it for you. In [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust) the extension does not start Pike and ignores the workspace's path settings. The status bar says so. Trust the workspace to switch the compiler on.
 - **Other editors**: start the server with the initialization option `trust` set to `"syntaxOnly"`. The default is `"full"`. See [Other editors](./docs/other-editors.md#trust) for examples.
