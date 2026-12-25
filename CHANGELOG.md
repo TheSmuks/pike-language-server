@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Roxen detection follows the folder on disk** (#321). A plain file beside a Roxen module gets the hover, completion and diagnostics of Roxen names when the module is added, and loses them when it is deleted, without a restart.
 - **An unused variable with a value is a warning under `#pragma strict_types`** (#369), as it is for `pike -w`. While the file had an error, it was only faded.
 - **Completion offers the modules of an imported folder** (#352): after `import Shapes;`, `Circle` for `Shapes.pmod/Circle.pike`, also when the folder has a `module.pmod`.
 - **Hover describes an operator function** such as ``predef::`->`` or `` `+(a, b) `` (#323). Go to Definition still has no answer for one.
