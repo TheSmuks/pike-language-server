@@ -46,6 +46,8 @@ export type Doubt =
   | "receiver"
   /** The receiver can also be something else, with a member of its own by that name. */
   | "shared"
+  /** The receiver was one of our objects at some point, and nothing says what else it is. */
+  | "guessed"
   /** The receiver is known to be another program, but not only that. */
   | "elsewhere"
   /** The name is in a string: `x["name"]`. */
@@ -143,7 +145,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
     await query.turn.next();
     if (isOwnText && isAccess(ref)) continue;
     const verdict = await verdictOn(query, file, ref, family, found.ancestors);
-    if (verdict === "yes" || verdict === "shared") found.uses.push({ uri, ref });
+    if (verdict === "yes" || verdict === "shared" || verdict === "guessed") found.uses.push({ uri, ref });
     if (verdict !== "yes" && verdict !== "no") found.doubts.push({ uri, ref, doubt: verdict });
   }
 }
@@ -392,7 +394,8 @@ async function verdictOnMember(
 ): Promise<Verdict> {
   const { found, lacking, isComplete } = await accessedMembers(ctx, typer, file.table, file.uri, ref);
   const isOurs = (entity: Entity): boolean => family.has(entityKey(entity, ref.name));
-  if (found.some(isOurs)) return isComplete && found.every(isOurs) ? "yes" : "shared";
+  if (found.some(isOurs) && !isComplete) return "guessed";
+  if (found.some(isOurs)) return found.every(isOurs) ? "yes" : "shared";
   if (found.length > 0) return isComplete ? "no" : "elsewhere";
   // `Base b = Derived(); b->only_derived()` runs, though Base has no such member.
   if (!isComplete || lacking.some(program => ancestors.has(entityKey(program, "")))) return "receiver";

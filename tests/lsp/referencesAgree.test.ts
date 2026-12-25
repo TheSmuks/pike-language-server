@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createTestServer } from "./helpers";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 
+interface Location { uri: string; range: { start: { line: number; character: number } } }
 interface Place { file: string; line: number; character: number }
 
 const CASES: Array<[name: string, output: string, files: Record<string, string>]> = [
@@ -51,6 +52,17 @@ const CASES: Array<[name: string, output: string, files: Record<string, string>]
     "main.pike": "class §A { int v() { return 1; } }\nclass B { int v() { return 2; } }\nclass C { inherit §A; inherit B; int sum() { return §A::v() + B::v(); } }\nint main() { write(\"%d\", C()->sum()); return 0; }\n" }],
   ["a member named before :: (#283)", "3", {
     "main.pike": "class A { int §v() { return 1; } }\nclass B { int v() { return 2; } }\nclass C { inherit A; inherit B; int sum() { return A::§v() + B::v(); } }\nint main() { write(\"%d\", C()->sum()); return 0; }\n" }],
+  ["a member of what the same function assigned", "55", {
+    "box.pike": "int §throttle() { return 5; }\n",
+    "main.pike": "class Other { int throttle() { return 6; } }\nobject box;\nint main() {\n  if (!box) box = .box();\n  write(\"%d\", box->§throttle());\n  object other;\n  other = .box();\n  write(\"%d\", other->§throttle());\n  return 0;\n}\n" }],
+  ["a member of what was assigned to an inherited variable", "5", {
+    "box.pike": "int §throttle() { return 5; }\n",
+    "base.pike": "object box;\n",
+    "main.pike": "inherit \"base.pike\";\nint main() {\n  box = .box();\n  write(\"%d\", box->§throttle());\n  return 0;\n}\n" }],
+  ["a member of a variable whose documentation has the type", "77", {
+    "main.pike": "class R {\n  object root;\n  //! @decl R root;\n  //!   The first one.\n  int §id = 7;\n}\n//! @decl optional R other;\nobject other;\nint main() {\n  R r = R();\n  r->root = other = r;\n  write(\"%d\", r->root->§id);\n  show();\n  return 0;\n}\nvoid show() { write(\"%d\", other->§id); }\n" }],
+  ["a member of another object of this program", "88", {
+    "main.pike": "int §seven() { return 8; }\nint main() {\n  object o = object_program(this_object())();\n  object c, t;\n  c = object_program(t = this_object())();\n  write(\"%d%d\", o->§seven(), c->§seven());\n  return 0;\n}\n" }],
 ];
 
 const scratch: string[] = [];
@@ -88,21 +100,26 @@ describe("references are the same from every place", () => {
         }
         expect(places.length).toBeGreaterThan(1);
         const expected = places.map(shown).sort();
+        const declaration = shown(places[0]);
         let lists = 0;
         for (const asked of places) {
           const at = { textDocument: { uri: uriOf(asked.file) }, position: { line: asked.line, character: asked.character } };
-          const placesOf = (locations: Array<{ uri: string; range: { start: { line: number; character: number } } }>): string[] =>
+          const placesOf = (locations: Location[]): string[] =>
             locations.map(({ uri, range }) => shown({ file: fileURLToPath(uri).slice(root.length + 1), ...range.start })).sort();
           const listed = placesOf(await server.client.sendRequest("textDocument/references", { ...at, context: { includeDeclaration: true } }));
           expect({ asked: shown(asked), listed }).toEqual({ asked: shown(asked), listed: expected });
 
-          const painted = await server.client.sendRequest("textDocument/documentHighlight", at) as Array<{ range: { start: { line: number; character: number } } }>;
+          const painted = await server.client.sendRequest("textDocument/documentHighlight", at) as Array<Pick<Location, "range">>;
           const highlighted = placesOf(painted.map(({ range }) => ({ uri: at.textDocument.uri, range })));
           expect({ asked: shown(asked), highlighted }).toEqual({
             asked: shown(asked), highlighted: places.filter(({ file }) => file === asked.file).map(shown).sort() });
 
-          const defined = await server.client.sendRequest("textDocument/definition", at) as Parameters<typeof placesOf>[0] | null;
-          if (!Array.isArray(defined)) continue;
+          const defined = await server.client.sendRequest("textDocument/definition", at) as Location | Location[] | null;
+          if (!Array.isArray(defined)) {
+            // Each case has one declaration, and every use leads there.
+            expect({ asked: shown(asked), defined: placesOf(defined ? [defined] : []) }).toEqual({ asked: shown(asked), defined: [declaration] });
+            continue;
+          }
           lists++;
           expect({ asked: shown(asked), defined: placesOf(defined) }).toEqual({
             asked: shown(asked), defined: expected.filter(place => place !== shown(asked)) });

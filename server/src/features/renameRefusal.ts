@@ -34,6 +34,7 @@ const PLACES_MAX = 10;
 
 const DOUBTS: Record<Doubt, string> = {
   receiver: "the type of what it is a member of is not known",
+  guessed: "the type of what it is a member of is not known",
   elsewhere: "the type of what it is a member of is not known",
   shared: "it can also reach a member of another class",
   string: "it is written in a string",
@@ -41,7 +42,7 @@ const DOUBTS: Record<Doubt, string> = {
   path: "nothing declares it, and an inherit or import there leads nowhere",
   macro: "it is written in or for a macro, and what it names depends on that",
 };
-const UNTYPED: ReadonlySet<Doubt> = new Set(["receiver", "elsewhere"]);
+const UNTYPED: ReadonlySet<Doubt> = new Set(["receiver", "guessed", "elsewhere"]);
 
 /** Why the new name would not reach everything that needs it, or null. */
 export async function refusal(

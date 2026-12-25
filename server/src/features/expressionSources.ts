@@ -5,14 +5,12 @@
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
 import { LRUCache } from "../util/lruCache";
-import type { Entity } from "./nameBinding";
+import type { DeclarationEntity } from "./nameBinding";
 import { onlyLines, outlineText } from "./outlineText";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 
 /** Source text of a file: the open buffer when there is one, else the disk. */
 export type ReadText = (uri: string) => Promise<string | null>;
-
-type DeclarationEntity = Extract<Entity, { kind: "declaration" }>;
 
 /**
  * Parts of files, and expressions, that queries read again and again. The cache

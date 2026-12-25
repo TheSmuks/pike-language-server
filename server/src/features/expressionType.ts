@@ -9,35 +9,23 @@
  * program's.
  */
 
-import type { Reference } from "./symbolTable";
+import type { Declaration, Reference } from "./symbolTable";
 import type { Node } from "web-tree-sitter";
 import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
-import { arrayElement, indexedType, isMemberlessType, mappedType, programName, returnedType, typeAlternatives } from "./typeText";
-import { bindName, bindPath, memberOf, placeOf, programAround, scopeAt, type Entity, type Place } from "./nameBinding";
+import { arrayElement, indexedType, mappedType, programName, returnedType, typeAlternatives } from "./typeText";
+import { bindName, bindPath, memberOf, placeOf, programAround, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
 import { ExpressionSources, type ReadText } from "./expressionSources";
+import {
+  enclosingProgram, isMemberless, isModule, unknownAt, UNKNOWN_TYPE, type Program, type TypeValue, type Value,
+} from "./expressionValue";
 import { isLibraryFile } from "./libraryFiles";
 import { libraryPathOf } from "./libraryPath";
 import { masterProgramUris } from "./globalNames";
 import { definitionText, macroArguments } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 import { declarationsNamed, referencesNamed } from "./tableLookup";
-
-/** A value an expression can have. */
-export type Value =
-  /** A class, function or module itself, not yet called. */
-  | { kind: "entity"; entity: Entity }
-  /** An object of the program `entity`. */
-  | { kind: "object"; entity: Entity }
-  /** Something declared with this type, whose names bind at `place`. */
-  | { kind: "type"; text: string; place: Place }
-  /** A name no source declares, an object of it once called: `String.Buffer` is C code. */
-  | { kind: "library"; path: string; isObject: boolean };
-
-type TypeValue = Extract<Value, { kind: "type" }>;
-
-/** What has members: a class, a file, or a program known only by its path. */
-export type Program = Entity | { kind: "library"; path: string };
+import { assignedNear, documentedType } from "./variableSources";
 
 /** Calls followed into one another: `object x = x->next;` would not end. */
 const DEPTH_MAX = 16;
@@ -57,6 +45,8 @@ export class ExpressionTyper {
   /** The texts and trees of this request. */
   readonly sources: ExpressionSources;
   private steps = 0;
+  /** The variables whose assignments are being read. */
+  private readonly following = new Set<Declaration>();
 
   /**
    * `declaredOnly` keeps to what a declaration guarantees. Finding a member may
@@ -139,7 +129,7 @@ export class ExpressionTyper {
     switch (node.type) {
       case "identifier": {
         const entity = await bindName(this.ctx, place, node.text);
-        return entity ? await this.named(entity, depth) : [{ kind: "library", path: node.text, isObject: false }];
+        return entity ? await this.named(entity, depth, place) : [{ kind: "library", path: node.text, isObject: false }];
       }
       case "postfix_expr": return await this.postfix(node, place, depth);
       case "primary_expr": return await this.primary(node, place, depth);
@@ -191,6 +181,7 @@ export class ExpressionTyper {
     }
     if (operator.type === "(") {
       if (base.text === "master" && values.every(value => value.kind === "library")) return this.masterObject(place);
+      if (base.text === "object_program" && values.every(value => value.kind === "library")) return await this.programOfObject(node.child(2), place, depth);
       return await this.called(values, depth);
     }
     if (operator.type !== "[") return [];
@@ -263,8 +254,16 @@ export class ExpressionTyper {
       { kind: "object", entity: { kind: "file", uri, isObject: true } }));
   }
 
-  /** The value a bound name has when it is read. */
-  private async named(entity: Entity | null, depth: number): Promise<Value[]> {
+  /** `object_program(x)`, the builtin: the class of `x`, to be called again. */
+  private async programOfObject(argument: Node | null, place: Place, depth: number): Promise<Value[]> {
+    if (argument?.type !== "argument_list") return [];
+    const { programs, isComplete } = await this.receivers(await this.values(argument, place, depth + 1), depth + 1);
+    const classes: Value[] = programs.map(entity => ({ kind: "entity", entity }));
+    return isComplete ? classes : [...classes, unknownAt(place)];
+  }
+
+  /** The value a bound name has when it is read, at `use` when it is read by that name alone. */
+  private async named(entity: Entity | null, depth: number, use?: Place): Promise<Value[]> {
     if (!entity) return [];
     if (entity.kind === "file") return [{ kind: entity.isObject ? "object" : "entity", entity }];
     const { decl } = entity;
@@ -282,12 +281,30 @@ export class ExpressionTyper {
     if (says) return [{ kind: "type", text, place: placeOf(entity) }];
     if (this.options.declaredOnly && decl.kind !== "constant") return [];
     const values = await this.initialized(entity, depth);
+    if (decl.kind !== "constant") values.unshift(...await this.documentedOrAssigned(entity, depth, use));
     const isAll = values.length === 0 || await this.isSetOnce(entity);
     return isAll ? values : [...values, unknownAt(placeOf(entity))];
   }
 
+  /** What else says what an `object x;` holds. It can hold something else too. */
+  private async documentedOrAssigned(entity: DeclarationEntity, depth: number, use?: Place): Promise<Value[]> {
+    const documented = documentedType(await this.sources.linesOf(entity.uri), entity.decl);
+    if (documented !== null) return [{ kind: "type", text: documented, place: placeOf(entity) }, unknownAt(placeOf(entity))];
+    // `node = node->next` asks for itself.
+    if (!use || this.following.has(entity.decl)) return [];
+    const { table, uri } = use;
+    const source = await this.sources.sourceOf(uri);
+    const values: Value[] = [];
+    this.following.add(entity.decl);
+    for (const { text, at } of source ? assignedNear(source, entity, use) : []) {
+      values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
+    }
+    this.following.delete(entity.decl);
+    return values.length > 0 ? [...values, unknownAt(placeOf(entity))] : [];
+  }
+
   /** Does an `object x = A();` keep that value? Only for a local is every assignment in sight. */
-  private async isSetOnce({ table, uri, decl }: Extract<Entity, { kind: "declaration" }>): Promise<boolean> {
+  private async isSetOnce({ table, uri, decl }: DeclarationEntity): Promise<boolean> {
     if (decl.kind === "constant") return true;
     const scope = table.scopeById.get(decl.scopeId);
     if (!scope || scope.kind === "class" || scope.kind === "file") return false;
@@ -297,7 +314,7 @@ export class ExpressionTyper {
   }
 
   /** The values of the expression a variable or constant is declared with. */
-  private async initialized(entity: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
+  private async initialized(entity: DeclarationEntity, depth: number): Promise<Value[]> {
     if (entity.returns) return [{ kind: "entity", entity }];
     const tree = await this.sources.treeAround(entity);
     const { line, character } = entity.decl.nameRange.start;
@@ -314,7 +331,7 @@ export class ExpressionTyper {
   }
 
   /** The value of a macro without parameters: `#define roxen roxenp()`. */
-  private async expanded(macro: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
+  private async expanded(macro: DeclarationEntity, depth: number): Promise<Value[]> {
     if (macro.decl.functionLike) return [];
     // Read as text: parsing a large file for one line evicts the tree of the
     // open file, and every click would then parse both again.
@@ -325,7 +342,7 @@ export class ExpressionTyper {
   }
 
   /** The values this file passes for a macro's parameter. */
-  private async passed(parameter: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
+  private async passed(parameter: DeclarationEntity, depth: number): Promise<Value[]> {
     const { table, uri, decl } = parameter;
     const values: Value[] = [];
     for (const { text, at } of macroArguments(table, await this.sources.linesOf(uri), decl)) {
@@ -442,32 +459,6 @@ export class ExpressionTyper {
   }
 }
 
-/** Can `value->name` name no declaration at all? */
-function isMemberless(value: Value): boolean {
-  if (value.kind === "type") return isMemberlessType(value.text);
-  return value.kind === "entity" && value.entity.kind === "declaration" && MEMBERLESS_KINDS.has(value.entity.decl.kind);
-}
-
-const UNKNOWN_TYPE = "mixed";
-const MEMBERLESS_KINDS: ReadonlySet<string> = new Set(["function", "method", "enum", "enum_member"]);
-
-/** Something else than what is known: nothing is found on it, and it keeps an answer from being the only one. */
-function unknownAt(place: Place): Value {
-  return { kind: "type", text: UNKNOWN_TYPE, place };
-}
-
-/** The class around a place, or the file when there is none, as `this` or `this_program`. */
-function enclosingProgram(place: Place, kind: "object" | "entity"): Value[] {
-  const program = programAround(place);
-  if (!program) return [];
-  return [{ kind, entity: program.kind === "file" ? { ...program, isObject: kind === "object" } : program }];
-}
-
-/** A module is an object without being called; `X.pike` is a program. */
-function isModule(entity: Entity): boolean {
-  return entity.kind === "file" && !entity.uri.endsWith(".pike");
-}
-
 /** The expression a foreach value variable takes its values from. */
 function iteratedExpression(name: Node): Node | null {
   const lvalue = name.parent;
@@ -481,7 +472,7 @@ function iteratedExpression(name: Node): Node | null {
 }
 
 /** False when a `variant` of the function returns another type: it may be the one called. */
-function hasOneType({ table, decl }: Extract<Entity, { kind: "declaration" }>): boolean {
+function hasOneType({ table, decl }: DeclarationEntity): boolean {
   return declarationsNamed(table, decl.name).every(other =>
     other.scopeId !== decl.scopeId || other.declaredType === decl.declaredType);
 }

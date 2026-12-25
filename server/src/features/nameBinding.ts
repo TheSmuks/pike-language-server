@@ -38,12 +38,14 @@ export type Entity =
   /** What a whole file compiles to: an object for a module, else a program. */
   | { kind: "file"; uri: string; isObject: boolean };
 
+export type DeclarationEntity = Extract<Entity, { kind: "declaration" }>;
+
 export function fileEntity(uri: string): Entity {
   return { kind: "file", uri, isObject: !uri.endsWith(".pike") };
 }
 
 /** The place a declaration is written at: where the names in its type bind. */
-export function placeOf(entity: Extract<Entity, { kind: "declaration" }>): Place {
+export function placeOf(entity: DeclarationEntity): Place {
   const { table, uri, decl } = entity;
   return { table, uri, scopeId: decl.scopeId, at: decl.nameRange.start };
 }

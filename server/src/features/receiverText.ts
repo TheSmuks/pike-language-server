@@ -35,7 +35,7 @@ const SCOPE_KEYWORDS: ReadonlySet<string> = new Set(["predef", "global", "local"
 
 /** Steps back through one chain: names, operators and bracketed groups. */
 const LINKS_MAX = 100;
-/** How far back the call around a place is looked for. */
+/** How far back the call around a place is looked for, and forward the end of an assigned value. */
 const CALL_CHARS_MAX = 2000;
 /** How far the end of `[a, b, c] = x` is looked for. */
 const LIST_CHARS_MAX = 300;
@@ -109,6 +109,22 @@ export class ReceiverSource {
     if (open === null || !/^\s*[;)]/.test(this.code.slice(after, after + LIST_CHARS_MAX))) return false;
     const end = this.skipBack(open);
     return this.code.slice(this.wordStart(end), end) === "foreach";
+  }
+
+  /** What `name = …` at the place assigns, or null when it does not, or in another way (`+=`). */
+  assignedAt(place: Location, name: string): string | null {
+    const after = this.offsetOf(place) + name.length;
+    const operator = /^\s*=(?!=)/.exec(this.code.slice(after, after + LIST_CHARS_MAX));
+    if (!operator) return null;
+    const start = after + operator[0].length;
+    let depth = 0;
+    for (let at = start; at < Math.min(this.code.length, start + CALL_CHARS_MAX); at++) {
+      const char = this.code[at];
+      if (depth === 0 && /[;,)\]}]/.test(char)) return this.text.slice(start, at).trim() || null;
+      if (/[([{]/.test(char)) depth++;
+      else if (/[)\]}]/.test(char)) depth--;
+    }
+    return null;
   }
 
   /** The calls whose parentheses hold a place, from the inside out, and which argument it is in. */

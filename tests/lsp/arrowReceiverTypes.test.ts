@@ -20,6 +20,8 @@
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
+import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -129,6 +131,40 @@ describe("receivers that do have members still answer", () => {
     // `Obj::shared`, not the inherited `abase::shared` of the same name.
     expect(def!.range.start.line).toBe(2);
   });
+});
+
+/**
+ * A variable declared `object x` is what it was last given, as far as the text
+ * of the function says. That is a good place to jump to and no reason to edit
+ * a program: rename still refuses.
+ */
+test.skipIf(!pikeAvailable)("an undeclared receiver leads to the member of the last value assigned above", async () => {
+  const lines = [
+    "class A { int v() { return 5; } }", "class B { int v() { return 6; } }", "object x;",
+    "int main() {", "  x = A();", "  write(\"%d\", x->v());", "  x = B();", "  write(\"%d\", x->v());",
+    "  other();", "  return 0;", "}", "void other() { write(\"%d\", x->v()); }",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "pike-assigned-"));
+  const file = join(dir, "main.pike");
+  writeFileSync(file, lines.join("\n"));
+  const session = await createTestServer({ rootUri: pathToFileURL(dir).href });
+  try {
+    expect(execFileSync(PIKE_BINARY, [file], { encoding: "utf8" })).toBe("566");
+    const uri = session.openDoc(pathToFileURL(file).href, lines.join("\n"));
+    const lineOfTarget = async (line: number): Promise<number | undefined> => {
+      const position = { line, character: lines[line].indexOf("->v") + 2 };
+      const target = await session.client.sendRequest("textDocument/definition", { textDocument: { uri }, position }) as DefinitionResult | null;
+      return target?.range.start.line;
+    };
+    // The last is in another function, where nothing says what `x` holds by then.
+    expect([await lineOfTarget(5), await lineOfTarget(7), await lineOfTarget(11)]).toEqual([0, 1, undefined]);
+    const renaming = session.client.sendRequest("textDocument/rename", {
+      textDocument: { uri }, position: { line: 0, character: 14 }, newName: "w" });
+    await expect(renaming).rejects.toThrow("Declaring the type of that variable makes the rename possible.");
+  } finally {
+    await session.teardown();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /**
