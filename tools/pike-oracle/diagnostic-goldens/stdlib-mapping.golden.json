@@ -95,7 +95,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'values' is unused"
     },
