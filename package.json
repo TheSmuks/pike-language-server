@@ -2,7 +2,8 @@
   "name": "pike-language-server",
   "version": "0.8.37",
   "activationEvents": [
-    "onLanguage:pike"
+    "onLanguage:pike",
+    "onCommand:pike.openSample"
   ],
   "main": "./client/dist/extension.cjs",
   "description": "IDE-grade Pike tooling — real compiler diagnostics, cross-file navigation, type-aware completion, and Roxen WebServer support out of the box.",
@@ -276,6 +277,7 @@
         "owner": "pike",
         "source": "pike",
         "severity": "error",
+        "applyTo": "closedDocuments",
         "fileLocation": [
           "autoDetect",
           "${workspaceFolder}"

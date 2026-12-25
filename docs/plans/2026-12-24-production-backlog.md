@@ -229,7 +229,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - After the review, which found nine programs that `pike` refuses and `check` called clean, and a pipe that it read for ever: those that are the command's own are fixed (byte order mark, bytes outside the charset, the cap, two with Roxen names, `#require`, the pipe), each with a test that failed first; the others are in the list below and in the guide. `check` and `pike` agree on all 648 files of Pike's library and the corpus: 598 compile, 23 have errors, 27 have an unmet `#require`. What was not checked is one list in all three outputs. Wall time on the corpus, interleaved with the build before: 986 → 995 ms.
   - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
 - [x] 2026-12-25 **G5** ([ADR 0063](../decisions/0063-commands-ask-the-server-and-start-pike-without-a-shell.md)).
-  - Commands in the palette: 3 → 9. Each new one is run in a real VS Code, which then looks at what it left: a new process, an empty directory, a file the program wrote (`tests/integration/suite/commands.ts`). The integration suite: 14 → 29 tests, 28 s.
+  - Commands in the palette: 3 → 9. Each new one is run in a real VS Code, which then looks at what it left: a new process, an empty directory, a file the program wrote (`tests/integration/suite/commands.ts`). The integration suite: 14 → 30 tests, 30 s.
   - Error of a `pike` task clickable: no → yes. The matcher finds file, line and severity in 6 of 6 messages of Pike 8.0.1116 and of 8.0.1956, and takes none of the 5 other lines (`tests/tooling/problemMatcher.test.ts`).
   - `workspace/executeCommand`: 0 → 2, status and clear cache, against a real server (`tests/lsp/serverCommands.test.ts`). Run in Neovim 0.10.4 as the page about other editors says.
   - Restart when the server hangs (SIGSTOP): never → 4 s. The extension also took its own restarts for crashes; that is gone.
@@ -412,6 +412,7 @@ From G5 (`feat/editor-commands`):
 - **Worth an issue in Pike.** `Stdio.FILE.read(1024, 1)` waits for more input while its buffer holds fewer than 1024 bytes, although the second argument says not to. Hilfe therefore stops in the middle of pasted text over 1 kB until the next key.
 - A paste into Hilfe by hand has that problem too; only what the command sends gets the padding.
 - The matcher `$pike` does not find errors in scripts without an extension in their name: `12:30:45 started` has the same form.
+- With `diagnosticMode: "off"`, or in a Roxen file, the errors of an open file that a task compiles are only in the terminal: `$pike` leaves open files to the server.
 - `hilfeInput` turns a tab inside a `#"..."` string over several lines into spaces.
 - `deactivate()` stops the client without telling the restart policy, which logs a crash while the window closes.
 - The integration suite writes to `corpus/files/.integration-fixtures/runtime-e2e.pike`, which is in git, and leaves it changed.

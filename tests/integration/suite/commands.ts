@@ -129,13 +129,14 @@ function serverCommandTests(): void {
   });
 
   it("Copy Report for an Issue leaves out who and where", async function () {
-    assert.ok((await status()).includes(os.homedir()), "the status itself has whole paths");
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    assert.ok((await status()).includes(folder), "the status itself has whole paths");
     await vscode.commands.executeCommand("pike.copyIssueReport");
     const report = await vscode.env.clipboard.readText();
     assert.ok(report.includes(`Extension: ${extension().packageJSON.version}\n`), report);
     assert.ok(report.includes(vscode.version), report);
     assert.match(report, /^Pike version: +8\.0\.\d+$/m);
-    for (const secret of [os.homedir(), os.userInfo().username, vscode.workspace.workspaceFolders[0].uri.fsPath]) {
+    for (const secret of [os.homedir(), os.userInfo().username, folder]) {
       assert.equal(report.includes(secret), false, `${secret} in ${report}`);
     }
   });
@@ -164,6 +165,20 @@ function runFileTests(): void {
     });
     listener.dispose();
     assert.deepEqual(started, []);
+  });
+
+  it("Run File in Terminal does not list a problem twice that the server shows already", async function () {
+    this.timeout(TEST_MS_MAX);
+    const { document } = await openFile("open-and-broken.pike", "int main() { return nope; }\n");
+    const problems = (): string[] => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message);
+    await until("the server lists the problem", () => problems().length > 0);
+    const before = problems();
+    const ended = taskEnd();
+    await vscode.commands.executeCommand("pike.runFile");
+    assert.equal(await ended, 1);
+    // A problem of a task arrives after its end. There is no event for one that does not.
+    await new Promise((next) => setTimeout(next, 500));
+    assert.deepEqual(problems(), before);
   });
 
   it("a pike task of tasks.json puts the errors of the file into the Problems list", async function () {

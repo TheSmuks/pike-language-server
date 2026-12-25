@@ -35,7 +35,8 @@
   "license": "MIT",
   "extensionKind": ["workspace"],
   "activationEvents": [
-    "onLanguage:pike"
+    "onLanguage:pike",
+    "onCommand:pike.openSample"
   ],
   "main": "./client/dist/extension.cjs",
   "capabilities": {
@@ -183,6 +184,7 @@
         "owner": "pike",
         "source": "pike",
         "severity": "error",
+        "applyTo": "closedDocuments",
         "fileLocation": [
           "autoDetect",
           "${workspaceFolder}"

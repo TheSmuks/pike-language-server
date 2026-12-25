@@ -35,7 +35,7 @@ This is what `compilerChecksNotification` does for files that are not compiled.
 
 **Both wait for trust**, like the compiler ([0046](0046-trust-gate-for-the-compiler.md)). In a workspace that is not trusted, "Run File" and "Send Selection" say why they do nothing, and no task is offered.
 
-**The matcher needs an extension in the file name** that begins with a letter. Pike prints `file:line:message` for an error, with nothing before it, and `12:30:45 started` looks the same. The price is a script without an extension: its errors stay text. The lines of a backtrace are not problems; the terminal makes links of them.
+**The matcher needs an extension in the file name** that begins with a letter. Pike prints `file:line:message` for an error, with nothing before it, and `12:30:45 started` looks the same. The price is a script without an extension: its errors stay text. The lines of a backtrace are not problems; the terminal makes links of them. It leaves out files that are open (`applyTo: closedDocuments`, as `$tsc` does): the server shows their errors already, and takes them away when they are fixed.
 
 **Our own tasks set `LONG_PIKE_ERRORS=1`.** Pike then prints whole paths. By default it shortens those below its working directory, and a matcher would have to know that directory.
 
