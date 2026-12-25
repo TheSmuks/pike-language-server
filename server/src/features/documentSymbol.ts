@@ -31,6 +31,16 @@ function nameRange(nameNode: Node | null, fallback: Node): Range {
   return nameNode ? toRange(nameNode) : toRange(fallback);
 }
 
+/** An editor shows the detail on the symbol's line; a longer one is cut there anyway. */
+const DETAIL_LENGTH_MAX = 200;
+
+/** What the source says, on one line. The outline must not wait for the index or the compiler. */
+function detailOf(...nodes: (Node | null)[]): string | undefined {
+  const text = nodes.map((node) => node?.text ?? '').join(' ').replace(/\s+/g, ' ').trim();
+  if (text.length <= DETAIL_LENGTH_MAX) return text || undefined;
+  return `${text.slice(0, DETAIL_LENGTH_MAX - 1)}…`;
+}
+
 // ---------------------------------------------------------------------------
 // Declaration extraction
 // ---------------------------------------------------------------------------
@@ -50,7 +60,7 @@ function symbolsFromClassDecl(node: Node): DocumentSymbol[] {
   return [
     DocumentSymbol.create(
       nameNode.text,
-      undefined,
+      detailOf(node.children.find((child) => child.type === 'parameters') ?? null),
       SymbolKind.Class,
       toRange(node),
       nameRange(nameNode, node),
@@ -65,7 +75,7 @@ function symbolsFromFunctionDecl(node: Node, parentKind?: string): DocumentSymbo
   return [
     DocumentSymbol.create(
       nameNode.text,
-      undefined,
+      detailOf(node.childForFieldName('return_type'), node.childForFieldName('parameters')),
       parentKind === 'class' ? SymbolKind.Method : SymbolKind.Function,
       toRange(node),
       nameRange(nameNode, node),
@@ -87,7 +97,7 @@ function symbolsFromVariableDecl(node: Node, parentKind?: string): DocumentSymbo
   return names.map((nameNode) =>
     DocumentSymbol.create(
       nameNode.text,
-      undefined,
+      detailOf(node.childForFieldName('type')),
       parentKind === 'class' ? SymbolKind.Field : SymbolKind.Variable,
       toRange(node),
       toRange(nameNode),
@@ -120,13 +130,19 @@ function findAnonClassBody(node: Node): Node | null {
   return null;
 }
 
+/** `constant A = 1, B = 2` holds names and values side by side. */
+function valueAfter(nameNode: Node): Node | null {
+  const next = nameNode.nextNamedSibling;
+  return next?.type === 'assign_expr' ? next : null;
+}
+
 function symbolsFromConstantDecl(node: Node): DocumentSymbol[] {
   const names = collectNames(node);
   if (names.length === 0) return [];
   return names.map((nameNode) =>
     DocumentSymbol.create(
       nameNode.text,
-      undefined,
+      detailOf(valueAfter(nameNode)),
       SymbolKind.Constant,
       toRange(node),
       toRange(nameNode),
@@ -144,7 +160,7 @@ function symbolsFromEnumDecl(node: Node): DocumentSymbol[] {
         members.push(
           DocumentSymbol.create(
             memberName.text,
-            undefined,
+            detailOf(child.childForFieldName('value')),
             SymbolKind.EnumMember,
             toRange(child),
             toRange(memberName),
@@ -209,7 +225,7 @@ function symbolsFromInheritDecl(node: Node): DocumentSymbol[] {
   return [
     DocumentSymbol.create(
       displayNode.text,
-      undefined,
+      aliasNode ? detailOf(pathNode) : undefined,
       SymbolKind.Module,
       toRange(node),
       toRange(displayNode),
@@ -223,7 +239,7 @@ function symbolsFromTypedefDecl(node: Node): DocumentSymbol[] {
   return [
     DocumentSymbol.create(
       nameNode.text,
-      undefined,
+      detailOf(node.childForFieldName('type')),
       SymbolKind.TypeParameter,
       toRange(node),
       toRange(nameNode),

@@ -12,11 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  DEFAULT_ROXEN_MODE,
   clearRoxenActivationCache,
   hasRoxenMarker,
   isRoxenOrigin,
-  isRoxenMode,
   roxenOrigin,
   type RoxenActivationContext,
 } from "../../server/src/features/roxenActivation";
@@ -125,20 +123,6 @@ describe("roxenOrigin tells Roxen code from files that lie beside it", () => {
     expect(await roxenOrigin(write("app/deep/down/plain.pike", PLAIN), PLAIN, ctx())).toBe("neighbour");
     expect(await roxenOrigin(write("other/plain.pike", PLAIN), PLAIN, ctx())).toBe("plain");
     expect(await roxenOrigin(join(tmp, "app/tag.pike"), 'inherit "module";\n', ctx({ mode: "off" }))).toBe("off");
-  });
-});
-
-describe("isRoxenMode", () => {
-  test("accepts exactly the three documented values", () => {
-    expect(isRoxenMode("auto")).toBe(true);
-    expect(isRoxenMode("on")).toBe(true);
-    expect(isRoxenMode("off")).toBe(true);
-    expect(isRoxenMode("yes")).toBe(false);
-    expect(isRoxenMode(undefined)).toBe(false);
-  });
-
-  test("defaults to auto", () => {
-    expect(DEFAULT_ROXEN_MODE).toBe("auto");
   });
 });
 

@@ -279,9 +279,11 @@ export class DiagnosticManager {
   /** Run diagnose for a URI. Handles caching, timeout, staleness. */
   private async runDiagnose(uri: string): Promise<void> {
     if (this.disposed) return;
-    const doc = this.documents.get(uri);
-    if (!doc) return;
-    const source = doc.getText();
+    const live = this.documents.get(uri);
+    if (!live) return;
+    const source = live.getText();
+    // An edit changes the document in place: after an await, its version is no longer that of `source`.
+    const doc = { version: live.version };
     const contentHash = computeContentHash(source);
 
     const cached = this.pikeCache.get(uri);

@@ -9,9 +9,8 @@
  * keeps the index consistent while maximizing I/O and CPU parallelism.
  */
 
-import type { Connection } from "vscode-languageserver/node";
+import type { Connection, WorkDoneProgressReporter } from "vscode-languageserver/node";
 import type { CancellationToken } from "vscode-jsonrpc";
-import { ProgressType } from "vscode-jsonrpc";
 import { readdir } from "node:fs/promises";
 import { join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,14 +27,6 @@ import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-const workDoneProgress = new ProgressType<{
-  kind: string;
-  title?: string;
-  message?: string;
-  percentage?: number;
-}>();
-
 
 export interface BackgroundIndexOptions {
   connection: Connection;
@@ -124,70 +115,14 @@ function isIgnored(relPath: string, ignoreGlobs?: string[]): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Create a work-done-progress token and send the "begin" notification.
- * Returns `undefined` if the client doesn't support progress reporting.
+ * Report progress, if the client announced that it shows any: the library asks
+ * for a token only then, and otherwise returns a reporter that does nothing.
  */
-async function createProgressReporter(
-  connection: Connection,
-  totalFiles: number,
-): Promise<string | number | undefined> {
-  let token: string | number | undefined;
-  try {
-    token = `pike-index-${Date.now()}`;
-    await connection.sendRequest("window/workDoneProgress/create", { token });
-  } catch {
-    // Client doesn't support workDoneProgress — that's fine
-  }
-
-  if (token) {
-    try {
-      connection.sendProgress(workDoneProgress, token, {
-        kind: "begin",
-        title: "Indexing workspace",
-        message: `Found ${totalFiles} files`,
-      });
-    } catch {
-      // Ignore progress errors
-    }
-  }
-  return token;
-}
-
-/** Send a progress "report" tick (percentage complete). */
-function reportProgress(
-  connection: Connection,
-  token: string | number | undefined,
-  indexed: number,
-  totalFiles: number,
-): void {
-  if (!token || indexed <= 0) return;
-  try {
-    connection.sendProgress(workDoneProgress, token, {
-      kind: "report",
-      message: `Indexed ${indexed}/${totalFiles} files`,
-      percentage: Math.round((indexed / totalFiles) * 100),
-    });
-  } catch {
-    // Ignore progress errors
-  }
-}
-
-/** Send a progress "end" notification. */
-function reportProgressDone(
-  connection: Connection,
-  token: string | number | undefined,
-  indexed: number,
-  errors: number,
-): void {
-  if (!token) return;
-  try {
-    connection.sendProgress(workDoneProgress, token, {
-      kind: "end",
-      message: `Indexed ${indexed} files (${errors} errors)`,
-    });
-  } catch {
-    // Ignore progress errors
-  }
+async function beginProgress(connection: Connection, totalFiles: number): Promise<WorkDoneProgressReporter> {
+  const progress = await connection.window.createWorkDoneProgress()
+    .catch(() => connection.window.attachWorkDoneProgress(undefined));
+  progress.begin("Indexing workspace", undefined, `Found ${totalFiles} files`);
+  return progress;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +208,7 @@ async function processBatches(
   index: WorkspaceIndex,
   pending: string[],
   batchSize: number,
-  progressToken: string | number | undefined,
+  progress: WorkDoneProgressReporter,
   totalFiles: number,
   cancellationToken?: CancellationToken,
   onFileIndexed?: (uri: string) => void,
@@ -304,7 +239,7 @@ async function processBatches(
     indexed += result.indexed;
     errors += result.errors;
 
-    reportProgress(connection, progressToken, indexed, totalFiles);
+    progress.report((indexed / totalFiles) * 100, `Indexed ${indexed}/${totalFiles} files`);
 
     // Yield to the event loop between batches so interactive requests
     // (hover, completion, diagnostics) remain responsive during both
@@ -370,7 +305,7 @@ export async function indexWorkspaceFiles(
   }
 
   logInfo(connection, `indexing ${files.length} workspace files (batch size ${batchSize})`);
-  const progressToken = await createProgressReporter(connection, files.length);
+  const progress = await beginProgress(connection, files.length);
 
   let pending = files.filter(fp => !index.getFile(pathToFileURL(fp).href));
   if (maxFileSizeBytes > 0) {
@@ -383,11 +318,11 @@ export async function indexWorkspaceFiles(
   }
 
   const { indexed, errors } = await processBatches(
-    connection, index, pending, batchSize, progressToken, files.length,
+    connection, index, pending, batchSize, progress, files.length,
     options.cancellationToken, onFileIndexed,
   );
 
-  reportProgressDone(connection, progressToken, indexed, errors);
+  progress.done();
   logInfo(connection, `background indexing complete — ${indexed} files indexed, ${errors} errors`);
   bump("filesDiscovered", files.length);
   stopSpan("backgroundIndex");

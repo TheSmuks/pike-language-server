@@ -101,8 +101,8 @@ function extractLiteralMentions(text) {
 }
 
 /** Union of every setting key read anywhere under `client/` (structural +
- *  literal) and `server/src/` (literal only — server never calls
- *  vscode.workspace.getConfiguration; it receives initializationOptions). */
+ *  literal) and `server/src/` (literal, and the list in settings.ts, whose
+ *  names leave out `pike.`). */
 export function collectReadSettingKeys(root) {
   const keys = new Set();
   for (const file of walkFiles(join(root, "client"), [".ts"])) {
@@ -114,6 +114,8 @@ export function collectReadSettingKeys(root) {
     const text = readFileSync(file, "utf8");
     for (const k of extractLiteralMentions(text)) keys.add(k);
   }
+  const settings = readFileSync(join(root, "server", "src", "settings.ts"), "utf8");
+  for (const [, name] of settings.matchAll(/\bsetting: "([\w.]+)"/g)) keys.add(`pike.${name}`);
   return keys;
 }
 

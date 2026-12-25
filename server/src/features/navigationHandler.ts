@@ -26,6 +26,7 @@ import { registerGoToHandlers } from "./navigationGoTo";
 import { registerRefactoringHandlers } from "./navigationRefactoring";
 import { registerCompletionHandlers } from "./navigationCompletion";
 import { registerAdvancedHandlers } from "./navigationAdvanced";
+import type { ClientFeatures } from "../clientFeatures";
 
 // ---------------------------------------------------------------------------
 // Context
@@ -52,7 +53,7 @@ export interface NavigationContext {
   /** Enables verbose internal telemetry logs for race/staleness debugging. */
   debugTelemetry: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
-  clientSupportsSnippetEdits: boolean;
+  clientFeatures: ClientFeatures;
   clientOpensReferences: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;

@@ -43,7 +43,7 @@ interface Harness {
 function makeHarness(
   dependents: Record<string, string[]>,
   openUris: string[],
-  opts: { clientSupportsSemanticTokensRefresh?: boolean } = {},
+  opts: Partial<IndexWarmRefreshContext["clientFeatures"]> = {},
 ): Harness {
   const state: RefreshState = {
     requests: [],
@@ -77,8 +77,7 @@ function makeHarness(
         return dependents[uri] ?? [];
       },
     },
-    clientSupportsSemanticTokensRefresh:
-      opts.clientSupportsSemanticTokensRefresh ?? true,
+    clientFeatures: { codeLensRefresh: true, semanticTokensRefresh: true, ...opts },
     diagnosticManager: {
       onDidChange: (uri: string) => {
         state.diagnosticsRefreshed.push(uri);
@@ -145,7 +144,7 @@ describe("index-warm refresh wiring", () => {
     const h = makeHarness(
       { "file:///dep.pike": ["file:///open.pike"] },
       ["file:///open.pike"],
-      { clientSupportsSemanticTokensRefresh: false },
+      { semanticTokensRefresh: false },
     );
     const refresh = createIndexWarmRefresh(h.ctx);
 
@@ -153,8 +152,16 @@ describe("index-warm refresh wiring", () => {
     await afterDebounce();
 
     expect(h.state.semanticRefreshes).toBe(0);
-    // CodeLens refresh is unconditional and must still happen.
     expect(h.state.requests).toEqual(["workspace/codeLens/refresh"]);
+  });
+
+  test("skips the CodeLens refresh when the client does not support it", async () => {
+    const h = makeHarness({ "file:///dep.pike": ["file:///open.pike"] }, ["file:///open.pike"], { codeLensRefresh: false });
+    createIndexWarmRefresh(h.ctx).onFileIndexed("file:///dep.pike");
+    await afterDebounce();
+
+    expect(h.state.requests).toEqual([]);
+    expect(h.state.semanticRefreshes).toBe(1);
   });
 
   test("cancel() drops a pending refresh", async () => {
