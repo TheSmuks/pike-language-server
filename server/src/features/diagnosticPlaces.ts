@@ -328,6 +328,8 @@ const RULES: Readonly<Record<string, Rule>> = {
 
 /** Bound on the nodes read for one message; a line of 500 characters has about 3,000. */
 const NODES_MAX = 20_000;
+/** Only hold statements and declarations. No message is about one, and a rule that reads its children would read them all. */
+const LISTS: ReadonlySet<string> = new Set(["program", "class_body", "block"]);
 
 /** The places on `row`, with the text `line`, this message can be about, from left to right. None when its code has no rule. */
 export function candidatesFor(tree: Tree, row: number, line: string, code: string, diagnostic: PikeDiagnostic): Span[] {
@@ -339,7 +341,9 @@ export function candidatesFor(tree: Tree, row: number, line: string, code: strin
   const nodes: Node[] = [whole];
   // What the row is only a part of. Going down from the root would read each of the file's declarations.
   // Bounded: each step moves to the parent in a finite syntax tree.
-  for (let around = whole.parent; around; around = around.parent) found.push(...[rule(around, diagnostic, row) ?? []].flat());
+  for (let around = whole.parent; around; around = around.parent) {
+    if (!LISTS.has(around.type)) found.push(...[rule(around, diagnostic, row) ?? []].flat());
+  }
   for (let read = 0; read < NODES_MAX; read++) {
     const node = nodes.pop();
     if (!node) break;

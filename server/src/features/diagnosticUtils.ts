@@ -157,7 +157,7 @@ export function mergeDiagnostics(
   const relatedLines = new RelatedLines(documentUri, lines);
   const macros = new MacroUses(lines ?? []);
   const folding = foldMessages(pikeDiags, tree, macros);
-  if (tree) foldDeprecated(pikeDiags, folding, tree, macros, lintDiags ?? []);
+  if (tree && lines) foldDeprecated(pikeDiags, folding, tree, lines, macros, lintDiags ?? []);
   const ranges = tree && lines
     ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros).ranges()
     : pikeDiags.map(({ line }) => startOfLine(line - 1, lines));

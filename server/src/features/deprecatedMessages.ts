@@ -28,7 +28,7 @@ const VALUE = /^Using deprecated (.+) value\.$/s;
 interface Known { node: Node; type?: string }
 
 /** Give each name the messages about it. `uses` are the findings of the lint rule. */
-export function foldDeprecated(diagnostics: PikeDiagnostic[], folding: Folding, tree: Tree, macros: MacroUses, uses: Finding[]): void {
+export function foldDeprecated(diagnostics: PikeDiagnostic[], folding: Folding, tree: Tree, lines: string[], macros: MacroUses, uses: Finding[]): void {
   const byRow = new Map<number, number[]>();
   diagnostics.forEach(({ message, severity, file, line }, i) => {
     if (file !== undefined || compilerCode(message, severity) !== CODE_DEPRECATED) return;
@@ -39,7 +39,7 @@ export function foldDeprecated(diagnostics: PikeDiagnostic[], folding: Folding, 
       const node = tree.rootNode.descendantForPosition({ row, column: range.start.character });
       return node ? [{ node, type: pikeKnows?.type }] : [];
     });
-    new DeprecatedLine(diagnostics, folding, tree, row, known).fold(messages, macros.on(row).length);
+    new DeprecatedLine(diagnostics, folding, tree, row, lines[row] ?? "", known).fold(messages, macros.on(row).length);
   }
 }
 
@@ -59,7 +59,7 @@ class DeprecatedLine {
 
   constructor(
     private readonly diagnostics: PikeDiagnostic[], private readonly folding: Folding,
-    private readonly tree: Tree, private readonly row: number, private readonly known: Known[],
+    private readonly tree: Tree, private readonly row: number, private readonly line: string, private readonly known: Known[],
   ) {}
 
   fold(messages: number[], macroCount: number): void {
@@ -89,7 +89,7 @@ class DeprecatedLine {
   /** Pike says it once for each call. The type of the result has the name of a class: `object(is /a.pike()->Made)`. */
   private foldCalls(calls: number[], types: string[]): void {
     if (calls.length === 0) return;
-    const called = candidatesFor(this.tree, this.row, CODE_DEPRECATED, this.diagnostics[calls[0]]).map(({ node }) => node);
+    const called = candidatesFor(this.tree, this.row, this.line, CODE_DEPRECATED, this.diagnostics[calls[0]]).map(({ node }) => node);
     const known = called.filter(node => this.isKnown(node));
     const members = called.filter(node => !this.isKnown(node) && isMember(node));
     const others = members.length > 0 ? members
@@ -106,7 +106,7 @@ class DeprecatedLine {
     const type = this.typeOf(i);
     const fitting = this.known.filter(known => canBe(known.type, type)).map(({ node }) => node);
     const isNew = ({ startPosition: { column } }: Node): boolean => this.firstAt[column] === undefined;
-    const others = candidatesFor(this.tree, this.row, CODE_DEPRECATED, this.diagnostics[i])
+    const others = candidatesFor(this.tree, this.row, this.line, CODE_DEPRECATED, this.diagnostics[i])
       .map(({ node }) => node).filter(node => !this.isKnown(node));
     const best = fitting.find(isNew) ?? fitting[0] ?? others.find(node => !isNew(node));
     if (best) return best;
