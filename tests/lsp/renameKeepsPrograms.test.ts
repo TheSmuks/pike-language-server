@@ -142,7 +142,7 @@ const REFUSED: Array<[name: string, reason: RegExp, files: Files]> = [
     "main.pike": `class A { string f() { return "a"; } }\nclass B { string §f() { return "b"; } }\n${main("object d = A(); int i; write(d->f()); [i, d] = ({ 1, B() }); write(d->f());")}` }],
   ["a member of a local that a loop assigns", /type of what/, {
     "main.pike": `class A { string f() { return "a"; } }\nclass B { string §f() { return "b"; } }\n${main("object d = A(); foreach (({ B() }), d) write(d->f());")}` }],
-  ["a member of the first value of a local", /member of another class/, {
+  ["a member of the first value of a local", /type of what/, {
     "main.pike": `class A { string §f() { return "a"; } }\nclass B { string f() { return "b"; } }\n${main("object d = A(); if (1) d = B(); write(d->f());")}` }],
   ["a member of a variable that another place sets", /type of what/, {
     "main.pike": `class A { string f() { return "a"; } }\nclass B { string §f() { return "b"; } }\nclass H { object d = A(); string g() { return d->f(); } }\n${main("H h = H(); h->d = B(); write(h->g());")}` }],
