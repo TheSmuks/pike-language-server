@@ -1,8 +1,8 @@
 name: Changelog Check
 
 on:
+  # Every base branch: a stacked pull request is checked like one into main.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 

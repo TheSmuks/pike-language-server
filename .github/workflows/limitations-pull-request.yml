@@ -4,8 +4,8 @@ name: Limitations (pull request)
 # the line. The answer comes from the pull request alone, without the network.
 
 on:
+  # Every base branch: a stacked pull request is checked like one into main.
   pull_request:
-    branches: [main]
     # "edited": the closing keyword may be added to the text later.
     types: [opened, synchronize, reopened, edited]
 

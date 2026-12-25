@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Every base branch: a stacked pull request is checked like one into main.
   pull_request:
-    branches: [main]
   # dep-update.yml dispatches this for the pmp-update-deps PR, whose own
   # pull_request runs wait for manual approval (a bot opened it). The result
   # reaches the PR through the dispatched-status job below.
