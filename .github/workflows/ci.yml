@@ -167,6 +167,55 @@ jobs:
       - name: ${{ matrix.artifact }} serves LSP
         run: bash scripts/check-distributions.sh ${{ matrix.artifact }}
 
+  # The binaries of a release are all cross-compiled on Linux, so building one
+  # proves nothing about its platform. These two jobs start each of the five on
+  # the system it is for.
+  release-binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+      - run: bash scripts/build-binary.sh --all
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-binaries
+          path: dist-binary/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  binary-starts:
+    name: binary-starts (${{ matrix.binary }})
+    needs: release-binaries
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, binary: linux-x64 }
+          - { os: ubuntu-24.04-arm, binary: linux-arm64 }
+          - { os: macos-latest, binary: darwin-arm64 }
+          - { os: macos-15-intel, binary: darwin-x64 }
+          - { os: windows-latest, binary: windows-x64.exe }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-binaries
+          path: dist-binary
+      - name: The binary answers initialize and stops when asked
+        shell: bash
+        run: |
+          binary="dist-binary/pike-language-server-${{ matrix.binary }}"
+          chmod +x "$binary" # artifacts do not keep the mode
+          node scripts/check-handshake.mjs "$binary" --stdio
+
   vscode-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -236,7 +285,7 @@ jobs:
   # overall result as one.
   dispatched-status:
     if: always() && github.event_name == 'workflow_dispatch'
-    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, vscode-integration, test]
+    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, release-binaries, binary-starts, vscode-integration, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
