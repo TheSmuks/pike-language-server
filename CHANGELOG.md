@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`pike-language-server check`: the editor's diagnostics for a whole project, on the command line** (ADR 0060). As text, JSON or SARIF, with exit status 0, 1 or 2; a file that could not be checked is never a success. Compiling runs code, so it needs `--trust`. [The guide](docs/check.md) has a pre-commit hook and a GitHub Actions workflow.
+- **`pike-language-server check`: the editor's diagnostics for a whole project, on the command line** (ADR 0060). As text, JSON or SARIF, with exit status 0, 1 or 2. What was not checked is listed with the reason, and a file on which Pike failed is never a success. Compiling runs code, so it needs `--trust`. [The guide](docs/check.md) has a pre-commit hook and a GitHub Actions workflow.
 - **The outline shows types.** Each symbol says its type, a function its return type and parameters, a class its constructor's, a constant its value.
 - **Completion after `->` and `.` asks the compiler when the source does not give a type** (ADR 0051). `map(rows, parse)[0]->`, `(a + b)[0]->`, `table->key->`, and a variable or `foreach` value that holds one, offer the members Pike knows. The list waits for the compiler for half a second at most.
 - **Hover shows the compiler's type where the source does not say one** (ADR 0051).

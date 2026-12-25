@@ -219,6 +219,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms. Pike's own library, 561 files: all checked, 17.4 s, 339 MB.
   - The same diagnostics as an editor's session: 87 of 87 files, and in a tree with names that another file deprecates and severities of the user (`tests/lsp/checkParity.test.ts`). Five runs give the same bytes.
   - SARIF: 0 errors against the 2.1.0 schema of OASIS, for the corpus and for a tree with every kind of entry (`tests/lsp/checkFormats.test.ts`).
+  - After the review, which found nine programs that `pike` refuses and `check` called clean, and a pipe that it read for ever: those that are the command's own are fixed (byte order mark, bytes outside the charset, the cap, two with Roxen names, `#require`, the pipe), each with a test that failed first; the others are in the list below and in the guide. Of 598 files of Pike's library and the corpus that `check` finds without errors, `pike` refuses 0. What was not checked is one list in all three outputs; in Pike's library that is 27 files with an unmet `#require`.
   - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
 
 ## Surprises & Discoveries
@@ -355,6 +356,16 @@ From G3 (`feat/check-command`):
 - `bin/pike-language-server` ends with status 0 when its server is killed by a signal. For `check` it is 2; for the server it was left as it is.
 - Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
 - "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
+- **Worth an issue.** The server's own modules resolve in user code: `int main() { return !Introspect.Discover; }` and `import Common;` pass, while `pike` says "Undefined identifier Introspect." The worker starts with `-M` on its own folder. A user's own `Common.pmod` could be shadowed.
+- **Worth an issue.** What one file loads stays for the next: with `Globals.pmod` calling `add_constant("leaked", 1)` in `create()`, `b.pike` (`return leaked;`) is clean after a file that uses `Globals`, and wrong alone. Modules in a circle depend on the order too (2 of 266 pairs in generated trees).
+- **Worth an issue.** `void g(int unusedp) { return nope; }` with `undefined-identifier` off and `unused-parameter` as an error reports nothing; with a line break before `return` it reports the parameter (`withoutCompilerFindings` runs before the severities).
+- **Worth an issue.** A line that names `Roxen` or `RXML` loses all its errors in the editor, also in a project without Roxen code: `int n = "text"; RXML.bar(); return undefined_name;` shows one note (`withoutRoxenNames` in `compilerChecks.ts`). `check` reports the file as not checked.
+- **Worth an issue.** An unclosed `/*` before 8,000 lines with `/*` keeps the parser busy for 13 s, past the limit of `check`, which then ends with status 2.
+- **Worth an issue.** A program that uses a good submodule of a broken directory module is clean when it is checked or opened alone.
+- **Worth an issue.** The root is also an include and program path, so `inherit "lib/util"` from `src/` passes where `pike src/c.pike` fails.
+- **Worth an issue.** The server's parser reports syntax errors in some files that `pike` accepts, and for some identifiers outside ASCII, so valid code can fail a check.
+- **Worth an issue.** `check` gives status 2 for `#charset utf-7` and `utf-32`, which Pike compiles: the server cannot decode them for its own analysis. The same for a file whose name is not valid UTF-8.
+- **Worth an issue.** A file name with a line break splits its line in the text output of `check`.
 
 From the small fixes (#395), read in review:
 

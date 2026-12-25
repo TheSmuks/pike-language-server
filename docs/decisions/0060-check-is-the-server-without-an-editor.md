@@ -15,11 +15,17 @@ The command `pike-language-server check` gives the editor's diagnostics for a tr
 
 **One implementation.** The command starts the real server in its own process, with a client on two in-memory pipes (`server/src/check/session.ts`). It opens a file, waits until nothing is left to do for it, keeps what was published, and closes it. `tests/lsp/checkParity.test.ts` holds the result against a server with an editor's client on the corpus: 87 of 87 files with the same diagnostics.
 
-**How a compile ended is known.** An editor needs no difference between a clean file and one on which Pike crashed; it compiles again soon. The diagnostic manager now keeps a `CompilerOutcome` for each file: compiled, Roxen, or failed with a reason. Only the first is a checked file. This showed one hole: in the 30 seconds after three crashes in a row the worker answers "no diagnostics" without asking Pike, and now says so in `notAsked`.
+**How a compile ended is known.** An editor needs no difference between a clean file and one on which Pike crashed; it compiles again soon. The diagnostic manager now keeps a `CompilerOutcome` for each file: compiled, Roxen, opted out by a `#require`, or failed with a reason. Only the first is a checked file, and only when no line of it lost its messages to a name of Roxen. This showed one hole: in the 30 seconds after three crashes in a row the worker answers "no diagnostics" without asking Pike, and now says so in `notAsked`.
 
-**Exit status** 0: nothing of the level of `--fail-on` (default `error`). 1: something of it or worse. 2: a wrong command, no Pike, a crash of the command, a signal, a reader that left, or any file without an answer. 2 wins over 1, because the list is not complete, and the findings are printed all the same. Roxen modules cannot be compiled by stock Pike, so they give 2 too; `--allow-roxen` accepts them, by a decision of the user and not in silence.
+**Pike judges the bytes on disk.** An editor owns the text of a file, and hides a byte order mark or a byte outside the declared charset; `pike` refuses both. So here the worker reads the file itself (`from_disk`), while the server's own analysis has the text an editor would send. In 598 files of Pike's library and the corpus that `check` finds without errors, `pike` finds none.
+
+**What was not checked is one list in every output**, with a kind and the reason: files on which Pike failed, too large ones, Roxen modules, files with lines that name something of Roxen, files whose `#require` is not met, and links and pipes in the folders. The first two always give status 2. Roxen gives 2 unless `--allow-roxen` accepts it. The rest do not, because they are there on purpose most of the time: a `#require` is how a module says that it does not apply on this machine, and 27 of the 561 files of Pike's library use it so. `--require-all` makes them fail the check.
+
+**Exit status** 0: nothing of the level of `--fail-on` (default `error`). 1: something of it or worse. 2: a wrong command, no Pike, a crash of the command, a signal, a reader that left, or any file without an answer. 2 wins over 1, because the list is not complete, and the findings are printed all the same.
 
 **Outputs.** Text in the form `file:line:column: severity: message [code]`, which editors and problem matchers read. JSON with the diagnostics of LSP, unchanged, because their definition exists, and a `version`. SARIF 2.1.0, which GitHub and others read; a test validates it against the schema of OASIS. The report alone goes to stdout.
+
+**The status and the counts are of what was found**, before `maxNumberOfProblems` cuts the list. The list stays as the editor has it, and says how many are missing.
 
 **Settings come from a file that is named**, `--settings <file>`, in the form the extension uses, so `.vscode/settings.json` works as it is. They go through the one reader of [ADR 0058](0058-one-list-of-settings.md). A name or value that means nothing is an error here, and not a line in a log.
 
@@ -27,7 +33,7 @@ The command `pike-language-server check` gives the editor's diagnostics for a tr
 
 **The index cache is left alone** (`leaveIndexCacheAlone`). A second server that writes into the editor's cache replaces it with what the check happened to read, and one that starts from it begins with stubs. Loading is not harmless either: it moves an old cache and deletes one of another version. Without the cache the result depends on the files only. The corpus takes 1.0 s, so nothing is lost.
 
-**Every limit speaks**: files, size, time for an answer, time for a file. Each is a message and status 2.
+**Every limit speaks**: files, size, time for an answer, time for a file. Each is a message and status 2. Only regular files are read, the settings too: opening a pipe waits for a writer, and Node cannot end while one of its threads does.
 
 ## Alternatives considered
 
@@ -38,10 +44,12 @@ The command `pike-language-server check` gives the editor's diagnostics for a tr
 - **A child process that serves LSP over stdio.** The same diagnostics, but the client could not know when a file is finished except by waiting for silence. Inside the process it asks the manager.
 - **Calling the diagnostic manager without a server.** Opening a document also reads its dependencies, which decide which names are deprecated, and activates Roxen handling. A second copy of that order would drift.
 - **Files in parallel.** The Pike worker answers one request at a time, so a second one is a second server. At 11 ms a file it is not needed.
+- **Status 2 for an unmet `#require`.** A project with one optional module could not pass anywhere.
+- **Show the errors of a line that names Roxen.** Some of them come from the missing name, and Pike does not say which.
 
 ## Consequences
 
 - The time limit cannot interrupt the server's own code: a file on which the parser or an analysis blocks holds the command as it would hold the editor. Two such shapes are in the plan's list.
-- A symbolic link in a folder is not followed. The summary counts them.
+- One worker compiles all files, as in the editor. So a module's side effects reach the files after it, and the server's own modules can be seen. The guide lists this and more under "What `check` cannot see".
 - `--trust` on a pull request from outside runs its code. The [guide](../check.md) says where that is acceptable.
 - Every package runs `check` once in `scripts/check-distributions.sh`. A package without the Pike worker fails there.
