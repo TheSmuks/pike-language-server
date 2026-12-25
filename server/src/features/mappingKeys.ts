@@ -162,6 +162,8 @@ export async function keyAt(
   const flow: FlowOptions = {};
   const typer = new ExpressionTyper(ctx, readText, { flow });
   try {
+    // The parser has this file; without this the function would be parsed again.
+    await typer.sources.treeOf(uri);
     const place = { table: file.table, uri, scopeId: scopeAt(file.table, start), at: start };
     const values = await typer.written(receiver.text, place);
     const valueType = await mappingValueType(typer, values);

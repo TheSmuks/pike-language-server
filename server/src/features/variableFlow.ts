@@ -12,6 +12,7 @@ import type { Node } from "web-tree-sitter";
 import { checksOf, type Check } from "./typeChecks";
 import type { Location } from "./symbolTable";
 import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, type Assignment } from "./variableWrites";
+import { hasWord, wordsAt } from "./identifierText";
 import { codeOf } from "./receiverText";
 import { offsetAt } from "./typeProbe";
 
@@ -67,7 +68,7 @@ export function variableFlow(root: Node, name: string, declared: Location, use: 
   if (places.length < 2 || places.length > NAMES_MAX) return null;
   // Then the tree says nothing about paths.
   if (scope.hasError) return null;
-  const mentions = mentionsAt(scope, places, declaration);
+  const mentions = mentionsAt(scope, places.filter(at => !isPlainRead(code, at + name.length)), declaration);
   if (!mentions) return null;
   const walk: Walk = { scope, name, mentions, place, code, assigned: null, checks: [], directives: new Directives(text, scope.startIndex) };
   walkUp(walk);
@@ -91,11 +92,35 @@ function scopeOf(declaration: Node): Node | null {
 
 /** Where the name stands in the code, a member of that name (`x->name`) apart. */
 function placesOf(code: string, name: string): number[] {
-  const places: number[] = [];
-  for (const { index } of code.matchAll(new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}_])${name}(?![\p{L}\p{M}\p{N}_])`, "gu"))) {
-    if (!/(?:->\??|\?->|\.|::)\s*$/.test(code.slice(Math.max(0, index - 8), index)) || /\.\.\s*$/.test(code.slice(Math.max(0, index - 8), index))) places.push(index);
-  }
-  return places;
+  return wordsAt(code, name).filter(at => {
+    const before = code.slice(Math.max(0, at - 8), at);
+    return !/(?:->\??|\?->|\.|::)\s*$/.test(before) || /\.\.\s*$/.test(before);
+  });
+}
+
+const GIVEN_AFTER = /\s*(?:=(?!=)|\))/y;
+const CHECK_BEFORE = /\w+p\s*\(\s*$/;
+const FOREACH_BEFORE = /\bforeach\b/;
+
+/**
+ * Whether the text from the declaration to a place has any sign of a flow:
+ * `x =`, `foreach (list, x)` or `stringp(x)`. Without one there is none, and
+ * most variables have none: they are passed on and asked for members.
+ */
+export function hasSignOfFlow(text: string, name: string): boolean {
+  if (text.length > SCOPE_CHARS_MAX || !hasWord(text, name)) return false;
+  const code = codeOf(text);
+  return wordsAt(code, name).some(at => {
+    GIVEN_AFTER.lastIndex = at + name.length;
+    const [after] = GIVEN_AFTER.exec(code) ?? [];
+    if (after === undefined) return false;
+    return after.endsWith("=") || CHECK_BEFORE.test(code.slice(Math.max(0, at - 100), at)) || FOREACH_BEFORE.test(code.slice(0, at));
+  });
+}
+
+/** `x->` and `x[`: whatever it is in, this only reads the variable and checks nothing. */
+function isPlainRead(code: string, end: number): boolean {
+  return /^\s*(?:->|\?->|\[)/.test(code.slice(end, end + 20));
 }
 
 /** Each place and what it does to the variable, or null when that can happen at any time or is not known. */
@@ -163,7 +188,7 @@ function isWritten({ mentions }: Walk, from: number, to: number): boolean {
 function passAll(walk: Walk, parent: Node, child: Node, before: Mention[]): boolean {
   // Bounded: each round takes at least the last of the mentions away.
   while (before.length > 0) {
-    const sibling = childAround(parent, before[before.length - 1].node);
+    const sibling = parent.childWithDescendant(before[before.length - 1].node);
     if (!sibling) return false;
     const inside = before.splice(before.findIndex(({ node }) => node.startIndex >= sibling.startIndex));
     if (!isOtherBranch(parent, sibling) && !passSibling(walk, parent, child, sibling, inside)) return false;
@@ -175,16 +200,6 @@ function passAll(walk: Walk, parent: Node, child: Node, before: Mention[]): bool
 function isOtherBranch(parent: Node, sibling: Node): boolean {
   if (parent.type === "cond_expr") return sibling.id === parent.child(2)?.id;
   return parent.type === "if_statement" && sibling.previousSibling?.type === ")";
-}
-
-function childAround(parent: Node, node: Node): Node | null {
-  let at = node;
-  for (let level = 0; level < LEVELS_MAX; level++) {
-    if (at.parent?.id === parent.id) return at;
-    if (!at.parent) return null;
-    at = at.parent;
-  }
-  return null;
 }
 
 function passSibling(walk: Walk, parent: Node, child: Node, sibling: Node, mentions: Mention[]): boolean {

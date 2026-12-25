@@ -53,6 +53,8 @@ export async function settledType(
   const flow: FlowOptions = {};
   const typer = new ExpressionTyper(ctx, readText, { flow });
   try {
+    // The parser has the file of the click; without this its function would be parsed again.
+    await typer.sources.treeOf(uri);
     const at = { line: receiver.startPosition.row, character: receiver.startPosition.column };
     await typer.values(receiver, { table, uri, scopeId: scopeAt(table, at), at });
     if (flow.settled?.name !== receiver.text) return undefined;
