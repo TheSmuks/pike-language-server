@@ -12,7 +12,7 @@ import { codeOf } from "./receiverText";
 import type { SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 
-interface Macro { name: string; body: string }
+interface Macro { name: string; /** The names in its text. */ words: ReadonlySet<string>; isAssigning: boolean }
 
 /** An assignment of any kind in a macro's text, `==`, `<=` and `!=` apart. */
 const ASSIGNING = /(?:^|[^=!<>])=(?!=)|(?:<<|>>)=|\+\+|--|\bsscanf\b|\bforeach\b/;
@@ -29,25 +29,21 @@ export async function isAssignedByMacro(
   const files = [{ table, uri }, ...await includedHeaders(ctx, table, uri)];
   const macros = new Map((await Promise.all(files.map(file => macrosOf(sources, file.table, file.uri)))).flat().map(macro => [macro.name, macro]));
   if (macros.size === 0) return false;
-  const used = new Set(namesOf(code).flatMap(({ name: word }) => macros.get(word) ?? []));
-  return [...used].some(macro => {
-    const expanded = expandedBy(macro, macros);
-    return expanded.some(({ body }) => ASSIGNING.test(body)) &&
-      (expanded.some(({ body }) => hasWord(body, name)) || isPassed(code, macro.name, name));
-  });
+  const assigning = expandingTo(macros, ({ isAssigning }) => isAssigning);
+  if (assigning.size === 0) return false;
+  const naming = expandingTo(macros, ({ words }) => words.has(name));
+  return namesOf(code).some(({ name: word, start }) =>
+    assigning.has(word) && (naming.has(word) || isPassedAt(code, start + word.length, name)));
 }
 
-/** The macro and those its text uses, directly or not. */
-function expandedBy(macro: Macro, macros: ReadonlyMap<string, Macro>): Macro[] {
-  const expanded = new Set([macro]);
-  // Bounded: a set holds each macro of the file once, also while it is iterated.
-  for (const { body } of expanded) {
-    for (const { name } of namesOf(body)) {
-      const inner = macros.get(name);
-      if (inner) expanded.add(inner);
-    }
-  }
-  return [...expanded];
+/** The names of the macros whose text is of a kind, itself or by the macros it uses. */
+function expandingTo(macros: ReadonlyMap<string, Macro>, isOfKind: (macro: Macro) => boolean): ReadonlySet<string> {
+  const users = new Map([...macros.keys()].map((name): [string, string[]] => [name, []]));
+  for (const { name, words } of macros.values()) for (const word of words) users.get(word)?.push(name);
+  const found = new Set([...macros.values()].filter(isOfKind).map(({ name }) => name));
+  // Bounded: a set holds each macro once, also while it is iterated.
+  for (const name of found) for (const user of users.get(name) ?? []) found.add(user);
+  return found;
 }
 
 function macrosOf(sources: ExpressionSources, table: SymbolTable, uri: string): Promise<readonly Macro[]> {
@@ -60,14 +56,14 @@ async function readMacros(sources: ExpressionSources, table: SymbolTable, uri: s
   const declared = table.declarations.filter(({ kind, sourceUri }) => kind === "macro" && sourceUri === undefined);
   if (declared.length === 0) return [];
   const lines = await sources.linesOf(uri);
-  return declared.map(({ name, nameRange: { end } }) => ({ name, body: codeOf(definitionText(lines, end.line, end.character)) }));
+  return declared.map(({ name, nameRange: { end } }) => {
+    const body = codeOf(definitionText(lines, end.line, end.character));
+    return { name, words: new Set(namesOf(body).map(({ name: word }) => word)), isAssigning: ASSIGNING.test(body) };
+  });
 }
 
-/** Does the code pass the variable to the macro? */
-function isPassed(code: string, macro: string, name: string): boolean {
-  for (const { index } of code.matchAll(new RegExp(String.raw`(?<!\w)${macro}(?=\s*\()`, "g"))) {
-    const start = index + macro.length;
-    if (splitArguments(code.slice(start, start + CALL_CHARS_MAX)).some(argument => hasWord(argument, name))) return true;
-  }
-  return false;
+/** Does the call that starts at the place pass the variable? */
+function isPassedAt(code: string, start: number, name: string): boolean {
+  const call = code.slice(start, start + CALL_CHARS_MAX);
+  return splitArguments(call).some(argument => hasWord(argument, name));
 }
