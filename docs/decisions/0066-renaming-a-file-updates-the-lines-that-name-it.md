@@ -1,4 +1,4 @@
-# ADR 0066: Renaming a file updates the lines that name it, or none of them
+# ADR 0066: Renaming a file updates the lines that name it, and names the places in doubt
 
 **Date**: 2026-12-25
 **Status**: Accepted
@@ -20,29 +20,53 @@ What others do:
 
 ## Decision
 
-**All or nothing.** Each place that can name the file has one of three outcomes. It leads to the file, and is edited; it leads elsewhere, and is left; or nobody can tell, and then there are no edits at all. The server says in one message which place it was and what was not updated. A workspace of which half was updated would look done.
+**Edit what is sure, name what is in doubt, and say why when nothing is done.** Each place that can name the file leads to it, and is edited; or leads elsewhere, and is left; or nobody can tell. What the server cannot tell is never silent, and the message begins with what happened:
 
-**The server follows names; it does not match them.** Names in code are found by the search that rename and references use (`occurrences.ts`), with the file as its target. Paths in strings go through the resolver that Go to Definition uses, and count when they lead to the renamed file. A string or comment that only contains the name is not edited.
+| Outcome | Edits | Message |
+|---|---|---|
+| Edited | every line | none |
+| Flagged: some place is in doubt | the lines that are sure, if there are any | "Lines that may name dog.pike too were not updated.", the first place with the reason, up to nine more places with file and line, and a count of the rest |
+| Declined: the new name, or the rename itself, is the problem | none | "The lines that name dog.pike were not updated." and the reason; "Renaming My.pmod can break programs." when nothing names the file |
+| Nothing names the file | none | none |
 
-**What a string means at run time is not known.** `({ "dog.pike" })`, `compile_file(dir + "/dog.pike")`, `resolv("Shapes")` and a path put together from pieces can each be the file. In code that is not `inherit`, a cast to `program`, `#include` or `#string`, a string that ends in the file's name is a reason to decline. So is the name in a string that is handed to a call which compiles or resolves (`compile_file`, `resolv`, a cast), and in a string that reads as code in a file that compiles strings. The first version declined for the name in any string of such a file, and most of what it declined in Roxen was prose.
+The first version was all or nothing: one place in doubt, and no line was edited. The review of #403 showed what that costs. To be safe for `"dog"` in a variable, the server has to doubt the word `dog` in strings, and in Roxen 6.1 more than half of the renames then have a doubt (below). Refusing them all would make the feature say no most of the time, over lines that are mostly not about the file. The sure lines are right whatever the other place means, so they are edited. A problem with the new name still cancels everything: there, the edits themselves would lead to another file.
 
-**An undeclared name in code is a doubt.** `#if constant(Shapes)` and a name that only a running program provides are spelled like the file, and nothing shows where they lead. Where the file could be meant, the answer is no edits.
+**The server follows names; it does not match them.** Names in code are found by the search that rename and references use (`occurrences.ts`), with the file as its target. A name that a local, a parameter, a member, an inherited name or another import takes is not the file's. Neither is that of a builtin: Pike reads `write` as its function, also beside a `write.pike`, and only `.write` or a path as the file. Which names are builtins comes from the index of Pike's own globals (`builtinNames.ts`).
 
-**Plain renames only.** The file keeps its directory and its extension. Declined, when something names the file:
+**An `inherit` gives a label.** After `inherit Dog;` or `inherit "dog";` a program writes `Dog::f()` or `dog::f()`, also in what inherits it. These names are edited with the line. `inherit "dog.pike";` and `inherit "lib/dog";` give no such label, and the server believed that they do (`scopeQualifier.ts`). Of two inherits with one label Pike takes the last, so a new name that is the label of another inherit is declined where a program asks for one of the two.
 
-- several files at once, another directory, another extension;
-- a module folder `Foo.pmod/`, and `module.pmod`, whose name is that of its folder;
+**A path is what Pike reads, not how it is written.** `"d\157g.pike"`, `"do" "g.pike"` and `#"dog.pike"` are decoded (`stringLiterals.ts`) and resolved as Go to Definition does. One whose name stands in the text letter by letter is edited. One that leads to the file and is written in another way is flagged. A symbolic link has a name of its own: when the link is renamed, the lines with its name are edited; when the file behind it is renamed, a line that goes through the link is flagged.
+
+**What a string means at run time is not known.** `({ "dog.pike" })`, `compile_file(dir + "/dog.pike")`, `load("dog")` with a cast in `load`, `Zoo["Dog"]`, `#define PARENT "dog"` and `do##g` in a macro can each be the file. A string is a doubt when
+
+- it has the whole name with its extension, `dog.pike`; or
+- it has the name without one, and something in the workspace makes programs of strings that are not written there (`(program)name`, `resolv(name)`, a macro with an `inherit`), or takes members of the module folder by a string; or
+- it is part of what is compiled or resolved: `compile_string("Dog d;")`.
+
+The second rule asks the whole workspace, because the string and the cast can be in two files. A header needs its extension: nothing finds `defs.h` as `defs`.
+
+**Some strings are certainly no path**, or every rename of `log.pike` would be a doubt:
+
+- comments, and the text of `#error`, `#pragma` and the like;
+- what is printed in the call itself: `write`, `werror`, `error`, `report_error` and its kind, unless the file declares such a function;
+- of a name without extension, also what is only compared, looked up or searched for: `x == "log"`, `case "log":`, `m["log"]`, `has_value(a, "log")`. In a file that lists files (`get_dir`, `basename`, `glob`, `__FILE__`) or a folder that is indexed by strings, these are doubts too, since there the other side can be the file's name.
+
+**An undeclared name in code is a doubt.** `#if constant(Shapes)` and a name that only a running program provides are spelled like the file, and nothing shows where they lead.
+
+**Plain renames only.** Declined, when something names the file:
+
+- several files at once, another directory, another extension. Before it says nothing about one of these, the server also looks whether the file would be found by a name that leads nowhere or elsewhere today, from its new place;
+- a module folder `Foo.pmod/`, and `module.pmod`, whose name is that of its folder. A line inside the folder counts;
 - a new name that is no Pike identifier, or is a builtin, where code uses the name;
+- a new name such as `Cat.pike.pike` or `Cat.so.pike`: Pike takes `"Cat.pike"` for a file with that extension and does not add another. `Cat.x.pike` works and is edited;
 - a new name that Pike cannot read in every line that names the file. A quote, a backslash or a line break breaks the path, and `>` the one in `<>`. Letters outside ASCII are found only after the right `#charset`, and in a cast only without it (both Pike versions);
-- a new name that is taken: by a file beside it with the same name before the extension, by a module on the path, Pike's own included, or by something nearer at a place that would get the name. `Gmp.pmod` in a workspace breaks Pike's own modules, and a `this.pike` on the module path every program that says `this`, so this holds also when no code names the file;
+- a new name that is in use: by a file beside it with the same name before the extension, by a module on the path, Pike's own included, by something nearer at a place that would get the name, or by a line that asks for it already and finds another file or none, `inherit "lynx"` and `resolv("Lynx")` included. `Gmp.pmod` in a workspace breaks Pike's own modules, and a `this.pike` on the module path every program that says `this`, so this holds also when nothing names the file;
 - a name that programs of two workspace folders take for two files (ADR 0062);
 - a place in a file that is not the workspace's, or that the exclusion settings leave out. The server knows those that are open; closed ones it never searches, by the user's wish.
 
-When nothing names the file, there is nothing to update and nothing is said.
-
 **Only for a client that asks.** The server offers `willRename` to a client that announces it. For that client the refusal of F2 on such a name says that the lines follow the file. Any other client gets the text and the capabilities it had.
 
-**15 seconds at most.** The rename waits, so the search then stops, and the server declines. The slowest answer measured took 5.3 s (below), and a slower machine should still get its edits.
+**15 seconds at most.** The rename waits, so the search then stops, and the server declines. For the limit to fire, the search gives way to other events between files and within a long line, and what it does per string and per file is bounded: in the first version one line of 800 KB held the server for more than a minute, and the limit could not fire. The tests stop the search at a chosen step of such a line, so they do not depend on how fast the machine is. The slowest answer measured took 5.3 s (below), and a slower machine should still get its edits.
 
 **No Pike process.** Everything is read from the files, so `trust: "syntaxOnly"` changes nothing.
 
@@ -50,21 +74,35 @@ When nothing names the file, there is nothing to update and nothing is said.
 
 ## Measured
 
-`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do, with Pike 8.0.1116.
+`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 139 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
 
-| Workspace | Renames | Broken without the server | Broken with it | Edited, declined |
+| Workspace | Renames | Broken without the server | Broken without a word | Edited, flagged, declined, untouched |
 |---|---|---|---|---|
-| `corpus/files` | 87 | 13, with 15 programs | 0 | 11, 2 |
-| `tests/fixtures/rename`, two folders among them | 118 | 68, with 90 programs | 0 | 55, 13 |
-| `tests/fixtures/file-rename` | 29 | 18, with 27 programs | 0 | 15, 7 |
+| `corpus/files` | 87 | 13 | 0 | 11, 0, 2, 74 |
+| `tests/fixtures/rename`, two folders among them | 118 | 68 | 0 | 55, 6, 7, 50 |
+| `tests/fixtures/file-rename` | 29 | 18 | 0 | 15, 6, 1, 7 |
+| `tests/fixtures/file-rename-programs` | 139 | 129 | 0 (first version: 83) | 50, 44, 37, 8 |
 
-The declined ones break programs all the same, since the editor renames the file; the user has been told. In the other renames nothing names the file. Each rename is asked in four states, with every file open, one open without a cache, one open with a cache, and none open, and the answers are the same.
+The flagged and declined ones can break programs all the same, since the editor renames the file; the user has been told. Each rename of the workspaces is asked in four states, with every file open, one open without a cache, one open with a cache, and none open, and the answers are the same.
 
-Time to the answer: the corpus 34 ms (median) and 120 ms at most. Roxen 6.1, 463 files: 507 ms, 95 % within 841 ms, 3.0 s at most; as the first request of a server without a cache, 5.3 s.
+**How often the message comes**, for a new name that nothing uses, every file renamed once:
+
+| | Renames | Edits only | Edits and message | Message only | Nothing to say |
+|---|---|---|---|---|---|
+| Corpus, first version | 87 | 11 | 0 | 2 | 74 |
+| Corpus | 87 | 11 | 0 | 2 | 74 |
+| Roxen 6.1, first version | 463 | 53 | 0 | 111 | 299 |
+| Roxen 6.1 | 463 | 40 | 71 | 188 | 164 |
+
+In Roxen 56 % of the renames now come with a message, against 24 %. Three of the 188 are declined (`module.pmod`); for the others the server found no line that is sure. Twice as many renames get edits, 111 against 53, because a doubt no longer cancels them. Roxen loads its modules by strings (`dump("base_server/x.pike")`, `(program)name`), so its short file names, `cache.pike`, `config.h`, are doubts wherever the word is a string. In 45 of these messages, drawn at random and read by hand, the first place named the file in 21. So about half of the messages on Roxen point at a line that is about something else. In a workspace that loads nothing by a string, like the corpus, the word alone is never a doubt.
+
+Time to the answer: the corpus 34 ms (median) and 62 ms at most. Roxen: 580 ms, 95 % within 984 ms, 4.0 s at most; as the first request of a server without a cache, 5.5 s.
 
 ## Alternatives
 
-- **Edit what is sure and list the rest.** The user would have to compare a message with a diff. The rename of a name refuses for the same reasons (ADR 0049).
+- **All or nothing**, as the rename of a name does (ADR 0049). It was the first version. A half updated workspace looks done, which is why the message now names the places that are left. A rename of a name can be refused and nothing has happened; a file is renamed in any case, so refusing leaves the sure lines broken too.
+- **Doubt only strings with the extension.** Few messages, and 9 of 9 programs with `load("dog")` broke without a word.
+- **Follow the string through the program** to see whether it reaches a cast. It needs the values of variables across files, mappings and calls. It would take away most of the needless messages on Roxen, and could be built on this rule.
 - **Work out moves to another directory.** The file's own relative lines change too, and a module can stop being on the path. A step of its own.
 - **Let F2 on the name rename the file** with a `RenameFile` in the edit, as rust-analyzer does. It needs another capability and the same search. It can be built on this.
 - **Pike as the judge of the answer.** Compiling the edited workspace would find every mistake, take seconds and run code of the workspace. The sweep does that instead, offline.

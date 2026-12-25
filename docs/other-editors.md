@@ -486,26 +486,32 @@ headers count, and so do these ways to name one:
 The server looks where each name leads, as Go to Definition does. A string or a
 comment that only contains the name stays as it is.
 
-**Every line or none.** When one place is in doubt, the server gives no edits and
-says why with `window/showMessage`: "The lines that name dog.pike were not updated."
-and the reason. The editor renames the file all the same, because a server cannot
-stop it. Undo the rename, or change the lines by hand. That happens when something
-names the file, and
+**The places in doubt are named.** Some lines can name the file only when the
+program runs: `compile_file(dir + "/dog.pike")`, `load("dog")`, `resolv("Dog")`, or
+an undeclared `Dog` in `#if constant(Dog)`. The server edits the lines that it is
+sure of and shows one message with `window/showMessage`: "Lines that may name
+dog.pike too were not updated.", with file and line of the first ten places. Look at
+them by hand. A name without its extension counts only when the workspace makes
+programs of strings somewhere. What is only printed, and comments, never count.
+
+**No edits at all** when the new name, or the kind of rename, is the problem: "The lines
+that name dog.pike were not updated." and the reason. The editor renames the file all
+the same, because a server cannot stop it. Undo the rename, or change the lines by
+hand. That happens when something names the file, and
 
 - it moves to another folder, gets another extension, or several files are renamed at once;
 - it is a module folder (`Foo.pmod/`) or its `module.pmod`;
 - the new name is taken, by a file beside it, a module on the module path or one of
   Pike's own, or means something else at a place that would get it;
+- a line asks for the new name already, and would find the renamed file;
 - code names the file, and the new name is no Pike identifier or is a builtin of Pike;
 - the new name has letters outside ASCII, quotes, `\`, `<`, `>` or control characters,
-  which Pike does not read in every such line;
-- a program puts the name together or passes it on as text, such as
-  `compile_file(dir + "/dog.pike")` or `master()->resolv("Dog")`;
+  or ends in `.pike.pike` or `.so.pike`, which Pike does not find in every such line;
 - two folders of the workspace have a module of that name, and programs mean both;
 - the line is in an open file outside the workspace, or in an open one that
   `indexIgnoreGlobs` leaves out. Such files are not searched while they are closed;
 - the search takes longer than 15 seconds. On a project of 460 files it takes about
-  half a second, and up to 5 seconds as the first request after a start without a cache.
+  half a second, and up to 6 seconds as the first request after a start without a cache.
 
 A new name that hides a module of the module path, such as `Gmp.pmod`, is reported
 also when nothing names the file: "Renaming My.pmod can break programs."
