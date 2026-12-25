@@ -247,6 +247,22 @@ describe.skipIf(!pikeAvailable)("an answer that is not a type", () => {
   });
 });
 
+// A worker is replaced after a number of requests, to keep its memory in bounds.
+test.skipIf(!pikeAvailable)("no answer is lost when the worker is replaced", async () => {
+  const own = new PikeWorker({ maxRequestsBeforeRestart: 10 });
+  try {
+    const { source, position } = placed("argc");
+    const expected = { status: "typed", type: await pikeSays("argc") };
+    const answers = await Promise.all(Array.from({ length: 35 }, (_, at) =>
+      own.typeAt(`${"\n".repeat(at)}${source}`, { ...position, line: position.line + at }, "argc", { file }).catch(String)));
+    for (const answer of answers) expect(answer).toMatchObject(expected);
+    await typeAt(own, "argv"); // Nothing is under way before it: the restart that was due has come.
+    expect(own.currentRequestCount).toBeLessThan(10);
+  } finally {
+    own.stop();
+  }
+});
+
 describe.skipIf(!pikeAvailable)("answers are remembered", () => {
   const asked = (): number => worker.currentRequestCount;
 

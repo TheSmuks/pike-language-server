@@ -47,6 +47,8 @@ The declared type stays, and the other is labelled "Inferred from the initialise
 
 **A request waits 500 ms at most.** Then hover shows the declaration alone. The compile goes on and its answer is kept, so the next hover has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
 
+**Replacing the worker loses no question.** It is replaced after 100 requests, which hovers reach soon, and that rejected whatever it had not answered. Type queries count like any other request, because each leaves a compiled program's memory behind. The replacement waits until nothing is under way.
+
 An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `typeof` would answer for one element.
 
 **Roxen code is not asked about**, by the same test as diagnostics (`roxenOrigin` is `own`, ADR 0050). An ordinary file beside it is.
