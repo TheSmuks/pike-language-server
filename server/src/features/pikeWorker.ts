@@ -32,7 +32,7 @@ import { PikeWorkerProcess } from "./pikeWorkerProcess.js";
 import { LRUCache } from "../util/lruCache.js";
 import { computeContentHash } from "./diagnosticUtils.js";
 import { withTypeProbe } from "./typeProbe.js";
-import { ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders.js";
+import { folderOf, foldersOf, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders.js";
 import type { Position } from "vscode-languageserver-types";
 import type {
   CompileEnvironment,
@@ -181,7 +181,11 @@ export class PikeWorker extends PikeWorkerProcess {
       typeof value === "string" ? value.replace(/\p{Surrogate}/gu, "\ufffd") : value) + "\n";
     this.resetIdleTimer();
     return new Promise((resolve, reject) => {
-      this.queue.add({ id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() });
+      const item: QueueItem = { id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() };
+      if (params.module_paths && foldersOf(this.workspaceRoot).length > 1) {
+        this.folderOfRequest.set(item, folderOf(this.workspaceRoot, String(params.file)) ?? "");
+      }
+      this.queue.add(item);
       this.sendNext();
     });
   }
