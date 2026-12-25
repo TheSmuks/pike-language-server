@@ -11,8 +11,9 @@ This file is auto-discovered by AI coding agents. It provides project-level cont
 ## Build & Run
 
 ```bash
-# Install dependencies
+# Install dependencies, in every new worktree too (git ignores both results)
 bun install
+pmp install   # modules/Introspect.pmod; pmp 0.6.0 or newer
 
 # Build
 bun run build
@@ -259,7 +260,7 @@ When an AI agent is working in this repository:
 2. **Run available validation before requesting review.** Execute lint, type-check, and test commands before declaring work complete.
 3. **Read before editing.** Read the full file or section before making changes.
 4. **Check references before renaming.** Use `grep` or language-server tools to find every consumer of a symbol before changing it.
-5. **One concern per change.** A PR should address one issue or feature. Do not bundle unrelated refactors.
+5. **One concern per commit, one pull request per item.** A pull request addresses one issue, feature or backlog item, in commits of one concern each. Do not bundle unrelated refactors, and do not split one item into a stack of pull requests: every pull request costs a review, a CI run and a CHANGELOG conflict.
 6. **Update documentation in the same change.** If code behavior changes, update comments, doc strings, and relevant docs in the same commit.
 7. **Preserve invariants.** If the codebase has patterns, follow them. Do not introduce a new pattern without removing the old one.
 8. **Clean up after yourself.** Remove unused imports, dead code, and temporary files.

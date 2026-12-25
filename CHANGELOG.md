@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A client that sends only `workspaceFolders` has a workspace.** The server read `rootUri` and `rootPath`, which LSP has deprecated, so such a client got no workspace symbols and no references outside its open files. The first folder is used now; more than one folder is still to come (#291).
 - **What you ask for no longer waits behind queued compiles.** Requests to Pike were handed over all at once, in the order they came, so a hover waited for every compile before it and a cancelled request was compiled anyway.
   - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.
   - "Compilation timed out" now means that the file took 5 seconds to compile, not that it waited for others. Only that file is given up on.
