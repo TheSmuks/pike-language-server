@@ -13,7 +13,7 @@ import { readClientFeatures } from "./clientFeatures";
 import { DEFAULT_START_OPTIONS, readSettings } from "./settings";
 import { applySettings, effectiveSettings, pikePathOverrides } from "./applySettings";
 import { uriToPath } from "./util/uri";
-import { initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
+import { foldersNowhere, initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
@@ -65,6 +65,7 @@ async function handleInitialize(
 
   ctx.clientFolders = initialFolders(params);
   const folders = searchedFolders(ctx.clientFolders);
+  for (const uri of foldersNowhere(params.workspaceFolders ?? [])) logWarn(ctx.connection, `[folders] left out, as it is no folder on disk: ${uri}`);
   ctx.clientFeatures = readClientFeatures(params.capabilities);
   ctx.diagnosticManager.setPublishing({ client: ctx.clientFeatures });
 

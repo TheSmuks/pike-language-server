@@ -47,6 +47,27 @@ describe("the list", () => {
     expect(initialFolders(params({}))).toEqual([]);
   });
 
+  // Windows has a path for a folder on another host.
+  test.skipIf(process.platform === "win32")("a folder that has no path is left out with a line in the log, at the start and when it is added", async () => {
+    const [ws] = folders("ws");
+    const nowhere = ["file://host/share", "file:///a%2Fb", "vscode-vfs://github/a/b"].map((uri) => ({ uri, name: "x" }));
+    for (const folder of nowhere) {
+      expect(initialFolders(params({ workspaceFolders: [asWorkspaceFolder(ws), folder] }))).toEqual([ws]);
+      expect(changedFolders([ws], { added: [folder], removed: [] })).toEqual([ws]);
+    }
+    const server = await startStdioServer({
+      initialize: { workspaceFolders: [asWorkspaceFolder(ws), nowhere[0]], capabilities: { workspace: { workspaceFolders: true } } },
+    });
+    // The log leaves out the URI itself, as it does every path.
+    const logged = (): number => server.notifications.filter(({ method }) => method === "pike/log")
+      .flatMap(({ params: { lines } }) => lines as string[]).filter((line) => line.includes("left out")).length;
+    expect(await server.client.sendRequest<object[]>("workspace/symbol", { query: "alpha_title" })).toHaveLength(1);
+    await poll(() => logged() === 1 || null);
+    void server.client.sendNotification("workspace/didChangeWorkspaceFolders", { event: { added: [nowhere[1]], removed: [] } });
+    await poll(() => logged() === 2 || null);
+    await server.stop();
+  }, 30_000);
+
   test("a change keeps the order, and each folder is searched once and up to the limit", () => {
     const event = { added: [asWorkspaceFolder("/p/c")], removed: [asWorkspaceFolder("/p/a")] };
     expect(changedFolders(["/p/a", "/p/b"], event)).toEqual(["/p/b", "/p/c"]);

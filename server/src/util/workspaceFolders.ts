@@ -64,9 +64,24 @@ export function shownPath(root: WorkspaceRoot, path: string): string {
   return foldersOf(root).length > 1 ? `${basename(folder)}/${below}` : below;
 }
 
-/** The client's folders that are on disk. One such as `vscode-vfs:` has no path to search. */
+/** Where a folder is on disk. One such as `vscode-vfs:` is nowhere, nor is `file://host/share` on Linux. */
+function pathOf({ uri }: Pick<WorkspaceFolder, "uri">): string | undefined {
+  if (!uri.startsWith("file:")) return undefined;
+  try {
+    return uriToPath(uri);
+  } catch {
+    // Said to the user by who asks for `foldersNowhere`.
+    return undefined;
+  }
+}
+
 function pathsOf(folders: readonly WorkspaceFolder[]): string[] {
-  return folders.filter(({ uri }) => uri.startsWith("file:")).map(({ uri }) => uriToPath(uri));
+  return folders.flatMap((folder) => pathOf(folder) ?? []);
+}
+
+/** The URIs of folders that cannot be searched, for the log. */
+export function foldersNowhere(folders: readonly WorkspaceFolder[]): string[] {
+  return folders.filter((folder) => pathOf(folder) === undefined).map(({ uri }) => uri);
 }
 
 /**

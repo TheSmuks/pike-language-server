@@ -11,9 +11,9 @@ import { applyWorkerSettings } from "./applySettings";
 import { registerFileWatchers, startBackgroundIndexing, type InitializedContext } from "./serverLifecycle";
 import { clearRoxenActivationCache } from "./features/roxenActivation";
 import { enqueue, replaceIndex } from "./settingsUpdate";
-import { logInfo } from "./util/errorLog";
+import { logInfo, logWarn } from "./util/errorLog";
 import { uriToPath } from "./util/uri";
-import { changedFolders, foldersOf, folderOf, searchedFolders, WORKSPACE_FOLDERS_MAX } from "./util/workspaceFolders";
+import { changedFolders, foldersNowhere, foldersOf, folderOf, searchedFolders, WORKSPACE_FOLDERS_MAX } from "./util/workspaceFolders";
 
 /** After `initialized`: listen for changes, and say so when the client has too many folders open already. */
 export function listenForFolderChanges(ctx: ServerContext, started: InitializedContext): void {
@@ -33,6 +33,7 @@ async function useFolders(ctx: ServerContext, started: InitializedContext, event
   const before = foldersOf(ctx.index.workspaceRoot);
   const after = searchedFolders(ctx.clientFolders);
   if (event.added.length > 0) reportTooManyFolders(ctx);
+  for (const uri of foldersNowhere(event.added)) logWarn(ctx.connection, `[folders] left out, as it is no folder on disk: ${uri}`);
   if (JSON.stringify(before) === JSON.stringify(after) || ctx.lifecycleState !== "running") return;
   logInfo(ctx.connection, `[folders] now ${after.join(", ") || "(none)"}`);
 
