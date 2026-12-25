@@ -107,6 +107,7 @@ first, in this order.
 | G14 | **Roxen string links.** `query("x")` to `defvar("x")`, and an RXML tag name to its `TagX` class: definition, references, completion. | Both links resolve on the Roxen 6.1 tree: 0 → sample of 50 each, 100%. | Sweep on Roxen | — |
 | G15 | **Quality gates.** Seeded edit fuzzer against a fresh server; CPU and memory check from `tools/perf/session-probe.mjs` in CI; a job on Pike 8.0.1956; start the Windows binary in CI; checksums and build attestations on release files. | Each: absent → present and green. | The workflows | — |
 | G16 | **Go to Definition on C-implemented symbols** opens a read-only page with the signature, the docs and the upstream source line. | Sample of 50 C symbols answered: 0 → 50. | Sweep | #228 |
+| G17 | **Seeded scheduling in the edit fuzzer.** The clock, the timers and the replies of the Pike worker sit behind one seam; in the fuzzer the seed picks which of them comes first, and the fuzzer no longer waits for a quiet period. | A failure that depends on the order of events replays from its seed: stale Find References (seed 801130) measure → 10 of 10. Timer and clock calls in `server/src` outside the seam: 24 and 28 → 0. | `audit:edit-fuzz`, and a gate that counts the calls outside the seam | — |
 
 ## Wave 2: bold
 
@@ -273,6 +274,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 pike-fmt default mode no longer joins `else` to `}` and no longer shortens runs of blank lines; it changes only leading indentation and trailing whitespace.
 - 2026-12-25 Go to Definition gets no fallback to the only reachable class that declares a member. The rule set beforehand was 9 of 10 right; a hand-read sample gave 7 of 35 (ADR 0049).
 - 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
+- 2026-12-25 The owner asked whether Lean or something like it can prove the server. Nothing proves existing TypeScript; Dafny and Quint were looked at and not taken; G17 is what was taken, and the wiring fix got a generated test. Evidence: research note `proving-or-model-checking-a-typescript-language-server-what`.
 
 ## Noticed, not done
 
