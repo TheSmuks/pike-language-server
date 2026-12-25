@@ -389,7 +389,8 @@ export class DiagnosticManager {
     const { uri, source, contentHash } = run;
     const result = await this.compile(uri, source);
     this.clearStaleTimer(run.state);
-    run.state.outcome = outcomeOf(result);
+    const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
+    run.state.outcome = outcomeOf(result, diagnostics);
 
     if (result.timedOut) {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
@@ -397,7 +398,6 @@ export class DiagnosticManager {
       return;
     }
 
-    const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
     const elsewhere = await this.findDeprecatedElsewhere(uri);
     // Together: what publishes from the cache in between would leave the lint out.
     this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now() });

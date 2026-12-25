@@ -89,6 +89,9 @@ function environmentParams(environment: CompileEnvironment | undefined): Record<
 
 export class PikeWorker extends PikeWorkerProcess {
 
+  /** Pike reads the files that diagnose() names itself. For a client without unsaved texts (ADR 0060). */
+  compilesFilesOnDisk = false;
+
   // -----------------------------------------------------------------------
   // Interactive-query result caches
   //
@@ -200,7 +203,7 @@ export class PikeWorker extends PikeWorkerProcess {
   ): Promise<DiagnoseResult> {
     try {
       const response = await this.enqueue("diagnose", {
-        source,
+        ...(this.compilesFilesOnDisk ? { from_disk: true } : { source }),
         file: filepath,
         strict: options?.strict ?? false,
         ...environmentParams(options),

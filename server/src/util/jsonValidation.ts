@@ -155,6 +155,11 @@ export function validateDiagnoseResult(raw: unknown): DiagnoseResult {
     assertBoolean(raw["truncated"], "DiagnoseResult.truncated");
   }
 
+  // Optional: has_program
+  if ("has_program" in raw && raw["has_program"] !== undefined) {
+    assertBoolean(raw["has_program"], "DiagnoseResult.has_program");
+  }
+
   return raw as unknown as DiagnoseResult;
 }
 

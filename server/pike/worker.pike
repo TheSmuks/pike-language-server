@@ -177,8 +177,18 @@ void forget_failed_programs() {
     if (!programs[path]) m_delete(programs, path);
 }
 
+//! The text to compile: the one in the request, or the bytes on disk where the
+//! request asks for those. An editor's text is what was decoded from them, and
+//! hides what Pike rejects in them, such as a byte order mark.
+string source_to_diagnose(mapping params) {
+  if (!params["from_disk"]) return params["source"] || "";
+  string source = Stdio.read_file(params["file"]);
+  if (!source) error("Cannot read %s: %s.\n", params["file"], strerror(errno()));
+  return source;
+}
+
 mapping handle_diagnose(mapping params) {
-  string source = params["source"] || "";
+  string source = source_to_diagnose(params);
   string filepath = params["file"] || "<buffer>";
   int strict = params["strict"] || 0;
 
@@ -203,6 +213,8 @@ mapping handle_diagnose(mapping params) {
     "diagnostics": diagnostics,
     "exit_code": compile_err ? 1 : 0,
     "truncated": sizeof(handler->errors) > 20 ? Val.true : Val.false,
+    // Without an error either, the file told Pike not to compile it.
+    "has_program": compiled_prog ? Val.true : Val.false,
   ]);
 }
 

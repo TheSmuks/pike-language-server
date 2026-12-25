@@ -62,12 +62,16 @@ export interface PublishOptions {
   client: Pick<ClientFeatures, "diagnosticRelatedInformation" | "diagnosticCodeDescription" | "diagnosticTags">;
   /** The severities the user has set. */
   rules: DiagnosticRules;
+  /** Gets each list as it is before the cap. */
+  onFound?: (uri: string, found: Finding[]) => void;
 }
 
 /** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
-export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules }: PublishOptions): Diagnostic[] {
+export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules, onFound }: PublishOptions): Diagnostic[] {
+  const found = rules.apply(findings);
+  onFound?.(uri, found);
   // Again after the cap, which adds a notice with a code of its own.
-  return rules.apply(capDiagnostics(rules.apply(findings), maxProblems)).map(finding => {
+  return rules.apply(capDiagnostics(found, maxProblems)).map(finding => {
     const whole = withFollowUps(finding, uri);
     const { tags, ...diagnostic } = client.diagnosticRelatedInformation ? whole : relatedAsText(whole, uri);
     const shown = tags?.filter(tag => client.diagnosticTags.has(tag)) ?? [];

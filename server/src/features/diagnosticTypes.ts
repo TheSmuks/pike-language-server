@@ -5,7 +5,8 @@
  */
 
 import type { Diagnostic } from "vscode-languageserver/node";
-import type { DiagnoseResult } from "./pikeWorkerTypes";
+import type { DiagnoseResult, PikeDiagnostic } from "./pikeWorkerTypes";
+import type { ServerCode } from "./diagnosticCodes";
 
 // ---------------------------------------------------------------------------
 // Per-file state
@@ -44,17 +45,30 @@ export interface FileDiagnosticState {
  * not tell a file without mistakes from one that nobody looked at.
  */
 export type CompilerOutcome =
-  | { kind: "compiled"; /** Pike stopped at its limit of errors: there may be more. */ truncated: boolean }
+  | {
+    kind: "compiled";
+    /** Pike stopped at its limit of errors: there may be more. */
+    truncated: boolean;
+    /** Where the messages were taken out, because a name of Roxen is missing there. `file` is an included one. */
+    uncheckedLines: Pick<PikeDiagnostic, "file" | "line">[];
+  }
+  /** Pike compiled nothing and has no error: a `#require` in the file is not met. */
+  | { kind: "optedOut" }
   /** Roxen code, which stock Pike cannot compile (ADR 0050). */
   | { kind: "roxen" }
   | { kind: "failed"; reason: string };
 
-export function outcomeOf(result: DiagnoseResult): CompilerOutcome {
+/** `shown`: what is left of the messages in `result` for the user. */
+export function outcomeOf(result: DiagnoseResult, shown: PikeDiagnostic[]): CompilerOutcome {
   if (result.timedOut) return { kind: "failed", reason: "Pike did not finish in time" };
   if (result.notAsked !== undefined) return { kind: "failed", reason: result.notAsked };
   const saysWhy = result.diagnostics.some(({ severity }) => severity === "error");
   if (result.exit_code !== 0 && !saysWhy) return { kind: "failed", reason: "Pike gave up without an error message" };
-  return { kind: "compiled", truncated: result.truncated === true };
+  if (result.has_program === false && !saysWhy) return { kind: "optedOut" };
+  // One note for each name: a line can have several.
+  const lines = new Map(shown.filter(({ code }) => code === ("roxen-name" satisfies ServerCode))
+    .map(({ file, line }) => [`${file ?? ""}:${line}`, { file, line }]));
+  return { kind: "compiled", truncated: result.truncated === true, uncheckedLines: [...lines.values()] };
 }
 
 /** One text of a document on its way through the compiler. */
