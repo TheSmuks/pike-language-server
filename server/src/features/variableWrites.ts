@@ -7,6 +7,8 @@ export interface Assignment { expression: Node; isIterated: boolean }
 
 /** Parents looked at from a name up. */
 const LEVELS_MAX = 400;
+/** Levels from a function down to a name. An arm of an `else if` chain takes two, a function in a function twenty. */
+const DEPTH_MAX = 10_000;
 /** Parents remembered: 50 levels above each of 400 names, for the few variables of a function that an expression names. */
 const PARENTS_MAX = 100_000;
 
@@ -23,18 +25,19 @@ export class Parents {
     this.way = [scope];
   }
 
-  /** Quickest in the order of the text, where two nodes share the most of the way. */
-  add(node: Node): void {
+  /** Quickest in the order of the text, where two nodes share the most of the way. False when the node is too deep. */
+  add(node: Node): boolean {
     const last = (): Node => this.way[this.way.length - 1];
     while (this.way.length > 1 && (node.startIndex < last().startIndex || node.endIndex > last().endIndex)) this.way.pop();
-    for (let level = 0; last().id !== node.id && level < LEVELS_MAX; level++) {
+    while (last().id !== node.id) {
       const child = last().childWithDescendant(node);
-      if (!child) return;
+      if (!child || this.way.length > DEPTH_MAX) return false;
       // What is forgotten is asked of the parser again.
       if (this.found.size >= PARENTS_MAX) this.found.clear();
       this.found.set(child.id, last());
       this.way.push(child);
     }
+    return true;
   }
 
   of(node: Node): Node | null {

@@ -184,7 +184,7 @@ function mentionsAt(scope: Node, places: number[], declaration: Node, parents: P
     const node = scope.descendantForIndex(index, index + 1);
     // In the text of a macro, or in code the parser reads as something else.
     if (node?.type !== "identifier") return null;
-    parents.add(node);
+    if (!parents.add(node)) return null;
     const write = assignmentAt(node, declaration, parents);
     if (write === "declared") return null;
     if (write !== null && isInClosure(node, scope, parents)) return null;
@@ -209,9 +209,9 @@ function isInClosure(node: Node, scope: Node, parents: Parents): boolean {
 function walkUp(walk: Walk): void {
   const around = walk.scope.descendantForIndex(Math.max(walk.scope.startIndex, walk.place - 1), walk.place);
   // Before the first name of a statement is only the block it stands in.
-  if (around) walk.parents.add(around);
-  let child = around?.children.find(({ startIndex }) => startIndex === walk.place) ?? around;
-  for (let level = 0; child && child.id !== walk.scope.id && level < LEVELS_MAX; level++) {
+  if (!around || !walk.parents.add(around)) return;
+  let child = around.children.find(({ startIndex }) => startIndex === walk.place) ?? around;
+  for (let level = 0; child.id !== walk.scope.id && level < LEVELS_MAX; level++) {
     const parent = walk.parents.of(child);
     if (!parent || !passSiblings(walk, parent, child) || !leave(walk, parent, child)) return;
     child = parent;

@@ -41,6 +41,7 @@ const SHAPES: Record<string, { size: number; code: (size: number) => string }> =
   "a chain of calls": { size: 400, code: size => within(`  x\n${times(size, index => `    ->then(a${index})\n`)}    ->then(x->§bark()\n  );`) },
   "a long sum": { size: 700, code: size => within(`  s = ${times(size, () => `("a" + s) +\n    `)}x->§bark();`) },
   "nested blocks": { size: 150, code: size => within(`${times(size, () => "if (s) {\n")}x->§bark();\n${"}".repeat(size)}`) },
+  "functions in functions": { size: 60, code: size => within(`${times(size, () => "function g = lambda() {\n")}x->§bark();\n${"};\n".repeat(size)}`) },
   "nested brackets": { size: 300, code: size => within(`  ${"g(".repeat(size)}x->§bark()${")".repeat(size)};`) },
   "brackets that nothing opens": { size: 3_000, code: size => within(`  ${")".repeat(size)}\n  x->§bark();`) },
   "many mapping keys": { size: 6_000, code: size => within(`${times(size / 500, () => `  args = ([\n${times(500, index => `    "k${index}": 1,\n`)}  ]);\n`)}  args->§title;`) },
