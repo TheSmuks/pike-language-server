@@ -155,6 +155,8 @@ Asked once, when the rest is done. A recommendation is given for each.
   - `trust` is read at the start only, from the top of `initializationOptions`; a wrong value means `syntaxOnly`, and a `trust` among the user's settings can restrict but never widen.
   - Positions are UTF-16 only, also for a client that offers UTF-8.
   - A changed path setting builds a new index at once instead of asking for a restart.
+- Before the next server release, a release dry run (`gh workflow run release.yml --ref main`): #393 changed how every package is built (the indexes are files beside the bundle, ADR 0059), and `release.yml` itself did not change. Recommended: do it.
+- The remote branch `improvements/quick-wins` has one commit from 2026-05-18 that `main` does not have ("quick-wins: 10 parser/cache/CI improvements"). Recommended: delete it, after a look at whether anything in it is still wanted.
 
 ## Progress
 
@@ -325,6 +327,11 @@ From G1/G2 (`feat/land-diagnostics`):
   - A module whose initialiser throws shows nothing in the file that uses it.
   - The edit fuzzer found one failure that is not on its list and that `main` has too (seeds from 700000).
 - 100 assignments or deprecated uses on one line take 18 and 21 ms to place, against 8 and 6 ms on `main`, which put them all at the start of the line.
+
+After the diagnostics landing (#393), on main at d55cc9b:
+
+- The edit fuzzer, ten minutes from seed 800000 against the built server (2,225 runs): one failure that is not on its list, a stale answer of Find References. Seed 801130, `cross-stdlib.pike`, asked at 16:23: after edits that passed through `inherit Stdio.Fileint;`, the edited server lists a second place in `Stdio.pmod/module.pmod` (line 2272) that a fresh server does not. No hang and no lost diagnostic in the run. The review of #393 saw a failure of the same kind from seed 700000, on the build before #393 too.
+- Blocker C of the review of #393 in its stronger form (pike's error replaced by "Diagnostics are being updated…" after a severity change, a save and a close at once) did not reproduce with the written steps, neither on the reviewed build (0 of 5) nor on main (0 of 15). The milder form, where the notice never clears after an edit, a severity change and a save, went wrong in 6 of 6 runs on the reviewed build and in 0 of 16 on main.
 
 ## Outcomes & Retrospective
 
