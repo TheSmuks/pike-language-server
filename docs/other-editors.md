@@ -432,8 +432,8 @@ settings of the editor, and finds the same.
 - **What stays listed is true.** Every listed file is checked again when any Pike
   file is saved, changes on disk, appears or disappears, and when a setting
   changes. Files with errors come first. In a big project this takes a few
-  seconds in the background. A file that Pike gives no answer for is not listed
-  any more, and a message says so.
+  seconds in the background. When Pike gives no answer for a file, what it
+  had found there is not listed any more, and a message says so.
   Changes outside the editor need `workspace/didChangeWatchedFiles`. A text file
   that is taken in with `#include` or `#string` is watched by no editor: it is
   seen with the next change to a Pike file.

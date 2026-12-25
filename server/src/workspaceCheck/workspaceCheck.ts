@@ -230,8 +230,10 @@ export class WorkspaceCheck {
     let unanswered = 0;
     const job = this.run([...left], ({ files }) => { found = new Set(files); }, (file) => {
       left.delete(file.path);
+      // The server finds some problems without Pike. With fewer than before, some of the others are lost.
+      const before = this.listed.get(realPathOf(file.uri) ?? "")?.diagnostics.length ?? 1;
+      if (file.notChecked?.kind === "failed" && file.diagnostics.length < before) unanswered++;
       this.take(file);
-      if (file.notChecked?.kind === "failed" && file.diagnostics.length === 0) unanswered++;
     });
     const end = await job.ended;
     for (const [realPath, path] of paths) {
@@ -247,12 +249,12 @@ export class WorkspaceCheck {
     this.recheckSoon();
   }
 
-  /** Its problems are not listed any more, which must not look as if they were fixed. */
+  /** What Pike found in them is not listed any more, which must not look as if it were fixed. */
   private tellUnanswered(files: number, end: JobEnd): void {
     if (this.isDisposed) return;
     const reason = end.kind === "cannot" ? end.reason : "Pike gave no answer";
     logWarn(this.context().connection, `[check] ${files} files were not checked again: ${reason}`);
-    this.show(MessageType.Warning, `${files} Pike ${files === 1 ? "file" : "files"} with problems could not be checked again after a change, and ${files === 1 ? "is" : "are"} not listed any more. "Check Workspace" looks at all files again.`);
+    this.show(MessageType.Warning, `${files} Pike ${files === 1 ? "file" : "files"} with problems could not be checked again after a change: what Pike had found there is not listed any more. "Check Workspace" looks at all files again.`);
   }
 
   /** The paths to check again, by real path. An open file waits until it is closed. */

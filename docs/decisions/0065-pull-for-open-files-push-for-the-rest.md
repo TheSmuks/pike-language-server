@@ -60,7 +60,7 @@ That runs in the background, half a second after the last change, in one more pr
 
 It does not ask which file changed. The first version did, by the index's dependencies. Those are what a file inherits, includes and imports, and not the modules it reaches by a name: `Dep.g()` kept its error after `Dep.pmod` was fixed, in 9 of 23 ways to depend on a file (`tests/helpers/dependencyCases.ts`). Looking only at changed modules is not enough either, because a module can inherit the file that changed.
 
-**A file for which Pike has no answer after a change is taken off the list**, and a message says how many there are. What was true before the change may not be, and a fixed error that stays is worse than one that the next check finds again.
+**Where Pike has no answer after a change, what it had found is taken off the list**, and a message says for how many files. What was true before the change may not be, and a fixed error that stays is worse than one that the next check finds again.
 
 Files *without* a problem are not checked again before the next "Check workspace". That would mean a compile of the whole workspace at each save. So what is listed is true, and what is new needs the command. This is the same promise as that of a build.
 

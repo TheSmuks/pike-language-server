@@ -267,7 +267,24 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     writeFileSync(join(root, "gone"), "");
     onDisk(server, join(root, "base.pike"), FileChangeType.Changed);
     await becomes(server, sub, []);
-    await poll(() => messages(server).find((text) => text.startsWith("1 Pike file with problems could not be checked again after a change, and is not listed any more.")));
+    await poll(() => messages(server).find((text) => text.startsWith("1 Pike file with problems could not be checked again after a change: what Pike had found there is not listed any more.")));
+  }, TEST_MS_MAX);
+
+  test("says so too when only what needs no Pike is left of a file's problems", async () => {
+    // That `count` is not used is found by the server itself. Dep.pmod then ends each Pike that compiles x.pike.
+    const root = folder({ "x.pike": "int u(int count) { return 1; }\nint v() { return Dep.g(); }\n", "Dep.pmod": "int h() { return 1; }\n" });
+    const x = join(root, "x.pike");
+    const server = await start([root]);
+    await check(server);
+    expect(pushed(server, x)?.map(({ severity }) => severity).sort()).toEqual([1, 4]);
+    writeFileSync(join(root, "Dep.pmod"), "void create() { _exit(1); }\n");
+    onDisk(server, join(root, "Dep.pmod"), FileChangeType.Changed);
+    await poll(() => messages(server).find((text) => text.startsWith("1 Pike file with problems could not be checked again")));
+    expect(pushed(server, x)?.map(({ severity }) => severity)).toEqual([4]);
+    // Nothing more is lost by the next change, so nothing more is said.
+    onDisk(server, join(root, "Dep.pmod"), FileChangeType.Changed);
+    await poll(() => checksAgain(server) === 2 || null);
+    expect(messages(server).filter((text) => text.includes("could not be checked again")).length).toBe(1);
   }, TEST_MS_MAX);
 
   test("a file closed with a text that was never saved has the problems of the one that was", async () => {
