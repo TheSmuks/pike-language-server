@@ -202,8 +202,12 @@ Written from the LSP package's manual, not run:
 
 - **Command:** `pike-language-server --stdio`
 - **Files:** `.pike` and `.pmod`
-- **Workspace root:** the folder with `pike.json` or `.git`, sent as the first
-  of `workspaceFolders`, or as `rootUri` or `rootPath`
+- **Workspace folders:** each folder with `pike.json` or `.git`, sent as
+  `workspaceFolders`, or one as `rootUri` or `rootPath`. Every folder is searched
+  and on Pike's module, include and program paths, up to 32 of them. A client that
+  announces `workspace.workspaceFolders` can add and remove folders while the
+  server runs, with `workspace/didChangeWorkspaceFolders`. A relative path in
+  `modulePaths`, `includePaths` or `programPaths` is looked for in each folder
 - **Files to watch:** the server registers `**/*.pike`, `**/*.pmod`, `**/*.h` and
   `**/*.inc` when the client announces
   `workspace.didChangeWatchedFiles.dynamicRegistration`. A client that takes them
