@@ -300,6 +300,7 @@ function handleDidClose(
   deleteTree(uri);
   ctx.index.removeFile(uri);
   ctx.pikeCache.delete(uri);
+  ctx.autodocCache.delete(uri);
   ctx.pendingParserDocuments.delete(uri);
   ctx.justOpenedDocuments.delete(uri);
   ctx.roxenActive.delete(uri);
