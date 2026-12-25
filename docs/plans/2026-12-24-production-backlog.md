@@ -189,7 +189,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Release binaries started in CI on their own system: 0 → 5 of 5, Windows among them (#343).
   - Release files with a checksum and a build attestation: none → all, shown in a dry run (#345). The first real release still has to show the attached `SHA256SUMS` and the publishing steps.
   - Tooling: `bun test` reads only `tests/` (#330), the Helix check and the health check end and report (#334, #335), and the CI guide describes the workflows that exist (#331). The test that failed in about 4 of 10 CI runs (#337) was a real defect of the server: found and fixed in #362, merged with #338.
-- [x] 2026-12-25 G1 stable diagnostic codes (#284, [ADR 0052](../decisions/0052-diagnostic-codes-name-the-rule.md)). `tests/tooling/diagnosticCodes.test.ts` and `bun run audit:diagnostics`: the same message on two lines has one code, no → yes. Codes made of a line number on the corpus: 270 of 270 → 0 of 257. The audit, which switches every rule on, finds 267 diagnostics with 18 codes on the corpus and 1,428 with 16 codes in Pike's `lib/`: none made of a line number, none generic. Pages: 0 → 97, each with a program for which `pike` prints the message.
+- [x] 2026-12-25 G1 stable diagnostic codes (#284, [ADR 0052](../decisions/0052-diagnostic-codes-name-the-rule.md)). `tests/tooling/diagnosticCodes.test.ts` and `bun run audit:diagnostics`: the same message on two lines has one code, no → yes. Codes made of a line number on the corpus: 270 of 270 → 0 of 257. The audit, which switches every rule on, finds 267 diagnostics with 18 codes on the corpus and 1,428 with 16 codes in Pike's `lib/`: none made of a line number, none generic. Pages: 0 → 97, those of the 87 compiler codes with a program for which `pike` prints the message.
 - [x] 2026-12-25 G2 diagnostics quality (#286, #230, [ADR 0053](../decisions/0053-one-mistake-is-one-diagnostic.md), [ADR 0054](../decisions/0054-settings-and-comments-switch-codes-off.md)). Replaces the stack #357, #361, #365, #367, #370, #374. Measured on `main` before (579e7af) and on the branch, same files, built servers over stdio:
   - Unused names with a zero-width range on the corpus: 171 of 171 → 0 of 171. Without the Unnecessary tag: 171 → 0.
   - Diagnostics published for the same lines of Pike, where each one less was a second entry for one mistake: corpus 239 → 229, Pike's `lib/` 98 → 71, 102 small programs with mistakes 429 → 234. A syntax error can still have several, because nothing proves that they are one mistake.
@@ -265,6 +265,7 @@ From G1/G2 (`feat/land-diagnostics`):
 - An unterminated comment or string also shows tree-sitter's parse error, on another line than the compiler's message.
 - A suppression comment below an unterminated string is not recognised; at the top of the file, where the quick fix writes it, it works.
 - Hover on a name still shows the neighbouring function (#293).
+- `tests/lsp/roxenNeighbours.test.ts` fails with `TMPDIR` inside the checkout: `pike` prints a path below its working directory as a relative one, and `pikeSays` looks for the absolute one. The server is not affected.
 
 ## Outcomes & Retrospective
 
