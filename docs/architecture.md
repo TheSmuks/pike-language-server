@@ -195,6 +195,8 @@ A lint finding is left out where Pike reports the same thing in the same place, 
 
 Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch off and `diagnosticRules.ts` applies the severities of the user, before the cap ([0054](decisions/0054-settings-and-comments-switch-codes-off.md)).
 
+`diagnosticDelivery.ts` is the one way out. It pushes the list of a file, or keeps it for the client that pulls that file and asks for a refresh when it changes, so that no problem is shown twice or lost ([0064](decisions/0064-pull-for-open-files-push-for-the-rest.md)).
+
 ## External Integrations
 
 | Dependency | Purpose | Version |

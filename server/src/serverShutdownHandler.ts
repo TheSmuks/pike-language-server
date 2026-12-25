@@ -40,6 +40,7 @@ export function registerShutdownHandler(
     }
 
     ctx.diagnosticManager.dispose();
+    ctx.diagnosticDelivery.dispose();
 
     // Emit profiling report before clearing state (step 8).
     if (isProfiling()) {

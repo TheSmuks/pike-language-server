@@ -28,7 +28,7 @@ So a server that does both for one file shows every problem twice, and one that 
 
 **A file is pulled from the moment the client asks for it, until it is closed. Everything else is pushed.** Per file, not per session. VS Code does not pull an open file without a tab, and another client may announce the request and never send it; such files are pushed as before. With the first pull the server takes back what it had pushed for the file. So each problem is in one of the client's two lists, never in both and never in none.
 
-**`diagnosticProvider` is announced to a client that has both `textDocument.diagnostic` and `workspace.diagnostics.refreshSupport`.** Any other client gets exactly what it got before. Without the refresh, a problem that appears because another file changed would never be shown.
+**`diagnosticProvider` is announced to a client that has both `textDocument.diagnostic` and `workspace.diagnostics.refreshSupport`.** Any other client gets exactly what it got before. That includes Helix, which announces the refresh under a name the protocol does not have (`workspace.diagnostic`). Without the refresh, a problem that appears because another file changed would never be shown.
 
 **A pull is answered at once, with what would be on the screen if the server had pushed.** The list is made in one place, and the only thing that differs is who carries it. While a compile is under way that is the syntax errors of the new text with the compiler's last answer. When the list changes later, the server asks for a refresh, unless a pull is already waiting. Holding the answer back until Pike is done would hide a syntax error for the 500 ms of debounce and the compile, which push does not do.
 

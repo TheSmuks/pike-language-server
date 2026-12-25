@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An editor can ask for the diagnostics of a file** (ADR 0064): `textDocument/diagnostic`, for open files. An unchanged file is answered with `unchanged`, and the server says when a change in another file calls for asking again. A file that is asked for is no longer pushed, so no problem is listed twice. Editors that do not ask, or cannot be told to ask again, get what they got before.
 - **A workspace can have several folders** (#291, ADR 0062). Definition, hover, completion and diagnostics find modules, inherited programs and headers of every folder, and workspace symbols, references, rename, call hierarchy and the reference lens search all of them. A folder that is added or removed counts at once, without a restart. When two folders have a module of the same name, a file means the one in its own folder, and a rename is refused where a program of the other folder would mean the other one. Up to 32 folders are searched. A relative path in `modulePaths`, `includePaths` or `programPaths` is looked for in each folder; before, the compiler never found it, and Go to Definition did only when the server was started in the folder.
 - **Six commands in VS Code** (ADR 0063).
   - "Run File in Terminal" and "Send Selection to Hilfe" run Pike on your code. File names and code reach Pike as they are, never through a shell. They need a trusted workspace.

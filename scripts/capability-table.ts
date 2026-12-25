@@ -44,6 +44,7 @@ const FEATURES: Record<string, [feature: string, method: string]> = {
   documentLinkProvider: ["Links in `#include`, `inherit` and `import`", "`textDocument/documentLink`"],
   documentFormattingProvider: ["Format the file", "`textDocument/formatting`"],
   documentRangeFormattingProvider: ["Format the selection", "`textDocument/rangeFormatting`"],
+  diagnosticProvider: ["Errors, warnings and lint of an open file, when the client asks", "`textDocument/diagnostic`"],
   executeCommandProvider: ["[Commands](#commands)", "`workspace/executeCommand`"],
   documentOnTypeFormattingProvider: ["Format while typing", "`textDocument/onTypeFormatting`"],
   "workspace.workspaceFolders": ["Search every folder of the workspace, and the ones added later", "`workspace/didChangeWorkspaceFolders`"],
@@ -83,6 +84,7 @@ function details(options: any): string {
   if (options.prepareProvider) parts.push("with `prepareRename`");
   if (options.codeActionKinds) parts.push(options.codeActionKinds.map((kind: string) => `\`${kind}\``).join(", "));
   if (options.commands) parts.push(options.commands.map((command: string) => `\`${command}\``).join(", "));
+  if (options.interFileDependencies) parts.push("for clients that have `workspace/diagnostic/refresh`, which is sent when another file changes them");
   if (options.full) parts.push(`whole file${options.full.delta ? " or changes only" : ""}${options.range ? ", or a range" : ""}`);
   return parts.join("; ");
 }
@@ -97,7 +99,7 @@ export function capabilityTable(capabilities: object = buildServerCapabilities()
     .filter(([name]) => announced.has(name))
     .map(([name, [feature, method]]) => `| ${feature} | ${method} | ${details(announced.get(name))} |`);
   return ["| Feature | LSP method | Details |", "|---|---|---|", ...rows,
-    "| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |"].join("\n");
+    "| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server for every file that the client does not ask about. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |"].join("\n");
 }
 
 /** The page with the table between the markers replaced. */

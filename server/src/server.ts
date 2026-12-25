@@ -43,6 +43,7 @@ import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
 import { registerCommandHandler } from "./serverCommands";
 import { fitAnswers } from "./features/fitAnswers";
+import { registerPullDiagnostics } from "./features/diagnosticDelivery";
 
 // ---------------------------------------------------------------------------
 // Server factory — reusable for production and tests
@@ -173,6 +174,7 @@ function registerFeatureHandlers(
 
   // Not tracked: they are asked when something is stuck, and must not wait for it.
   registerCommandHandler(connection, ctx, beforeRequest);
+  registerPullDiagnostics(connection, ctx, beforeRequest);
   const tracked = fitAnswers(trackRequests(connection, ctx), () => ctx.clientFeatures);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);

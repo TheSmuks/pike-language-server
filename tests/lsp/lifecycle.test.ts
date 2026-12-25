@@ -39,9 +39,9 @@ async function waitForCount(read: () => number, expected: number, timeoutMs = 20
 describe("lifecycle: capabilities", () => {
   test("capability advertisement matches implemented protocol model", () => {
     const caps = buildServerCapabilities().capabilities;
-    // Diagnostics are push-only by design — advertising a pull provider we do
-    // not implement would make clients wait on requests we never answer.
-    expect(caps.diagnosticProvider).toBeUndefined();
+    // Open files are pulled, by clients that can be asked to pull again. The
+    // rest is pushed: a pull for the whole workspace is not implemented (ADR 0064).
+    expect(caps.diagnosticProvider).toEqual({ interFileDependencies: true, workspaceDiagnostics: false });
     // full/delta and range are each backed by a handler in
     // navigationDocumentFeatures.ts.
     expect(caps.semanticTokensProvider).toMatchObject({ full: { delta: true }, range: true });

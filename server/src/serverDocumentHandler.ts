@@ -366,6 +366,7 @@ function handleDidClose(
   ctx.pendingParserDocuments.delete(uri);
   ctx.justOpenedDocuments.delete(uri);
   ctx.roxenActive.delete(uri);
+  ctx.diagnosticDelivery.closed(uri);
   ctx.diagnosticManager.onDidClose(uri);
 }
 

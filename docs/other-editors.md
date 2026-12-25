@@ -212,6 +212,11 @@ Written from the LSP package's manual, not run:
   announces `workspace.workspaceFolders` can add and remove folders while the
   server runs, with `workspace/didChangeWorkspaceFolders`. A relative path in
   `modulePaths`, `includePaths` or `programPaths` is looked for in each folder
+- **Diagnostics:** pushed. A client that announces `textDocument.diagnostic` and
+  `workspace.diagnostics.refreshSupport` can ask for those of an open file
+  instead: from its first request on they are no longer pushed, until the file is
+  closed. No file has them twice. Without the second one the client is not
+  offered the request, because it would miss what changes in other files
 - **Files to watch:** the server registers `**/*.pike`, `**/*.pmod`, `**/*.h` and
   `**/*.inc` when the client announces
   `workspace.didChangeWatchedFiles.dynamicRegistration`. A client that takes them
@@ -392,11 +397,12 @@ completion plugin gives you `capabilities` to pass to the client.
 | Links in `#include`, `inherit` and `import` | `textDocument/documentLink` |  |
 | Format the file | `textDocument/formatting` |  |
 | Format the selection | `textDocument/rangeFormatting` |  |
+| Errors, warnings and lint of an open file, when the client asks | `textDocument/diagnostic` | for clients that have `workspace/diagnostic/refresh`, which is sent when another file changes them |
 | [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
-| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
+| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server for every file that the client does not ask about. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
 
 ## Commands

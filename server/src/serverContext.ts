@@ -14,6 +14,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
 import { withDocumentVersions } from "./features/fitAnswers";
+import { DiagnosticDelivery, throughDelivery } from "./features/diagnosticDelivery";
 import { holdsOldIncludes } from "./features/workspaceTypes";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
@@ -70,6 +71,8 @@ export interface ServerContext {
   pikeCache: LRUCache<PikeCacheEntry>;
   index: WorkspaceIndex;
   diagnosticManager: DiagnosticManager;
+  /** Every list of diagnostics goes to the client through it. */
+  diagnosticDelivery: DiagnosticDelivery;
   upsertInFlight: Map<string, Promise<any>>;
   /** Per document, its newest open or edit while the index does not hold it yet. */
   editsInFlight: Map<string, Promise<void>>;
@@ -305,9 +308,10 @@ export function createServerContext(
   // ref so everything built before then — the hibernation hooks below — follows
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
+  const diagnosticDelivery = new DiagnosticDelivery(
+    withDocumentVersions(connection, documents, () => context.clientFeatures), documents, () => context.clientFeatures.diagnosticPull);
   const diagnosticManager = createDiagnosticManager(
-    worker, documents, withDocumentVersions(connection, documents, () => context.clientFeatures), indexRef.current, pikeCache,
-    () => context,
+    worker, documents, throughDelivery(connection, diagnosticDelivery), indexRef.current, pikeCache, () => context,
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 
@@ -332,6 +336,7 @@ export function createServerContext(
     get index() { return indexRef.current; },
     set index(next: WorkspaceIndex) { indexRef.current = next; },
     diagnosticManager,
+    diagnosticDelivery,
     stdlibIndex,
     predefBuiltins,
     predefAutodoc,
