@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { getCSymbolPagesPath } from "./cachePaths";
 import type { CSymbol, CSymbolPosition } from "./cSymbols";
@@ -92,7 +92,11 @@ export function renderPage({ symbol, holder, hover, version }: PageContent): str
   return lines.join("\n");
 }
 
-/** `` `-> `` and `Gmp.mpz.powm` as file names that every system takes. */
+/**
+ * `` `-> `` and `Gmp.mpz.powm` as file names that every system takes. Where file
+ * names ignore case, five pairs such as `Debug` and `debug` share one file,
+ * which then holds the page asked for last.
+ */
 function fileNameOf(path: string): string {
   return `${path.replace(/[^\w.]/g, character => `~${character.charCodeAt(0).toString(16)}`)}.md`;
 }
@@ -100,12 +104,15 @@ function fileNameOf(path: string): string {
 /** Write the page unless it is there with this text, and return where it is. */
 export async function writePage(symbol: CSymbol, version: string | null, text: string): Promise<string> {
   const path = join(getCSymbolPagesPath(), version ?? "unknown", fileNameOf(symbol.path));
-  if (await textOf(path) === text) return path;
+  const known = await textOf(path);
+  if (known === text) return path;
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, text, { encoding: "utf8", mode: 0o444 });
-    // Replaces a page that is read-only too, and never shows half a page.
+    // Windows does not replace a file that is read-only.
+    if (known !== null) await chmod(path, 0o644);
+    // Never shows half a page.
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
