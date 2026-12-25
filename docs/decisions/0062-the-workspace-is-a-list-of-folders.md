@@ -15,6 +15,16 @@ A client sends the folders it has open as `workspaceFolders`, and says when one 
 
 **Every folder is on the module, include and program paths, as `pike -M ws -M ws2 -I …` has it, and a file sees the paths of its own folder first.** The rest follow in the client's order. The compiler gets the paths in the same order for that file. Two unrelated projects open side by side may each have a `Util.pmod`; with one order for all files, one of the two would mean the other's, in the editor only. The worker can change the order from request to request: `prepare_environment` puts the paths of a request in front, and with Pike 8.0.1116 and 8.0.1956 the first path wins each time.
 
+**A Pike process compiles for one folder.** Pike keeps every module it has compiled until the process ends. With a `Util.pmod` in `a` and `b`, and a `Foo.pmod` that uses `Util`, `Foo` stayed what it was for the first file that asked: after a file of `b`, a right program of `a` had an error and a wrong one had none. So the worker starts a fresh process when the next compile is for a file of another folder. That costs about 110 ms each time (119 ms from an edit to the answer, instead of 9 ms), and only when the user goes from one folder to another. With one folder it never happens.
+
+**A rename is refused where a name means another file for the other folder's programs.** The index looks a name up as the folder of the file it is written in does; Pike looks it up on the paths of the program that runs. The `Util` in `a/Foo.pmod` is `a/Util.pmod` for a program in `a`, and `b/Util.pmod` for a program in `b` that uses `Foo`. No set of edits is right for both, so the rename says which files are to blame and changes nothing (`meaningByFolder.ts`). It is refused when the old or the new name is spelled both in what the two meanings lead to and in a file that can meet them. This reads the text, not the types, so it can refuse a rename that would have been right. Two projects that do not use each other are not affected.
+
+**A path belongs to the innermost folder that holds it.** With `W/sub` and `W` both open, in either order, the paths in `W/sub` are not `W`'s own. Paths are compared by whole names: `/x/ws2` is not in `/x/ws`.
+
+**Of several folders, a link is the folder it leads to.** The index names files by their real path. A folder kept under the link's name gave a file two names, and a rename edited the uses of one. One folder alone stays as the client writes it, as before.
+
+**A folder without a path is left out**, with a line in the log: `file://host/share` on Linux, or `vscode-vfs:`.
+
 **Parts of a module folder are joined.** With `Net.pmod/Client.pmod` in one folder and `Net.pmod/Server.pmod` in the other, Pike has one module `Net` with both, and so has the server. This looks at the paths in the workspace's folders, and only when there are several.
 
 **A change of the list makes a new index** over the new list, like a change of `modulePaths` does. What a name means depends on every folder, so what the old index resolved cannot be kept. The Pike process is replaced too, because it only adds paths and never drops one. Requests that arrive after the change wait for the new index. The client is asked anew to watch the files, because some clients watch the folders they had when they were asked.
@@ -39,6 +49,8 @@ A client sends the folders it has open as `workspaceFolders`, and says when one 
 
 ## Consequences
 
+- The answers about a file with a name that both folders have (definition, hover, references) are those for the programs of the file's own folder.
+- A rename with several folders reads every file of the workspace to see what it names. With Roxen 6.1 and a second folder that is about 3 s more for each rename.
 - With one folder, or none, the paths, the cache and the answers are those from before, except for the relative paths above.
 - A name in the `module.pmod` of a module folder that two workspace folders both have (`Net.pmod/module.pmod` in each) is found in the file's own folder only, while Pike has both. A rename that would miss such a use is refused.
 - Two workspace folders whose modules have the same name are not told apart in messages by more than the folder's name: `ws2/src/a.pike:4:12`.

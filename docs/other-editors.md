@@ -207,7 +207,8 @@ Written from the LSP package's manual, not run:
 - **Files:** `.pike` and `.pmod`
 - **Workspace folders:** each folder with `pike.json` or `.git`, sent as
   `workspaceFolders`, or one as `rootUri` or `rootPath`. Every folder is searched
-  and on Pike's module, include and program paths, up to 32 of them. A client that
+  and on Pike's module, include and program paths, up to 32 of them. One without
+  a path on this machine is left out, with a line in the log. A client that
   announces `workspace.workspaceFolders` can add and remove folders while the
   server runs, with `workspace/didChangeWorkspaceFolders`. A relative path in
   `modulePaths`, `includePaths` or `programPaths` is looked for in each folder

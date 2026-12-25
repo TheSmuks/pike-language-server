@@ -235,6 +235,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - A client with one folder, only `rootUri`, or neither: one test per form in `tests/lsp/workspaceFolders.test.ts`, and the existing tests pass unchanged. One change on purpose: a relative path in `modulePaths` and the like starts at the folder. On `main` the compiler never found it.
   - Sweeps with a two-folder fixture that also runs: 0 renames that change a program. In a VS Code 1.151.1 window with two folders, definition across them: no → yes.
   - With one folder, against `main`: CPU 0.906 (five pairs, 0.91 to 1.03 each, on a busy machine: no slowdown, not a gain), heap after a collection 1.004, peak RSS 1.007.
+  - After the review ([#399](https://github.com/TheSmuks/pike-language-server/pull/399)), for folders with files of the same name, a folder in another one and a folder that is a link: 18 of the 23 cases in `tests/lsp/sameNamesInFolders.test.ts` failed → 0, and two new fixtures for the sweeps had 12 renames that change a program → 0 (some are refused). A folder without a path no longer ends the start. With one folder, all 8,918 answers of a session on the corpus and on Roxen 6.1 are those of `main` (50fa52a); CPU 0.910, heap after a collection 1.004, peak RSS 1.000.
 
 ## Surprises & Discoveries
 
@@ -405,10 +406,13 @@ From G13 (`feat/multi-root`):
 - `workspace/symbol` answers from the list of names in the cache when there is one, also when an earlier session left files out of it: on `main`, in a second session, `beta_title` gives `[]` (`searchWorkspaceSymbolsLazy` skips `prepareGlobalQuery` when `index.symbolIndex` exists).
 - Completion offers no inherited name after `inherit "beta_base";`, neither bare nor after `beta_base::`, and does after `inherit beta_base;`. On `main` too. After a bare `::` it works.
 - An unsaved edit in a module that a program reaches only as `Module.name`, without `inherit` or `import`, is not seen by the compiler. On `main` with one folder too.
-- Two checks of a path by its first characters take `/x/ws2` for a part of `/x/ws` (`collectDependencyOverlays`, `ModuleResolver.normalizeAndCheck`). Read in the code, no wrong answer seen.
 - After a change of the settings builds a new index, the list of files on disk is read again for each global query, because `filesOnDisk.isWatched` is not carried over. It costs time only.
 - A name in the `module.pmod` of a module folder that two workspace folders both have is found in the file's own folder only; Pike 8.0.1116 and 8.0.1956 find both. A rename that would miss such a use is refused.
-- `PikeWorker.resolve` asks about a name without saying for which file, so with two folders the order of the paths is that of the last file that was compiled. It is the last resort of hover, definition and completion, after the index. Two folders with a module of the same name could get the other's answer there. Read in the code, not seen; the fix is in `worker.pike`.
+- `PikeWorker.resolve` asks about a name without saying for which file, so with two folders the order of the paths is that of the last file that was compiled. It is the last resort of hover, definition and completion, after the index. Two folders with a module of the same name could get the other's answer there. Read in the code, not seen: the review found no request that reaches it. The fix is in `worker.pike`.
+- With a folder that is a link open alone, a rename leaves uses out: 3 of 3 in the review, on `main` too. With several folders the link is followed. Doing so for one folder would give that session another cache directory.
+- A module that was deleted (`didChangeWatchedFiles`, type 3) is still there for the diagnostics of an open file that uses it. On `main` with one folder too.
+- The name of a `module.pmod` that only the other folder's part of a joined module has is refused as "The workspace declares no …", which is not the reason (ADR 0062 lists the limit).
+- The refusal of a rename where a name means another file for the other folder's programs reads the text of every file: it can refuse a rename that is right, and takes about 3 s with Roxen 6.1 as one of the folders.
 - "The server is shutting down" and "not initialized" (`requestGate`) are checked for hover and formatting only: the navigation handlers take `beforeRequest` and never call it.
 
 From the wiring loop fix (`fix/inheritance-wiring-loop`):
