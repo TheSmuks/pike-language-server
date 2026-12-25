@@ -39,6 +39,8 @@ It gives no answer at all (not even a check) when:
 - a macro used there assigns it, or the name stands in the text of a `#define`;
 - the variable is spelled more than 400 times, or its scope is longer than 200,000 characters. That is the limit on what is looked at: the work grows with the uses of one name, not with the statements of the function.
 
+Most variables are passed on and asked for members, and nothing else. So the text from the declaration to the place is read first: without `x =`, `foreach (…, x)` or `…p(x)` in it there is no flow, and no tree is looked at. Of the places that remain, `x->` and `x[` only read the variable and are skipped.
+
 ### Step 1: the last assignment that dominates the caret
 
 `x = E` counts when each path to the caret runs it and nothing assigns `x` in between:
@@ -52,9 +54,13 @@ It gives no answer at all (not even a check) when:
 
 `foreach (list, x)` assigns the elements of `list`, and an initialiser is an assignment. When two paths assign different values the rule does not hold: an `object` then offers the members of both, as before.
 
-The assigned value replaces the guess. Against a declared type that says something it counts only when it says more: an alternative of the declared type, a class that inherits from the declared one, or `array(Dog)` for `array`. An assigned value with no known type (`x = 0`, `x = f()` for an `f` without a type) changes nothing. A declared type that is a module (`object(Stdio) o = Dog()`, which compiles and runs) is no class, so it says nothing against the class of the object.
+The assigned value replaces the guess. Against a declared type that says something it counts only when it says more: an alternative of the declared type, a class that inherits from the declared one, or `array(Dog)` for `array`. Classes are compared as classes, not by name: `CacheEntry` in Roxen's cache.pike is one class at the top and another inside a class. When the assigned class is the declared one, the declaration stays, with the path it is written with. An assigned value with no known type (`x = 0`, `x = f()` for an `f` without a type) changes nothing. A declared type that is a module (`object(Stdio) o = Dog()`, which compiles and runs) is no class, so it says nothing against the class of the object.
 
 **What flow says of a receiver is the last word on it.** Three later answers would otherwise contradict it, and stand back: the member that the symbol table bound to the first value when the file was read, the older resolver by type name, and the question to the compiler, which knows no flow. When flow finds the assignment but not its type, the compiler is asked for the type of the assigned expression rather than of the variable. A class that Pike implements in C (ADR 0064) is a value like any other: `o = Stdio.Buffer(); o->read` opens the page of that symbol.
+
+While a name is typed, an assigned expression with `this`, `this_object()` or `this_program` is not read, and the guess stands: the half-typed line can end the class or the function too early in the symbol table, and then `this` would be another object.
+
+**Half a statement is finished before it is read** (`completionReceiver.ts`). An editor closes each bracket by itself, so what a user has is `return z ? see(o->|)`, with no `;` and no other side. The brackets after the caret are written anew, with what a `for`, `foreach`, `switch` or `?:` still needs. How many of the open brackets the lines below close is counted, up to the first statement that ends there, in at most 20,000 characters: a condition or an argument list that goes on stays whole. The statement below `while (o->|)` stays its body, since what it assigns reaches the caret in the next round.
 
 ### Step 2: a type check
 
@@ -100,4 +106,29 @@ At most 400 places are read in a function of at most 200,000 characters, and in 
 
 - The members of a class that the variable no longer holds are gone.
 - Definition can resolve a use that references does not list: `.first f = .both(); f->depth` in tests/fixtures/rename/member-of-another-parent, where the assigned object says more than the declaration. Rename still refuses there, with its reason. The use is listed in `reference-inverse-fixtures.json`; the corpus has none.
-- While a name is typed, `z ? o->` gets the other side of its `?:` in the copy that is read. `for (…; i < sizeof(o->` and `foreach (o->` at the end of a line do not parse even so, and keep the guess.
+- While a name is typed, `sscanf(o->` does not parse until its format is written, and keeps the guess. A list whose comma is missing below the caret gets one, and nothing else is repaired below that line.
+
+## Evidence
+
+Measured 2026-12-25 against `main` at 94e9bd6.
+
+| What | `main` | with flow |
+|---|---|---|
+| `flow-typing-sweep.ts`, corpus: accesses with a missing or wrong answer | 8 of 72 | 0 |
+| The same, 2,000 of 3,923 accesses of Roxen 6.1 (seed 313) | 1,364 of 1,691 | 2 |
+| `completion-parity-sweep.ts`, 2,000 accesses of Roxen (seed 280): completion offers nothing | 775 | 317 |
+| `flowTyping.test.ts`, judged by `pike` 8.0.1116 and 8.0.1956 | 46 of 120 pass | 120 |
+| `mappingKeys.test.ts` | 10 of 26 pass | 26 |
+
+The two that are left in Roxen: `drop_module.pike:62`, where the declared class and the assigned one have nothing to do with each other, so the declaration stands; and `sscanf(args->`, which does not parse until its format is written.
+
+**Checked for wrong answers.** Every access that the two builds answer differently was read or judged, in 7,500 of Roxen and 5,000 of Pike's library (half-typed and finished):
+
+- 156 places in Roxen where the type of the receiver changed, read against the source.
+- 633 places in Roxen and 4,987 keys offered there: a script that shares nothing with the server found each key used on that receiver in that function.
+- 157 places in Pike's library where the compiler gives the last assigned expression a type: none contradicts it.
+- 4,283 of those Roxen accesses again, half typed with the brackets closed: no member offered that the finished line does not offer, where `main` did not offer it too.
+
+This found six defects, each now a test: the two `CacheEntry`, the class with Pike's own path, `this` while typing, a parameter that hides a mapping of the file, `foreach (list, T x)`, and brackets that the editor has closed. After the fixes, 0 wrong.
+
+**Cost.** `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. Medians: 1.1 → 1.4 and 2.5 → 2.7 ms.
