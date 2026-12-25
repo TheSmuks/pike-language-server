@@ -15,4 +15,4 @@ sources:
 
 The list is in `docs/known-limitations.md`: one line per limitation, each with its issue.
 
-Related: [[pike]], [[tree-sitter-pike]], [[pike-ai-kb]], [[tier-3-lsp]], [[type-inference]]
+Related: [[pike]], [[tree-sitter-pike]], [[tier-3-lsp]], [[type-inference]]

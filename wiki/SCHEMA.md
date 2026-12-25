@@ -43,7 +43,7 @@ sha256: <hex digest of the raw content below the frontmatter>
 - Architecture: architecture, design, component, module
 - Decisions: adr, scope, decision
 - Features: diagnostics, completion, hover, navigation, signature-help, semantic-tokens, inlay-hints, rename, type-inference, background-indexing
-- Dependencies: pike, tree-sitter, pike-ai-kb, vscode
+- Dependencies: pike, tree-sitter, vscode
 - Operations: ci, deployment, performance, caching
 - Quality: audit, limitations, known-issue, upstream-issue
 - Tooling: tooling, editor, neovim, helix
@@ -57,7 +57,7 @@ sha256: <hex digest of the raw content below the frontmatter>
 
 ## Entity Pages
 
-One page per notable entity (Pike, tree-sitter-pike, pike-ai-kb, VSCode). Include:
+One page per notable entity (Pike, tree-sitter-pike, VSCode). Include:
 
 - Overview / what it is
 - Key facts and relationship to the LSP
