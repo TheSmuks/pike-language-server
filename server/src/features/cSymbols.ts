@@ -77,15 +77,12 @@ export function findCSymbolPath(index: CSymbolsIndex, path: string, step = 0): s
   return null;
 }
 
-/** The path the index has for `path`, or null when Pike does not implement it in C. */
-export async function findCSymbol(path: string): Promise<string | null> {
-  return findCSymbolPath(await cSymbols(), path);
-}
-
-/** The symbol `path` names, or null when Pike does not implement it in C. */
-export async function loadCSymbol(path: string): Promise<CSymbol | null> {
+/** The symbol the first of these paths names that Pike implements in C, or null. Reads the index once. */
+export async function loadCSymbol(...paths: string[]): Promise<CSymbol | null> {
+  if (paths.length === 0) return null;
   const index = await cSymbols();
-  const known = findCSymbolPath(index, path);
+  let known: string | null = null;
+  for (const path of paths) if ((known = findCSymbolPath(index, path))) break;
   if (!known) return null;
   const [holder, name] = splitPath(known);
   const [kind, signature, ...places] = index.symbols[holder][name];

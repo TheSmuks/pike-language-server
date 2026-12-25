@@ -11,7 +11,7 @@ import { parse, withBorrowedTree } from "../parser";
 import { ErrorCategory, logError } from "../util/errorLog.js";
 import type { ResolutionContext } from "./accessResolver";
 import { renderPage, writePage } from "./cSymbolPage";
-import { cSymbolPathAt, type NamePosition } from "./cSymbolPath";
+import { cSymbolPathsAt, type NamePosition } from "./cSymbolPath";
 import { loadCSymbol, splitPath } from "./cSymbols";
 import { describeCSymbol } from "./hoverBuiltin";
 import type { NavigationContext } from "./navigationHandler";
@@ -28,9 +28,9 @@ export async function cSymbolDefinition(
   const { uri } = params.textDocument;
   const doc = ctx.documents.get(uri);
   if (!doc) return null;
-  const path = await withBorrowedTree(parse(doc.getText(), uri), tree => cSymbolPathAt(ctx, resolutionCtx, table, params, tree));
-  if (!path || token.isCancellationRequested) return null;
-  const symbol = await loadCSymbol(path);
+  const paths = await withBorrowedTree(parse(doc.getText(), uri), tree => cSymbolPathsAt(ctx, resolutionCtx, table, params, tree));
+  if (token.isCancellationRequested) return null;
+  const symbol = await loadCSymbol(...paths);
   if (!symbol) return null;
 
   const version = await installedVersion(ctx);

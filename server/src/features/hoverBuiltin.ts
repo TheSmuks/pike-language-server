@@ -3,7 +3,7 @@
 import { MarkupContent, type Hover } from "vscode-languageserver/node";
 import type { Tree } from "web-tree-sitter";
 import type { ResolutionContext } from "./accessResolver";
-import { cSymbolPathAt, type NamePosition } from "./cSymbolPath";
+import { cSymbolPathsAt, type NamePosition } from "./cSymbolPath";
 import { loadCSymbol, type CSymbol } from "./cSymbols";
 import { buildPredefHoverMarkdown, formatHover, renderPredefSignature, type HoverInfo } from "./hoverContent";
 import type { HoverContext } from "./hoverHandler";
@@ -40,9 +40,11 @@ export function describeCSymbol(ctx: HoverContext, { path, kind, signature, docu
 export async function hoverInC(
   ctx: HoverContext, resolutionCtx: ResolutionContext, table: SymbolTable, params: NamePosition, tree: Tree,
 ): Promise<Hover | null> {
-  const path = await cSymbolPathAt(ctx, resolutionCtx, table, params, tree);
-  const symbol = path && !Object.hasOwn(ctx.predefBuiltins, path) ? await loadCSymbol(path) : null;
-  if (!symbol) return null;
+  const isGlobal = (path: string): boolean => Object.hasOwn(ctx.predefBuiltins, path);
+  const paths = await cSymbolPathsAt(ctx, resolutionCtx, table, params, tree);
+  if (paths.every(isGlobal)) return null;
+  const symbol = await loadCSymbol(...paths);
+  if (!symbol || isGlobal(symbol.path)) return null;
   // The caller sets the range to the name under the cursor.
   return { contents: { kind: "markdown", value: describeCSymbol(ctx, symbol) } };
 }

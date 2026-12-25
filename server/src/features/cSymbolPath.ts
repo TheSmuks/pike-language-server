@@ -1,9 +1,8 @@
-/** Which symbol implemented in C a name in a Pike file means (ADR 0064). */
+/** What a name in a Pike file can mean, for the index of what Pike implements in C (ADR 0064). */
 
 import type { Position } from "vscode-languageserver/node";
 import type { Node, Tree } from "web-tree-sitter";
 import { receiverTypeAt, type ResolutionContext } from "./accessResolver";
-import { findCSymbol } from "./cSymbols";
 import { isAccessOperator } from "./expressionType";
 import type { HoverContext } from "./hoverHandler";
 import { lineText, modulePathAtPosition } from "./modulePathText";
@@ -15,23 +14,23 @@ export interface NamePosition { textDocument: { uri: string }; position: Positio
 
 const IDENTIFIERS: ReadonlySet<string> = new Set(["identifier", "predef_identifier", "backtick_identifier"]);
 
-/** The path in the index of the name at the position, or null when it is nothing Pike implements in C. */
-export async function cSymbolPathAt(
+/** The paths the name at the position can have, the one that Pike takes first in front. */
+export async function cSymbolPathsAt(
   ctx: HoverContext, resolutionCtx: ResolutionContext, table: SymbolTable, { textDocument: { uri }, position }: NamePosition, tree: Tree,
-): Promise<string | null> {
+): Promise<string[]> {
   const name = nameNodeAt(tree, position);
-  if (!name) return null;
+  if (!name) return [];
   const qualifier = scopeBefore(name);
-  if (qualifier !== null) return qualifier === "predef::" ? findCSymbol(name.text) : null;
+  if (qualifier !== null) return qualifier === "predef::" ? [name.text] : [];
   if (isAccessOperator(name.previousSibling)) {
     const type = await receiverTypeAt(resolutionCtx, table, uri, position, tree);
-    if (type) return findCSymbol(`${type}.${name.text}`);
-    if (name.type === "backtick_identifier") return null;
+    if (type) return [`${type}.${name.text}`];
+    if (name.type === "backtick_identifier") return [];
   }
   const doc = ctx.documents.get(uri);
   const path = name.type === "backtick_identifier" ? name.text : doc && modulePathAtPosition(lineText(doc, position.line), position.character);
-  if (!path || path.startsWith(".")) return null;
-  return await inheritedOrImported(ctx, table, uri, position, path) ?? findCSymbol(path);
+  if (!path || path.startsWith(".")) return [];
+  return [...(await inheritedAndImported(ctx, table, uri, position)).map(holder => `${holder}.${path}`), path];
 }
 
 /**
@@ -40,23 +39,19 @@ export async function cSymbolPathAt(
  * for `Fd()->write`, also in a class inside it, and after `import .m;` for the
  * `write` of `m`.
  */
-async function inheritedOrImported(
-  ctx: HoverContext, table: SymbolTable, uri: string, position: Position, name: string,
-): Promise<string | null> {
+async function inheritedAndImported(
+  ctx: HoverContext, table: SymbolTable, uri: string, position: Position,
+): Promise<string[]> {
   const paths = await programPaths(ctx.index.resolutionCtx(), { table, uri });
   const scopes = scopeChain(table, scopeAt(table, position)).filter(isProgram);
   const written = scopes.map(({ id }) => pathsInScope(paths, id).filter(path => countsAt(path, position)).map(({ decl }) => decl));
   const imports = written.flat().filter(({ kind }) => kind === "import").map(decl => decl.name);
-  for (const [at, decls] of written.entries()) {
+  return written.flatMap((decls, at) => {
     const inherits = [...decls.filter(({ kind }) => kind === "inherit").map(decl => decl.name), ...inheritedByParents(table, scopes[at])];
     // `import _Stdio; inherit Fd;`
     const parents = inherits.flatMap(parent => [parent, ...imports.map(module => `${module}.${parent}`)]);
-    for (const holder of [...parents, ...decls.filter(({ kind }) => kind === "import").map(decl => decl.name)]) {
-      const found = await findCSymbol(`${holder}.${name}`);
-      if (found) return found;
-    }
-  }
-  return null;
+    return [...parents, ...decls.filter(({ kind }) => kind === "import").map(decl => decl.name)];
+  });
 }
 
 /** What the inherited classes that are written in Pike inherit themselves. */
