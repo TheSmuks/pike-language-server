@@ -51,7 +51,6 @@ export function registerGoToHandlers(
   connection: Connection,
   ctx: NavigationContext,
 ): void {
-  const makeTypeInferrer = buildTypeInferrerFactory(ctx);
   // Getters, not value captures: registration runs before `initialize`
   // replaces ctx.index / ctx.stdlibIndex with the real instances. A value
   // capture here would freeze the empty placeholders into every request.
@@ -62,15 +61,15 @@ export function registerGoToHandlers(
   };
 
   connection.onDefinition((params, token) =>
-    handleDefinition(connection, ctx, resolutionCtx, makeTypeInferrer, params, token));
+    handleDefinition(connection, ctx, resolutionCtx, params, token));
 
   // Pike has no separate declaration/definition split (no header prototypes),
   // so "Go to Declaration" resolves to the same target as "Go to Definition".
   connection.onDeclaration((params, token) =>
-    handleDefinition(connection, ctx, resolutionCtx, makeTypeInferrer, params, token));
+    handleDefinition(connection, ctx, resolutionCtx, params, token));
 
   connection.onTypeDefinition((params, token) =>
-    handleTypeDefinition(ctx, makeTypeInferrer, params, token));
+    handleTypeDefinition(ctx, params, token));
 
   // Queries that sweep the index hold demotion: see withSweepableIndex (#205).
   connection.onReferences((params, token) =>
@@ -90,7 +89,6 @@ export function registerGoToHandlers(
  */
 async function handleTypeDefinition(
   ctx: NavigationContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
   params: NamePosition,
   token: CancellationToken,
 ): Promise<LspLocation | null> {
@@ -103,13 +101,11 @@ async function handleTypeDefinition(
   const typeName = decl?.declaredType ? extractTypeName(decl.declaredType) : null;
   if (!typeName) return null;
 
-  const doc = ctx.documents.get(params.textDocument.uri);
   const typeCtx: TypeResolutionContext = {
     table,
     uri: params.textDocument.uri,
     index: ctx.index,
     stdlibIndex: ctx.stdlibIndex,
-    typeInferrer: doc ? makeTypeInferrer(doc.getText()) : undefined,
     cache: new Map(),
   };
 
@@ -136,29 +132,11 @@ function extractTypeName(declaredType: string): string | null {
   return t;
 }
 
-/** Build a source-aware type inferrer factory using PikeWorker.typeof_(). */
-function buildTypeInferrerFactory(
-  ctx: NavigationContext,
-): (source: string) => (varName: string) => Promise<string | null> {
-  return (source: string) => {
-    return async (varName: string) => {
-      try {
-        const result = await ctx.worker.typeof_(source, varName);
-        if (result.type && !result.error) return result.type;
-      } catch {
-        // Worker unavailable — fall through
-      }
-      return null;
-    };
-  };
-}
-
 /** Handle textDocument/definition requests. */
 async function handleDefinition(
   _connection: Connection,
   ctx: NavigationContext,
   resolutionCtx: ResolutionContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
   params: NamePosition,
   token: CancellationToken,
 ): Promise<LspLocation | LspLocation[] | null> {
@@ -192,7 +170,7 @@ async function handleDefinition(
   // it ahead of this, `array(Obj) as; as->shared()` answered an unrelated
   // `shared` from an inherited file instead of `Obj`'s. A typed answer beats a
   // name that merely matches; the name search stays as the last resort it is.
-  const accessResult = await resolveAccessForDefinition(ctx, resolutionCtx, makeTypeInferrer, table, params);
+  const accessResult = await resolveAccessForDefinition(ctx, resolutionCtx, table, params);
   if (accessResult) return accessResult;
 
   await ctx.index.ensureDependenciesResolved(uri);
@@ -243,7 +221,6 @@ async function usesOfDeclaration(
 async function resolveAccessForDefinition(
   ctx: NavigationContext,
   resolutionCtx: ResolutionContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
   table: SymbolTable,
   params: NamePosition,
 ): Promise<LspLocation | null> {
@@ -254,15 +231,12 @@ async function resolveAccessForDefinition(
       params.position.line, params.position.character,
     );
   }
-  const accessResolutionCtx: ResolutionContext = {
-    ...resolutionCtx, typeInferrer: makeTypeInferrer(doc.getText()),
-  };
   // The resolver reads nodes from this tree after its own `await`s; a borrow
   // keeps them alive when a concurrent parse evicts the cached tree.
   return withBorrowedTree(
     parse(doc.getText(), params.textDocument.uri),
     (accessTree) => resolveAccessDefinition(
-      accessResolutionCtx, table, params.textDocument.uri,
+      resolutionCtx, table, params.textDocument.uri,
       params.position.line, params.position.character, accessTree,
     ),
   );

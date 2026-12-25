@@ -1,6 +1,6 @@
 # 0019: Type Inference Strategy
 
-**Status**: Accepted
+**Status**: Accepted; everything about `typeof_()` superseded by ADR 0051 (it never answered, #233)
 **Date**: 2026-04-30
 **Decision Maker**: Pike Language Server team
 

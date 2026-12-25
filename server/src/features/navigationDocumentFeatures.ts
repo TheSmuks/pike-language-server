@@ -337,21 +337,7 @@ async function handleSignatureHelp(
   return produceSignatureHelp(tree, table, params.position.line, params.position.character, ctx.stdlibIndex, {
     table, uri: params.textDocument.uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex,
     predefBuiltins: ctx.predefBuiltins, predefAutodoc: ctx.predefAutodoc,
-    typeInferrer: buildTypeInferrer(ctx, doc.uri),
   }, source);
-}
-
-/** Build a type inferrer callback for the PikeWorker. */
-function buildTypeInferrer(ctx: NavigationContext, docUri: string): ((varName: string) => Promise<string | null>) | undefined {
-  if (!ctx.worker) return undefined;
-  return async (varName: string) => {
-    try {
-      const result = await ctx.worker.typeof_(docUri, varName);
-      return result.type ?? null;
-    } catch {
-      return null;
-    }
-  };
 }
 
 /** Handle textDocument/inlayHint requests. */

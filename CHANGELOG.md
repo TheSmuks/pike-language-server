@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hover shows the compiler's type where the source does not say one** (ADR 0051).
+  - `mixed conf = make();` also says "Inferred from the initialiser: `Conf`". The same for a bare `object`, `array`, `mapping`, `multiset`, `function` or `program`. A declaration that says what the value is stays as it was.
+  - An expression such as `map(rows, parse)[0]->name`, `(a + b)[0]` or `table["x"]` had no hover. Point at a member name, a bracket, an arrow or an operator to see the type up to there.
+  - It waits half a second for the compiler at most. Not in Roxen modules, which stock Pike cannot compile, nor while the compiler is off.
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 - **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
   - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.
@@ -46,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **Go to Definition no longer guesses the member of an unknown receiver** (#283, #312). On `x->name`, where the type of `x` says nothing, it opened a `name` that the file happens to inherit, or a module file called `name`. For `misc->host` on a mapping that was the `host` of an unrelated class.
 - **Find References works on the names Roxen's loader gives a value in place** (#283), such as `add_constant("roxenp", lambda() …)`: the same list from a use and from the registration.
+- **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
   - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.

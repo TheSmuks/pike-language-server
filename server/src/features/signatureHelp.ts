@@ -46,7 +46,6 @@ export interface SignatureContext {
   predefBuiltins?: Record<string, string>;
   /** Efun autodoc: rendered signature + markdown (predef-autodoc.json). */
   predefAutodoc?: Record<string, { signature?: string; markdown?: string }>;
-  typeInferrer?: (varName: string) => Promise<string | null>;
 }
 
 // ---------------------------------------------------------------------------

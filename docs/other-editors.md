@@ -208,7 +208,10 @@ ones most often needed:
 
 ## Trust
 
-Compiling a Pike file can run code from the workspace. With the initialization
+Compiling a Pike file can run code from the workspace: its compile-time
+assertions, and the modules it loads. Diagnostics compile the whole file. Hover
+compiles it without the bodies of the other functions, so it can reach an
+assertion that diagnostics do not reach because of an error above it. With the initialization
 option `trust` set to `"syntaxOnly"` the server never starts Pike: outline,
 navigation, completion and syntax errors keep working, compiler errors and
 compiler-inferred types are off. The default is `"full"`. The option is read at

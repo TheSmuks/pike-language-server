@@ -86,13 +86,14 @@ afterAll(async () => {
 
 // `       + sizeof(as->shared()) + o->shared() + vm->shared + is->shared + ob->shared();`
 const AUTOMAP_LINE = 8;
-const MEMBERLESS: Array<[label: string, receiver: string]> = [
-  ["mapping", "m"], ["multiset", "ms"], ["string", "s"], ["int", "i"], ["float", "f"],
+/** Pike knows that indexing a multiset gives 0 or 1; hover shows that and no declaration. */
+const MEMBERLESS: Array<[label: string, receiver: string, type?: string]> = [
+  ["mapping", "m"], ["multiset", "ms", "int"], ["string", "s"], ["int", "i"], ["float", "f"],
   ["void|mapping", "vm"], ["int|string", "is"],
 ];
 
 describe("a container or primitive receiver names no declaration", () => {
-  for (const [label, receiver] of MEMBERLESS) {
+  for (const [label, receiver, type] of MEMBERLESS) {
     test(`${label} receiver answers nothing`, async () => {
       const lines = MAIN_SRC.split("\n");
       const line = lines.findIndex(text => text.includes(` ${receiver}->shared`));
@@ -100,8 +101,9 @@ describe("a container or primitive receiver names no declaration", () => {
       expect(await definitionAt(line, character)).toBeNull();
       const hover = await server.client.sendRequest("textDocument/hover", {
         textDocument: { uri: mainUri }, position: { line, character },
-      });
-      expect(hover).toBeNull();
+      }) as { contents: { value: string } } | null;
+      expect(hover?.contents.value ?? null)
+        .toBe(type ? `\`\`\`pike\n${type}\n\`\`\`\n\nThe compiler's type of \`${receiver}->shared\`` : null);
     });
   }
 });

@@ -41,10 +41,12 @@ import {
 } from "./hoverContent";
 import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
+import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
 import { hoverFromModulePath } from "./hoverModulePath";
 import { type RoxenIndexData } from "./roxenIndex";
+import type { RoxenOrigin } from "./roxenActivation";
 import {
   roxenHover, roxenPathHover, roxenTypedMemberHover, roxenInheritedMemberHover,
 } from "./hoverRoxen";
@@ -72,6 +74,8 @@ export interface HoverContext {
   roxenIndex: RoxenIndexData;
   /** Which open documents are Roxen files, by URI. */
   roxenActive: Map<string, boolean>;
+  /** What a document has to do with Roxen, as diagnostics decide it. */
+  roxenOrigin(uri: string, source: string): Promise<RoxenOrigin>;
   /** Called before each request — records activity and gates on wake. */
   beforeRequest?: () => Promise<void>;
 }
@@ -145,41 +149,24 @@ export function registerHoverHandler(
   connection: Connection,
   ctx: HoverContext,
 ): void {
-  const makeTypeInferrer = buildHoverTypeInferrer(ctx);
   // Getters, not value captures: registration runs before `initialize`
   // replaces ctx.index / ctx.stdlibIndex with the real instances. A value
   // capture here would freeze the empty placeholders into every request.
-  const baseResolutionCtx: ResolutionContext = {
+  const resolutionCtx: ResolutionContext = {
     documents: ctx.documents,
     get index() { return ctx.index; },
     get stdlibIndex() { return ctx.stdlibIndex; },
   };
   connection.onHover(async (params, token) => {
     await ctx.beforeRequest?.();
-    return handleHover(ctx, baseResolutionCtx, makeTypeInferrer, params, token);
+    return handleHover(ctx, resolutionCtx, params, token);
   });
-}
-
-/** Build a type inferrer factory for hover. */
-function buildHoverTypeInferrer(
-  ctx: HoverContext,
-): (source: string) => (varName: string) => Promise<string | null> {
-  return (source: string) => async (varName: string) => {
-    try {
-      const result = await ctx.worker.typeof_(source, varName);
-      if (result.type && !result.error) return result.type;
-    } catch {
-      // Worker unavailable — fall through
-    }
-    return null;
-  };
 }
 
 /** Handle a hover request. */
 async function handleHover(
   ctx: HoverContext,
-  baseResolutionCtx: ResolutionContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
+  resolutionCtx: ResolutionContext,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
   token: CancellationToken,
 ): Promise<Hover | null> {
@@ -196,11 +183,29 @@ async function handleHover(
       ctx.index.resolutionCtx(), table, doc.uri, params.position.line, params.position.character);
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
-    : await resolveHoverFallback(ctx, baseResolutionCtx, makeTypeInferrer, table, doc, params);
+    : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
+  const typed = await withCompilerType(ctx, table, doc.getText(), params, { decl, hover }, token);
 
   // Every tier computes its own range from what it resolved; only this knows
   // what the user actually hovered.
-  return pinHoverRange(hover, doc.getText(), params.position);
+  return pinHoverRange(typed, doc.getText(), params.position);
+}
+
+/** Ask the compiler where the tiers have no answer, or only a vague declaration. */
+async function withCompilerType(
+  ctx: HoverContext,
+  table: SymbolTable,
+  source: string,
+  { textDocument: { uri }, position }: { textDocument: { uri: string }; position: { line: number; character: number } },
+  { decl, hover }: { decl: Declaration | null; hover: Hover | null },
+  token: CancellationToken,
+): Promise<Hover | null> {
+  if (token.isCancellationRequested) return hover;
+  if (!hover) {
+    return withBorrowedTree(parse(source, uri), tree => expressionTypeHover(ctx, uri, source, tree, position, token));
+  }
+  if (!decl || !isWrittenInFile(table, decl)) return hover;
+  return withBorrowedTree(parse(source, uri), tree => withInitialiserType(ctx, uri, source, tree, decl, hover, token));
 }
 
 /** True on the `this` of `Outer::this` or `global::this`. */
@@ -231,8 +236,7 @@ async function resolveHoverForDecl(
 /** Resolve hover when no local declaration is found (cross-file, access, predef). */
 async function resolveHoverFallback(
   ctx: HoverContext,
-  baseResolutionCtx: ResolutionContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
+  resolutionCtx: ResolutionContext,
   table: SymbolTable,
   doc: { getText(): string; uri: string },
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
@@ -249,7 +253,7 @@ async function resolveHoverFallback(
   return withBorrowedTree(
     parse(doc.getText(), params.textDocument.uri),
     (hoverTree) => hoverFromTree(
-      ctx, baseResolutionCtx, makeTypeInferrer, table, doc, params, hoverTree,
+      ctx, resolutionCtx, table, doc, params, hoverTree,
     ),
   );
 }
@@ -257,18 +261,14 @@ async function resolveHoverFallback(
 /** Hover tiers that read the parse tree: access, qualified stdlib, builtin, alias. */
 async function hoverFromTree(
   ctx: HoverContext,
-  baseResolutionCtx: ResolutionContext,
-  makeTypeInferrer: (source: string) => (varName: string) => Promise<string | null>,
+  resolutionCtx: ResolutionContext,
   table: SymbolTable,
   doc: { getText(): string; uri: string },
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
   hoverTree: Tree,
 ): Promise<Hover | null> {
-  const hoverResolutionCtx: ResolutionContext = {
-    ...baseResolutionCtx, typeInferrer: makeTypeInferrer(doc.getText()),
-  };
   const accessDecl = await resolveAccessDeclaration(
-    hoverResolutionCtx, table, params.textDocument.uri,
+    resolutionCtx, table, params.textDocument.uri,
     params.position.line, params.position.character, hoverTree,
   );
   if (accessDecl) {
@@ -288,7 +288,7 @@ async function hoverFromTree(
     // An ambiguous name must not be guessed from the bare index here. The
     // qualified tier knows the receiver's type and can name the exact symbol.
     const qualified = await hoverFromQualifiedStdlib(
-      ctx, hoverResolutionCtx, table, params, hoverTree,
+      ctx, resolutionCtx, table, params, hoverTree,
     );
     if (qualified) return qualified;
 
@@ -299,7 +299,7 @@ async function hoverFromTree(
   // `Stdio.File f; f->open`), look up the precise FQN `predef.Stdio.File.open`
   // instead of the unqualified `predef.open`, which does not exist.
   const qualifiedHover = await hoverFromQualifiedStdlib(
-    ctx, hoverResolutionCtx, table, params, hoverTree,
+    ctx, resolutionCtx, table, params, hoverTree,
   );
   if (qualifiedHover) return qualifiedHover;
 

@@ -3,8 +3,8 @@ name: Commit Lint
 on:
   push:
     branches: [main]
+  # Every base branch: a stacked pull request is checked like one into main.
   pull_request:
-    branches: [main]
 
 concurrency:
   group: commit-lint-${{ github.ref }}

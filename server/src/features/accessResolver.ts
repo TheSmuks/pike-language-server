@@ -32,8 +32,6 @@ export interface ResolutionContext {
   documents: OpenDocuments;
   index: WorkspaceIndex;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
-  /** Optional runtime type inferrer (PikeWorker.typeof_()). */
-  typeInferrer?: (varName: string) => Promise<string | null>;
 }
 
 export interface AccessResult {
@@ -170,7 +168,7 @@ async function locateAccessSite(
   const lhsNode = findLhsNode(postfixNode, node);
   if (!lhsNode) return null;
 
-  const typeCtx: TypeResolutionContext = { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex, typeInferrer: ctx.typeInferrer };
+  const typeCtx: TypeResolutionContext = { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex };
   return { lhsNode, memberName: ref.name, typeCtx };
 }
 
@@ -195,7 +193,7 @@ export async function resolveAccessQualifiedType(
 
   const lhsDecl = await resolveLhsDeclaration(site.lhsNode, table, site.typeCtx, 0);
   const lhsName = site.lhsNode.type === 'identifier' ? site.lhsNode.text : '';
-  const declaredTypeName = await resolveLhsTypeName(lhsName, lhsDecl, site.typeCtx);
+  const declaredTypeName = resolveLhsTypeName(lhsName, lhsDecl, site.typeCtx);
   if (!declaredTypeName) return null;
 
   // `items[k]->m` resolves the receiver to `items`, whose type is the

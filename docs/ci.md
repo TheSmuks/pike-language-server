@@ -44,8 +44,7 @@ Separating workflows into individual files provides three advantages:
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  pull_request:   # every base branch, so stacked pull requests are checked too
 ```
 
 ```yaml
@@ -53,15 +52,13 @@ on:
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  pull_request:   # every base branch, so stacked pull requests are checked too
 ```
 
 ```yaml
 # changelog-check.yml — PRs only
 on:
-  pull_request:
-    branches: [main]
+  pull_request:   # every base branch, so stacked pull requests are checked too
 ```
 
 ```yaml
@@ -74,8 +71,7 @@ on:
 ```yaml
 # blob-size-policy.yml — PRs only
 on:
-  pull_request:
-    branches: [main]
+  pull_request:   # every base branch, so stacked pull requests are checked too
 ```
 
 Every workflow declares:

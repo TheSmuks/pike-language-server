@@ -12,7 +12,8 @@
 import type {
   DiagnoseResult,
   AutodocResult,
-  TypeofResult,
+  TypeAtResult,
+  TypeMember,
   ResolveResult,
   PikeDiagnostic,
 } from "../features/pikeWorker.js";
@@ -173,18 +174,30 @@ export function validateAutodocResult(raw: unknown): AutodocResult {
 }
 
 /**
- * Validate a typeof method result.
+ * Validate a typeAt method result: `{ type, members? }`, or `{ failure, line }`
+ * when the compiler did not reach the expression.
  */
-export function validateTypeofResult(raw: unknown): TypeofResult {
-  assertObject(raw, "TypeofResult");
-  assertString(raw["type"], "TypeofResult.type");
-
-  // Optional: error
-  if ("error" in raw && raw["error"] !== undefined) {
-    assertString(raw["error"], "TypeofResult.error");
+export function validateTypeAtResult(raw: unknown): TypeAtResult {
+  assertObject(raw, "TypeAtResult");
+  if ("failure" in raw) {
+    assertString(raw["failure"], "TypeAtResult.failure");
+    assertNumber(raw["line"], "TypeAtResult.line");
+    return { status: "failed", message: raw["failure"], line: raw["line"] };
   }
-
-  return raw as unknown as TypeofResult;
+  assertString(raw["type"], "TypeAtResult.type");
+  const members = raw["members"];
+  if (members === undefined) return { status: "typed", type: raw["type"], members: null };
+  if (!Array.isArray(members)) {
+    throw new Error(`Validation failed: TypeAtResult.members — expected array, got ${typeof members}`);
+  }
+  for (const [i, member] of members.entries()) {
+    assertObject(member, `TypeAtResult.members[${i}]`);
+    assertString(member["name"], `TypeAtResult.members[${i}].name`);
+    assertString(member["type"], `TypeAtResult.members[${i}].type`);
+    assertBoolean(member["isProtected"], `TypeAtResult.members[${i}].isProtected`);
+  }
+  const answer = { status: "typed", type: raw["type"], members: members as TypeMember[] } as const;
+  return raw["truncated"] === true ? { ...answer, truncated: true } : answer;
 }
 
 /**
