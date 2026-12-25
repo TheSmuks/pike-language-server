@@ -96,7 +96,7 @@ export async function resolveAccessCore(
 /**
  * The declaration this file's table binds the position to. The table binds
  * `x->name` by the first value of `x`; not when the code before the access
- * says what `x` holds there (ADR 0066), which `resolveAccessCore` answers.
+ * says what `x` holds there (ADR 0067), which `resolveAccessCore` answers.
  */
 export async function boundDefinitionAt(
   ctx: ResolutionContext, table: SymbolTable, uri: string, { line, character }: { line: number; character: number },

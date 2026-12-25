@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Members of what a variable holds at that place** (#313, ADR 0066). Completion, hover and Go to Definition read the code before the cursor:
+- **Members of what a variable holds at that place** (#313, ADR 0067). Completion, hover and Go to Definition read the code before the cursor:
   - After `object o = Cat(); o = Dog();`, `o->` offers the members of `Dog` and no longer those of `Cat`. With `Animal o = Puppy();` the members of `Puppy` are there too. Only an assignment that every way to the cursor passes counts. Otherwise the answer is the one from before.
   - After `if (!mappingp(x)) return;`, in `if (objectp(x)) …` and behind `objectp(x) &&`, only the types that pass the check are left. The same for `stringp`, `intp`, `floatp`, `arrayp`, `multisetp`, `functionp`, `programp` and `callablep`.
   - After `args->` and in `args["`, completion offers the string keys that the function already uses on that mapping. Hover on such a key says how often, and links to the first use.

@@ -55,7 +55,7 @@ export class ExpressionTyper {
    * whose members `->` collects; writing the type into the source may not.
    *
    * `flow` reads what the code before the place says a local holds there (ADR
-   * 0066). Rename and references go without: they must know when they guess.
+   * 0067). Rename and references go without: they must know when they guess.
    */
   constructor(
     private readonly ctx: ResolutionContext,

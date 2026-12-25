@@ -1,4 +1,4 @@
-/** The values a variable has where it is read, from the flow of its function (ADR 0066). */
+/** The values a variable has where it is read, from the flow of its function (ADR 0067). */
 
 import type { Node, Tree } from "web-tree-sitter";
 import type { ExpressionTyper } from "./expressionType";

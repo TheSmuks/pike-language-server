@@ -1,6 +1,6 @@
 /**
  * Hover on a key of a mapping: what is known of it in the function that uses it
- * (ADR 0066). Its first use is no declaration, which Go to Definition and Find
+ * (ADR 0067). Its first use is no declaration, which Go to Definition and Find
  * References would have to agree on, so hover links to it.
  */
 

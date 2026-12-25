@@ -1,6 +1,6 @@
 /**
  * What the code before a place says a local variable holds there: the last
- * assignment that every path runs, and the type checks passed since (ADR 0066).
+ * assignment that every path runs, and the type checks passed since (ADR 0067).
  *
  * Not a data-flow engine. One walk goes from the place up the tree to where the
  * variable is declared, and looks at the earlier siblings that spell its name.

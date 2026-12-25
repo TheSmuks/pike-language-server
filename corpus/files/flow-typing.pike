@@ -1,4 +1,4 @@
-// What the code before a member access says the receiver holds (ADR 0066):
+// What the code before a member access says the receiver holds (ADR 0067):
 // the last assignment, a passed type check, and the keys of a mapping.
 // Runs, and prints which member each access reached.
 

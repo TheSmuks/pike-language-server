@@ -1,6 +1,6 @@
 /**
  * What the code before `o->` says `o` holds there: the last assignment that
- * every path runs, and the type checks passed since (ADR 0066, #313).
+ * every path runs, and the type checks passed since (ADR 0067, #313).
  *
  * Pike says what the variable really held. Each case is the body of a function
  * with one access, written `o->§`. For Pike it becomes `see(o)`, which prints

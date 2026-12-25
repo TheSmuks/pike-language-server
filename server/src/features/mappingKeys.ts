@@ -1,6 +1,6 @@
 /**
  * The keys of a mapping that a function uses: `args->title`, `args["title"]`,
- * and those of `args = ([ "title": … ])` (ADR 0066). A mapping declares none,
+ * and those of `args = ([ "title": … ])` (ADR 0067). A mapping declares none,
  * so this says what is used here, not what there is.
  */
 

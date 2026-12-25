@@ -7,7 +7,7 @@
  * expected member of an `assignment` is what the server itself answers with the
  * assigned expression in the variable's place: `Dog()->bark` for `o->bark`. A
  * `key` must have a hover, and be offered while it is typed; it has no
- * declaration, so there is no definition to miss (ADR 0066). For a `check` of a
+ * declaration, so there is no definition to miss (ADR 0067). For a `check` of a
  * type without members completion must offer none.
  *
  * tests/tooling/flowTyping.test.ts runs this over corpus/files. By hand it

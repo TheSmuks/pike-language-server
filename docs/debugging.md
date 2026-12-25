@@ -318,6 +318,6 @@ bun tools/lsp-audit/completion-parity-sweep.ts --root /path/to/roxen/server \
 
 `tools/lsp-audit/flow-typing-sweep.ts` takes the same options. It visits the accesses
 about whose receiver a statement of the same function says something: the last
-assignment, a type check, or another use of the same mapping key (ADR 0066). It finds
+assignment, a type check, or another use of the same mapping key (ADR 0067). It finds
 those by rules of its own, shared with the server in nothing. For `o->name` after
 `o = E;` it expects what the server answers for `E->name`.

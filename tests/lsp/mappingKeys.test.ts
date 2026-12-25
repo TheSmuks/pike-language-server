@@ -1,5 +1,5 @@
 /**
- * The keys of a mapping that a function already uses (ADR 0066, #313): in
+ * The keys of a mapping that a function already uses (ADR 0067, #313): in
  * completion after `args->` and in `args["`, and in hover.
  *
  * Pike says which keys a function has used: the first test runs a function that

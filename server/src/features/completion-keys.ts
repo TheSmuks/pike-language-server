@@ -1,4 +1,4 @@
-/** Completion of the keys of a mapping, after `args->` and in `args["` (ADR 0066). */
+/** Completion of the keys of a mapping, after `args->` and in `args["` (ADR 0067). */
 
 import { CompletionItemKind, type CompletionItem } from "vscode-languageserver/node";
 import type { Node } from "web-tree-sitter";

@@ -1,4 +1,4 @@
-# ADR 0066: Flow typing in three bounded steps
+# ADR 0067: Flow typing in three bounded steps
 
 **Date**: 2026-12-25
 **Status**: Accepted

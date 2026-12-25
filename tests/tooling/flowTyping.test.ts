@@ -1,6 +1,6 @@
 /**
  * Definition, hover and completion know what a function says about the
- * receiver of a member access (#313, ADR 0066).
+ * receiver of a member access (#313, ADR 0067).
  *
  * Runs tools/lsp-audit/flow-typing-sweep.ts over corpus/files. Each of the
  * three shapes must be there: a sweep that finds no access finds no miss.
