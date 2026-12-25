@@ -225,7 +225,9 @@ export async function receiverTypeAt(
 async function typeNameOfReceiver(
   ctx: ResolutionContext, site: Pick<AccessSite, "lhsNode" | "typeCtx">, table: SymbolTable,
 ): Promise<string | null> {
-  const settled = await settledType(ctx.index.resolutionCtx(), table, site.typeCtx.uri, site.lhsNode, file => readDocument(ctx, file));
+  const isFunction = (path: string): boolean => !/^(?:class .*)?$/s.test(ctx.stdlibIndex[`predef.${path}`]?.signature ?? "");
+  const settled = await settledType(
+    ctx.index.resolutionCtx(), table, site.typeCtx.uri, site.lhsNode, file => readDocument(ctx, file), isFunction);
   if (settled !== undefined) return settled;
   const lhsDecl = await resolveLhsDeclaration(site.lhsNode, table, site.typeCtx, 0);
   const lhsName = site.lhsNode.type === 'identifier' ? site.lhsNode.text : '';

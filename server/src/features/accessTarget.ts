@@ -10,14 +10,18 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator } from "./expressionType";
 import type { Value } from "./expressionValue";
 import type { ReadText } from "./expressionSources";
-import type { FlowOptions } from "./flowValues";
+import { isVague, type FlowOptions } from "./flowValues";
 import { libraryPathOf } from "./libraryPath";
 import { macroReceiverExpression } from "./preprocMacros";
 import { bindPath, memberOf, placeOfReference, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { programName } from "./typeText";
 
-/** `isSettled` when the code before says what the receiver holds. If that has no such member, no guess is right. */
+/**
+ * `isSettled` when the code before says what the receiver holds. If that has no
+ * such member, no guess is right. Of what a function of the library gives the
+ * typer knows no members; while that is the first value, the table can.
+ */
 export interface AccessTarget { found: AccessResult | null; isSettled: boolean }
 
 export async function resolveAccessTarget(
@@ -35,8 +39,10 @@ export async function resolveAccessTarget(
     const node = tree?.rootNode.descendantForPosition({ row: ref.loc.line, column: ref.loc.character });
     if (!node) return { found: null, isSettled: false };
     const entity = await accessedEntity(ctx, typer, node, place);
-    const isSettled = flow.settled != null && flow.settled.name === node.previousSibling?.previousSibling?.text;
-    return { found: entity && targetOf(entity, ref.name), isSettled };
+    const { settled, given } = flow;
+    const isSettled = settled != null && settled.name === node.previousSibling?.previousSibling?.text;
+    const isUnknown = given?.isFirst === true && isVague((settled?.values ?? []).filter(({ kind }) => kind !== "library"));
+    return { found: entity && targetOf(entity, ref.name), isSettled: isSettled && !isUnknown };
   } finally {
     typer.dispose();
   }
@@ -44,10 +50,13 @@ export async function resolveAccessTarget(
 
 /**
  * The type of a variable where the code before says what it holds there, null
- * when that has no name, and undefined when the code does not say.
+ * when that has no name, and undefined when the code does not say: it holds
+ * what it was declared with, and that is no type but an `object` or what a
+ * function of the library gives.
  */
 export async function settledType(
   ctx: ResolutionContext, table: SymbolTable, uri: string, receiver: Node, readText: ReadText,
+  isFunction: (path: string) => boolean,
 ): Promise<string | null | undefined> {
   // The same text is as good as the node: each level of precedence wraps it once.
   if (!/^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(receiver.text)) return undefined;
@@ -59,7 +68,9 @@ export async function settledType(
     const at = { line: receiver.startPosition.row, character: receiver.startPosition.column };
     await typer.values(receiver, { table, uri, scopeId: scopeAt(table, at), at });
     if (flow.settled?.name !== receiver.text) return undefined;
-    return flow.settled.values.map(value => typeNameOf(ctx, value)).find(name => name !== null) ?? null;
+    const { settled: { values }, given } = flow;
+    if (given?.isFirst && isVague(values.filter(value => value.kind !== "library" || !isFunction(value.path)))) return undefined;
+    return values.map(value => typeNameOf(ctx, value)).find(name => name !== null) ?? null;
   } finally {
     typer.dispose();
   }

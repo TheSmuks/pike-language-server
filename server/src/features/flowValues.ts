@@ -23,8 +23,8 @@ export interface FlowOptions {
   given?: Given | null;
 }
 
-/** The text of an expression, and where it starts. */
-export interface Given { name: string; text: string; start: Location; isIterated: boolean }
+/** The text of an expression, and where it starts. `isFirst` when the variable is declared with it. */
+export interface Given { name: string; text: string; start: Location; isIterated: boolean; isFirst: boolean }
 
 /** Types that hold values of each other: a class can be in a `function`, and both can be called. */
 const CALLABLE: ReadonlySet<string> = new Set(["function", "program", "callable"]);
@@ -58,12 +58,15 @@ export async function valuesAt(
   // Last, for the values above can need other variables.
   const isSettled = said !== "nothing" || (flow !== null && flow.checks.length > 0);
   options.settled = isSettled ? { name: entity.decl.name, values } : null;
-  options.given = flow?.assigned ? givenBy(flow.assigned, entity.decl.name) : null;
+  options.given = flow?.assigned ? givenBy(flow.assigned, entity.decl) : null;
   return values;
 }
 
-function givenBy({ expression: { text, startPosition: { row, column } }, isIterated }: Assignment, name: string): Given {
-  return { name, text, start: { line: row, character: column }, isIterated };
+function givenBy({ expression, isIterated }: Assignment, { name, nameRange }: DeclarationEntity["decl"]): Given {
+  const { text, startPosition: { row, column } } = expression;
+  const target = expression.previousSibling?.previousSibling?.startPosition;
+  const isFirst = !isIterated && target?.row === nameRange.start.line && target.column === nameRange.start.character;
+  return { name, text, start: { line: row, character: column }, isIterated, isFirst };
 }
 
 async function flowOf(
@@ -223,6 +226,11 @@ async function runtimeType(typer: ExpressionTyper, value: Value): Promise<string
   if (NOTHING.has(name) || name === "bool") return "int";
   if (PRIMITIVE_TYPES.has(name)) return name;
   return (await typer.programsOf([value])).length > 0 ? "object" : null;
+}
+
+/** Whether the values say no more than that it is an object, if that. */
+export function isVague(values: Value[]): boolean {
+  return values.every(value => value.kind === "type" && (VAGUE.has(value.text) || value.text === "object"));
 }
 
 /** What passed the checks: something that can be an object, only arrays of who knows what, or nothing with members. */
