@@ -177,6 +177,16 @@ void forget_failed_programs() {
     if (!programs[path]) m_delete(programs, path);
 }
 
+//! The text to compile: the one in the request, or the bytes on disk where the
+//! request asks for those. An editor's text is what was decoded from them, and
+//! hides what Pike rejects in them, such as a byte order mark.
+string source_to_diagnose(mapping params) {
+  if (!params["from_disk"]) return params["source"] || "";
+  string source = Stdio.read_file(params["file"]);
+  if (!source) error("Cannot read %s: %s.\n", params["file"], strerror(errno()));
+  return source;
+}
+
 constant STRICT_TYPES = "#pragma strict_types";
 
 //! Whether the preprocessed text of a file has the pragma itself. One in a
@@ -237,7 +247,7 @@ mapping strict_types_preview(string code, string filepath, array(mapping) plain)
 }
 
 mapping handle_diagnose(mapping params) {
-  string source = params["source"] || "";
+  string source = source_to_diagnose(params);
   string filepath = params["file"] || "<buffer>";
   int started = gethrtime();
 
@@ -260,6 +270,8 @@ mapping handle_diagnose(mapping params) {
     "exit_code": compile_err ? 1 : 0,
     // The compiler reports 21 errors and drops the rest.
     "truncated": sizeof(handler->errors) > 20 ? Val.true : Val.false,
+    // Without an error either, the file told Pike not to compile it.
+    "has_program": compiled_prog ? Val.true : Val.false,
   ]);
 
   // The second compile takes about as long as the first. It must not use up

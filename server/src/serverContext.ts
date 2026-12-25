@@ -82,6 +82,8 @@ export interface ServerContext {
   requestsRunning: Set<Promise<unknown>>;
   /** Dependency walks under way, each with the files it parsed but has not built. */
   dependencyWalks: Set<Map<string, FoundFile>>;
+  /** Per document, the walk through what it depends on, until it ends. */
+  dependenciesInFlight: Map<string, Promise<void>>;
   /** Files a request indexed, whose own dependencies no walk has followed yet. */
   indexedOnDemand: Set<string>;
   /** Declarations of files outside the index, read when a name leads there. */
@@ -407,6 +409,7 @@ function mutableContextDefaults() {
     editsInFlight: new Map<string, Promise<void>>(),
     requestsRunning: new Set<Promise<unknown>>(),
     dependencyWalks: new Set<Map<string, FoundFile>>(),
+    dependenciesInFlight: new Map<string, Promise<void>>(),
     indexedOnDemand: new Set<string>(),
     outlines: new FileOutlines(),
     formattingConfig: { insertFinalNewline: DEFAULT_SETTINGS.formatInsertFinalNewline, operatorSpacing: DEFAULT_SETTINGS.formatOperatorSpacing },

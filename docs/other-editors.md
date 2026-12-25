@@ -34,6 +34,9 @@ pike-language-server --version
 Compiler errors and compiler-inferred types also need
 [Pike](https://pike.lysator.liu.se/) 8.0 or newer on `PATH`.
 
+The same program checks a project without an editor:
+[`pike-language-server check`](check.md).
+
 ## Neovim
 
 Run with Neovim 0.10.4: the 0.10 block, the highlighting steps with the extra

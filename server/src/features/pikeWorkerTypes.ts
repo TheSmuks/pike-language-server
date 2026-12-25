@@ -104,6 +104,10 @@ export interface DiagnoseResult {
   timedOut?: boolean;
   /** Pike gave up after its limit of errors: there may be more. */
   truncated?: boolean;
+  /** Pike made a program of the source. Not so without an error where a `#require` in it is not met. */
+  has_program?: boolean;
+  /** Pike was not asked, and why. The list above is empty then, which says nothing about the file. */
+  notAsked?: string;
   /** When it was asked for. */
   strictTypes?: StrictTypesAnswer;
 }

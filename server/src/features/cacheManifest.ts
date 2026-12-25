@@ -15,7 +15,7 @@ import { writeFile, rename } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FORMAT_VERSION, type CachedFileEntry } from "./persistentCache";
-import { getCachePath, migrateLegacyCache } from "./cachePaths";
+import { getCachePath, isIndexCacheUsed, migrateLegacyCache } from "./cachePaths";
 import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
 
 const MANIFEST_FILENAME = "manifest.json";
@@ -92,7 +92,7 @@ export async function loadManifest(
   workspaceRoot: WorkspaceRoot,
   currentWasmHash: string,
 ): Promise<CacheManifestEntry[] | null> {
-  if (!hasFolder(workspaceRoot)) return null;
+  if (!hasFolder(workspaceRoot) || !isIndexCacheUsed()) return null;
   const cacheRoot = getCachePath(workspaceRoot);
   await migrateLegacyCache(workspaceRoot, cacheRoot);
 
@@ -140,6 +140,7 @@ export async function readRawCacheEntry(
   workspaceRoot: WorkspaceRoot,
   contentHash: string,
 ): Promise<CachedFileEntry | null> {
+  if (!isIndexCacheUsed()) return null;
   const path = join(getCachePath(workspaceRoot), CACHE_SUBDIR, `${contentHash}.json`);
   if (!existsSync(path)) return null;
   try {
