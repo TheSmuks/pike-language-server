@@ -202,7 +202,8 @@ function runFileTests(): void {
       assert.equal(problem.range.start.line, 3);
       assert.equal(problem.severity, vscode.DiagnosticSeverity.Error);
     } finally {
-      fs.rmSync(path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, ".vscode", "tasks.json"), { force: true });
+      // With several folders they are in the .code-workspace file, not in a tasks.json.
+      for (const key of ["tasks", "version"]) await tasks.update(key, undefined, vscode.ConfigurationTarget.Workspace);
     }
   });
 }
