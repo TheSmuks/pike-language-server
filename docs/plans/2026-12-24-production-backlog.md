@@ -213,7 +213,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Memory of a session on the corpus, `main` → branch: peak RSS 148 → 145 MB, heap after a collection 29.6 → 24.4 MB ([ADR 0059](../decisions/0059-indexes-beside-the-bundle.md)). It was 1.084 of `main` in CI before that.
   - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
 - [x] 2026-12-25 **G3** ([ADR 0060](../decisions/0060-check-is-the-server-without-an-editor.md), [guide](../check.md)). Packages with the command: 0 → 3 of the 3 that have a command line, and the server in the VSIX has it too; `scripts/check-distributions.sh` runs it once in each.
-  - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms.
+  - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms. Pike's own library, 561 files: all checked, 17.4 s, 339 MB.
   - The same diagnostics as an editor's session: 87 of 87 files, and in a tree with names that another file deprecates and severities of the user (`tests/lsp/checkParity.test.ts`). Five runs give the same bytes.
   - SARIF: 0 errors against the 2.1.0 schema of OASIS, for the corpus and for a tree with every kind of entry (`tests/lsp/checkFormats.test.ts`).
   - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
