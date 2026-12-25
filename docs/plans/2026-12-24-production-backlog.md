@@ -221,6 +221,12 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Setting: 0 → 1 (`off`, `hint`, `warning`), applied without a restart. "Insert #pragma strict_types" is offered on the corpus exactly for the files that compile the same with it.
   - Cost with the preview off, against `main`: CPU 0.994, heap after a collection 1.004, peak RSS 0.986. With it on, the CPU Pike takes for compiling: 1.07 on the corpus, 1.86 without its pragmas, 2.02 on 48 library files; the server's own CPU 1.02.
   - On samples of Pike's library, 4,114 of 4,188 and 1,919 of 1,982 lines are the same as in a process of its own. In the lines looked at, Pike writes the same type in another way, depending on what it loaded before.
+- [x] 2026-12-25 **G3** ([ADR 0060](../decisions/0060-check-is-the-server-without-an-editor.md), [guide](../check.md)). Packages with the command: 0 → 3 of the 3 that have a command line, and the server in the VSIX has it too; `scripts/check-distributions.sh` runs it once in each.
+  - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms. Pike's own library, 561 files: 17.4 s, 339 MB.
+  - The same diagnostics as an editor's session: 87 of 87 files, and in a tree with names that another file deprecates and severities of the user (`tests/lsp/checkParity.test.ts`). Also with the strict types preview of G6 on: the corpus, and 21 programs with `#charset`, `#pike`, `#!`, CRLF and headers. Five runs give the same bytes.
+  - SARIF: 0 errors against the 2.1.0 schema of OASIS, for the corpus and for a tree with every kind of entry (`tests/lsp/checkFormats.test.ts`).
+  - After the review, which found nine programs that `pike` refuses and `check` called clean, and a pipe that it read for ever: those that are the command's own are fixed (byte order mark, bytes outside the charset, the cap, two with Roxen names, `#require`, the pipe), each with a test that failed first; the others are in the list below and in the guide. `check` and `pike` agree on all 648 files of Pike's library and the corpus: 598 compile, 23 have errors, 27 have an unmet `#require`. What was not checked is one list in all three outputs. Wall time on the corpus, interleaved with the build before: 986 → 995 ms.
+  - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
 
 ## Surprises & Discoveries
 
@@ -358,6 +364,32 @@ From G6 (`feat/strict-types-preview`):
 - 1,298 of 2,883 preview messages on every eighth library file have the generic code `pike-warning`: "Missing identifier _.", "Type of identifier _ is not strictly compatible." and "Ranging mixed." have no code of their own.
 - In a Roxen file, a line with a name that only Roxen provides has the note "This line is not checked", and the compiler's other messages there are taken out. The preview's are not (`diagnoseWithPike` in `diagnosticManager.ts`). Read in the code, not seen.
 - "Remove unused variable" is not offered on a preview message, although the variable is as unused with the pragma as without.
+
+From G3 (`feat/check-command`):
+
+- After three crashes of Pike in a row the server answers "no diagnostics" for 30 s without asking it, and keeps that answer for the text. In the editor such a file looks clean. `check` reads `notAsked` and reports it; the editor could show the same.
+- The native binary unpacks its Pike runtime into `$TMPDIR/pike-lsp-runtime-*` at each start, and the server never removes it. `check` does.
+- `bin/pike-language-server` ends with status 0 when its server is killed by a signal. For `check` it is 2; for the server it was left as it is.
+- Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
+- In the editor, a program loses the warnings of a file it inherits while that file is open too: "base.pike:2: Unused local variable bare." is on `main.pike` when only that is open, and gone when `base.pike` is open with it. `check` opens one file at a time and has it.
+- "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
+- **Worth an issue, the first of these.** The server loops for ever, in the editor and in `check`, on a class that inherits its own name through its module. `Lib.pmod/module.pmod` is `class Simple { inherit Lib.Simple; }` and `Lib.pmod/Tree.pmod` is `inherit Lib;`: open `Tree.pmod`, then `module.pmod`, and the server answers nothing more and takes a whole core (`main` 3f5ad0a: no answer in 5 s, twice). Pike's own `lib/7.6/modules/Parser.pmod/XML.pmod` is such a pair, so `check` on Pike's whole `lib` never ends, not after the time for a file and not with SIGTERM. `wireInheritance` in `scopeBuilder.ts` walks `table.scopes` while `createSyntheticScope` adds to it, and the added class has the same inherit again.
+- **Worth an issue.** The server's own modules resolve in user code: `int main() { return !Introspect.Discover; }` and `import Common;` pass, while `pike` says "Undefined identifier Introspect." The worker starts with `-M` on its own folder. A user's own `Common.pmod` could be shadowed.
+- **Worth an issue.** What one file loads stays for the next: with `Globals.pmod` calling `add_constant("leaked", 1)` in `create()`, `b.pike` (`return leaked;`) is clean after a file that uses `Globals`, and wrong alone. Modules in a circle depend on the order too (2 of 266 pairs in generated trees).
+- **Worth an issue.** `void g(int unusedp) { return nope; }` with `undefined-identifier` off and `unused-parameter` as an error reports nothing; with a line break before `return` it reports the parameter (`withoutCompilerFindings` runs before the severities).
+- **Worth an issue.** A line that names `Roxen` or `RXML` loses all its errors in the editor, also in a project without Roxen code: `int n = "text"; RXML.bar(); return undefined_name;` shows one note (`withoutRoxenNames` in `compilerChecks.ts`). `check` reports the file as not checked.
+- **Worth an issue.** An unclosed `/*` before 8,000 lines with `/*` keeps the parser busy for 13 s, past the limit of `check`, which then ends with status 2.
+- **Worth an issue.** A program that uses a good submodule of a broken directory module is clean when it is checked or opened alone.
+- **Worth an issue.** The root is also an include and program path, so `inherit "lib/util"` from `src/` passes where `pike src/c.pike` fails.
+- **Worth an issue.** The server's parser reports syntax errors in some files that `pike` accepts, and for some identifiers outside ASCII, so valid code can fail a check.
+- **Worth an issue.** `check` gives status 2 for `#charset utf-7` and `utf-32`, which Pike compiles: the server cannot decode them for its own analysis. The same for a file whose name is not valid UTF-8.
+- **Worth an issue.** A file name with a line break splits its line in the text output of `check`.
+
+From the small fixes (#395), read in review:
+
+- When evaluating a constant throws, the diagnostic says "Error evaluating constant." without the reason that `pike` prints below it ("Attempt to index the empty array with 1.", "Cannot cast string to mapping."), and a failed `inherit "nonexistent.pike"` shows "Illegal program pointer." instead of pike's 'Cast "nonexistent.pike" to program failed'. `main` before #395 did the same. Programs: `constant c = ({})[1];`, `constant c = (mapping)"x";`, `inherit "nonexistent.pike";`.
+- Completion reads every imported folder from disk on each request (`collectImportedModules` in `completion.ts`); nothing is kept between requests.
+- The listener that keeps the server alive when the worker's stdin fails (`trySpawnWorker`) drops the error without a log line; the request is rejected by the exit or its timeout.
 
 ## Outcomes & Retrospective
 

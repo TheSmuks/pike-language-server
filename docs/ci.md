@@ -35,7 +35,7 @@ into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
 | `unit-tests` | no | `bun run test:non-pike` on Linux, macOS and Windows |
 | `quality-gates` | no | `scripts/quality-gates.sh --all` |
 | `smoke-test` | yes | The built server and the standalone bundle answer real requests |
-| `distributions` | yes | Each artifact (`tarball`, `npm`, `binary`, `vsix`) serves LSP outside the checkout |
+| `distributions` | yes | Each artifact (`tarball`, `npm`, `binary`, `vsix`) serves LSP outside the checkout, and its `check` command finds a mistake |
 | `release-binaries` | yes | All five release binaries can be built |
 | `binary-starts` | no | Each release binary, on the system it is for (Linux and macOS on x64 and arm64, Windows on x64): initialize, an outline, shutdown and exit with code 0, and the version it names (`scripts/check-handshake.mjs`) |
 | `vscode-integration` | yes | The extension in a real VS Code (`scripts/test-vscode.sh`) |

@@ -39,8 +39,8 @@ import {
   computeContentHash, publishable,
   buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
+import { newFileState, outcomeOf, type CompilerOutcome, type DiagnosticRun, type FileDiagnosticState } from "./diagnosticTypes";
 import { insertPragmaAction, mergeWithPreview, type CompilerAnswer, type StrictTypesPreview } from "./strictTypesPreview";
-import type { DiagnosticRun, FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
 // Re-export utilities for backward compatibility
@@ -301,6 +301,11 @@ export class DiagnosticManager {
     return this.pikeCache.get(uri)?.timestamp ?? 0;
   }
 
+  /** What became of the last compile of an open document. */
+  compilerOutcome(uri: string): CompilerOutcome | null {
+    return this.fileStates.get(uri)?.outcome ?? null;
+  }
+
   /** The action that inserts `#pragma strict_types`, if the preview shows that it adds nothing. */
   insertPragmaAction(document: TextDocument): CodeAction | null {
     return this.strictTypesPreview === "off" ? null : insertPragmaAction(document, this.pikeCache.get(document.uri));
@@ -368,7 +373,10 @@ export class DiagnosticManager {
     const origin = await this.compilerChecks.origin(uri, source);
     if (!this.documents.get(uri) || this.fileStates.get(uri) !== state) return; // Closed meanwhile.
     this.compilerChecks.report(uri, origin === "own");
-    if (origin === "own") return this.publishParseAndLintDiagnostics(run);
+    if (origin === "own") {
+      state.outcome = { kind: "roxen" };
+      return this.publishParseAndLintDiagnostics(run);
+    }
 
     state.lastDiagnostics = [];
     state.staleTimer = setTimeout(() => {
@@ -379,6 +387,7 @@ export class DiagnosticManager {
     try {
       await this.diagnoseWithPike(run, origin);
     } catch (err) {
+      state.outcome = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
       this.clearStaleTimer(state);
       if (!this.disposed && !isPikeUnavailable(err)) {
         logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.diagnoseText(${uri})`, err);
@@ -392,6 +401,8 @@ export class DiagnosticManager {
     const { uri, source, contentHash } = run;
     const result = await this.compile(uri, source, this.strictTypesPreview !== "off");
     this.clearStaleTimer(run.state);
+    const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
+    run.state.outcome = outcomeOf(result, diagnostics);
 
     if (result.timedOut) {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
@@ -401,7 +412,7 @@ export class DiagnosticManager {
 
     const { strictTypes } = result;
     if (strictTypes?.state === "skipped") logInfo(this.connection, `strict_types preview: ${uri} takes too long to compile twice, so nothing is shown for it`);
-    const answer = { diagnostics: this.compilerChecks.relevant(result.diagnostics, source, origin), strictTypes };
+    const answer = { diagnostics, strictTypes };
     const elsewhere = await this.findDeprecatedElsewhere(uri);
     // Together: what publishes from the cache in between would leave the lint out.
     this.cacheSet(uri, { contentHash, ...answer, timestamp: Date.now() });
@@ -436,17 +447,7 @@ export class DiagnosticManager {
   private getOrCreateState(uri: string): FileDiagnosticState {
     let state = this.fileStates.get(uri);
     if (!state) {
-      state = {
-        timer: null,
-        version: 0,
-        contentHash: "",
-        running: null,
-        due: null,
-        staleTimer: null,
-        lastDiagnostics: [],
-        propagationChain: null,
-        saidLookupLimit: false,
-      };
+      state = newFileState();
       this.fileStates.set(uri, state);
     }
     return state;

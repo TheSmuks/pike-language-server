@@ -51,7 +51,7 @@ mkdir -p "$OUT_DIR/standalone/pike"
 # Whole dir, not a *.pike glob — Introspect.pmod is a directory.
 cp -R "$ROOT/standalone/pike/." "$OUT_DIR/standalone/pike/"
 cp "$ROOT/LICENSE" "$OUT_DIR/"
-cp "$ROOT/docs/helix-installation.md" "$ROOT/docs/other-editors.md" "$OUT_DIR/docs/"
+cp "$ROOT/docs/helix-installation.md" "$ROOT/docs/other-editors.md" "$ROOT/docs/check.md" "$OUT_DIR/docs/"
 
 cat > "$OUT_DIR/README.md" <<EOF
 # Pike Language Server
@@ -88,6 +88,13 @@ Full guide, including syntax highlighting:
 ### Neovim and other clients
 
 [docs/other-editors.md](docs/other-editors.md)
+
+### Without an editor
+
+    pike-language-server check --trust
+
+prints the same problems for a whole project, as text, JSON or SARIF:
+[docs/check.md](docs/check.md)
 
 ## Diagnostics
 

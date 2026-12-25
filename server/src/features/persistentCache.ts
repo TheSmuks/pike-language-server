@@ -31,7 +31,7 @@ import { mkdir, readFile, writeFile, rm, readdir, rename, stat } from "node:fs/p
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getCachePath, migrateLegacyCache } from "./cachePaths";
+import { getCachePath, isIndexCacheUsed, migrateLegacyCache } from "./cachePaths";
 import { writeManifest, manifestSymbolsFrom } from "./cacheManifest";
 import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
@@ -113,6 +113,7 @@ export async function saveCache(
   // Without Pike fewer module paths are known, so dependency edges are missing.
   // A later trusted session would restore them and miss references (ADR 0046).
   if (!isPikeAllowed()) return;
+  if (!isIndexCacheUsed()) return;
 
   startSpan("saveCache");
   const cacheDir = join(getCachePath(workspaceRoot), CACHE_SUBDIR);
@@ -169,7 +170,7 @@ export async function loadCache(
   workspaceRoot: string,
   currentWasmHash: string,
 ): Promise<CachedFileEntry[] | null> {
-  if (!workspaceRoot) return null;
+  if (!workspaceRoot || !isIndexCacheUsed()) return null;
 
   startSpan("loadCache");
   const cacheDir = getCachePath(workspaceRoot);
