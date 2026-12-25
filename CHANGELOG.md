@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
   - It is not offered where the expression would run at another time or another number of times: a loop condition or increment, the right side of `&&`, `||` or `?:`, inside `catch(…)` or a macro's argument, or behind a call that could change its value.
   - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
-- **What an edit makes a file inherit or include is known at once.** After typing `inherit Stdio.File;` into an open file, or typing before the server had read a file just opened, names such as `::close` had no colour, and completion could lack inherited names, until the file was closed and opened again.
+- **What an edit makes a file inherit is known at once.** After typing `inherit Stdio.File;` into an open file, or typing before the server had read a file just opened, names such as `::close` had no colour, and completion could lack inherited names, until the file was closed and opened again.
 - **Clicking "2 references" above a function opens the references** (#279). In VS Code the click did nothing: it asked for the list and dropped it.
   - Other editors do not have the command behind the lens, so there it is now plain text instead of a button that fails. An editor that has the command says so with the initialization option `showReferencesCommand`; see [Other editors](./docs/other-editors.md#reference-counts-code-lens).
   - A lens that says "0 references" is plain text: there is nothing to open.

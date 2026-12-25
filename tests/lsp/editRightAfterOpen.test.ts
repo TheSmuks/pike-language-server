@@ -13,6 +13,7 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -43,8 +44,11 @@ beforeAll(async () => {
   await client.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: {} });
   client.notify("initialized", {});
 });
-afterAll(() => {
+afterAll(async () => {
+  // It writes its cache as it ends, into a folder the run removes after this.
+  const ended = once(server, "exit");
   server.kill();
+  await ended;
   rmSync(root, { recursive: true, force: true });
 });
 
