@@ -8,7 +8,6 @@
 
 - [[pike]] -- The Pike programming language: dynamic, interpreted, v8.0+
 - [[tree-sitter-pike]] -- Tree-sitter grammar for Pike, v1.2.2, C++ WASM parser
-- [[pike-ai-kb]] -- pike-ai-kb MCP server: 7 runtime tools, the LSP's oracle interface
 - [[vscode]] -- VSCode as primary LSP client, extension host, Remote-SSH
 - [[other-editors]] -- Neovim, Helix, and generic LSP client setup guides
 

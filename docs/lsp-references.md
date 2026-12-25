@@ -88,7 +88,7 @@ The pattern: each section names a problem, names the LSP(s) that solved it, and 
 - gopls: in-process, less directly applicable.
 - pyright: github.com/microsoft/pyright. The `pyright-internal` package shares types between the checker and the server.
 
-**Apply to Pike LSP.** This is structurally what we're building. pike-ai-kb's MCP server is the closest analog — an out-of-process Pike runtime that the LSP queries. The typescript-language-server pattern of subprocess management is the most directly applicable: keep the pike process alive across requests, multiplex requests onto it, handle subprocess crashes, restart on failure. Read its src/lsp-server.ts for the pattern.
+**Apply to Pike LSP.** This is structurally what we're building. The server's Pike worker (`server/pike/worker.pike`) is that part here — an out-of-process Pike runtime that the LSP queries. The typescript-language-server pattern of subprocess management is the most directly applicable: keep the pike process alive across requests, multiplex requests onto it, handle subprocess crashes, restart on failure. Read its src/lsp-server.ts for the pattern.
 
 ## Preprocessor and macro handling
 
