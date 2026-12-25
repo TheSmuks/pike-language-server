@@ -25,8 +25,8 @@ runs:
       if: steps.cache-pike.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
+        bash scripts/retry.sh sudo apt-get update
+        bash scripts/retry.sh sudo apt-get install -y --no-install-recommends \
           make gcc g++ libgmp-dev nettle-dev bison \
           libreadline-dev zlib1g-dev
 
@@ -42,8 +42,11 @@ runs:
       env:
         CC: gcc -std=gnu17 -fpermissive
       run: |
-        curl -sSfL --retry 5 --retry-all-errors "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz" \
-          | tar xz
+        # Downloads go to a file: a retry in the middle of a pipe would feed
+        # the reader the same bytes twice.
+        curl --silent --show-error --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/pike.tar.gz" \
+          "https://pike.lysator.liu.se/pub/pike/all/${{ inputs.pike-version }}/Pike-v${{ inputs.pike-version }}.tar.gz"
+        tar xzf "$RUNNER_TEMP/pike.tar.gz"
         mkdir -p "Pike-v${{ inputs.pike-version }}/build"
         cd "Pike-v${{ inputs.pike-version }}/build"
         ../src/configure --prefix="$HOME/.pike" --without-debug --without-mysql
@@ -76,6 +79,8 @@ runs:
       shell: bash
       run: |
         export PATH="$HOME/.pike/pike/${{ inputs.pike-version }}/bin:$PATH"
-        curl -LsSf https://raw.githubusercontent.com/TheSmuks/pmp/v0.6.0/install.sh | PMP_VERSION=v0.6.0 sh
-        "$HOME/.pmp/bin/pmp" install
+        curl --silent --show-error --fail --location --retry 5 --retry-all-errors --output "$RUNNER_TEMP/pmp-install.sh" \
+          https://raw.githubusercontent.com/TheSmuks/pmp/v0.6.0/install.sh
+        PMP_VERSION=v0.6.0 bash scripts/retry.sh sh "$RUNNER_TEMP/pmp-install.sh" # clones pmp
+        bash scripts/retry.sh "$HOME/.pmp/bin/pmp" install
         test -d modules/Introspect.pmod

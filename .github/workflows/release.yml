@@ -3,6 +3,10 @@ name: Release
 on:
   release:
     types: [published]
+  # A dry run on any branch: builds, checks and attests every file, and skips
+  # each step that publishes. Those steps say `if: github.event_name ==
+  # 'release'`; tests/tooling/releaseWorkflow.test.ts fails when one does not.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -28,9 +32,11 @@ jobs:
           fetch-depth: 0
 
       - name: Verify release lineage
+        if: github.event_name == 'release'
         run: bash scripts/check-release-lineage.sh "origin/main" "${{ github.event.release.tag_name }}"
 
       - name: Verify tag matches version manifest
+        if: github.event_name == 'release'
         run: |
           tag="${{ github.event.release.tag_name }}"
           expected="v$(tr -d '[:space:]' < .template-version)"
@@ -64,7 +70,7 @@ jobs:
             bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -73,23 +79,33 @@ jobs:
         run: bun run build:extension
 
       - name: Install VSIX packager
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
 
       - name: Package VSIX
         run: bash scripts/build-vsix.sh --release
 
+      - name: Keep the vsix for the checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-vsix
+          path: out/*.vsix
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload to GitHub Release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VSIX_PATH=$(cat out/.latest-vsix)
-          gh release upload "${{ github.event.release.tag_name }}" "$VSIX_PATH" --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" "$VSIX_PATH" --clobber
 
       # Trusted publishing (OIDC), no stored token: the PAT this used expired
       # and v0.9.0 and v0.9.1 never reached the Marketplace. The publisher's
       # Trusted Publishing policy names this repository and this file, so
       # renaming release.yml breaks publishing.
       - name: Publish to VS Code Marketplace
+        if: github.event_name == 'release'
         run: |
           VSIX_PATH=$(cat out/.latest-vsix)
           VSCE_BIN="$(command -v vsce || echo "$HOME/.bun/bin/vsce")"
@@ -111,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -124,11 +140,20 @@ jobs:
       - name: Verify the host binary actually serves LSP
         run: bash scripts/check-distributions.sh binary
 
+      - name: Keep the binaries for the checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-binaries
+          path: dist-binary/*
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload binaries to GitHub Release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist-binary/* --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" dist-binary/* --clobber
 
   # Standalone tarball — no build, but needs Node or Bun on the user's box.
   #
@@ -148,15 +173,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
 
       - name: Verify release lineage
+        if: github.event_name == 'release'
         run: bash scripts/check-release-lineage.sh "origin/main" "${{ github.event.release.tag_name }}"
 
       - name: Verify tag matches version manifest
+        if: github.event_name == 'release'
         run: |
           tag="${{ github.event.release.tag_name }}"
           expected="v$(tr -d '[:space:]' < .template-version)"
@@ -175,11 +202,20 @@ jobs:
       - name: Verify the tarball actually serves LSP
         run: bash scripts/check-distributions.sh tarball
 
+      - name: Keep the tarball for the checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-tarball
+          path: dist-tarball/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload tarball to GitHub Release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist-tarball/*.tar.gz --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" dist-tarball/*.tar.gz --clobber
 
   # npm package — `npm i -g pike-language-server`, runs on Node 18+.
   #
@@ -200,7 +236,7 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -214,6 +250,7 @@ jobs:
       # package.json (which is deliberately decoupled and stale). Fail rather
       # than publish a mislabelled package.
       - name: Verify staged version matches the release tag
+        if: github.event_name == 'release'
         run: |
           tag="${{ github.event.release.tag_name }}"
           staged="v$(node -p "require('./dist-npm/package.json').version")"
@@ -227,6 +264,7 @@ jobs:
         run: bash scripts/check-distributions.sh npm
 
       - name: Publish to npm
+        if: github.event_name == 'release'
         run: |
           echo "npm $(npm --version)"
           cd dist-npm
@@ -234,13 +272,64 @@ jobs:
           # Without it, a refusal reads "E404 Not Found".
           npm publish --access public --loglevel verbose
 
+  # Lets a user check that a download is the file this workflow built: checksums
+  # against a damaged file, a signed provenance attestation against a replaced
+  # one. "Releasing" in AGENTS.md says how. The npm package is not in here: npm
+  # writes its own attestation when it is published.
+  #
+  # Runs when a build job failed too, because build-vsix also fails when only
+  # the Marketplace refused. It covers every file that was built, and then says
+  # which kind is missing.
+  checksums:
+    needs: [verify-release, build-vsix, build-binaries, build-tarball]
+    if: ${{ !cancelled() && needs.verify-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Collect what the build jobs made
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        run: |
+          cd release-files
+          sha256sum -- * | tee ../SHA256SUMS
+          sha256sum --check --quiet ../SHA256SUMS
+
+      - name: Attest where the files were built
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: SHA256SUMS
+
+      - name: Upload checksums to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" SHA256SUMS --clobber
+
+      - name: Every kind of file was there
+        run: |
+          for kind in '*.vsix' '*.tar.gz' '*-linux-x64' '*-linux-arm64' '*-darwin-x64' '*-darwin-arm64' '*-windows-x64.exe'; do
+            compgen -G "release-files/$kind" || { echo "no $kind was built" >&2; exit 1; }
+          done
+
   # A publish step can succeed, fail or be skipped; what counts is what an
   # editor is offered. This asks each registry, and names the one that lags.
   # It runs when a publish job failed too, so the run always states both.
   verify-published:
     name: offered to users (${{ matrix.registry }})
     needs: [verify-release, build-vsix, publish-npm]
-    if: ${{ !cancelled() && needs.verify-release.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.verify-release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

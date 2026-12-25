@@ -97,7 +97,8 @@ check_npm() {
   bash "$SCRIPT_DIR/build-npm-package.sh" >/dev/null
   local tgz
   tgz="$(ls "$ROOT"/dist-npm/pike-language-server-*.tgz)"
-  npm install -g --prefix "$WORK/npm" "$tgz" >/dev/null 2>&1
+  # The package bundles everything it needs, so installing it needs no network.
+  npm install --offline -g --prefix "$WORK/npm" "$tgz" >/dev/null 2>&1
   sweep "[\"$WORK/npm/bin/pike-language-server\",\"--stdio\"]"
 }
 

@@ -19,6 +19,17 @@ import type { IntrospectionResult } from "../../tools/pike-oracle/src/types";
 
 const corpusFiles = listCorpusFiles();
 
+/**
+ * Which token the parser stumbled on is said by the parser generator, not by
+ * Pike: 8.0.1116 ships one from Bison 2.3, which prints ", unexpected '('";
+ * 8.0.1956 ships one from Bison 3.8, which ignores the switch for it.
+ */
+function withoutParserDetail(result: IntrospectionResult): IntrospectionResult {
+  const diagnostics = result.diagnostics.map(diagnostic =>
+    ({ ...diagnostic, message: diagnostic.message.replace(/^syntax error, unexpected .*$/, "syntax error") }));
+  return { ...result, diagnostics };
+}
+
 // ---------------------------------------------------------------------------
 // 1. Every corpus file has a snapshot
 // ---------------------------------------------------------------------------
@@ -63,7 +74,9 @@ describe("snapshot matches ground truth", () => {
         );
       }
 
-      const diffs = diffSnapshot(actual!, expected);
+      const diffs = actual!.pike_version === expected.pike_version
+        ? diffSnapshot(actual!, expected)
+        : diffSnapshot(withoutParserDetail(actual!), withoutParserDetail(expected));
       if (diffs) {
         const msg = diffs
           .map((d) => `${d.field}: expected ${JSON.stringify(d.expected)}, got ${JSON.stringify(d.actual)}`)
