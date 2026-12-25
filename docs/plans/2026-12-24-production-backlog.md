@@ -250,7 +250,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Names are looked up as Pike does: in a class that inherits `_Stdio.Fd`, a bare `write` is the file's, not the global one, in 4 of 4 shapes that `pike` confirms.
   - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
   - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
-  - Cost against `main`: CPU 0.84 to 1.06 in three runs on a busy machine (no slowdown, not a gain), heap after a collection 1.008, peak RSS 1.014.
+  - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
 
 ## Surprises & Discoveries
 
