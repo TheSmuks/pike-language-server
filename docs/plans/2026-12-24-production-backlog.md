@@ -27,13 +27,18 @@ the number was read by the named instrument, not when the code is merged.
    request body carries the closing references.
 5. **Tick the item in Progress** with the date and the measured number, in the
    same pull request.
-6. **One review per landing, blockers only, at most one fix round.** A blocker
-   is: a user loses data or a correct program (a rename changes a program, a
-   mistake `pike` reports is not shown), a crash or a hang, a security
-   regression, or a release that would break. Everything else a reviewer or an
-   agent notices goes into [Noticed, not done](#noticed-not-done), not into an
-   issue and not into another round. If blockers remain after the fix round,
-   the offending part is cut out and the rest lands.
+6. **One review per landing, blockers only, at most one fix round. The pull
+   request merges on the reviewer's verdict at the head that lands, not on green
+   checks:** after a fix round the same reviewer confirms the fixes on the final
+   head. A blocker is: a user loses data or a correct program (a rename changes
+   a program, a mistake `pike` reports is not shown), a crash or a hang, a
+   security regression, or a release that would break. Everything else a
+   reviewer or an agent notices goes into [Noticed, not
+   done](#noticed-not-done), not into an issue and not into another round. Known
+   wrong output is a bug, never a limit: a line on that list that describes one
+   gets an issue with its reproduction when the list is triaged, unless an open
+   issue covers it. If blockers remain after the fix round, the offending part
+   is cut out and the rest lands.
 7. **Issues are for user-visible defects with a reproduction that nothing open
    covers.** A landing closes more issues than it opens.
 8. **Land before starting.** No new item while a finished one waits to be
@@ -308,6 +313,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 Go to Definition gets no fallback to the only reachable class that declares a member. The rule set beforehand was 9 of 10 right; a hand-read sample gave 7 of 35 (ADR 0049).
 - 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
 - 2026-12-25 The owner asked whether Lean or something like it can prove the server. Nothing proves existing TypeScript; Dafny and Quint were looked at and not taken; G17 is what was taken, and the wiring fix got a generated test. Evidence: research note `proving-or-model-checking-a-typescript-language-server-what`.
+- 2026-12-25 Until #402, a fix round merged on the author's report and green checks (#393, #396, #399, #401). From #403 on the reviewer confirms the fix round at the final head; the fix rounds of #399 and #401 are confirmed afterwards on `main`.
 
 ## Noticed, not done
 
