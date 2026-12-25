@@ -8,6 +8,7 @@
  */
 import * as path from "node:path";
 import * as fs from "node:fs";
+import * as os from "node:os";
 
 // Extension root is three levels up from tests/integration/dist
 const EXTENSION_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -37,6 +38,23 @@ function cleanStaleLocks() {
   rmdir(vscodeTestDir);
 }
 
+/**
+ * A workspace of two folders: the corpus, where every test but the ones about
+ * folders works, and one with a module that only the second folder has. In a
+ * directory of its own, because VS Code writes the settings of such a workspace
+ * and its later folders into the file.
+ */
+function writeWorkspace(): string {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pike-two-folders-"));
+  const second = path.join(scratch, "second");
+  fs.mkdirSync(second);
+  fs.writeFileSync(path.join(second, "SecondFolder.pmod"), "string second_greeting() { return \"second\"; }\n");
+  const file = path.join(scratch, "two-folders.code-workspace");
+  const folders = [path.join(EXTENSION_ROOT, "corpus", "files"), second].map((folder) => ({ path: folder }));
+  fs.writeFileSync(file, JSON.stringify({ folders }));
+  return file;
+}
+
 async function run() {
   // Clean stale locks first
   cleanStaleLocks();
@@ -54,6 +72,7 @@ async function run() {
     process.exit(1);
   }
 
+  const workspace = writeWorkspace();
   try {
     const { runTests } = await import("@vscode/test-electron");
 
@@ -65,13 +84,15 @@ async function run() {
       extensionTestsPath: testsPath,
       launchArgs: [
         "--disable-extensions",
-        path.join(EXTENSION_ROOT, "corpus", "files"),
+        workspace,
       ],
     });
     console.log("All integration tests passed.");
   } catch (err) {
     console.error("Integration test failure:", err);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    fs.rmSync(path.dirname(workspace), { recursive: true, force: true });
   }
 }
 

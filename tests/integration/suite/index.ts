@@ -347,6 +347,56 @@ describe("Pike Language Server — Parser/Oracle Edge Cases", function () {
   });
 });
 
+// Before the settings, whose test restarts the server.
+describe("Pike Language Server — Several Folders", function () {
+  const names = async (query: string): Promise<string[]> =>
+    (await execute<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", query)).map(({ name }) => name);
+  /** VS Code tells the server of a folder on its own schedule. */
+  const waitForNames = async (query: string, wanted: string[]): Promise<void> => {
+    let last: string[] = [];
+    for (const start = Date.now(); Date.now() - start < SERVER_READY_TIMEOUT_MS; await sleep(100)) {
+      last = await names(query);
+      if (last.join() === wanted.join()) return;
+    }
+    assert.deepEqual(last, wanted);
+  };
+
+  it("finds a definition in the second folder, and its use in the first", async function () {
+    const second = vscode.workspace.workspaceFolders?.[1];
+    assert.ok(second, "the workspace has two folders");
+    const module = vscode.Uri.joinPath(second.uri, "SecondFolder.pmod");
+    const text = "int main() { write(SecondFolder.second_greeting()); return 0; }\n";
+    const doc = await openWorkspaceDocument("uses-second-folder.pike", text);
+    try {
+      const [definition] = await execute<vscode.Location[]>("vscode.executeDefinitionProvider", doc.uri, new vscode.Position(0, text.indexOf("second_greeting")));
+      assert.equal(definition?.uri.toString(), module.toString());
+
+      const uses = await execute<vscode.Location[]>("vscode.executeReferenceProvider", module, new vscode.Position(0, "string ".length));
+      assert.ok(uses.some(({ uri }) => uri.toString() === doc.uri.toString()), `uses: ${uses.map(({ uri }) => uri.fsPath).join(", ")}`);
+    } finally {
+      await vscode.workspace.fs.delete(doc.uri);
+    }
+  });
+
+  it("searches a folder that is added, and no longer once it is removed", async function () {
+    const folders = vscode.workspace.workspaceFolders;
+    assert.ok(folders && folders.length === 2, "the workspace has two folders");
+    const third = vscode.Uri.joinPath(folders[1].uri, "..", "third");
+    await vscode.workspace.fs.createDirectory(third);
+    await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(third, "ThirdFolder.pmod"), Buffer.from("int third_folder_only() { return 3; }\n", "utf8"));
+    assert.deepEqual(await names("third_folder_only"), []);
+    assert.ok(vscode.workspace.updateWorkspaceFolders(2, 0, { uri: third }));
+    await waitForNames("third_folder_only", ["third_folder_only"]);
+    // VS Code watches both folders for the server, also the one that came later.
+    for (const [number, folder] of [folders[1].uri, third].entries()) {
+      await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, "WrittenLater.pmod"), Buffer.from(`int written_later_${number}() { return 1; }\n`, "utf8"));
+      await waitForNames(`written_later_${number}`, [`written_later_${number}`]);
+    }
+    assert.ok(vscode.workspace.updateWorkspaceFolders(2, 1));
+    await waitForNames("third_folder_only", []);
+  });
+});
+
 describe("Pike Language Server — Settings", function () {
   it("a changed setting reaches the server under the name it has in VS Code", async function () {
     const settings = vscode.workspace.getConfiguration("pike.languageServer");
