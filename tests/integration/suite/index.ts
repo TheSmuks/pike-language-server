@@ -322,6 +322,30 @@ describe("Pike Language Server — Parser/Oracle Edge Cases", function () {
   });
 });
 
+describe("Pike Language Server — Settings", function () {
+  it("a changed setting reaches the server under the name it has in VS Code", async function () {
+    const settings = vscode.workspace.getConfiguration("pike.languageServer");
+    const doc = await openScratchDocument("settings.pike", "int sum(int a, int b) { return a+b; }\n");
+    const formatted = async (): Promise<string> => {
+      const edits = await execute<vscode.TextEdit[]>("vscode.executeFormatDocumentProvider", doc.uri, { tabSize: 2, insertSpaces: true });
+      // VS Code cuts an edit down to what differs, so the text is known only once they are applied.
+      return (edits ?? []).sort((a, b) => b.range.start.compareTo(a.range.start)).reduce((text, { range, newText }) =>
+        text.slice(0, doc.offsetAt(range.start)) + newText + text.slice(doc.offsetAt(range.end)), doc.getText());
+    };
+    assert.ok(!(await formatted()).includes("a + b"), "operator spacing is off by default");
+    await settings.update("format.operatorSpacing", true, vscode.ConfigurationTarget.Global);
+    try {
+      let last = "";
+      for (const start = Date.now(); Date.now() - start < SERVER_READY_TIMEOUT_MS && !last.includes("a + b"); await sleep(250)) {
+        last = await formatted().catch(() => ""); // The server restarts meanwhile.
+      }
+      assert.ok(last.includes("a + b"), `the setting had no effect: ${last}`);
+    } finally {
+      await settings.update("format.operatorSpacing", undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
+});
+
 function extensionNotFoundMessage(): string {
   const available = vscode.extensions.all
     .map((e) => e.id)
