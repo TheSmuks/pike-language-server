@@ -11,8 +11,9 @@ This file is auto-discovered by AI coding agents. It provides project-level cont
 ## Build & Run
 
 ```bash
-# Install dependencies
+# Install dependencies, in every new worktree too (git ignores both results)
 bun install
+pmp install   # modules/Introspect.pmod; pmp 0.6.0 or newer
 
 # Build
 bun run build
