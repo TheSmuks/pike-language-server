@@ -1,9 +1,10 @@
 /** Which files a check is about. Nothing is left out without a word. */
 
 import { readdirSync, statSync, type Dirent, type Stats } from "node:fs";
-import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { minimatch } from "minimatch";
 import { PROGRAM_EXTENSIONS } from "../features/backgroundIndex";
+import { isInside } from "../util/workspaceFolders";
 import type { NotChecked } from "./notChecked";
 import { CannotCheck } from "./options";
 
@@ -25,8 +26,20 @@ export interface Selection {
 /** Folders a walk goes into, at most. Reached only by a tree that is no Pike project. */
 const FOLDERS_MAX = 200_000;
 
+export class TooManyFiles extends CannotCheck {}
+
+/** As `findFiles`. None at all is a mistake: whoever runs a check in the wrong folder must not read that all is well. */
+export function filesToCheck(selection: Selection): FilesToCheck {
+  const found = findFiles(selection);
+  if (found.files.length === 0) {
+    const passedBy = found.notChecked.map(({ path, reason }) => `\n  not checked: ${path}: ${reason}`).join("");
+    throw new CannotCheck(`No Pike files (${PROGRAM_EXTENSIONS.join(", ")}) in ${selection.paths.join(", ")}.${passedBy}`);
+  }
+  return found;
+}
+
 /** The files named, and the Pike programs and modules in the folders named. */
-export function filesToCheck({ paths, root, filesMax, ignoreGlobs }: Selection): FilesToCheck {
+export function findFiles({ paths, root, filesMax, ignoreGlobs }: Selection): FilesToCheck {
   const files = new Set<string>();
   const folders: string[] = [];
   for (const path of paths) {
@@ -37,13 +50,11 @@ export function filesToCheck({ paths, root, filesMax, ignoreGlobs }: Selection):
     else throw new CannotCheck(`${path} is not a regular file.`);
   }
 
-  const isIgnored = (path: string): boolean =>
-    ignoreGlobs.some((glob) => minimatch(relative(root, path).split(sep).join("/"), glob));
   const notChecked: NotChecked[] = [];
   for (let at = 0; at < folders.length && at < FOLDERS_MAX; at++) {
     for (const entry of entriesOf(folders[at])) {
       const path = join(folders[at], entry.name);
-      if (entry.name.startsWith(".") || isIgnored(path)) continue;
+      if (isPassedOver(path, root, ignoreGlobs)) continue;
       if (entry.isDirectory()) folders.push(path);
       else if (entry.isSymbolicLink()) notChecked.push(...passedByLink(path));
       else if (!hasPikeName(path)) continue;
@@ -54,15 +65,26 @@ export function filesToCheck({ paths, root, filesMax, ignoreGlobs }: Selection):
   }
 
   if (files.size + notChecked.length > filesMax) {
-    throw new CannotCheck(`More than ${filesMax} Pike files, the limit. Name fewer, or raise it with --max-files.`);
+    throw new TooManyFiles(`More than ${filesMax} Pike files, the limit. Name fewer, or raise it with --max-files.`);
   }
   if (folders.length > FOLDERS_MAX) throw new CannotCheck(`More than ${FOLDERS_MAX} folders. Name the ones with Pike code.`);
-  if (files.size === 0) {
-    const passedBy = notChecked.map(({ path, reason }) => `\n  not checked: ${path}: ${reason}`).join("");
-    throw new CannotCheck(`No Pike files (${PROGRAM_EXTENSIONS.join(", ")}) in ${paths.join(", ")}.${passedBy}`);
-  }
   // A file that is also named is checked.
   return { files: [...files].sort(), notChecked: notChecked.filter(({ path }) => !files.has(path)).sort((a, b) => a.path < b.path ? -1 : 1) };
+}
+
+/** Said by nobody: hidden, or in the user's own list of what to leave out. */
+function isPassedOver(path: string, root: string, ignoreGlobs: readonly string[]): boolean {
+  return basename(path).startsWith(".") || ignoreGlobs.some((glob) => minimatch(relative(root, path).split(sep).join("/"), glob));
+}
+
+/** Whether `findFiles` would come to the file on its way from `root`. */
+export function isFoundFrom(root: string, path: string, ignoreGlobs: readonly string[]): boolean {
+  if (!isInside(root, path) || !hasPikeName(path)) return false;
+  // Bounded: each step is one folder up, and ends at the root.
+  for (let at = path; at !== root && at !== dirname(at); at = dirname(at)) {
+    if (isPassedOver(at, root, ignoreGlobs)) return false;
+  }
+  return true;
 }
 
 const hasPikeName = (path: string): boolean => PROGRAM_EXTENSIONS.includes(extname(path));
@@ -83,8 +105,7 @@ function passedByLink(path: string): NotChecked[] {
 
 /** Pike looks for modules from the root on, so a file outside it would get errors that nobody sees in an editor. */
 function assertInRoot(path: string, root: string): void {
-  const below = relative(root, path);
-  if (below === ".." || below.startsWith(`..${sep}`) || isAbsolute(below)) {
+  if (!isInside(root, path)) {
     throw new CannotCheck(`${path} is not in ${root}. Name the project's folder with --root.`);
   }
 }

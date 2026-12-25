@@ -55,10 +55,12 @@ export class DiagnosticDelivery {
     return Promise.resolve();
   }
 
-  /** To be called before anything is sent for the closed file. */
-  closed(uri: string): void {
+  /** To be called before anything is sent for the closed file. Returns whether it had problems. */
+  closed(uri: string): boolean {
+    const hadProblems = (this.current.get(uri)?.length ?? 0) > 0;
     this.current.delete(uri);
     this.pulled.delete(uri);
+    return hadProblems;
   }
 
   dispose(): void {

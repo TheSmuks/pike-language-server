@@ -44,6 +44,7 @@ async function useFolders(ctx: ServerContext, started: InitializedContext, event
   // Whether `inherit "module"` is Roxen's depends on what the folders hold.
   clearRoxenActivationCache();
   await replaceIndex(ctx, after);
+  ctx.workspaceCheck.foldersChanged();
   // Some clients watch the folders they had when they were asked to.
   registerFileWatchers(started);
   if (ctx.lifecycleState === "running") startBackgroundIndexing(started);

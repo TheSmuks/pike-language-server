@@ -14,7 +14,7 @@ import { failsCheck, type NotChecked } from "./notChecked";
 import { CannotCheck, readOptions, type CheckOptions } from "./options";
 import { asJson, asText, countBySeverity, notCheckedLines, type Report } from "./report";
 import { asSarif } from "./sarif";
-import { CheckSession, type CheckedFile } from "./session";
+import { CheckSession, SHOWS_ALL, type CheckedFile } from "./session";
 
 const STDOUT = 1, STDERR = 2;
 const FOUND_NOTHING = 0, FOUND = 1, COULD_NOT_CHECK = 2;
@@ -85,7 +85,7 @@ async function check(args: string[]): Promise<{ status: number; output: string }
   assertTrusted(options);
   const { root, settings, filesMax } = options;
   const { files, notChecked: passedBy } = filesToCheck({ paths: options.paths, root, filesMax, ignoreGlobs: settings.indexIgnoreGlobs });
-  session = CheckSession.create(root, settings, options.isTrusted);
+  session = CheckSession.create({ folders: [root], settings, isTrusted: options.isTrusted, shows: SHOWS_ALL });
   await session.start();
   const checked: CheckedFile[] = [];
   for (const file of files) checked.push(await session.check(file));

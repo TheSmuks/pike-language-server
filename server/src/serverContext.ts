@@ -20,6 +20,7 @@ import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
 import type { SymbolTable } from "./features/symbolTable";
+import { WorkspaceCheck } from "./workspaceCheck/workspaceCheck";
 import { loadStaticIndices } from "./staticIndices";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
@@ -73,6 +74,8 @@ export interface ServerContext {
   diagnosticManager: DiagnosticManager;
   /** Every list of diagnostics goes to the client through it. */
   diagnosticDelivery: DiagnosticDelivery;
+  /** What "Check workspace" has found in files that are not open. */
+  workspaceCheck: WorkspaceCheck;
   upsertInFlight: Map<string, Promise<any>>;
   /** Per document, its newest open or edit while the index does not hold it yet. */
   editsInFlight: Map<string, Promise<void>>;
@@ -337,6 +340,7 @@ export function createServerContext(
     set index(next: WorkspaceIndex) { indexRef.current = next; },
     diagnosticManager,
     diagnosticDelivery,
+    workspaceCheck: new WorkspaceCheck(() => context),
     stdlibIndex,
     predefBuiltins,
     predefAutodoc,

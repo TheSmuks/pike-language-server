@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { saveCache, computeWasmHash } from "./features/persistentCache.js";
 import { SERVER_VERSION } from "./version.js";
 import { runCheck } from "./check/command.js";
+import { JOB_ARGUMENT } from "./check/jobProtocol.js";
+import { runWorkspaceJob } from "./check/workspaceJob.js";
 import { commandLineAnswer } from "../../bin/commandLine.mjs";
 
 // Either signal starts the server: PIKE_LSP_STDIO=1 (what the VSCode client
@@ -31,6 +33,8 @@ if (answer !== null) {
 } else if (process.argv[2] === "check") {
   // Before the signals to listen: an environment with PIKE_LSP_STDIO=1 changes nothing.
   void runCheck(process.argv.slice(3));
+} else if (process.argv[2] === JOB_ARGUMENT) {
+  runWorkspaceJob();
 } else if (shouldListen()) {
   // Install fail-fast handlers before anything else so we catch startup errors.
   // These log uncaughtException/unhandledRejection to the ErrorLog ring buffer

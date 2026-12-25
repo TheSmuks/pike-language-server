@@ -13,7 +13,7 @@ import {
 } from "vscode-jsonrpc/node";
 import {
   createConnection, DiagnosticSeverity, ProposedFeatures,
-  type Connection, type Diagnostic, type InitializeParams, type PublishDiagnosticsParams,
+  type Connection, type Diagnostic, type InitializeParams, type PublishDiagnosticsClientCapabilities, type PublishDiagnosticsParams,
 } from "vscode-languageserver/node";
 import { createPikeServer, type PikeServer } from "../server";
 import { initParser } from "../parser";
@@ -22,7 +22,8 @@ import { resetEmbeddedPikeRuntime } from "../features/pikeWorkerPaths";
 import type { CompilerOutcome } from "../features/diagnosticTypes";
 import type { Settings } from "../settings";
 import { decodeSource } from "../util/sourceDecoder";
-import { pathToUri } from "../util/uri";
+import { normalizeUri, pathToUri, uriToPath } from "../util/uri";
+import { COMPILES_PER_FILE_MAX } from "./jobProtocol";
 import type { NotChecked } from "./notChecked";
 import { CannotCheck } from "./options";
 import { readRegularFile, TooLarge } from "./regularFile";
@@ -37,10 +38,27 @@ export interface CheckedFile {
   found: DiagnosticSeverity[];
   /** Why the diagnostics do not say all there is. Absent when the compiler has looked at the whole file. */
   notChecked?: Omit<NotChecked, "path">;
+  /** The files its diagnostics depend on, itself included, where links lead. Null when there are more than the limit. Itself only, when it has none. */
+  uses: string[] | null;
 }
 
-/** Opening a file asks Pike for its documentation, then for its mistakes; the server's own work is the rest. */
-const COMPILES_PER_FILE_MAX = 3;
+export interface SessionOptions {
+  /** The workspace folders an editor would have open. Absolute. */
+  folders: readonly string[];
+  settings: Settings;
+  /** Without it Pike is not started, and the diagnostics are those of the syntax. */
+  isTrusted: boolean;
+  /** What the reader of the diagnostics can show. */
+  shows: PublishDiagnosticsClientCapabilities;
+}
+
+/** What VS Code says about diagnostics, so that they come with all they have. */
+export const SHOWS_ALL: PublishDiagnosticsClientCapabilities = {
+  relatedInformation: true, codeDescriptionSupport: true, tagSupport: { valueSet: [1, 2] },
+};
+
+/** A file that depends on more than these is looked at again after every change. */
+const USES_MAX = 1_000;
 
 /** Lines of `pike/log` that say a part of the server failed. Those of the worker reach the compile's outcome. */
 const INTERNAL_FAILURE = /^\[(?:parse|diagnostics|index|system)\] /;
@@ -62,8 +80,7 @@ export class CheckSession {
   private constructor(
     private readonly server: PikeServer,
     private readonly client: MessageConnection,
-    private readonly settings: Settings,
-    private readonly initialize: InitializeParams,
+    private readonly options: SessionOptions,
   ) {
     server.diagnosticManager.setPublishing({
       onFound: (uri, found) => {
@@ -82,7 +99,7 @@ export class CheckSession {
   }
 
   /** Apart from start(), so that a start that fails or is interrupted can be stopped. */
-  static create(root: string, settings: Settings, isTrusted: boolean): CheckSession {
+  static create(options: SessionOptions): CheckSession {
     leaveIndexCacheAlone();
     const toServer = new PassThrough();
     const toClient = new PassThrough();
@@ -96,35 +113,35 @@ export class CheckSession {
     connection.listen();
     const client = createMessageConnection(new StreamMessageReader(toClient), new StreamMessageWriter(toServer));
     client.listen();
-    return new CheckSession(server, client, settings, initializeParams(root, settings, isTrusted));
+    return new CheckSession(server, client, options);
   }
 
   /** Start the server and Pike. */
   async start(): Promise<void> {
-    await this.client.sendRequest("initialize", this.initialize);
+    await this.client.sendRequest("initialize", initializeParams(this.options));
     await this.client.sendNotification("initialized", {});
     await this.serverIsHere();
     await this.server.context.settings.update;
     await initParser();
     if (this.settingProblems.length > 0) throw new CannotCheck(this.settingProblems.join("\n"));
-    await this.startPike();
+    if (this.options.isTrusted) await this.startPike();
   }
 
   private async startPike(): Promise<void> {
     try {
       this.pikeVersion = (await this.server.worker.ping()).pike_version;
     } catch (error) {
-      throw new CannotCheck(`Pike does not start (${this.settings.pikeBinaryPath}): ${(error as Error).message}. `
+      throw new CannotCheck(`Pike does not start (${this.options.settings.pikeBinaryPath}): ${(error as Error).message}. `
         + "Install Pike, or name its program in PIKE_BINARY or the setting pike.languageServer.path.");
     }
   }
 
   async check(path: string): Promise<CheckedFile> {
     const uri = pathToUri(path);
-    const file: CheckedFile = { path, uri, diagnostics: [], found: [] };
+    const file: CheckedFile = { path, uri, diagnostics: [], found: [], uses: [uriToPath(normalizeUri(uri))] };
     let text: string;
     try {
-      const source = decodeSource(await readRegularFile(path, this.settings.indexMaxFileSizeBytes));
+      const source = decodeSource(await readRegularFile(path, this.options.settings.indexMaxFileSizeBytes));
       if (source.declaredButUnsupported) return notChecked(file, `#charset ${source.declaredButUnsupported} is not supported`);
       text = source.text;
     } catch (error) {
@@ -140,10 +157,28 @@ export class CheckSession {
     await this.serverIsHere();
     const diagnostics = this.takePublished();
     this.uri = "";
+    // Before the file is closed: the server forgets it then.
+    if (diagnostics !== null && diagnostics.length > 0) file.uses = await this.usesOf(uri);
     await this.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
     if (this.failure !== null && outcome.kind !== "failed") return notChecked(file, `the server failed: ${this.failure}`);
     if (diagnostics === null) return notChecked(file, "the server published nothing");
     return withOutcome({ ...file, diagnostics, found: this.found }, outcome);
+  }
+
+  /**
+   * With every file that one of its files depends on. Those the server has not
+   * read, because they are too far away for an editor, are read now.
+   */
+  private async usesOf(uri: string): Promise<string[] | null> {
+    const { index } = this.server;
+    const uses = new Set([normalizeUri(uri)]);
+    // Bounded: each file is in the set once, and the walk ends when it holds too many.
+    for (const used of uses) {
+      if (uses.size > USES_MAX) return null;
+      if (used !== normalizeUri(uri)) await index.getOrIndexSymbolTable(used);
+      for (const dependency of index.getFile(used)?.dependencies ?? []) uses.add(normalizeUri(dependency));
+    }
+    return [...uses].map(uriToPath);
   }
 
   private takePublished(): Diagnostic[] | null {
@@ -160,11 +195,12 @@ export class CheckSession {
     // Which names are deprecated is in the files it depends on. The editor marks them when it has read those.
     await context.dependenciesInFlight.get(uri);
     await diagnosticManager.onDidSave(uri);
+    if (!this.options.isTrusted) return { kind: "compiled", truncated: false, uncheckedLines: [] };
     return diagnosticManager.compilerOutcome(uri) ?? { kind: "failed", reason: "Pike was not asked" };
   }
 
   private async outcomeInTime(uri: string): Promise<CompilerOutcome> {
-    const limitMs = COMPILES_PER_FILE_MAX * this.settings.workerRequestTimeoutMs;
+    const limitMs = COMPILES_PER_FILE_MAX * this.options.settings.workerRequestTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<CompilerOutcome>((done) => {
       timer = setTimeout(done, limitMs, { kind: "failed", reason: `the server was not done after ${limitMs} ms` });
@@ -220,20 +256,14 @@ function withUncheckedLines(file: CheckedFile, lines: { file?: string; line: num
   };
 }
 
-/** What VS Code says about diagnostics, so that they come with all they have. */
 // `isTrusted` is passed on: the gate stays closed unless the user has opened it.
-function initializeParams(root: string, settings: Settings, isTrusted: boolean): InitializeParams {
-  const rootUri = pathToUri(root);
+function initializeParams({ folders, settings, isTrusted, shows }: SessionOptions): InitializeParams {
   return {
     // Null: the library would watch that process, and end this one with it.
     processId: null,
-    rootUri,
-    workspaceFolders: [{ uri: rootUri, name: "check" }],
-    capabilities: {
-      textDocument: {
-        publishDiagnostics: { relatedInformation: true, codeDescriptionSupport: true, tagSupport: { valueSet: [1, 2] } },
-      },
-    },
+    rootUri: folders.length > 0 ? pathToUri(folders[0]) : null,
+    workspaceFolders: folders.map((folder) => ({ uri: pathToUri(folder), name: folder })),
+    capabilities: { textDocument: { publishDiagnostics: shows } },
     initializationOptions: { ...settings, trust: isTrusted ? "full" : "syntaxOnly" },
   };
 }
