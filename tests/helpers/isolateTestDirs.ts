@@ -35,6 +35,13 @@ mkdirSync(tempHome);
 process.env.XDG_CACHE_HOME = cacheHome;
 process.env.TMPDIR = tempHome;
 
+// The removal has a limit of its own. Without one bun gives a hook the limit of
+// a test (5 s), and the directory of a full run takes longer than that to
+// remove on a loaded machine: the run then failed after its last test with
+// "(unnamed) ... a beforeEach/afterEach hook timed out", on whichever pull
+// request was unlucky (#402 at 5.8 s, #403 at 5.2 s).
+const REMOVAL_TIMEOUT_MS = 120_000;
+
 afterAll(() => {
   rmSync(runDir, { recursive: true, force: true });
-});
+}, { timeout: REMOVAL_TIMEOUT_MS });
