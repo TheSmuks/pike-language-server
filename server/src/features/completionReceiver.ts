@@ -109,9 +109,11 @@ function closedBelow(below: string, closers: string[]): number {
   return count;
 }
 
+const EMPTY_BLOCK = "{}";
+
 /** What ends a statement whose brackets are closed, before what stands on the lines below. */
 function statementEnd(header: string | null, next: string): string {
-  if (header === "switch") return next.startsWith("{") ? "" : "{}";
+  if (header === "switch") return next[0] === EMPTY_BLOCK[0] ? "" : EMPTY_BLOCK;
   // The next statement is the body of `while (id->)`, and what it assigns counts.
   return header !== null && !BODYLESS.test(next) ? "" : ";";
 }

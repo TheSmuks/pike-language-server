@@ -7,6 +7,8 @@ export interface Assignment { expression: Node; isIterated: boolean }
 
 /** Parents looked at from a name up. */
 const LEVELS_MAX = 400;
+/** Parents remembered: 50 levels above each of the 400 names that are looked at. */
+const PARENTS_MAX = 20_000;
 
 /**
  * The parents of some nodes of a function. The parser looks for a parent from
@@ -14,7 +16,7 @@ const LEVELS_MAX = 400;
  * this goes down to a node once and remembers the way.
  */
 export class Parents {
-  private readonly found = new Map<number, Node>(); // Bounded: as many as the levels above the nodes that are added.
+  private readonly found = new Map<number, Node>();
   private readonly way: Node[];
 
   constructor(scope: Node) {
@@ -28,6 +30,8 @@ export class Parents {
     for (let level = 0; last().id !== node.id && level < LEVELS_MAX; level++) {
       const child = last().childWithDescendant(node);
       if (!child) return;
+      // What is forgotten is asked of the parser again.
+      if (this.found.size >= PARENTS_MAX) this.found.clear();
       this.found.set(child.id, last());
       this.way.push(child);
     }
