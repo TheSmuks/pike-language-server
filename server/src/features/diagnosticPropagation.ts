@@ -17,7 +17,7 @@ import { computeContentHash } from "./diagnosticUtils";
 import { uriToPath } from "../util/uri";
 
 import type { FileDiagnosticState } from "./diagnosticTypes";
-import { foldersOf, hasFolder } from "../util/workspaceFolders";
+import { foldersOf, hasFolder, isInside } from "../util/workspaceFolders";
 
 export interface PropagationDependencies {
   readonly index: WorkspaceIndex;
@@ -175,7 +175,7 @@ export function collectDependencyOverlays(
       } catch {
         continue; // not a file:// URI
       }
-      if (!folders.some((folder) => depPath.startsWith(folder))) continue;
+      if (!folders.some((folder) => isInside(folder, depPath))) continue;
       // Headers spliced by cpp are read from disk directly; only files the
       // master resolves as programs/modules go through its caches.
       if (!depPath.endsWith(".pike") && !depPath.endsWith(".pmod")) continue;

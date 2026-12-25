@@ -7,7 +7,7 @@ import { join, dirname, relative, resolve, basename, sep } from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { ResolveResult } from "./moduleResolver";
-import { folderOf } from "../util/workspaceFolders";
+import { folderOf, isInside } from "../util/workspaceFolders";
 
 /** Directory entries read to list the modules in it. */
 const MODULE_ENTRIES_MAX = 2000;
@@ -278,7 +278,7 @@ export async function resolveImportDirectory(
 ): Promise<string | null> {
   const baseDir = dirname(currentFile);
   const resolved = resolve(baseDir, rawPath);
-  const isAllowed = resolved.startsWith(baseDir) || deps.checkRoot(resolved) !== null;
+  const isAllowed = isInside(baseDir, resolved) || deps.checkRoot(resolved) !== null;
   if (!isAllowed) return null;
   if (!await isDir(resolved)) return null;
   const moduleFile = join(resolved, "module.pmod");

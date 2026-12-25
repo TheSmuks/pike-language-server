@@ -35,7 +35,7 @@ import {
   moduleTreeRoot,
   type IncludeDeps,
 } from "./moduleResolverInternal";
-import { foldersOf, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
+import { foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
 // Re-export pike detection utilities for backward compatibility
@@ -113,11 +113,11 @@ export class ModuleResolver {
   private normalizeAndCheck(resolvedPath: string, baseDir?: string): string | null {
     const normalized = resolve(resolvedPath);
     const { pikeHome, modulePaths, includePaths, programPaths } = this.pikePaths;
-    if (baseDir && normalized.startsWith(baseDir)) return normalized;
-    if (pikeHome && normalized.startsWith(pikeHome)) return normalized;
+    if (baseDir && isInside(baseDir, normalized)) return normalized;
+    if (pikeHome && isInside(pikeHome, normalized)) return normalized;
     // Also allow any declared module/include/program paths
     for (const allowed of [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths]) {
-      if (normalized.startsWith(allowed)) return normalized;
+      if (isInside(allowed, normalized)) return normalized;
     }
     return null;
   }
@@ -305,7 +305,7 @@ export class ModuleResolver {
         source = "relative";
       } else if (searchPath === dirname(currentFile) || this.workspaceRoot.includes(searchPath)) {
         source = "workspace_module";
-      } else if (searchPath.startsWith(this.pikePaths.pikeHome)) {
+      } else if (this.pikePaths.pikeHome && isInside(this.pikePaths.pikeHome, searchPath)) {
         source = "system_module";
       } else {
         source = "workspace_module";

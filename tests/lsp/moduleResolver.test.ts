@@ -228,6 +228,20 @@ describe("ModuleResolver — file outside workspace root", () => {
     const result = await resolver.resolveInherit('"/etc/passwd"', true, currentFile);
     expect(result).toBeNull();
   });
+
+  // The folder is `…/corp`, the file lies in `…/corpus`: the same letters, another directory.
+  test("a folder does not reach into one whose name only begins like it", async () => {
+    const folder = CORPUS_DIR.slice(0, -2);
+    const beside = new ModuleResolver({
+      workspaceRoot: pathToFileURL(folder).href,
+      pikePaths: makePikePaths(folder),
+      pikeVersion: null,
+    });
+    const target = corpusFile("cross-inherit-simple-b.pike");
+    expect(await makeResolver().resolveInherit(`"${target}"`, true, "/elsewhere/a.pike")).not.toBeNull();
+    expect(await beside.resolveInherit(`"${target}"`, true, "/elsewhere/a.pike")).toBeNull();
+    expect(await beside.resolveImport(`"${CORPUS_DIR}"`, "/elsewhere/a.pike")).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
