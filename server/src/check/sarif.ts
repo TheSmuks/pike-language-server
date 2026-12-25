@@ -1,7 +1,7 @@
 /**
  * A check as SARIF 2.1.0, which code scanning services read.
  *
- * tests/lsp/checkSarif.test.ts holds it against the schema of OASIS.
+ * tests/lsp/checkFormats.test.ts holds it against the schema of OASIS.
  */
 
 import { isAbsolute } from "node:path";

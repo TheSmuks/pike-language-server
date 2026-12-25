@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Diagnostic } from "vscode-languageserver-types";
 import { getCachePath } from "../../server/src/features/cachePaths";
 import { pathToUri } from "../../server/src/util/uri";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
@@ -282,6 +283,77 @@ describe.skipIf(!pikeAvailable)("what pike refuses is never clean", () => {
       console.log(await readRegularFile("${root}/fifo.pike", 100).then(() => "read", (error) => error.message)); process.exit(0);`;
     expect((await run(["timeout", "10", "bun", "-e", script], REPOSITORY)).stdout.trim()).toBe("not a regular file");
   }, 30_000);
+});
+
+/** What Pike would say with `#pragma strict_types` (ADR 0061), as the setting shows it in the editor. */
+describe.skipIf(!pikeAvailable)("the strict types preview in check", () => {
+  const INDEXES_MIXED = "mixed box;\nint open() { return box->lid; }\n";
+  const START = "With strict_types: ";
+  const settings = (level: string, more: Record<string, unknown> = {}): string =>
+    JSON.stringify({ "pike.languageServer.strictTypesPreview": level, ...more });
+  const previews = ({ files }: JsonReport): Diagnostic[] =>
+    files.flatMap(({ diagnostics }) => diagnostics).filter(({ source }) => source === "pike strict_types preview");
+
+  test("is marked in each format, and counts for --fail-on with its severity", async () => {
+    const root = tree({ "a.pike": INDEXES_MIXED, "warning.json": settings("warning"), "hint.json": settings("hint") });
+    const asked = async (level: string, ...args: string[]): Promise<number | null> =>
+      (await runCheck(["--trust", "--settings", `${level}.json`, ...args], root)).status;
+    const [off, json, text, sarif, ...statuses] = await Promise.all([
+      report(["--fail-on", "hint"], root), report(["--settings", "warning.json"], root),
+      runCheck(["--trust", "--settings", "warning.json"], root), runCheck(["--trust", "--settings", "warning.json", "--format", "sarif"], root),
+      asked("warning"), asked("warning", "--fail-on", "warning"), asked("hint", "--fail-on", "warning"), asked("hint", "--fail-on", "hint"),
+    ]);
+    expect({ status: off.status, files: off.files.map(({ diagnostics }) => diagnostics) }).toEqual({ status: 0, files: [[]] });
+    expect(statuses).toEqual([0, 1, 0, 1]);
+
+    const found = previews(json);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBe(json.files[0].diagnostics.length);
+    expect(json.summary).toMatchObject({ warning: found.length, checked: 1 });
+    expect(json.files[0].hidden).toBeUndefined();
+    const lines = text.stdout.trimEnd().split("\n").filter((line) => !line.startsWith(" "));
+    expect(lines.length).toBe(found.length);
+    for (const line of lines) expect(line).toMatch(/^a\.pike:2:\d+: warning: With strict_types: /);
+    const results = (JSON.parse(sarif.stdout) as { runs: { results: { level: string; message: { text: string } }[] }[] }).runs[0].results;
+    expect(results.map(({ level, message }) => [level, message.text.startsWith(START)])).toEqual(found.map(() => ["warning", true]));
+  }, 60_000);
+
+  test("compiles a file a second time only when it is on", async () => {
+    const compiles = async (level: string | null): Promise<number> => {
+      const root = tree({ "settings.json": level === null ? "{}" : settings(level) });
+      const log = join(root, "log");
+      writeFileSync(join(root, "a.pike"), `${INDEXES_MIXED}int f() { _Static_assert(Stdio.append_file("${log}", "x"), "x"); return 0; }\n`);
+      expect((await runCheck(["--trust", "--settings", "settings.json"], root)).status).toBe(0);
+      return readFileSync(log, "utf8").length;
+    };
+    const [standard, off, on] = await Promise.all([compiles(null), compiles("off"), compiles("warning")]);
+    expect(off).toBe(standard);
+    expect(on).toBeGreaterThan(off);
+  }, 60_000);
+
+  test("is found, counted and said to be hidden like the rest, and takes no room from an error", async () => {
+    const opens = (count: number): string => ["mixed box;", ...Array.from({ length: count }, (_, i) => `int open_${i}() { return box->lid; }`), ""].join("\n");
+    const root = tree({ "few.pike": opens(10), "many.pike": opens(1_500),
+      "two.json": settings("warning", { "pike.languageServer.maxNumberOfProblems": 2 }), "warning.json": settings("warning") });
+    const [all, two, many] = await Promise.all([
+      report(["--settings", "warning.json", "few.pike"], root), report(["--settings", "two.json", "few.pike"], root), report(["--settings", "warning.json", "many.pike"], root),
+    ]);
+    const count = all.summary.warning;
+    expect(count).toBeGreaterThan(9);
+    expect({ warning: two.summary.warning, hidden: two.files[0].hidden }).toEqual({ warning: count, hidden: count - 1 });
+    // An answer of Pike holds 900, and a notice for the others: that is a line of the preview too.
+    expect({ warning: many.summary.warning, hidden: many.files[0].hidden }).toEqual({ warning: 901, hidden: 901 - 99 });
+    expect(previews(many).map(({ message }) => message).filter((message) => /Pike has \d+ more messages than fit here/.test(String(message))).length).toBe(1);
+  }, 60_000);
+
+  test("that there was no time for is said, with status 2", async () => {
+    const root = tree({ "slow.pike": `${INDEXES_MIXED}int f() { _Static_assert((sleep(1.2), 1), "x"); return 0; }\n`,
+      "on.json": settings("warning", { "pike.languageServer.worker.requestTimeoutMs": 2_000 }),
+      "off.json": settings("off", { "pike.languageServer.worker.requestTimeoutMs": 2_000 }) });
+    const [on, off] = await Promise.all([report(["--settings", "on.json"], root), report(["--settings", "off.json"], root)]);
+    expect([on.status, off.status]).toEqual([2, 0]);
+    expect(on.notChecked).toEqual([{ path: "slow.pike", kind: "failed", reason: expect.stringContaining("strict types preview"), isFailure: true }]);
+  }, 60_000);
 });
 
 /** What the server does when a part of it breaks cannot be asked for from outside. */

@@ -8,7 +8,9 @@
  * so a wait that the command leaves out shows here as a difference. The editor's
  * answer is final when nothing more has come for a second. The corpus has no
  * name that is deprecated in another file, which the server marks only when it
- * has read that file: a small tree of its own has one, and settings.
+ * has read that file: a small tree of its own has one, and settings. The strict
+ * types preview is held against the editor's too: there Pike compiles the text
+ * that the editor sent, and here the bytes on disk.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -18,8 +20,11 @@ import { join } from "node:path";
 import type { Diagnostic } from "vscode-languageserver-types";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pathToUri } from "../../server/src/util/uri";
+import { PREVIEW_SOURCE } from "../../server/src/features/diagnosticFindings";
+import { STRICT_PROGRAMS } from "../fixtures/strictTypes";
 import { everyCapability } from "../helpers/clientCapabilities";
 import { pikeAvailable } from "../helpers/pikeAvailable";
+import { programTree } from "../helpers/programFolders";
 import { REPOSITORY, runCheck, type JsonReport } from "../helpers/runCheck";
 import { startStdioServer } from "../helpers/stdioClient";
 
@@ -53,6 +58,14 @@ async function inEditor(root: string, files: string[], settings: object, isDone:
   }
 }
 
+/** The path relative to the tree: a name with a dot in front, a folder's too, is not a source file. */
+function pikeFilesIn(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:pike|pmod)$/.test(entry.name))
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => !path.slice(root.length).includes("/.")).sort();
+}
+
 function byFile(report: string): ByFile {
   return Object.fromEntries((JSON.parse(report) as JsonReport).files.map(({ uri, diagnostics }) => [uri, diagnostics]));
 }
@@ -65,11 +78,7 @@ async function differences(root: string, files: string[], settings: object, chec
 
 describe.skipIf(!pikeAvailable)("check and the editor", () => {
   test("the same diagnostics for every file of the corpus", async () => {
-    // The path relative to the corpus: a name with a dot in front, a folder's too, is not a source file.
-    const files = readdirSync(CORPUS, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.(?:pike|pmod)$/.test(entry.name))
-      .map((entry) => join(entry.parentPath, entry.name))
-      .filter((path) => !path.slice(CORPUS.length).includes("/.")).sort();
+    const files = pikeFilesIn(CORPUS);
     const { stdout, stderr } = await runCheck(["--trust", "--format", "json"], CORPUS);
     expect(stderr).toContain(`${files.length} of ${files.length} files checked`);
     const checked = byFile(stdout);
@@ -99,4 +108,21 @@ describe.skipIf(!pikeAvailable)("check and the editor", () => {
     const files = Object.keys(texts).map((name) => join(root, name));
     expect(await differences(root, files, { diagnosticSeverity }, checked)).toEqual([]);
   }, 90_000);
+
+  test.each([
+    ["the corpus", () => CORPUS, /./, 0],
+    // Not the files they inherit: with one of those open too, the editor leaves its warnings out of the program.
+    ["programs that begin with #charset, #pike or #!, or have CRLF or headers", () => programTree(STRICT_PROGRAMS), /main\.pike$/, 30],
+  ] as const)("the strict types preview, on %s", async (_name, rootOf, opened, previewsMin) => {
+    const root = rootOf();
+    const files = pikeFilesIn(root).filter((path) => opened.test(path));
+    const settings = join(mkdtempSync(join(tmpdir(), "check-parity-")), "settings.json");
+    writeFileSync(settings, JSON.stringify({ "pike.languageServer.strictTypesPreview": "warning" }));
+    const { stdout } = await runCheck(["--trust", "--format", "json", "--settings", settings, ...files], root);
+    const checked = byFile(stdout);
+    expect(Object.keys(checked)).toEqual(files.map(pathToUri));
+    expect(Object.values(checked).flat().filter(({ source }) => source === PREVIEW_SOURCE).length).toBeGreaterThan(previewsMin);
+
+    expect(await differences(root, files, { strictTypesPreview: "warning" }, checked)).toEqual([]);
+  }, 120_000);
 });

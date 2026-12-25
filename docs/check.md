@@ -87,7 +87,7 @@ Such a file does not count as checked.
 
 | Kind in the JSON | What it is | Status 2 |
 |------------------|------------|----------|
-| `failed` | Pike crashed or did not finish in time, or the file cannot be read | always |
+| `failed` | Pike crashed or did not finish in time, also with the [strict types preview](#settings), or the file cannot be read | always |
 | `too-large` | A file over the [limit](#limits) | always |
 | `roxen` | A Roxen module, which Pike cannot compile outside a running Roxen | not with `--allow-roxen` |
 | `roxen-lines` | A file with lines that use a name only Roxen provides, such as `RXML`. The errors of those lines are not shown | not with `--allow-roxen` |
@@ -124,6 +124,9 @@ A `pike` setting or a code that does not exist, or a value out of range, is an
 error: a misspelt severity would let through what the check is there to stop.
 
 [Comments that suppress a problem](diagnostics/README.md) work as in the editor.
+So does the preview of `#pragma strict_types`: with
+`"pike.languageServer.strictTypesPreview": "warning"` or `"hint"`, its messages
+begin with `With strict_types: ` and count for `--fail-on` with that severity.
 
 Two values differ from the editor's when the file does not set them: Pike may
 take 30 seconds for an answer instead of 5, and runs at normal priority.

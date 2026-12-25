@@ -33,7 +33,7 @@ The command `pike-language-server check` gives the editor's diagnostics for a tr
 
 **The index cache is left alone** (`leaveIndexCacheAlone`). A second server that writes into the editor's cache replaces it with what the check happened to read, and one that starts from it begins with stubs. Loading is not harmless either: it moves an old cache and deletes one of another version. Without the cache the result depends on the files only. The corpus takes 1.0 s, so nothing is lost.
 
-**Every limit speaks**: files, size, time for an answer, time for a file. Each is a message and status 2. Only regular files are read, the settings too: opening a pipe waits for a writer, and Node cannot end while one of its threads does.
+**Every limit speaks**: files, size, time for an answer, time for a file. Each is a message and status 2. So is a file that Pike had no time to compile again for the strict types preview ([0061](0061-strict-types-preview.md)), about which the editor only writes a line to its log. Only regular files are read, the settings too: opening a pipe waits for a writer, and Node cannot end while one of its threads does.
 
 ## Alternatives considered
 

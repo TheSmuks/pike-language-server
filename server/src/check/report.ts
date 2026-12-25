@@ -3,6 +3,7 @@
 import { isAbsolute, relative, sep } from "node:path";
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver-types";
 import type { ServerCode } from "../features/diagnosticCodes";
+import { PREVIEW_SOURCE } from "../features/diagnosticFindings";
 import { uriToPath } from "../util/uri";
 import type { NotChecked } from "./notChecked";
 import type { CheckedFile } from "./session";
@@ -29,8 +30,10 @@ export function severityName({ severity }: Diagnostic): SeverityName {
 
 /** How many problems of a file were found and are not in its list. */
 export function hiddenIn({ diagnostics, found }: CheckedFile): number {
-  // The notice that says so is in the list and was not found in the file.
-  return found.length - diagnostics.filter(({ code }) => code !== ("too-many-problems" satisfies ServerCode)).length;
+  // The notice that says so is in the list and was not found in the file. The
+  // preview's own was: it stands for what Pike's answer had no room for.
+  const isAdded = ({ code, source }: Diagnostic): boolean => code === ("too-many-problems" satisfies ServerCode) && source !== PREVIEW_SOURCE;
+  return found.length - diagnostics.filter((diagnostic) => !isAdded(diagnostic)).length;
 }
 
 /** LSP allows markup in a message; the server sends text. */

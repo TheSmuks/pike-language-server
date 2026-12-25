@@ -81,6 +81,8 @@ export function outcomeOf(result: DiagnoseResult, shown: PikeDiagnostic[]): Comp
   const saysWhy = result.diagnostics.some(({ severity }) => severity === "error");
   if (result.exit_code !== 0 && !saysWhy) return { kind: "failed", reason: "Pike gave up without an error message" };
   if (result.has_program === false && !saysWhy) return { kind: "optedOut" };
+  // Asked for, and without a word about it in what is published.
+  if (result.strictTypes?.state === "skipped") return { kind: "failed", reason: "Pike took too long to compile it a second time for the strict types preview" };
   // One note for each name: a line can have several.
   const lines = new Map(shown.filter(({ code }) => code === ("roxen-name" satisfies ServerCode))
     .map(({ file, line }) => [`${file ?? ""}:${line}`, { file, line }]));
