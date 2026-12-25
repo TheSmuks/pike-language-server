@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { cSymbols, cSymbolsAutodoc } from "../../server/src/bundledData";
-import { nearestVersion, renderPage, splitHover } from "../../server/src/features/cSymbolPage";
+import { nearestVersion, renderPage, splitDescription } from "../../server/src/features/cSymbolPage";
 import { findCSymbolPath, loadCSymbol, type CSymbol } from "../../server/src/features/cSymbols";
 
 const BLOB = "https://github.com/pikelang/Pike/blob";
@@ -10,7 +10,7 @@ const symbol = (positions: Record<string, [string, number | null]>, path = "Gmp.
   path, kind: "function", signature: "object fac(int x)", documentation: "The factorial.",
   positions: new Map(Object.entries(positions).map(([version, [file, line]]) => [version, { file, line }])),
 });
-const page = (of: CSymbol, version: string | null, holder: CSymbol | null = null) => renderPage({ symbol: of, holder, hover: null, version });
+const page = (of: CSymbol, version: string | null, holder: CSymbol | null = null) => renderPage({ symbol: of, holder, description: "```pike\nobject fac(int x)\n```\n\nThe factorial.", version });
 const links = (text: string) => [...text.matchAll(/<(https:\S+)>/g)].map(([, url]) => url);
 
 const BOTH = symbol({ "8.0.1116": ["src/gmp.c", 10], "8.0.1956": ["src/gmp.c", 12] });
@@ -41,15 +41,14 @@ test("the nearest release is one of the same series, and the newest when there i
     .toEqual(["8.0.1116", "8.0.1956", "8.0.1956", "7.8.866", "8.0.1956", "8.0.1956"]);
 });
 
-test("signature and documentation are those of hover where it has them", () => {
-  const hover = splitHover("```pike\nmpz fac(int x)\n```\n\nFrom hover.");
-  expect(hover).toEqual({ signature: "mpz fac(int x)", documentation: "From hover." });
-  const text = renderPage({ symbol: BOTH, holder: null, hover, version: "8.0.1116" });
-  expect(text).toContain("```pike\nmpz fac(int x)\n```");
-  expect(text).toContain("From hover.");
+test("the page has the code of hover, and its text or else that of the C source", () => {
+  expect(splitDescription("```pike\nint a()\nint a(int b)\n```\n\nText.\n\n```pike\na();\n```")).toEqual(["```pike\nint a()\nint a(int b)\n```", "Text.\n\n```pike\na();\n```"]);
+  const text = renderPage({ symbol: BOTH, holder: null, description: "```pike\nmpz fac(int x)\n```\n\nFrom hover.", version: "8.0.1116" });
+  expect(text).toStartWith("# Gmp.fac\n\n```pike\nmpz fac(int x)\n```\n");
+  expect(text).toContain("## Documentation\n\nFrom hover.\n");
   expect(text).not.toContain("The factorial.");
-  expect(page(BOTH, "8.0.1116")).toContain("```pike\nobject fac(int x)\n```");
-  expect(splitHover("only text")).toBeNull();
+  const bare = renderPage({ symbol: BOTH, holder: null, description: "```pike\nmpz fac(int x)\n```", version: "8.0.1116" });
+  expect(bare).toContain("## Documentation\n\nThe factorial.\n");
 });
 
 test("the index names existing files, and every alias and parent leads somewhere", async () => {

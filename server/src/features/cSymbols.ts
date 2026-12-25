@@ -64,7 +64,7 @@ function withKnownHolder(index: CSymbolsIndex, path: string): string {
   return path;
 }
 
-/** The path the index has for `path`, or null when Pike does not implement it in C. */
+/** By another name of the symbol or its class, or through a class that is inherited. */
 export function findCSymbolPath(index: CSymbolsIndex, path: string, step = 0): string | null {
   if (step > STEPS_MAX) return null;
   const known = withKnownHolder(index, path);
@@ -77,8 +77,9 @@ export function findCSymbolPath(index: CSymbolsIndex, path: string, step = 0): s
   return null;
 }
 
-export async function isCSymbol(path: string): Promise<boolean> {
-  return findCSymbolPath(await cSymbols(), path) !== null;
+/** The path the index has for `path`, or null when Pike does not implement it in C. */
+export async function findCSymbol(path: string): Promise<string | null> {
+  return findCSymbolPath(await cSymbols(), path);
 }
 
 /** The symbol `path` names, or null when Pike does not implement it in C. */

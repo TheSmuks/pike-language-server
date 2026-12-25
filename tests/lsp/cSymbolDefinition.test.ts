@@ -80,15 +80,59 @@ describe("a page for", () => {
   });
 });
 
-test("the write of a file is not described as the global write", async () => {
-  const { text } = await pageOf("mixed f(_Stdio.Fd fd) { return fd->write§(\"a\"); }");
-  expect(text).toContain("```pike\nint write(string data)\n");
+describe("a page is the same from everywhere", () => {
+  test.each([
+    ["a module", "Nettle", ["import Nettle§;", "mixed m = Nettle§;", "mixed m = Nettle§.AES;"]],
+    ["a class", "Gmp.mpz", ["inherit Gmp.mpz§;", "mixed m = Gmp.mpz§;", "import Gmp; mixed m = mpz§;", "Gmp.mpz§ n;"]],
+    // Through the type of a value, the compiler would have another text for it: its type.
+    ["a member", "Stdio.Fd.write", ["mixed f(_Stdio.Fd fd) { return fd->write§(\"a\"); }", "mixed m = _Stdio.Fd.write§;", "class F { inherit _Stdio.Fd; mixed f() { return write§(\"a\"); } }"]],
+  ])("%s", async (_, path, places) => {
+    const seen: { path: string; text: string; ino: number; mtimeMs: number }[] = [];
+    for (const place of places) {
+      const page = await pageOf(place);
+      const { ino, mtimeMs } = statSync(page.path);
+      seen.push({ ...page, ino, mtimeMs });
+      const hover = await server.client.sendRequest("textDocument/hover", placeIn(place)) as { contents: { value: string } } | null;
+      // On the path of an import or inherit, hover describes that line.
+      if (!/^(?:import|inherit) \S+§/.test(place)) expect(hover?.contents.value).toStartWith(page.text.split("\n\n")[1]);
+    }
+    expect(seen[0].text).toStartWith(`# ${path}\n`);
+    expect(seen).toEqual(places.map(() => seen[0]));
+  });
 });
 
-test("a module has one page, wherever it is named", async () => {
-  const pages = [await pageOf("import Nettle§;"), await pageOf("mixed m = Nettle§;"), await pageOf("mixed m = Nettle§.AES;")];
-  expect(new Set(pages.map(({ path, text }) => `${path}\n${text}`)).size).toBe(1);
-  expect(pages[0].text).toContain("```pike\nmodule Nettle\n```");
+/**
+ * Inherited names come before imported ones, and both before the global
+ * functions. The program below prints `Fd(-1)->write` four times.
+ */
+const SCOPES = [
+  ["in the class that inherits it", "class F { inherit _Stdio.Fd; mixed f() { return write§; } }"],
+  ["in a class inside that one", "class O { inherit _Stdio.Fd; class I { mixed f() { return write§; } } }"],
+  ["through a class written in Pike", "class M { inherit _Stdio.Fd; } class F { inherit M; mixed f() { return write§; } }"],
+  ["with a name for the parent", "class F { inherit _Stdio.Fd : other; mixed f() { return write§; } }"],
+] as const;
+
+describe("a bare name in a class with a C parent is the parent's, not the global function", () => {
+  test.skipIf(!pikeAvailable)("says Pike", () => {
+    for (const [, marked] of SCOPES) {
+      const make = marked.startsWith("class O") ? "O()->I()" : "F()";
+      const answer = execFileSync(PIKE_BINARY, ["-e", `write("%O", compile_string(${JSON.stringify(marked.replace("§", "") + ` mixed ask() { return ${make}->f(); }`)})()->ask());`], { encoding: "utf8" });
+      expect(answer).toMatch(/Fd\(.*\)->write$/);
+    }
+  });
+  test.each(SCOPES)("%s", async (_, marked) => {
+    expect((await pageOf(marked)).text).toStartWith("# Stdio.Fd.write\n");
+  });
+  test("and a name the parent does not have is the global function", async () => {
+    expect((await pageOf("class F { inherit _Stdio.Fd; mixed f() { return sizeof§; } }")).text).toStartWith("# sizeof\n");
+  });
+  test("a class written in Pike that has the name comes first", async () => {
+    const location = await definitionIn("class F { inherit Stdio.File; mixed f() { return write§; } }");
+    expect(location!.uri).toMatch(/\/Stdio\.pmod\/module\.pmod$/);
+  });
+  test("an imported module gives its names", async () => {
+    expect((await pageOf("import Gmp; mixed m = fac§(3);")).text).toStartWith("# Gmp.fac\n");
+  });
 });
 
 describe("no page", () => {
@@ -107,6 +151,7 @@ describe("no page", () => {
     ["in a comment", "int x; // sizeof§"],
     ["in a string", "string s = \"sizeof§\";"],
     ["for a member of a value of unknown type", "mixed f(object o) { return o->write§(\"a\"); }"],
+    ["for a member of such a value in a class whose parent has the name", "class F { inherit _Stdio.Fd; mixed f(object o) { return o->write§; } }"],
     ["for a key of a mapping", "mixed f(mapping m) { return m->write§; }"],
     ["for a name nobody declares", "mixed m = no_such_name§;"],
     ["for a member the class does not have", "mixed f(Gmp.mpz n) { return n->no_such_name§; }"],

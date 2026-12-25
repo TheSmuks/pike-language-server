@@ -22,7 +22,8 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -117,7 +118,8 @@ function codeOf(markdown: string | null): string | null {
 function pageProblems(page: string, uri: string, hover: string | null): string[] {
   const problems: string[] = [];
   const signature = codeOf(hover);
-  if (signature !== null && codeOf(page) !== signature) problems.push(`the page shows ${codeOf(page)}, hover ${signature}`);
+  if (signature === null) problems.push("hover shows no signature");
+  else if (codeOf(page) !== signature) problems.push(`the page shows ${codeOf(page)}, hover ${signature}`);
   if (!codeOf(page)) problems.push("the page has no signature");
   if (!/\/pike-lsp\/c-symbols\/[^/]+\/[^/]+\.md$/.test(uri)) problems.push(`the page is at ${uri}`);
   if ((statSync(fileURLToPath(uri)).mode & 0o222) !== 0) problems.push("the page can be written to");
@@ -189,6 +191,9 @@ export async function sweepCSymbols(options: SweepOptions = {}): Promise<CSymbol
 }
 
 if (import.meta.main) {
+  // The pages of a sweep are not for the user's own cache.
+  const cache = process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "c-symbols-sweep-"));
+  process.on("exit", () => { rmSync(cache, { recursive: true, force: true }); });
   const sweep = await sweepCSymbols({ sources: flag("sources"), isBefore: process.argv.includes("--before"), size: Number(flag("size")) || undefined });
   for (const { path, kind, hover, url, problems } of sweep.samples) {
     console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${kind.padEnd(8)} ${path}  ${url?.replace(/^.*\/blob\//, "") ?? "-"}${hover ? "" : "  (hover shows nothing)"}`);
