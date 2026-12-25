@@ -163,7 +163,10 @@ export class PikeWorker extends PikeWorkerProcess {
 
     const id = ++this.requestId;
     const request: PikeRequest = { id, method, params };
-    const payload = JSON.stringify(request) + "\n";
+    // Pike's decoder refuses a request with half of a surrogate pair in it, and
+    // a cut emoji leaves one. The replacement is as long, so places stay right.
+    const payload = JSON.stringify(request, (_, value: unknown) =>
+      typeof value === "string" ? value.replace(/\p{Surrogate}/gu, "\ufffd") : value) + "\n";
     this.resetIdleTimer();
     return new Promise((resolve, reject) => {
       this.queue.add({ id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() });
