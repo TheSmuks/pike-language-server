@@ -14,6 +14,7 @@ import type { FlowOptions } from "./flowValues";
 import { libraryPathOf } from "./libraryPath";
 import { macroReceiverExpression } from "./preprocMacros";
 import { bindPath, memberOf, placeOfReference, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
+import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { programName } from "./typeText";
 
 /** `isSettled` when the code before says what the receiver holds. If that has no such member, no guess is right. */
@@ -66,7 +67,11 @@ export async function settledType(
 
 function typeNameOf(ctx: ResolutionContext, value: Value): string | null {
   if (value.kind === "library") return value.path;
-  if (value.kind === "type") return programName(value.text) ?? value.text;
+  if (value.kind === "type") {
+    // To ask for the members of an `array` would read the index of what Pike implements in C, for nothing.
+    const name = programName(value.text);
+    return name === null || PRIMITIVE_TYPES.has(name) ? null : name;
+  }
   return libraryPathOf(ctx, value.entity) ?? (value.entity.kind === "declaration" ? value.entity.decl.name : null);
 }
 
