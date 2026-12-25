@@ -17,10 +17,17 @@ export function setCompilerChecks({ uri, off }: CompilerChecksNotification): voi
   onChange();
 }
 
-/** Forget everything: a new server starts without open documents. */
 export function resetCompilerChecks(): void {
   uncompiledUris.clear();
   onChange();
+}
+
+/**
+ * Forget everything unless the server is running. A starting one knows no open
+ * documents and reports them again; a stopped one never takes back what it said.
+ */
+export function onServerState(running: boolean): void {
+  if (!running) resetCompilerChecks();
 }
 
 /** Set the listener that redraws the status bar. Returns a dispose function. */

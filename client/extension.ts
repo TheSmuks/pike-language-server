@@ -34,7 +34,7 @@ import {
   resetResourceListeners,
 } from "./resourceNotificationState";
 
-import { setCompilerChecks, onCompilerChecksChange, resetCompilerChecks } from "./compilerChecksState";
+import { setCompilerChecks, onCompilerChecksChange, onServerState } from "./compilerChecksState";
 import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
 let client: LanguageClient | undefined;
@@ -234,9 +234,7 @@ function handleClientStateChange(label: string): (event: StateChangeEvent) => vo
   const toPolicyState = (s: State): ServerState =>
     s === State.Running ? "running" : s === State.Starting ? "starting" : "stopped";
   return (event: StateChangeEvent) => {
-    // A new server knows no open files and reports them again; a stopped one
-    // never takes back what it said.
-    if (event.newState !== State.Running) resetCompilerChecks();
+    onServerState(event.newState === State.Running);
     updateStatusBar(event.newState);
     const stateLabel = event.newState === State.Starting ? "Starting"
       : event.newState === State.Running ? "Running"

@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  compilerChecksNote, onCompilerChecksChange, resetCompilerChecks, setCompilerChecks,
+  compilerChecksNote, onCompilerChecksChange, onServerState, resetCompilerChecks, setCompilerChecks,
 } from "../../client/compilerChecksState";
 
 const ROXEN = "file:///work/module.pike";
@@ -25,6 +25,14 @@ describe("compiler checks in the status bar", () => {
     setCompilerChecks({ uri: ROXEN, off: true });
     resetCompilerChecks();
     expect(compilerChecksNote(true, ROXEN)).toBe("");
+  });
+
+  test("a server that starts or stops takes the notes of the old one with it, also after a crash", () => {
+    for (const running of [false, true]) {
+      setCompilerChecks({ uri: ROXEN, off: true });
+      onServerState(running);
+      expect(compilerChecksNote(true, ROXEN) === "").toBe(!running);
+    }
   });
 
   test("in an untrusted workspace nothing is compiled, so that is the reason given", () => {

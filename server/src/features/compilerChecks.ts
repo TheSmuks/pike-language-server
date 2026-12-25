@@ -44,7 +44,8 @@ const UNDEFINED_IDENTIFIER = /Undefined identifier ([A-Za-z_]\w*)\./g;
 
 /** Pike names no identifier when `RXML.Tag` stands where a type is expected. */
 const ILLEGAL_TYPE = "Indexing on illegal type.";
-const DOTTED_NAME = /(?<![\w.])([A-Za-z_]\w*)\s*\.\s*[A-Za-z_]/g;
+/** What may stand there: `RXML.Tag`, not a call such as `cache.get()` on the same line. */
+const DOTTED_TYPE = /(?<![\w.])([A-Z]\w*)\s*\.\s*[A-Za-z_]/g;
 
 /**
  * The names that mean Roxen even in a project without Roxen code. The others,
@@ -58,7 +59,7 @@ function missingNames(diagnostic: PikeDiagnostic, codeLines: () => string[]): st
   // The line of an included file is not in this text.
   if (diagnostic.message !== ILLEGAL_TYPE || diagnostic.file !== undefined) return named;
   const line = codeLines()[diagnostic.line - 1] ?? "";
-  return [...line.matchAll(DOTTED_NAME)].map(([, name]) => name);
+  return [...line.matchAll(DOTTED_TYPE)].map(([, name]) => name);
 }
 
 const lineOf = (diagnostic: PikeDiagnostic) => `${diagnostic.file ?? ""}:${diagnostic.line}`;

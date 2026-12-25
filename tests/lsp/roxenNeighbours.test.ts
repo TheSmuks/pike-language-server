@@ -33,6 +33,8 @@ const FILES = {
   "a/helper.pike": "string where() { return roxen_path(\"$VARDIR/state\"); }\n",
   // `status` is a method of Roxen's module prototype, and here a typo.
   "a/typoRoxenName.pike": TYPE_ERROR.replace("return count;", "return count + status();"),
+  // `cache` is a global of Roxen, but it is `Missing` that Pike cannot index.
+  "a/unknownType.pike": "void handle(object cache) { Missing.Type value = cache.get(); }\n",
   "a/twoNames.pike": "string both() { return roxen_path(\"x\") + capitalize(\"y\"); }\n",
   "plain/capital.pike": "string shout(string s) { return capitalize(s); }\n",
   "plain/comment.pike": "// Ported from Roxen.http_date, see there.\n" + TYPE_ERROR,
@@ -129,7 +131,7 @@ async function outcomeFor(name: FileName, options: Record<string, unknown> = {})
 
 describe.skipIf(!pikeAvailable)("files that are compiled", () => {
   test.each([
-    "a/plain.pike", "a/b/c/plain.pike", // Beside and below a module.
+    "a/plain.pike", "a/b/c/plain.pike", "a/unknownType.pike", // Beside and below a module.
     "plain/comment.pike", "plain/text.pike", "plain/oldModule.pike", // Roxen in a comment or a string only.
     "own/user.pike", // Its `inherit "module"` is a program of the project.
     // Away from Roxen an undefined name is a mistake, even when Roxen has it.

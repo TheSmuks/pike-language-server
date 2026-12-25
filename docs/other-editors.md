@@ -251,7 +251,7 @@ vim.lsp.commands["pike.showReferences"] = function(command, ctx)
 end
 ```
 
-## Files that are not compiled
+### Files that are not compiled
 
 Pike cannot compile Roxen code outside a running Roxen. A file that includes a
 Roxen header, inherits Roxen's `"module"`, sets `module_type` to a `MODULE_*`
