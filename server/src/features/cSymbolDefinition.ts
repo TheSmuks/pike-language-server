@@ -10,7 +10,7 @@ import { MarkupContent, type CancellationToken, type Location as LspLocation, ty
 import type { Node, Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "../parser";
 import { ErrorCategory, logError } from "../util/errorLog.js";
-import { resolveAccessQualifiedType, type ResolutionContext } from "./accessResolver";
+import { receiverTypeAt, type ResolutionContext } from "./accessResolver";
 import { renderPage, splitHover, writePage } from "./cSymbolPage";
 import { loadCSymbol } from "./cSymbols";
 import { isAccessOperator } from "./expressionType";
@@ -65,10 +65,11 @@ async function pathAt(
     const name = nameNodeAt(tree, position);
     if (!name || isScoped(name)) return null;
     if (isAccessOperator(name.previousSibling)) {
-      const member = await resolveAccessQualifiedType(resolutionCtx, table, uri, position.line, position.character, tree);
-      if (member) return `${member.typeName}.${member.memberName}`;
+      const type = await receiverTypeAt(resolutionCtx, table, uri, position, tree);
+      if (type) return `${type}.${name.text}`;
+      if (name.type === "backtick_identifier") return null;
     }
-    if (name.type === "backtick_identifier") return isAccessOperator(name.previousSibling) ? null : name.text;
+    if (name.type === "backtick_identifier") return name.text;
     const path = modulePathAtPosition(lineText(doc, position.line), position.character);
     return path?.startsWith(".") ? null : path;
   });
