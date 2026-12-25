@@ -114,7 +114,8 @@ protected array(mapping) fold_continuations(array(mapping) raw, string severity,
         head["actual_type"] = without_period(text[10..]);
         continue;
       }
-      if (has_value(text, "Function type:")) continue; // Its "Got" follows.
+      // Its "Got" follows. The text of a #warning may contain the words, but starts with a quote.
+      if (text == "Function type:") continue;
       if (Array.any(CONTINUATIONS, lambda(string start) { return has_prefix(text, start); })) {
         head["related"] = (head["related"] || ({})) + ({ entry + elsewhere });
         continue;

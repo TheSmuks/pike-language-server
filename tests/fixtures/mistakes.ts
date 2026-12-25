@@ -23,6 +23,8 @@ const ELSEWHERE: Record<string, string> = {
   "an illegal character": lines("int f() { int a = 1 $ 2; }"),
   "one argument twice": lines("int f(int a, int a) { return a; }"),
   "a constant that divides by zero": lines("constant x = 1/0;"),
+  "warnings in the words of the compiler": lines("#warning first", "#warning Function type: use foo()", "#warning Expected: int.",
+    "#warning Got     : int.", "#warning Opening '{' was here.", "#warning Index   : it", "#warning Compilation failed.", "int f() { return 1; }"),
 };
 /** The same mistakes in another file: one that is inherited, one that is included, and a module. */
 const IN_ANOTHER_FILE: Mistake[] = Object.entries(ELSEWHERE).flatMap(([name, source]) => [
