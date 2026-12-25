@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { splitPath } from "../../server/src/features/cSymbols";
 import { canonicalizeType } from "../stdlib-runtime-reconcile";
 import { documentedSymbols, type DocumentedSymbol } from "./documentation";
-import { SourceTree, type DeclarationKind, type SourceDeclaration } from "./sources";
+import { SourceTree, sourcePosition, type DeclarationKind, type SourceDeclaration } from "./sources";
 
 const run = promisify(execFile);
 const OUTPUT_MAX = 64 * 1024 * 1024;
@@ -50,20 +50,21 @@ async function readRuntime(pike: string): Promise<Runtime> {
   const roots = execFileSync(pike, [script, "roots"], { encoding: "utf8" }).split("\n");
   const queue = ["efuns", ...roots];
   const runtime: Runtime = { classes: {}, paths: {}, inherits: {}, names: [] };
-  const answers: Runtime[] = [];
+  // Bounded by the modules. By name, because the order in which the processes end must not show in the index.
+  const answers = new Map<string, Runtime>();
   const work = async (): Promise<void> => {
     // Bounded: each step takes one of the names off the queue.
     for (let name = queue.shift(); name; name = queue.shift()) {
       try {
         const { stdout } = await run(pike, [script, name], { encoding: "utf8", timeout: 60_000, maxBuffer: OUTPUT_MAX });
-        answers.push(JSON.parse(stdout) as Runtime);
+        answers.set(name, JSON.parse(stdout) as Runtime);
       } catch (error) {
         console.warn(`  ${name}: not described (${String(error).split("\n")[0]})`);
       }
     }
   };
   await Promise.all(Array.from({ length: PROCESSES_MAX }, work));
-  for (const { classes, paths, inherits, names } of answers) {
+  for (const [, { classes, paths, inherits, names }] of [...answers].sort(([a], [b]) => a < b ? -1 : 1)) {
     Object.assign(runtime.classes, classes);
     Object.assign(runtime.paths, paths);
     Object.assign(runtime.inherits, inherits);
@@ -130,7 +131,8 @@ class Joiner {
     const byDeclaration = new Map<string, { keys: string[]; paths: string[] }>();
     const pathsOf = new Map<string, string[]>();
     for (const [path, key] of Object.entries(this.runtime.paths)) pathsOf.set(key, [...pathsOf.get(key) ?? [], path]);
-    for (const [key, { defined }] of Object.entries(this.runtime.classes)) {
+    // Sorted: Pike gives its mappings in another order each time.
+    for (const [key, { defined }] of Object.entries(this.runtime.classes).sort(([a], [b]) => a < b ? -1 : 1)) {
       const paths = pathsOf.get(key) ?? [];
       const name = lastName((paths[0] ?? key.slice(0, key.indexOf(" "))).replace(/->/g, "."));
       const { file, line } = this.place(defined, name);
@@ -161,9 +163,8 @@ class Joiner {
    * with the file that includes it.
    */
   private place(defined: string, name: string): { file: string | null; line: number | null } {
-    const [, path, given] = /^(?:.*\/)?(src\/.*?)(?::(\d+))?$/.exec(defined) ?? [];
+    const { path, line } = sourcePosition(defined);
     if (!path || !this.tree.files.includes(path) || /^src\/(?:module|dynamic_load)\.c$/.test(path)) return { file: null, line: null };
-    const line = Number(given) || null;
     if (!line || !path.endsWith(".cmod") || this.tree.names(path, line, name)) return { file: path, line };
     const template = this.tree.files.find(file => file.endsWith(".H") && dirname(file) === dirname(path) &&
       /^\s*PIKECLASS\b/.test(this.tree.lines(file)[line - 1] ?? "") && this.tree.names(file, line, name));

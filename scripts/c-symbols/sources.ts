@@ -26,6 +26,12 @@ export interface SourceDeclaration {
   target?: string;
 }
 
+/** A position Pike gives, below `src/`. The build of 8.0.1956 was in `grubba/src/Pike-Dist/src/`. */
+export function sourcePosition(defined: string): { path: string | null; line: number | null } {
+  const [, path, line] = /^(?:.*\/)?(src\/.*?)(?::(\d+))?$/.exec(defined) ?? [];
+  return { path: path ?? null, line: Number(line) || null };
+}
+
 export class SourceTree {
   // Bounded by the files of one Pike release.
   private readonly texts = new Map<string, string>();
