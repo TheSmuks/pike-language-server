@@ -25,6 +25,8 @@ const CALL = /^Calling a deprecated value\.$/;
 const VALUE = /^Using deprecated (.+) value\.$/s;
 
 interface Place { node: Node; column: number }
+/** What a message can be about: names that the server knows, or else others. */
+interface Names { fitting: Known[]; others: Place[] }
 /** A name with the mark, and the type of what it stands for. */
 interface Known { node: Node; column: number; type?: string }
 
@@ -62,9 +64,6 @@ class DeprecatedLine {
   private readonly firstAt: Record<number, number> = {};
   private readonly named: Node[] = [];
   private readonly knownColumns: ReadonlySet<number>;
-  /** By the words of a message, the names that it can be about: those that the server knows, and the others. */
-  private readonly fitting = new Map<string, Known[]>();
-  private readonly unknown = new Map<string, Place[]>();
 
   constructor(
     private readonly diagnostics: PikeDiagnostic[], private readonly folding: Folding,
@@ -79,13 +78,16 @@ class DeprecatedLine {
     this.foldCalls(calls, messages.map(i => this.typeOf(i)));
     /** Messages without a name, by their words. */
     const unnamed: Record<string, number> = {};
+    const byWords = new Map<string, Names>();
     for (const i of messages.filter(message => !isCall(message))) {
-      const name = this.nameOf(i);
+      const { message } = this.diagnostics[i];
+      let names = byWords.get(message);
+      if (!names) byWords.set(message, names = this.namesFor(i));
+      const name = this.nameOf(names);
       if (name) {
         this.give(name, i);
         continue;
       }
-      const { message } = this.diagnostics[i];
       // One macro on the line: what it calls and what it uses are the same.
       const first = unnamed[message] ?? (macroCount === 1 ? calls[0] : undefined);
       if (first === undefined) unnamed[message] = i;
@@ -114,14 +116,10 @@ class DeprecatedLine {
   }
 
   /** The name that a message about a value is about; null when several are left that the server does not know. */
-  private nameOf(i: number): Node | null {
-    const type = this.typeOf(i);
-    let fitting = this.fitting.get(type);
-    if (!fitting) this.fitting.set(type, fitting = this.known.filter(known => canBe(known.type, type)));
+  private nameOf({ fitting, others }: Names): Node | null {
     const isNew = ({ column }: Place): boolean => this.firstAt[column] === undefined;
     const known = fitting.find(isNew) ?? fitting[0];
     if (known) return known.node;
-    const others = this.unknownNames(i);
     const named = others.find(place => !isNew(place));
     if (named) return named.node;
     if (others.length === 0) return this.known[0]?.node ?? this.named[0] ?? null;
@@ -138,15 +136,15 @@ class DeprecatedLine {
     this.folding.names.set(i, name);
   }
 
+  private namesFor(i: number): Names {
+    const type = this.typeOf(i);
+    const fitting = this.known.filter(known => canBe(known.type, type));
+    return { fitting, others: fitting.length > 0 ? [] : this.unknownNames(i) };
+  }
+
   private unknownNames(i: number): Place[] {
-    const { message } = this.diagnostics[i];
-    let places = this.unknown.get(message);
-    if (!places) {
-      places = this.finder.candidates(this.row, CODE_DEPRECATED, this.diagnostics[i])
-        .map(({ node, start: { column } }) => ({ node, column })).filter(({ column }) => !this.knownColumns.has(column));
-      this.unknown.set(message, places);
-    }
-    return places;
+    return this.finder.candidates(this.row, CODE_DEPRECATED, this.diagnostics[i])
+      .map(({ node, start: { column } }) => ({ node, column })).filter(({ column }) => !this.knownColumns.has(column));
   }
 }
 

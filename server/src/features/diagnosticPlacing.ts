@@ -43,6 +43,9 @@ const TEXTS: Readonly<Record<string, RegExp>> = {
   "void-variable": /\bvoid\b/,
 };
 
+/** What is found once for all messages with the same words on a line: the places, and the range of all of them. */
+interface Found { spans: readonly Span[]; covering?: Range | null }
+
 export interface Message { diagnostic: PikeDiagnostic; code: string }
 
 export class MessagePlaces {
@@ -53,9 +56,6 @@ export class MessagePlaces {
   /** The messages that need a place, by line and words. */
   private readonly same: ReadonlyMap<string, number[]>;
   private readonly onLine: ReadonlyMap<number, number[]>;
-  /** What is found once for all messages with the same words on a line. */
-  private readonly spans = new Map<string, readonly Span[]>();
-  private readonly shared = new Map<string, Range | null>();
 
   constructor(
     private readonly tree: Tree, lines: string[], private readonly messages: Message[],
@@ -68,11 +68,12 @@ export class MessagePlaces {
 
   /** The range of each message, in their order. What follows from a message has its range. */
   ranges(): Range[] {
-    const own = this.messages.map((_, i) => this.folding.heads[i] === null ? this.rangeOf(i) : null);
+    const found = new Map<string, Found>();
+    const own = this.messages.map((_, i) => this.folding.heads[i] === null ? this.rangeOf(i, found) : null);
     return own.map((range, i) => range ?? own[firstHead(this.folding.heads, i)]!);
   }
 
-  private rangeOf(i: number): Range {
+  private rangeOf(i: number, found: Map<string, Found>): Range {
     const { diagnostic, code } = this.messages[i];
     const name = this.folding.names.get(i);
     if (name) return { start: position(name.startPosition), end: position(name.endPosition) };
@@ -80,19 +81,18 @@ export class MessagePlaces {
     const words = wordsOf(diagnostic);
     const same = this.same.get(words)!;
     const nth = same.indexOf(i);
+    let places = found.get(words);
+    if (!places) found.set(words, places = { spans: this.candidates(diagnostic, code, row) });
 
     return unusedNameRange(this.tree, this.lines, diagnostic, this.unusedNames)
-      ?? this.chosen(words, this.candidates(words, diagnostic, code, row), row, nth, same.length)
+      ?? this.chosen(places, row, nth, same.length)
       ?? this.inText(diagnostic, code, row, nth)
       ?? this.named(diagnostic, code, row, nth);
   }
 
   /** The candidates without those that a message which follows from another is about. */
-  private candidates(words: string, diagnostic: PikeDiagnostic, code: string, row: number): readonly Span[] {
-    const known = this.spans.get(words);
-    if (known) return known;
+  private candidates(diagnostic: PikeDiagnostic, code: string, row: number): readonly Span[] {
     const spans = [...this.finder.candidates(row, code, diagnostic)];
-    this.spans.set(words, spans);
     this.onLine.get(diagnostic.line)?.forEach(j => {
       const name = this.messages[j].code === code && this.folding.names.get(firstHead(this.folding.heads, j));
       if (!name) return;
@@ -103,12 +103,11 @@ export class MessagePlaces {
     return spans;
   }
 
-  private chosen(words: string, spans: readonly Span[], row: number, nth: number, messages: number): Range | null {
+  private chosen(found: Found, row: number, nth: number, messages: number): Range | null {
+    const { spans } = found;
     if (spans.length === 0) return null;
     if (messages >= spans.length) return this.onRow(spans[Math.min(nth, spans.length - 1)], row);
-    let range = this.shared.get(words);
-    if (range === undefined) this.shared.set(words, range = this.covering(spans, row));
-    return range;
+    return found.covering ??= this.covering(spans, row);
   }
 
   /** The range of all the places, or null when they are in more than one statement. */
@@ -162,7 +161,7 @@ export class MessagePlaces {
   /** The token of a syntax error on the same line: that is where the parser goes on. */
   private syntaxErrorOn(row: number): Range | null {
     const error = this.messages.find(({ diagnostic, code }) => code === "syntax-error" && diagnostic.line - 1 === row);
-    return error ? this.chosen(wordsOf(error.diagnostic), this.finder.candidates(row, error.code, error.diagnostic), row, 0, 1) : null;
+    return error ? this.chosen({ spans: this.finder.candidates(row, error.code, error.diagnostic) }, row, 0, 1) : null;
   }
 
   private code(): string[] {

@@ -58,13 +58,20 @@ export class CandidateFinder {
     if (!rule) return [];
     const { message, expected_type, actual_type, related } = diagnostic;
     const key = JSON.stringify([row, code, message, expected_type, actual_type, related]);
-    let places = this.found.get(key);
-    if (!places) this.found.set(key, places = this.find(rule, row, code, diagnostic));
+    const known = this.found.get(key);
+    if (known) return known;
+    if (this.nodesLeft <= 0) {
+      // Nothing is read from here on, and nothing more is kept.
+      this.lineOf.clear();
+      this.parents.clear();
+      return [];
+    }
+    const places = this.find(rule, row, code, diagnostic);
+    this.found.set(key, places);
     return places;
   }
 
   private find(rule: Rule, row: number, code: string, diagnostic: PikeDiagnostic): Span[] {
-    if (this.nodesLeft <= 0) return [];
     const line = this.line(row);
     this.nodesLeft -= line.nodes.length + line.around.length;
     const found = [...line.around, ...line.nodes].flatMap(node => rule(node, diagnostic, row) ?? []);
@@ -139,10 +146,12 @@ function readLine(tree: Tree, row: number, text: string, parentOf: (node: Node) 
   // The smallest node with everything on the row in it. Going down from the root would read each of the file's declarations.
   const whole = tree.rootNode.descendantForPosition(start, { row, column: text.trimEnd().length }) ?? tree.rootNode;
   const line: Line = { nodes: [], around: [], error: null, read: 0 };
-  for (let around = LISTS.has(whole.type) ? null : parentOf(whole); around && !LISTS.has(around.type); around = parentOf(around)) {
+  let around: Node | null = whole;
+  for (let climbed = 0; climbed < AROUND_MAX && !LISTS.has(around.type); climbed++) {
+    around = parentOf(around);
     line.read++;
+    if (!around || LISTS.has(around.type)) break;
     line.around.push(around);
-    if (line.read >= AROUND_MAX) break;
   }
   const unread: Node[] = [whole];
   // A whole on this row has nothing on another one.
