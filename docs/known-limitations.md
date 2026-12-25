@@ -6,13 +6,11 @@ fix: CI fails a pull request that closes a listed issue and keeps its line. A
 daily run reports issues that were closed by hand
 (`scripts/check-known-limitations.ts`).
 
-- Go to Definition has no answer for symbols implemented in C: [#228](https://github.com/TheSmuks/pike-language-server/issues/228)
 - A module that exists in two module directories resolves to the first one only: [#229](https://github.com/TheSmuks/pike-language-server/issues/229)
 - A keystroke reparses the whole file (~130 ms at 14,000 lines): [#261](https://github.com/TheSmuks/pike-language-server/issues/261)
 - The first outgoing calls or workspace symbol request indexes the whole workspace (about 5 s on Roxen): [#246](https://github.com/TheSmuks/pike-language-server/issues/246)
 - A `#define` inside a function body is not found outside that block: [#253](https://github.com/TheSmuks/pike-language-server/issues/253)
 - Hover, completion and Go to Definition answer nothing for members of a receiver that has no declared type, no value with a type assigned above in the same function and no `@decl` (`object o`, `mapping args`): [#313](https://github.com/TheSmuks/pike-language-server/issues/313)
-- Go to Definition answers nothing for an operator function (``predef::`+``, `` `->``): [#323](https://github.com/TheSmuks/pike-language-server/issues/323)
 - `format.operatorSpacing` (off by default) can damage code: `return 1` becomes `return1`, and spaces in strings are removed: [#325](https://github.com/TheSmuks/pike-language-server/issues/325)
 - Members that come through an inherited constant or typedef (`constant Alias = Second; inherit Alias;`) have no answer: [#264](https://github.com/TheSmuks/pike-language-server/issues/264)
 - Completion of a plain name does not offer the names of an inherited file (`inherit "b";`). Inside a class that inherits an imported name it can offer the members of another import's class: [#265](https://github.com/TheSmuks/pike-language-server/issues/265)

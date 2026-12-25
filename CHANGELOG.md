@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Go to Definition on what Pike implements in C** (#228, #323, ADR 0064). `_Stdio.Fd`, `Gmp.mpz`, `sizeof`, a method of an `Image.Image` or an operator such as `` predef::`-> `` opens a read-only page with the signature, the documentation and a link to the file and line in Pike's repository for the installed version. Where the exact line is not known, the page says so and links the file. It is a Markdown file in the cache directory, so every editor can open it, and it works with the compiler switched off.
 - **A workspace can have several folders** (#291, ADR 0062). Definition, hover, completion and diagnostics find modules, inherited programs and headers of every folder, and workspace symbols, references, rename, call hierarchy and the reference lens search all of them. A folder that is added or removed counts at once, without a restart. When two folders have a module of the same name, a file means the one in its own folder, and a rename is refused where a program of the other folder would mean the other one. Up to 32 folders are searched. A relative path in `modulePaths`, `includePaths` or `programPaths` is looked for in each folder; before, the compiler never found it, and Go to Definition did only when the server was started in the folder.
 - **Six commands in VS Code** (ADR 0063).
   - "Run File in Terminal" and "Send Selection to Hilfe" run Pike on your code. File names and code reach Pike as they are, never through a shell. They need a trusted workspace.
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hover on a member that Pike implements in C no longer describes the global function of the same name**: `entry->time` of a `HTTPAccept.LogEntry` showed `time()`.
 - **A changed setting takes effect also when the server hangs.** The extension waited for the old server and never started a new one. It also took its own restart for a crash, and logged one.
 - **A class that inherits itself no longer stops the server.** With `class Simple { inherit Lib.Simple; }` in `Lib.pmod`, or `class Item { inherit Item; }` over three files, the server could stop answering, take a whole core and ignore every signal but SIGKILL; `check` over Pike's `lib` never ended. Two classes of one file that inherit each other could leave the file without completion and navigation.
 - **A mistake in your program no longer appears in the log as an error of the server** (#348). For an `inherit` of a program that does not exist, or a constant that cannot be computed, Pike printed a backtrace each time the file was compiled.
