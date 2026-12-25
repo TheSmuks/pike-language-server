@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hover shows the compiler's type where the source does not say one** (ADR 0051).
+  - `mixed conf = make();` also says "Inferred from the initialiser: `Conf`". The same for a bare `object`, `array`, `mapping`, `multiset`, `function` or `program`. A declaration that says what the value is stays as it was.
+  - An expression such as `map(rows, parse)[0]->name`, `(a + b)[0]` or `table["x"]` had no hover. Point at a member name, a bracket, an arrow or an operator to see the type up to there.
+  - Not in Roxen files, which stock Pike cannot compile, nor while the compiler is off.
 - **Two checks for rename and Find References run in the test suite** (`bun run audit:rename`, `bun run audit:references`). The first renames every declaration in `corpus/files` and lets Pike judge whether the programs still do the same. The second checks that references contain every use that Go to Definition resolves. What fails today is listed in `tools/lsp-audit/known-failures/`, and the lists may only get shorter.
 - **Quick fixes for seven kinds of compiler message, up from one that worked** (#276, ADR 0048). Each fix is compiled with Pike before it is offered: the message must be gone and no new error may appear.
   - `Undefined identifier write_file.`: add the import that brings the name in, such as `import Stdio;`.

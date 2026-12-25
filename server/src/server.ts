@@ -29,6 +29,7 @@ import {
   getSymbolTable,
   type ServerContext,
   type AutodocEntry,
+  documentRoxenOrigin,
 } from "./serverContext";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
@@ -159,6 +160,7 @@ function registerFeatureHandlers(
     get predefAutodoc() { return ctx.predefAutodoc; },
     get roxenIndex() { return ctx.roxenIndex; },
     get roxenActive() { return ctx.roxenActive; },
+    roxenOrigin: (uri: string, source: string) => documentRoxenOrigin(ctx, uri, source),
     diagnosticManager: ctx.diagnosticManager,
     upsertInFlight: ctx.upsertInFlight,
     get debugTelemetry() { return ctx.debugTelemetry; },

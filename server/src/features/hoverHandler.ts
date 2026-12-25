@@ -41,10 +41,12 @@ import {
 } from "./hoverContent";
 import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
+import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
 import { hoverFromModulePath } from "./hoverModulePath";
 import { type RoxenIndexData } from "./roxenIndex";
+import type { RoxenOrigin } from "./roxenActivation";
 import {
   roxenHover, roxenPathHover, roxenTypedMemberHover, roxenInheritedMemberHover,
 } from "./hoverRoxen";
@@ -72,6 +74,8 @@ export interface HoverContext {
   roxenIndex: RoxenIndexData;
   /** Which open documents are Roxen files, by URI. */
   roxenActive: Map<string, boolean>;
+  /** What a document has to do with Roxen, as diagnostics decide it. */
+  roxenOrigin(uri: string, source: string): Promise<RoxenOrigin>;
   /** Called before each request — records activity and gates on wake. */
   beforeRequest?: () => Promise<void>;
 }
@@ -180,10 +184,28 @@ async function handleHover(
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
     : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
+  const typed = await withCompilerType(ctx, table, doc.getText(), params, { decl, hover }, token);
 
   // Every tier computes its own range from what it resolved; only this knows
   // what the user actually hovered.
-  return pinHoverRange(hover, doc.getText(), params.position);
+  return pinHoverRange(typed, doc.getText(), params.position);
+}
+
+/** Ask the compiler where the tiers have no answer, or only a vague declaration. */
+async function withCompilerType(
+  ctx: HoverContext,
+  table: SymbolTable,
+  source: string,
+  { textDocument: { uri }, position }: { textDocument: { uri: string }; position: { line: number; character: number } },
+  { decl, hover }: { decl: Declaration | null; hover: Hover | null },
+  token: CancellationToken,
+): Promise<Hover | null> {
+  if (token.isCancellationRequested) return hover;
+  if (!hover) {
+    return withBorrowedTree(parse(source, uri), tree => expressionTypeHover(ctx, uri, source, tree, position, token));
+  }
+  if (!decl || !isWrittenInFile(table, decl)) return hover;
+  return withBorrowedTree(parse(source, uri), tree => withInitialiserType(ctx, uri, source, tree, decl, hover, token));
 }
 
 /** True on the `this` of `Outer::this` or `global::this`. */

@@ -32,6 +32,19 @@ The compiler does know the type of every expression, and it evaluates the condit
 
 **A dependency is compiled again only when it changed.** The worker remembers the text it last compiled each one from. It starts at the first that differs and does all that follow, because the list is leaf-first. Files on disk count as changed when the server says so (`files_version`). A diagnose still refreshes all of them.
 
+**The compiler is asked only where the source has no answer.** Every question is a compile.
+
+| Feature | When it asks | What it asks about |
+|---|---|---|
+| Hover on a variable of this file | its declared type is `mixed` or a bare `object`, `array`, `mapping`, `multiset`, `function` or `program` | its initialiser, not the variable: that is `mixed` for the compiler too |
+| Hover on a member name, bracket, arrow or operator | no other source has a hover | the expression up to there |
+
+The declared type stays, and the other is labelled "Inferred from the initialiser", because a later assignment may store something else. Hover says nothing for `mixed`, for `0` and for empty containers. It names classes as the source does: `Conf` for `{ Conf = object(implements main.pike()->Conf) }`.
+
+**The bodies of the other functions are left out** (`outlineText`, as in ADR 0047). They cannot change the type, an error in one of them would silence the probe, and they take time to compile.
+
+**Roxen code is not asked about**, by the same test as diagnostics (`roxenOrigin` is `own`, ADR 0050). An ordinary file beside it is.
+
 ## Alternatives considered
 
 - **Read the type from a deliberate error message.** `_Static_assert(0, sprintf("%O", typeof(e)))` gives the text but no type value, so no members. The tests use it as their second opinion.
@@ -41,9 +54,11 @@ The compiler does know the type of every expression, and it evaluates the condit
 ## Consequences
 
 - An error that Pike reports before the expression leaves it without an answer: any error above it, and a syntax error, a missing include or an unknown inherit anywhere.
-- `typeof(list[*]->f())` is the type for one element. Pike 8.0.1116 refuses that expression in a program ("[\*] not supported here"), so there is no right answer to give.
+- `typeof(list[*]->f())` is the type for one element. Pike 8.0.1116 refuses that expression in a program ("[\*] not supported here"), so there is no right answer to give. Hover shows nothing for `list[*]` before `->` or alone.
 - Signature help lost its type callback. Nothing read it.
 
 ## Evidence
 
 `tests/lsp/typeAt.test.ts`: the nine expressions of audit finding `C1-type-at-position`, with expected types printed by `pike`. Typed correctly: 0 of 9 with `typeof`, 9 of 9 with `typeAt`. The same file pins with a marker file what is not evaluated, the bounds of the cache and of the member list, and when a dependency is compiled again.
+
+`tests/lsp/hoverCompilerType.test.ts`: hover on seven vague declarations and on eleven expressions, against the types `pike` prints.
