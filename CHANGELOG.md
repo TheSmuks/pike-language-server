@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **See what `#pragma strict_types` would report before adding it** (#292, ADR 0061). Set `pike.languageServer.strictTypesPreview` to `hint` or `warning`. What Pike would report more is shown on the right lines, each message beginning with "With strict_types:", beside the file's own problems, which do not change. When there is nothing more to report, the Source Action "Insert #pragma strict_types" adds the pragma. Off by default. When it is on, a file without the pragma is compiled twice.
 - **The outline shows types.** Each symbol says its type, a function its return type and parameters, a class its constructor's, a constant its value.
 - **Completion after `->` and `.` asks the compiler when the source does not give a type** (ADR 0051). `map(rows, parse)[0]->`, `(a + b)[0]->`, `table->key->`, and a variable or `foreach` value that holds one, offer the members Pike knows. The list waits for the compiler for half a second at most.
 - **Hover shows the compiler's type where the source does not say one** (ADR 0051).
