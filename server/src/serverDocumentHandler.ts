@@ -198,12 +198,13 @@ async function handleOpenedOrChangedContent(
     return;
   }
 
-  // Consumed before the null-content bail-out below: leaving the URI recorded
-  // would make some much later keystroke look like this document's open event.
-  const isOpenEvent = ctx.justOpenedDocuments.delete(doc.uri);
-
+  const isOpenEvent = ctx.justOpenedDocuments.has(doc.uri);
   const content = validateDocumentContent(ctx.connection, doc);
-  if (content === null) return;
+  if (content === null) {
+    // Left recorded, some much later keystroke would look like the open event.
+    ctx.justOpenedDocuments.delete(doc.uri);
+    return;
+  }
 
   let included: ReadonlySet<string> = new Set();
   const prepareOpened = async (tree: Tree): Promise<void> => {
@@ -220,25 +221,38 @@ async function handleOpenedOrChangedContent(
     return;
   }
 
+  if (isOpenEvent) {
+    // An edit overtook the open event before it was indexed. The document stays
+    // recorded, so that the edit indexes what it includes and inherits.
+    if (doc.getText() !== content) return;
+    ctx.justOpenedDocuments.delete(doc.uri);
+  }
+
   if (invalidatedCount > 1) {
     logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (change in ${doc.uri})`);
   }
 
-  // Both this upsert and the closure walk can drop the symbol table of an open
-  // document that depends on what they indexed, so one repair follows the two.
-  // On open only: on a keystroke it would rebuild every open dependent per
-  // edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
-  // awaited: diagnostics for the document the user just opened must not queue
-  // behind its dependencies.
-  if (isOpenEvent) {
-    void indexDependencyClosure(ctx, doc.uri, included)
-      .then(() => requestIndexRepair(ctx))
-      .catch((err) => {
-        logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${doc.uri})`, err);
-      });
-  }
+  if (isOpenEvent) indexDependenciesOfOpened(ctx, doc.uri, included);
 
   triggerDiagnostics(ctx, doc.uri);
+}
+
+/**
+ * Index in the background what an opened document depends on.
+ *
+ * Both its own upsert and this walk can drop the symbol table of an open
+ * document that depends on what they indexed, so one repair follows the two.
+ * On open only: on a keystroke it would rebuild every open dependent per
+ * edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
+ * awaited: diagnostics for the document the user just opened must not queue
+ * behind its dependencies.
+ */
+function indexDependenciesOfOpened(ctx: ServerContext, uri: string, included: ReadonlySet<string>): void {
+  void indexDependencyClosure(ctx, uri, included)
+    .then(() => requestIndexRepair(ctx))
+    .catch((err) => {
+      logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${uri})`, err);
+    });
 }
 
 /**
