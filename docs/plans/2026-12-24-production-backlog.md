@@ -419,6 +419,8 @@ From G13 (`feat/multi-root`):
 - With a folder that is a link open alone, a rename leaves uses out: 3 of 3 in the review, on `main` too. With several folders the link is followed. Doing so for one folder would give that session another cache directory.
 - A module that was deleted (`didChangeWatchedFiles`, type 3) is still there for the diagnostics of an open file that uses it. On `main` with one folder too.
 - The name of a `module.pmod` that only the other folder's part of a joined module has is refused as "The workspace declares no …", which is not the reason (ADR 0062 lists the limit).
+- "Run File in Terminal" gives Pike the paths of the settings, not the workspace's folders. A program in `sub/` that uses `Uu.pmod` of the folder above, or a module of a second folder, is clean in the editor and does not run (`Undefined identifier Uu.`). With one folder on `main` too. The task "run the current file" starts in the first folder, also for a file of another one.
+- The VS Code integration suite leaves its edit in `corpus/files/.integration-fixtures/runtime-e2e.pike` saved. Seen after the merge with #400; not checked on `main`.
 - The refusal of a rename where a name means another file for the other folder's programs reads the text of every file: it can refuse a rename that is right, and takes about 3 s with Roxen 6.1 as one of the folders.
 - "The server is shutting down" and "not initialized" (`requestGate`) are checked for hover and formatting only: the navigation handlers take `beforeRequest` and never call it.
 
