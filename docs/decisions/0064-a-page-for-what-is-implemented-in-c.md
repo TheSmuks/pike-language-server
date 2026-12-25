@@ -19,7 +19,8 @@ The server writes `<cache>/pike-lsp/c-symbols/<Pike version>/<symbol>.md` and an
 - **It is Markdown, not Pike.** An editor does not send it to this server. So it has no diagnostics, is not indexed, is never a rename target, and is in no reference list. No code has to exclude it.
 - **It is read-only.** The file has no write permission. VS Code does not look at that by default, so the extension sets the default of `files.readonlyInclude` for these files. An integration test types into a page, and fails without the setting.
 - **It is written once.** The server compares the text first. An edit by hand is put back on the next request.
-- **The signature is the one of hover**, because the page is made from the hover at the same position. Where hover has no documentation, the page has that of the C source. Hover showed the global `time()` for the `time` of a `HTTPAccept.LogEntry`; it no longer does that for a member the index has.
+- **The signature is the one of hover.** `describeCSymbol` gives both their text, from the bundled indexes and by the symbol alone. The page is not made from the hover at the position asked for: that can be the compiler's type of an expression, or missing without Pike, and the page would be written again each time. Hover showed the global `time()` for the `time` of a `HTTPAccept.LogEntry`, and the type `scope(0,function(string : int) | …` for the `write` of a `_Stdio.Fd`; both now have their own signature and documentation.
+- **The name is looked up as Pike does**: in what the classes and the file around it inherit, then in what is imported, then among the global functions. In a class that inherits `_Stdio.Fd`, `write` is the file's.
 - It is beside the caches of the workspaces, not in one: a page is the same for all of them, and "Clear index cache" does not delete a page that is open.
 
 ### Alternatives considered
@@ -45,7 +46,7 @@ A symbol comes from two places:
 
 For a release that is not in the index, the page links the file in that release without a line, and the line in the nearest release it knows.
 
-The files are read for a request and not kept: a page is made once, and reading takes some 10 ms.
+The files are read for a request and not kept: a definition or hover asks for them only when no Pike source has the name, and reading takes some 10 ms.
 
 ### Alternatives considered
 

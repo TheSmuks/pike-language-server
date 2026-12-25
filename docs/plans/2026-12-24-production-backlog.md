@@ -244,8 +244,10 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Selections over 1 kB, sent to Hilfe in one write: stopped in all → pass in all 32 combinations tried of length, chunk and start, on both versions.
   - Cost against `main`: CPU 1.016, heap after a collection 1.008, peak RSS 0.993.
 - [x] 2026-12-25 **G16** Go to Definition on what Pike implements in C (#228, #323, [ADR 0064](../decisions/0064-a-page-for-what-is-implemented-in-c.md)). The instrument is `bun tools/lsp-audit/c-symbols-sweep.ts --sources <clone at the release's tag>`: Pike chooses the symbols, those with no Pike source.
-  - Sample of 50 answered: 0 → 50, with Pike 8.0.1116 and 8.0.1956. The page's signature is that of hover where hover has one: 50 of 50. The link opens a file that declares the name: 50 of 50 in the clones of both tags, 47 with the line, 3 with the file alone, and the page says so.
+  - Sample of 50 answered: 0 → 50, with Pike 8.0.1116 and 8.0.1956. The page's signature is that of hover: 50 of 50. Hover on them had no answer, or another one than the symbol's, for some; it now has the same text as the page. The link opens a file that declares the name: 50 of 50 in the clones of both tags, 47 with the line, 3 with the file alone, and the page says so.
   - A larger sample of 700, on both versions: 691 answered, two of them with the Pike file that passes the C symbol on. The other nine are four names with a space in front (`" maptag"` of `Parser.HTML`), three operators of a module, `Image.X` and an undocumented variable.
+  - The references of the corpus (`wrong-target-sweep.ts`, 1,075 clicks): no answer 169 → 21. The 148 that changed are all from nothing to a page, and none leads to another place than on `main`. In an editing session over the corpus (`session-probe.mjs --answers`), 88 definitions got a page and no other answer of any kind changed.
+  - Names are looked up as Pike does: in a class that inherits `_Stdio.Fd`, a bare `write` is the file's, not the global one, in 4 of 4 shapes that `pike` confirms.
   - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
   - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
   - Cost against `main`: CPU 0.995, heap after a collection 1.004, peak RSS 1.000.
@@ -452,9 +454,9 @@ From G5 (`feat/editor-commands`):
 
 From G16 (`feat/definition-c-symbols`):
 
-- Hover on a member of a value of unknown type shows the global function of that name: `object o; o->write` describes `write()`. Fixed here only where the type is known and the member is in C.
-- Hover has nothing for a C module such as `Gmp` where `import` does not name it, nor for an operator of a C class (`` mpz->`% ``). The page has it.
-- The compiler's type in hover, and so on the page, has Pike's internal names: `function( : _static_modules._Stdio()->Stat)`.
+- Hover on a member of a value of unknown type shows the global function of that name: `object o; o->write` describes `write()`. The same for a member that the known class does not have. Fixed here only where the member is in C.
+- `::write` and `Fd::write` in a class that inherits `_Stdio.Fd` have no answer, as on `main`.
+- Where file names ignore case, the pages of five pairs such as `Search` and `search` share one file, which holds the one asked for last.
 - Members of GTK are not in the index: its sources are made by a generator that AutoDoc does not read.
 - Go to Definition on `h["read"]` has no page for the string, only `h->read` has.
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.

@@ -80,7 +80,9 @@ Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structur
 The last tier of Go to Definition. A symbol without a Pike source gets a Markdown page in the cache directory, with the text of hover and a link to its line in Pike's repository ([0064](decisions/0064-a-page-for-what-is-implemented-in-c.md)).
 
 - `cSymbols.ts` — finds a path in the index `c-symbols.json`
-- `cSymbolDefinition.ts` — the path of the name at a position, and the location
+- `cSymbolPath.ts` — which of them a name in a Pike file means
+- `hoverBuiltin.ts` — the text about it, for hover and for the page
+- `cSymbolDefinition.ts` — the location
 - `cSymbolPage.ts` — the text of the page, and the file
 - `scripts/build-c-symbols-index.ts` builds the index from clones of Pike's repository
 
