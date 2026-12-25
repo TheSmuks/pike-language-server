@@ -64,7 +64,7 @@ thing you trust before pushing.
 - **Perf bench recipe**: `bun run build`, then `node tools/perf/session-probe.mjs . /tank/projects/roxen-6.1/server <scratch>`
   replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
   `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
-  wall time follows machine load. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
+  wall time follows machine load. `node tools/perf/compare-builds.mjs <old repo> <new repo> corpus/files <scratch>` does that, as CI does. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
 
 ## Code Style
 
