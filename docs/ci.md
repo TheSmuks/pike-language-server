@@ -1,467 +1,92 @@
-# CI Architecture Guide
+# CI guide
 
-## 1. Overview
+One workflow file per concern, so one can be read, re-run or switched off
+without the others. `tests/tooling/ciGuide.test.ts` fails when a workflow or a
+job is missing here, or is listed here and does not exist.
 
-This project uses separate GitHub Actions workflow files, one concern per file. Each workflow owns a single responsibility and can be enabled, disabled, or overridden independently.
+## Workflows
 
-| Workflow | Purpose |
+| Workflow | Runs on | Purpose |
+|---|---|---|
+| `ci.yml` | pull request, push to `main`, by hand | Lint, typecheck, tests, installable artifacts |
+| `commit-lint.yml` | pull request, push to `main` | Conventional commit messages |
+| `changelog-check.yml` | pull request, push to `main` | Structure of `CHANGELOG.md` (`scripts/validate-changelog.js`) |
+| `blob-size-policy.yml` | pull request | Rejects files over 1 MB, or over the repository variable `BLOB_SIZE_LIMIT` |
+| `branch-cleanup.yml` | pull request closed | Deletes the branch of a merged pull request |
+| `dep-update.yml` | Mondays, a change of `pike.json`, by hand | Opens a pull request with new pmp dependencies, then starts `ci.yml` on it |
+| `limitations-pull-request.yml` | pull request | Fails a pull request that closes an issue of `docs/known-limitations.md` and keeps its line. Reads the pull request only, never the network |
+| `limitations-live.yml` | daily, push to `main`, by hand | Asks GitHub whether the listed issues are still open. Never runs for a pull request |
+| `release.yml` | release published | Builds, checks and publishes every artifact |
+
+Every workflow that runs on pull requests cancels its older run on the same
+branch, except `limitations-pull-request.yml`: cancelling kept the run that had
+read the old text of the pull request. Each declares the permissions it needs and no more.
+
+Pull requests into any branch are checked, so a stacked one is checked like one
+into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
+
+## Jobs of `ci.yml`
+
+| Job | Pike | What it checks |
+|---|---|---|
+| `repository-guards` | no | ADR numbers are unique; every imported package is declared |
+| `typecheck` | no | `bun run typecheck` on Linux, macOS and Windows |
+| `pike-fmt` | no | The Pike sources are formatted |
+| `unit-tests` | no | `bun run test:non-pike` on Linux, macOS and Windows |
+| `quality-gates` | no | `scripts/quality-gates.sh --all` |
+| `smoke-test` | yes | The built server and the standalone bundle answer real requests |
+| `distributions` | yes | Each artifact (`tarball`, `npm`, `binary`, `vsix`) serves LSP outside the checkout |
+| `vscode-integration` | yes | The extension in a real VS Code (`scripts/test-vscode.sh`) |
+| `test` | yes | `bun run test` with `REQUIRE_PIKE=1`, then the Pike tests (`scripts/test-pike.sh`) |
+| `dispatched-status` | no | In a run started by hand only: posts the result as a commit status, because GitHub does not show such a run on the pull request |
+
+## Jobs of `release.yml`
+
+| Job | What it does |
 |---|---|
-| `ci.yml` | Lint, typecheck, and test |
-| `commit-lint.yml` | Enforce conventional commit messages |
-| `changelog-check.yml` | Require changelog entries on pull requests |
-| `blob-size-policy.yml` | Reject large files in pull requests |
-| `branch-cleanup.yml` | Delete merged feature branches |
-| `limitations-pull-request.yml` | Fail a pull request that closes an issue of `docs/known-limitations.md` and keeps its line. Reads the pull request only, never the network |
-| `limitations-live.yml` | Ask GitHub whether the listed issues are still open: daily and on `main`, never for a pull request |
-
-
-### Pike build from source
-
-The test job depends on a `build-pike` job that compiles Pike 8.0.1116 from the official source tarball. This ensures CI runs against the same Pike version used locally, avoiding snapshot and behavior drift between Pike releases.
-
-The build is cached with `actions/cache` keyed on `pike-8.0.1116-$RUNNER_OS`. Since the version is pinned, the cache always hits after the first build on a given runner image. Subsequent CI runs restore the ~52MB install prefix in seconds.
-
-Build steps:
-1. Download `Pike-v8.0.1116.tar.gz` from `pike.lysator.liu.se` (16MB)
-2. Configure with `--without-debug --without-mysql` (minimal release build)
-3. `make -j$(nproc) && make install` into the workspace
-4. Cache the install prefix (e.g., `.pike/pike/8.0.1116/`)
-
-The test job sets `PIKE_BINARY` to the cached binary path. No system-wide `pike8.0` apt package is needed.
-
-## 2. Workflow Structure
-
-Separating workflows into individual files provides three advantages:
-
-- **Independently disableable.** A failing commit-lint rule does not block test runs. You can disable a single workflow from the GitHub UI without editing YAML.
-- **Overridable.** Teams can replace `ci.yml` with their own while keeping policy workflows intact.
-- **Cacheable.** Each workflow maintains its own run history and cache scope, avoiding cross-contamination.
-
-### Trigger model
-
-```yaml
-# ci.yml — lint, typecheck, test
-on:
-  push:
-    branches: [main]
-  pull_request:   # every base branch, so stacked pull requests are checked too
-```
-
-```yaml
-# commit-lint.yml — same triggers
-on:
-  push:
-    branches: [main]
-  pull_request:   # every base branch, so stacked pull requests are checked too
-```
-
-```yaml
-# changelog-check.yml — PRs only
-on:
-  pull_request:   # every base branch, so stacked pull requests are checked too
-```
-
-```yaml
-# branch-cleanup.yml — PR closed
-on:
-  pull_request:
-    types: [closed]
-```
-
-```yaml
-# blob-size-policy.yml — PRs only
-on:
-  pull_request:   # every base branch, so stacked pull requests are checked too
-```
-
-Every workflow declares:
-
-```yaml
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-```
-
-- **`permissions`** — least-privilege default. Most workflows use `contents: read`; `branch-cleanup.yml` needs `contents: write` to delete branches via the GitHub API, and declares only that permission.
-- **`concurrency`** — cancels superseded runs for the same branch or PR, reducing queue time and resource consumption.
-
-## 3. Caching Strategies
-
-Dependency caching avoids re-downloading unchanged packages on every run. Configure per language.
-
-### Bun
-
-```yaml
-steps:
-  - uses: actions/checkout@v6
-
-  - uses: oven-sh/setup-bun@v2
-    with:
-      bun-version: latest
-
-  - run: bun install --frozen-lockfile
-```
-
-`setup-bun` installs Bun and restores `~/.bun/install/cache` keyed on `bun.lockb`. `bun install --frozen-lockfile` installs from the lockfile and fails if it is out of date, making it the correct choice for CI.
-
-### Python
-
-```yaml
-steps:
-  - uses: actions/checkout@v6
-
-  - uses: actions/setup-python@v5
-    with:
-      python-version: "3.12"
-      cache: pip
-
-  - run: pip install -r requirements.txt
-```
-
-`actions/setup-python` caches pip's download directory keyed on `requirements.txt` (or `pyproject.toml` if present).
-
-### Go
-
-```yaml
-steps:
-  - uses: actions/checkout@v6
-
-  - uses: actions/setup-go@v5
-    with:
-      go-version: "1.22"
-
-  - run: go build ./...
-  - run: go test ./...
-```
-
-`actions/setup-go` caches `~/go/pkg/mod` and the build cache automatically. No extra configuration required.
-
-### Rust
-
-```yaml
-steps:
-  - uses: actions/checkout@v6
-
-  - uses: actions/cache@v4
-    with:
-      path: |
-        ~/.cargo/registry
-        ~/.cargo/git
-        target/
-      key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      restore-keys: |
-        cargo-${{ runner.os }}-
-
-  - run: cargo build --locked
-  - run: cargo test
-```
-
-Rust has no official setup action with built-in caching, so `actions/cache` is used directly. The key includes the OS and a hash of `Cargo.lock` to invalidate on dependency changes. The `restore-keys` prefix fallback avoids a cold cache when only `Cargo.lock` changed.
-
-## 4. Parallelization
-
-Jobs run in parallel by default. Use `needs` to create a dependency graph:
-
-```yaml
-jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-
-  test:
-    needs: [lint]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: bun install --frozen-lockfile
-      - run: bun test
-```
-
-`lint` runs first. `test` starts only after `lint` succeeds. If `lint` fails, `test` is skipped.
-
-### Matrix builds for multi-version testing
-
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        bun-version: ["1.1", "1.2"]
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ matrix.bun-version }}
-
-      - run: bun install --frozen-lockfile
-      - run: bun test
-```
-
-This creates two parallel jobs — one per Bun version. Each job runs independently and all must pass for the workflow to succeed.
-
-## 5. Reusable Workflows
-
-### Calling workflows within the same repo
-
-A workflow triggered by `workflow_call` can be invoked as a job:
-
-
-```yaml
-# .github/workflows/test.yml
-on:
-  workflow_call:
-    inputs:
-      bun-version:
-        required: false
-        type: string
-        default: "latest"
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ inputs.bun-version }}
-      - run: bun install --frozen-lockfile
-      - run: bun test
-```
-
-```yaml
-# .github/workflows/ci.yml — caller
-jobs:
-  test:
-    uses: ./.github/workflows/test.yml
-    with:
-      bun-version: "1.2"
-```
-
-### Sharing across repositories
-
-```yaml
-jobs:
-  test:
-    uses: my-org/shared-workflows/.github/workflows/test.yml@v1
-    with:
-      bun-version: "1.2"
-```
-
-The `@ref` can be a tag, branch, or SHA. Tagged refs (`@v1`, `@v1.2.3`) are recommended for stability.
-
-### Inputs and outputs
-
-`workflow_call` accepts typed inputs (`string`, `boolean`, `number`, `choice`) and produces outputs:
-
-```yaml
-on:
-  workflow_call:
-    inputs:
-      coverage-threshold:
-        required: false
-        type: number
-        default: 80
-    outputs:
-      coverage-pct:
-        description: "Measured coverage percentage"
-        value: ${{ jobs.test.outputs.coverage-pct }}
-
-```yaml
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    outputs:
-      coverage-pct: ${{ steps.coverage.outputs.pct }}
-    steps:
-      - uses: actions/checkout@v6
-      - run: bun install --frozen-lockfile
-      - id: coverage
-        run: echo "pct=$(bun test --coverage --silent 2>/dev/null | tail -1)" >> "$GITHUB_OUTPUT"
-```
-
-Callers read outputs from the job's `outputs` context: `${{ needs.test.outputs.coverage-pct }}`.
-
-## 6. Adding Jobs
-
-### Where to add new checks
-
-- **Project-specific checks** (lint, test, coverage, deploy) → add jobs to `ci.yml`.
-- **Cross-cutting policy** (commit style, changelog, file size limits) → create a separate workflow file.
-
-### Example: adding a coverage job to `ci.yml`
-
-```yaml
-jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-
-  test:
-    needs: [lint]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun test
-
-  coverage:
-    needs: [test]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun test --coverage
-```
-
-The `coverage` job depends on `test`, keeping the gate order explicit: lint first, then test, then coverage.
-
-## 7. Adoption — Merging Into Existing CI
-
-### Option A: Add as separate workflow files
-
-Copy the individual `.yml` files into `.github/workflows/`:
-
-```
-.github/workflows/ci.yml
-.github/workflows/commit-lint.yml
-.github/workflows/changelog-check.yml
-.github/workflows/blob-size-policy.yml
-.github/workflows/branch-cleanup.yml
-```
-
-These workflows run independently alongside any existing workflows. No conflicts, no integration effort. Remove them by deleting the files.
-
-### Option B: Merge into an existing workflow
-
-Copy the job definitions from each template workflow into your existing `ci.yml`. Then:
-
-1. **Remove duplicate triggers.** If your existing workflow already triggers on `push` to `main` and `pull_request` to `main`, do not add the same triggers again. A single `on:` block covers everything.
-2. **Merge `permissions`.** Use the union of required permissions. If your existing workflow needs `contents: write` for a deploy step, raise it:
-   ```yaml
-   permissions:
-     contents: write
-   ```
-   Keep it as narrow as possible.
-3. **Merge `concurrency`.** Use the same group pattern across all jobs to ensure superseded runs cancel correctly:
-   ```yaml
-   concurrency:
-     group: ci-${{ github.ref }}
-     cancel-in-progress: true
-   ```
-4. **Wire up `needs`.** If the imported jobs had no dependencies before, consider whether they should now depend on or be depended on by existing jobs.
-
-## 8. Performance Tips
-
-### Cancel superseded runs
-
-The `concurrency` group in every workflow cancels older in-progress runs for the same ref:
-
-```yaml
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-```
-
-Pushing a new commit to a PR cancels the previous CI run, freeing runners immediately.
-
-### Skip CI with commit messages
-
-Include `[skip ci]` or `[ci skip]` in a commit message to prevent workflows from triggering:
-
-```
-docs: fix typo in README [skip ci]
-```
-
-GitHub Actions checks the commit message before creating workflow runs. Use this for documentation-only or cosmetic changes.
-
-### Conditional steps
-
-Run steps only when needed using `if`:
-
-```yaml
-- name: Deploy
-  if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-  run: bun run deploy
-```
-
-Common conditions:
-- `github.event_name == 'pull_request'` — only on PRs
-- `github.ref == 'refs/heads/main'` — only on main branch
-- `success()` — only if all previous steps succeeded (default)
-- `failure()` — only if a previous step failed (for notifications)
-
-### Use shallow clones by default
-
-```yaml
-- uses: actions/checkout@v6
-  # Default: fetch-depth 1 (shallow clone)
-```
-
-The default `fetch-depth` is `1`, which fetches only the latest commit. This is sufficient for most jobs.
-
-Only use `fetch-depth: 0` (full history) when the job actually needs commit history, such as commit-lint:
-
-```yaml
-- uses: actions/checkout@v6
-  with:
-    fetch-depth: 0   # Required for commit-lint to inspect all commits
-```
-
-### Cache aggressively
-
-Use specific cache keys to maximize hit rates:
-
-```yaml
-- uses: actions/cache@v4
-  with:
-    path: ~/.bun/install/cache
-    key: bun-${{ runner.os }}-${{ hashFiles('bun.lockb') }}
-    restore-keys: |
-      bun-${{ runner.os }}-
-```
-
-The exact key (`hashFiles`) gives a cache hit on identical lockfiles. The prefix fallback (`restore-keys`) restores the most recent cache for the OS even when the lockfile changed, then `bun install` fills in the diff.
-
-## 9. Resource-Resilience Test Groups
-
-The `001-resource-resilience` feature adds three test groups that all run under the standard `bun test` invocation in `ci.yml`. No separate workflow is required.
-
-### Regression tests (`tests/lsp/`)
-
-Deterministic, in-process tests using `PassThrough` streams and a fake clock (`PIKE_LSP_FAKE_CLOCK_MS`). They cover cache self-healing/pruning, bounded restore, startup/shutdown deadlines, worker timeout kill/restart, heartbeat watchdog, memory demotion, lazy indexing, hibernation, degraded-mode global-feature unavailability, resource-state notifications, and standardized resource log signals.
+| `verify-release` | Checks that the tag is on `main` and matches `.template-version`; every build needs it |
+| `build-vsix` | Builds the VSIX, attaches it to the release and publishes it to the Marketplace |
+| `build-binaries` | Builds the standalone binaries for five platforms and attaches them |
+| `build-tarball` | Builds the standalone tarball and attaches it |
+| `publish-npm` | Publishes the npm package |
+| `verify-published` | Asks the Marketplace and npm which version they offer |
+
+The Marketplace and npm accept a release from the file name `release.yml`
+only. Do not rename it. See "Releasing" in `AGENTS.md`.
+
+## Pike in CI
+
+The jobs marked "yes" use the action `.github/actions/setup-pike-introspect`.
+It builds Pike 8.0.1116 from the source release, puts `pike` and `pmp` on
+`PATH`, exports `PIKE_BINARY`, and installs the pmp modules `Introspect` and
+`PUnit`.
+
+- The build is cached. The key holds the Pike version and the runner image,
+  because a Pike built on one image links against that image's libraries. The
+  first run on a new image takes several minutes longer.
+- The action fails when the `Image` or `Parser.HTML` module is missing. Pike's
+  configure drops a module it cannot build without an error.
+- `REQUIRE_PIKE=1` makes a missing Pike a failure. Without it, tests that need
+  Pike skip.
+
+## Adding a check
+
+- A check of this project's code goes into `ci.yml`: a step when an existing
+  job has what it needs, a job when it can fail for its own reasons.
+- A policy that has nothing to do with the code gets its own workflow file.
+- A new job goes into the table above and into the `needs` list of
+  `dispatched-status`. Otherwise a run started by hand reports success without
+  it.
+- Show the check failing on a real defect before relying on it.
+
+## Tests that need more than `bun test`
+
+`bun test` runs everything under `tests/`, serially and in one process (see
+"Build & Run" in `AGENTS.md` for the reason). Some groups are worth running
+alone:
 
 ```bash
-bun test tests/lsp/
+bun test tests/lsp/       # the server, in process
+bun test tests/perf/      # work per request on generated workspaces, no Pike
+bash scripts/test-pike.sh # the Pike worker, with PUnit
 ```
-
-### Performance benchmarks (`tests/perf/`)
-
-Synthetic-workspace benchmarks (`large-workspace.test.ts`, `syntheticWorkspace.ts`) assert that open-files mode time-to-first-hover and time-to-first-semantic-tokens scale with the open dependency closure, not total workspace size. These are pure TypeScript fixtures — no external service, no real `pike` required.
-
-```bash
-bun test tests/perf/
-```
-
-### Pike-gated tests
-
-Tests that spawn a real `pike` worker (`pikeWorker.test.ts`, parts of `shutdown.test.ts`, `sharedServer.test.ts`) are wrapped in `describe.skipIf(!pikeAvailable)`. They skip on hosts without `pike` and run in CI, where `build-pike` produces the binary and `PIKE_BINARY` points at it. The Pike worker protocol and watchdog contract are validated by `scripts/test-pike.sh`, which should be a step in the `test` job after `bun test`.

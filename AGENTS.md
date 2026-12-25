@@ -241,7 +241,7 @@ CI uses separate workflow files, one concern per file. See [docs/ci.md](./docs/c
 |----------|---------|
 | `ci.yml` | Lint, typecheck, test — project-specific jobs |
 | `commit-lint.yml` | Conventional commit enforcement |
-| `changelog-check.yml` | Changelog update enforcement (PRs only) |
+| `changelog-check.yml` | Changelog structure |
 | `blob-size-policy.yml` | Rejects oversized files (PRs only) |
 | `branch-cleanup.yml` | Deletes merged feature branches |
 | `limitations-pull-request.yml` | A PR that closes an issue of `docs/known-limitations.md` removes its line |
