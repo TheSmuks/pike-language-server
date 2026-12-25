@@ -8,7 +8,7 @@
 import { predefBuiltins } from "../bundledData";
 import { validatePredefBuiltinIndexOrEmpty } from "../util/staticDataValidation";
 
-/** In `indices(all_constants())` of these versions, and not in Pike's documentation, which the index is made from. */
+/** In `indices(all_constants())` of these versions, and not in Pike's documentation, which the index is made from. Only 8.0.1956 has strftime and strptime. */
 const UNDOCUMENTED = [
   "CompilerEnvironment", "DefaultCompilerEnvironment", "Iterator", "Reporter", "__master_cookie", "__null_program",
   "__placeholder_object", "_disable_threads", "_static_modules", "bool", "false", "sprintf_args", "sprintf_format",

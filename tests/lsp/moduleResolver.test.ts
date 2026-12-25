@@ -17,7 +17,8 @@ import {
   type ResolveResult,
 } from "../../server/src/features/moduleResolver";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
 // ---------------------------------------------------------------------------
@@ -397,4 +398,17 @@ describe.skipIf(!pikeAvailable)("detectPikePaths", () => {
       );
     }
   });
+});
+
+test("a file with the name of a builtin is only found with a dot in front", async () => {
+  const root = mkdtempSync(join(tmpdir(), "builtin-name-"));
+  writeFileSync(join(root, "write.pike"), "int f() { return 1; }\n");
+  const resolver = new ModuleResolver({ workspaceRoot: pathToFileURL(root).href, pikePaths: makePikePaths(root), pikeVersion: null });
+  const main = join(root, "main.pike");
+  // `pike`: `write("a")` prints "a", and `inherit write;` says "Illegal program pointer".
+  expect(await resolver.resolveModule("write", main)).toBeNull();
+  expect(await resolver.resolveInherit("write", false, main)).toBeNull();
+  expect((await resolver.resolveModule(".write", main))?.uri).toBe(pathToFileURL(join(root, "write.pike")).href);
+  expect((await resolver.resolveInherit('"write"', true, main))?.uri).toBe(pathToFileURL(join(root, "write.pike")).href);
+  rmSync(root, { recursive: true });
 });
