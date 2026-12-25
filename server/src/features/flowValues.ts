@@ -75,7 +75,7 @@ async function flowOf(
   const text = await typer.sources.readText(uri);
   if (text === null) return null;
   // Nothing before what is typed differs in the finished copy.
-  if (!hasSignOfFlow(text.slice(offsetAt(text, decl.nameRange.start), offsetAt(text, use.at)), decl.name)) return null;
+  if (!hasSignOfFlow(text.slice(offsetAt(text, decl.nameRange.start), offsetAt(text, use.at)), decl)) return null;
   const tree = options.finished?.() ?? await typer.sources.treeAround(entity);
   const flow = tree && variableFlow(tree.rootNode, decl.name, decl.nameRange.start, use.at);
   if (!flow) return null;

@@ -62,6 +62,8 @@ const ASSIGNED: Case[] = [
   as("in the same case of a switch", "object o = Cat(); switch (z) { case 0: o = Dog(); o->§; break; }"),
   as("in the first part of a for", "object o = Cat(); for (o = Dog(); z-- > 0; ) o->§;"),
   as("by foreach", "object o = Cat(); foreach (dogs(), o) o->§;"),
+  as("by foreach that declares it", "array(Puppy) puppies = ({ Puppy() }); foreach (puppies, Animal o) o->§;"),
+  as("by foreach with an index", "array(Puppy) puppies = ({ Puppy() }); foreach (puppies; int i; Animal o) o->§;"),
   as("from another variable", "object c = Cat(); c = Dog(); object o; o = c; o->§;"),
   as("in a lambda, when nothing after it assigns", "object o = Cat(); o = Dog(); function g = lambda() { o->§; }; g();"),
   as("the right side still reads the value before", "object o = Dog(); o = (o->§, Cat());"),

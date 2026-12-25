@@ -10,7 +10,7 @@
 
 import type { Node } from "web-tree-sitter";
 import { checksOf, type Check } from "./typeChecks";
-import type { Location } from "./symbolTable";
+import type { Declaration, Location } from "./symbolTable";
 import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, type Assignment } from "./variableWrites";
 import { hasWord, wordsAt } from "./identifierText";
 import { codeOf } from "./receiverText";
@@ -105,16 +105,18 @@ const FOREACH_BEFORE = /\bforeach\b/;
 /**
  * Whether the text from the declaration to a place has any sign of a flow:
  * `x =`, `foreach (list, x)` or `stringp(x)`. Without one there is none, and
- * most variables have none: they are passed on and asked for members.
+ * most variables have none: they are passed on and asked for members. The
+ * `foreach` of `foreach (list, T x)` stands before the text, as its `)` tells.
  */
-export function hasSignOfFlow(text: string, name: string): boolean {
+export function hasSignOfFlow(text: string, { name, kind }: Declaration): boolean {
   if (text.length > SCOPE_CHARS_MAX || !hasWord(text, name)) return false;
   const code = codeOf(text);
   return wordsAt(code, name).some(at => {
     GIVEN_AFTER.lastIndex = at + name.length;
     const [after] = GIVEN_AFTER.exec(code) ?? [];
     if (after === undefined) return false;
-    return after.endsWith("=") || CHECK_BEFORE.test(code.slice(Math.max(0, at - 100), at)) || FOREACH_BEFORE.test(code.slice(0, at));
+    if (after.endsWith("=") || (at === 0 && kind === "variable")) return true;
+    return CHECK_BEFORE.test(code.slice(Math.max(0, at - 100), at)) || FOREACH_BEFORE.test(code.slice(0, at));
   });
 }
 
