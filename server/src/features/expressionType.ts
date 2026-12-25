@@ -15,12 +15,13 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, mappedType, programName, returnedType, typeAlternatives } from "./typeText";
 import { bindName, bindPath, memberOf, placeOf, programAround, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
-import { ExpressionSources, type ReadText } from "./expressionSources";
+import { ExpressionSources, readOnce, type ReadText } from "./expressionSources";
 import {
   enclosingProgram, isMemberless, isModule, unknownAt, UNKNOWN_TYPE, type Program, type TypeValue, type Value,
 } from "./expressionValue";
 import { isLibraryFile } from "./libraryFiles";
 import { valuesAt, type FlowOptions } from "./flowValues";
+import { RequestTurn } from "../util/requestTurn";
 import { libraryPathOf } from "./libraryPath";
 import { masterProgramUris } from "./globalNames";
 import { definitionText, macroArguments } from "./macroArguments";
@@ -46,6 +47,8 @@ export class ExpressionTyper {
   /** The texts and trees of this request. */
   readonly sources: ExpressionSources;
   private steps = 0;
+  /** With flow a step can read a whole function, and up to 400 of them would hold up every other request. */
+  private readonly turn: RequestTurn | null;
   /** The variables whose assignments are being read. */
   private readonly following = new Set<Declaration>();
 
@@ -62,7 +65,9 @@ export class ExpressionTyper {
     readText: ReadText,
     private readonly options: { declaredOnly?: boolean; flow?: FlowOptions } = {},
   ) {
-    this.sources = new ExpressionSources(readText);
+    // Between two turns the file can change, and this request goes on with what it began with.
+    this.sources = new ExpressionSources(options.flow ? readOnce(readText) : readText);
+    this.turn = options.flow ? new RequestTurn(undefined, performance.now()) : null;
   }
 
   /** Free the trees parsed for this request. */
@@ -127,6 +132,7 @@ export class ExpressionTyper {
   /** The values `node`, written at `place`, can have. */
   async values(node: Node, place: Place, depth = 0): Promise<Value[]> {
     if (depth > DEPTH_MAX || ++this.steps > STEPS_MAX) return [];
+    if (this.turn) await this.turn.next();
     // Precedence levels with nothing to apply wrap a single child.
     const only = node.childCount === 1 ? node.child(0) : null;
     if (only?.isNamed) return await this.values(only, place, depth);

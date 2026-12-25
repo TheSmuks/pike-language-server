@@ -12,6 +12,16 @@ import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 /** Source text of a file: the open buffer when there is one, else the disk. */
 export type ReadText = (uri: string) => Promise<string | null>;
 
+/** The same text each time, whatever happens to the file meanwhile. */
+export function readOnce(readText: ReadText): ReadText {
+  const texts = new Map<string, Promise<string | null>>();
+  return uri => {
+    const text = texts.get(uri) ?? readText(uri);
+    texts.set(uri, text);
+    return text;
+  };
+}
+
 /**
  * Parts of files, and expressions, that queries read again and again. The cache
  * has its own handle on each tree: what it drops, a request can still read.
