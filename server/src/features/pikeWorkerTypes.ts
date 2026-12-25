@@ -95,6 +95,8 @@ export type TypeAtResult =
     type: string;
     /** What `->` reaches on an object, or on the elements of an array; null for any other type. */
     members: TypeMember[] | null;
+    /** `members` leaves out some, because there are too many for one answer. */
+    truncated?: true;
   }
   /** The first error in the source, which kept the compiler from the expression. */
   | { status: "failed"; message: string; line: number }

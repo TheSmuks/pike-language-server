@@ -27,7 +27,7 @@ import {
 } from "../util/jsonValidation.js";
 import { PikeWorkerProcess } from "./pikeWorkerProcess.js";
 import { LRUCache } from "../util/lruCache.js";
-import { hashContent } from "./cacheHash.js";
+import { computeContentHash } from "./diagnosticUtils.js";
 import { withTypeProbe } from "./typeProbe.js";
 import type { Position } from "vscode-languageserver-types";
 import type {
@@ -92,12 +92,12 @@ export class PikeWorker extends PikeWorkerProcess {
   // typeAt compiles the source and resolve loads a module on every call, so
   // hovering the same variable twice would pay the full cost twice.
   //
-  // `types` is keyed by a hash of the source with the probe in it, which stands
-  // for the source, the position and the expression. The answer also depends on
-  // module paths and on the files the source uses. So it is forgotten when
-  // those may have changed: at a diagnose, which adds module paths and refreshes
-  // the worker's module caches, and when a file changes on disk. What did not
-  // compile is remembered too; a timeout is not.
+  // `types` is keyed by a hash of all that the request says: the source with the
+  // probe in it, which stands for the source, the position and the expression,
+  // the paths, and the texts of the open files that the source uses. Files on
+  // disk are not in it. So it is forgotten when those may have changed: at a
+  // diagnose, which refreshes the worker's module caches, and when a file
+  // changes on disk. What did not compile is remembered too; a timeout is not.
   //
   // `resolve` is keyed by symbol (workspace-global). What could NOT be resolved
   // is remembered apart, in `failures`, for as long as a type is.
@@ -121,8 +121,12 @@ export class PikeWorker extends PikeWorkerProcess {
   /** Symbols that did not resolve. */
   private readonly failures = new Set<string>();
 
+  /** Counts the changes of files on disk: the worker keeps what it compiled of them until the next. */
+  private filesVersion = 1;
+
   /** Ask again what module paths or other files decide: they have changed. */
   forgetAnswers(): void {
+    this.filesVersion++;
     this.types.clear();
     this.failures.clear();
   }
@@ -287,14 +291,14 @@ export class PikeWorker extends PikeWorkerProcess {
     options: CompileEnvironment & { file: string }, token?: CancellationToken,
   ): Promise<TypeAtResult> {
     const probed = withTypeProbe(source, position, expression);
-    const key = hashContent(`${options.file}\0${probed}`);
+    const params = { source: probed, file: options.file, ...environmentParams(options) };
+    const key = computeContentHash(JSON.stringify(params));
     const known = this.types.get(key);
     if (known) return known;
     let response: PikeResponse;
     try {
-      response = await this.enqueue("typeAt", {
-        source: probed, file: options.file, ...environmentParams(options),
-      }, token, PikePriority.interactive);
+      response = await this.enqueue(
+        "typeAt", { ...params, files_version: this.filesVersion }, token, PikePriority.interactive);
     } catch (err) {
       if ((err as Error).message?.startsWith("TIMEOUT:")) return { status: "timedOut" };
       throw err;

@@ -11,12 +11,13 @@
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PikeWorker, PikeUnavailableError, type TypeAtResult } from "../../server/src/features/pikeWorker";
 import { setPikeTrust } from "../../server/src/features/pikeTrust";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
+import { runPike } from "../helpers/liveQuickFixes";
 import { pikeTypesOf } from "../helpers/pikeTypes";
 
 const root = mkdtempSync(join(tmpdir(), "type-at-"));
@@ -63,6 +64,14 @@ async function pikeSays(expression: string): Promise<string> {
   return (await pikeTypesOf(PROGRAM, file, HERE, [expression]))[0];
 }
 
+/** The first error pike has for a source, as the answer of `typeAt`. */
+async function pikeRefuses(source: string): Promise<TypeAtResult> {
+  const [{ messages }] = await runPike([{ source, file }]);
+  const error = messages.find(({ severity }) => severity === "error");
+  if (!error) throw new Error("pike has nothing against this source");
+  return { status: "failed", message: error.message, line: error.line };
+}
+
 let worker: PikeWorker;
 beforeAll(() => { worker = new PikeWorker(); });
 afterAll(() => {
@@ -81,9 +90,34 @@ describe.skipIf(!pikeAvailable)("the type of an expression at its place", () => 
 
   test("neither create() nor an initialiser runs", async () => {
     const program = `int n = Stdio.write_file("${marker}", "x");\nvoid create() { Stdio.write_file("${marker}", "x"); }\n${PROGRAM}`;
-    expect(await typeAt(worker, "n", program)).toMatchObject({ status: "typed", type: "int" });
+    const [type] = await pikeTypesOf(program, file, HERE, ["n"]);
+    rmSync(marker, { force: true }); // `pikeTypesOf` only compiles, but this test is about the worker.
+    expect(await typeAt(worker, "n", program)).toMatchObject({ status: "typed", type });
     expect(existsSync(marker)).toBe(false);
   });
+
+  // Each writes the marker when it is evaluated.
+  const effects: Record<string, string> = {
+    "a constructor": "Loud()",
+    "a lambda called in place": `lambda() { return Stdio.write_file("${marker}", "x"); }()`,
+    "an overloaded operator": "loud + 1",
+    "an overloaded index": "loud[1]",
+    "a splice": `({ @loudly() })`,
+    "a statement expression": `({ Stdio.write_file("${marker}", "x") })[0]`,
+    "a cast": "(string)loud",
+    "an assignment": "argc = loudly()[0]",
+  };
+  const loudProgram = `class Loud { void create() { loudly(); } mixed \`+(mixed x) { return loudly(); } mixed \`[](mixed x) { return loudly(); } mixed cast(string t) { return loudly()[0] + ""; } }
+array(int) loudly() { return ({ Stdio.write_file("${marker}", "x") }); }
+${PROGRAM.replace("foreach", "Loud loud;\n  foreach")}`;
+  for (const [name, expression] of Object.entries(effects)) {
+    test(`${name} is typed, not evaluated`, async () => {
+      const [type] = await pikeTypesOf(loudProgram, file, HERE, [expression]);
+      rmSync(marker, { force: true });
+      expect(await typeAt(worker, expression, loudProgram)).toMatchObject({ status: "typed", type });
+      expect(existsSync(marker)).toBe(false);
+    });
+  }
 
   // Control: the two calls do write the file when they run.
   test("the marker appears when the program runs", () => {
@@ -137,9 +171,13 @@ describe.skipIf(!pikeAvailable)("the members of what an expression is", () => {
     const result = await typeAt(worker, "make()");
     expect(result).toMatchObject({ status: "typed" });
     const members = result.status === "typed" ? result.members : null;
-    expect(members?.find(member => member.name === "port")).toEqual({ name: "port", type: "int", isProtected: false });
-    expect(members?.find(member => member.name === "secret")).toEqual({ name: "secret", type: "int", isProtected: true });
-    expect(members?.find(member => member.name === "url")?.type).toBe("function(void | int : string)");
+    // Inside the class, where the name of a protected member is in scope too.
+    const inConf = PROGRAM.replace("int port;", `int port; void f() { ${HERE} }`).replace(/\n[^]*$/, "\n");
+    const names = ["port", "secret", "url"];
+    const types = await pikeTypesOf(inConf, file, HERE, names);
+    const isProtected = [false, true, false]; // As PROGRAM declares them.
+    expect(names.map(name => members?.find(member => member.name === name)))
+      .toEqual(names.map((name, at) => ({ name, type: types[at], isProtected: isProtected[at] })));
   });
   test("those Pike reaches with ->, for a class and for a library object", async () => {
     expect(await membersOf("make()")).toEqual(indicesOf("Conf()"));
@@ -158,12 +196,40 @@ describe.skipIf(!pikeAvailable)("the members of what an expression is", () => {
 
 describe.skipIf(!pikeAvailable)("an answer that is not a type", () => {
   test("is told apart from mixed", async () => {
-    expect(await typeAt(worker, "make()->nothing")).toMatchObject({ status: "typed", type: "mixed", members: null });
-    expect(await typeAt(worker, "nothing")).toEqual({ status: "failed", message: "Undefined identifier nothing.", line: 6 });
+    expect(await typeAt(worker, "make()->nothing")).toMatchObject({ status: "typed", type: await pikeSays("make()->nothing"), members: null });
+    expect(await typeAt(worker, "nothing")).toEqual(await pikeRefuses(placed("nothing").source));
   });
   test("comes with the error that stands before the expression", async () => {
     const program = `int broken() { return zork; }\n${PROGRAM}`;
-    expect(await typeAt(worker, "make()", program)).toEqual({ status: "failed", message: "Undefined identifier zork.", line: 1 });
+    expect(await typeAt(worker, "make()", program)).toEqual(await pikeRefuses(program.replace(HERE, "")));
+  });
+  // The probe is a function: `this_function` in it is the probe, not main().
+  test("is given for this_function, which would be the probe's own", async () => {
+    const program = `#define SELF this_function\n${PROGRAM}`;
+    for (const expression of ["this_function", "({ this_function })", "SELF"]) {
+      expect({ expression, answer: await typeAt(worker, expression, program) })
+        .toMatchObject({ expression, answer: { status: "failed", message: expect.stringContaining("this_function") } });
+    }
+    expect(await typeAt(worker, '"this_function"')).toMatchObject({ status: "typed", type: await pikeSays('"this_function"') });
+  });
+  // The text of the macro ends the probe and asserts on a call: compiled, it writes the marker.
+  test("is given for a macro whose brackets do not balance, which could end the probe", async () => {
+    const closing = `#define A(x) x))) && Stdio.write_file("${marker}", "x"), ""); _Static_assert(!!(typeof((1\n${PROGRAM}`;
+    expect(await typeAt(worker, "(A(1))", closing)).toMatchObject({ status: "failed" });
+    expect(existsSync(marker)).toBe(false);
+  });
+  test("is not given for other macros, also around the expression", async () => {
+    const program = `#define PAIR(x) ({ (x), (x) })\n#define SHOWN(x) ({ #x, x })\n#define MAKE make()\n${PROGRAM}`;
+    for (const expression of ["MAKE", "PAIR(MAKE)"]) {
+      const [type] = await pikeTypesOf(program, file, HERE, [expression]);
+      expect(await typeAt(worker, expression, program)).toMatchObject({ status: "typed", type });
+    }
+    for (const macro of ["PAIR", "SHOWN"]) {
+      const inside = program.replace(HERE, `mixed outer = ${macro}(make());`);
+      const before = inside.slice(0, inside.lastIndexOf("make());")).split("\n");
+      expect(await worker.typeAt(inside, { line: before.length - 1, character: before.at(-1)!.length }, "make()", { file }))
+        .toMatchObject({ status: "typed", type: await pikeSays("make()") });
+    }
   });
   test("is refused when the expression is not at the position", async () => {
     const { source, position } = placed("make()");
@@ -219,7 +285,167 @@ describe.skipIf(!pikeAvailable)("answers are remembered", () => {
   });
 });
 
+describe.skipIf(!pikeAvailable)("the files a document uses", () => {
+  // use.pike inherits middle.pike, which inherits leaf.pike.
+  const [leaf, middle, use, other] = ["leaf.pike", "middle.pike", "use.pike", "other.pike"].map(name => join(root, name));
+  const LEAF = "int answer() { return 1; }\n";
+  const MIDDLE = 'inherit "leaf.pike";\nint own() { return 1; }\n';
+  const USE = `inherit "middle.pike";\nint main() { ${HERE} return 0; }\n`;
+  const strings = (source: string): string => source.replace("int answer", "string answer").replace("return 1", 'return "1"');
+
+  beforeAll(() => {
+    writeFileSync(leaf, LEAF);
+    writeFileSync(middle, MIDDLE);
+  });
+
+  /** The type of `answer()` in use.pike, which stays as it is. */
+  async function answerType(asked: PikeWorker, dependencies: { file: string; source?: string }[]): Promise<string> {
+    const { source, position } = placed("answer()", USE);
+    const result = await asked.typeAt(source, position, "answer()", { file: use, dependencies });
+    if (result.status !== "typed") throw new Error(JSON.stringify(result));
+    return result.type;
+  }
+  /** What pike prints for it with `source` on disk as leaf.pike. */
+  async function pikeAnswers(source: string): Promise<string> {
+    writeFileSync(leaf, source);
+    try {
+      return (await pikeTypesOf(USE, use, HERE, ["answer()"]))[0];
+    } finally {
+      writeFileSync(leaf, LEAF);
+    }
+  }
+
+  test("count as they are open now, also behind another file, and as on disk once closed", async () => {
+    const [saved, unsaved] = [await pikeAnswers(LEAF), await pikeAnswers(strings(LEAF))];
+    expect(unsaved).not.toBe(saved);
+    const open = (source?: string) => [{ file: leaf, source }, { file: middle, source: MIDDLE }];
+    expect(await answerType(worker, open(LEAF))).toBe(saved);
+    expect(await answerType(worker, open(strings(LEAF)))).toBe(unsaved);
+    expect(await answerType(worker, open())).toBe(saved); // Closed without saving.
+  });
+
+  // Another document's request may have compiled the changed leaf already; what
+  // stands on it is then still the old one.
+  test("count when another document's request saw the change first", async () => {
+    const list = (source: string) => [{ file: leaf, source }, { file: middle }];
+    const saved = await answerType(worker, list(LEAF));
+    const changed = strings(LEAF);
+    const inOther = placed("answer()", USE.replace("middle", "leaf"));
+    expect(await worker.typeAt(inOther.source, inOther.position, "answer()", { file: other, dependencies: [{ file: leaf, source: changed }] }))
+      .toMatchObject({ status: "typed", type: await pikeAnswers(changed) });
+    expect(await answerType(worker, list(changed))).toBe(await pikeAnswers(changed));
+    expect(await answerType(worker, list(LEAF))).toBe(saved);
+  });
+
+  test("count again when one changed on disk", async () => {
+    const list = [{ file: leaf }, { file: middle }];
+    const saved = await answerType(worker, list);
+    const expected = await pikeAnswers(strings(LEAF));
+    expect(expected).not.toBe(saved);
+    writeFileSync(leaf, strings(LEAF));
+    try {
+      worker.forgetAnswers(); // As the watcher does.
+      expect(await answerType(worker, list)).toBe(expected);
+    } finally {
+      writeFileSync(leaf, LEAF);
+      worker.forgetAnswers();
+    }
+  });
+
+  // Each compile of leaf.pike adds a line to the marker.
+  test("are compiled again only when they changed", async () => {
+    const count = join(root, "compiles");
+    const counted = `${LEAF}void f() { _Static_assert(Stdio.append_file("${count}", "x"), ""); }\n`;
+    const compiles = (): number => existsSync(count) ? readFileSync(count, "utf8").length : 0;
+    const ask = (expression: string, source: string) => {
+      const at = placed(expression, USE);
+      return worker.typeAt(at.source, at.position, expression, { file: use, dependencies: [{ file: leaf, source }, { file: middle, source: MIDDLE }] });
+    };
+    await ask("1", counted);
+    const first = compiles();
+    expect(first).toBeGreaterThan(0);
+    for (const expression of ["2", "3", "answer()"]) expect(await ask(expression, counted)).toMatchObject({ status: "typed" });
+    expect(compiles()).toBe(first);
+    await ask("1", `${counted}\n`);
+    expect(compiles()).toBeGreaterThan(first);
+  });
+});
+
+const PARAMETERS = Array.from({ length: 60 }, (_, at) => `string argument${at}`).join(", ");
+const large = `class Large {\n${Array.from({ length: 1900 }, (_, at) => `int member${at}(${PARAMETERS});`).join("\n")}\n}\nint main() { ${HERE} return 0; }\n`;
+
+describe.skipIf(!pikeAvailable)("a program too large to list", () => {
+  test("comes with a part of its members, and says so", async () => {
+    const own = new PikeWorker();
+    const errors: string[] = [];
+    own.setErrorHandler((context) => { errors.push(context); });
+    try {
+      const result = await typeAt(own, "Large()", large);
+      expect(errors).toEqual([]);
+      expect(result).toMatchObject({ status: "typed", type: (await pikeTypesOf(large, file, HERE, ["Large()"]))[0], truncated: true });
+      expect(result.status === "typed" && result.members!.length).toBeGreaterThan(100);
+      expect(await typeAt(own, "Stdio.File()")).not.toHaveProperty("truncated");
+    } finally {
+      own.stop();
+    }
+  });
+});
+
+describe.skipIf(!pikeAvailable)("the answers kept have a bound", () => {
+  // Never restarted, because that empties the cache too.
+  const config = { maxRequestsBeforeRestart: Number.MAX_SAFE_INTEGER };
+  /** Whether the answer for the `at`-th source is still known; asking makes it the newest. */
+  async function isKnown(own: PikeWorker, at: number, expression: string, program: string): Promise<boolean> {
+    const before = own.currentRequestCount;
+    expect(await typeAt(own, expression, `${"\n".repeat(at)}${program}`)).toMatchObject({ status: "typed" });
+    return own.currentRequestCount === before;
+  }
+
+  test("in number: 512", async () => {
+    const own = new PikeWorker(config);
+    try {
+      for (let at = 0; at < 512; at++) expect(await isKnown(own, at, "1", `int main() { ${HERE} return 0; }\n`)).toBe(false);
+      expect(await isKnown(own, 0, "1", `int main() { ${HERE} return 0; }\n`)).toBe(true);
+      await isKnown(own, 512, "1", `int main() { ${HERE} return 0; }\n`); // Drops number 1, the oldest.
+      expect(await isKnown(own, 0, "1", `int main() { ${HERE} return 0; }\n`)).toBe(true);
+      expect(await isKnown(own, 1, "1", `int main() { ${HERE} return 0; }\n`)).toBe(false);
+    } finally {
+      own.stop();
+    }
+  });
+  test("in size: 8 MB", async () => {
+    const own = new PikeWorker(config);
+    // Long names make a large answer that is quick to compile.
+    const members = Array.from({ length: 390 }, (_, at) => `int ${"m".repeat(1000)}${at};`).join("\n");
+    const large = `class Large {\n${members}\n}\nint main() { ${HERE} return 0; }\n`;
+    try {
+      const size = JSON.stringify(await typeAt(own, "Large()", large)).length;
+      const fitting = Math.floor(8 * 1024 * 1024 / size);
+      expect(fitting).toBeLessThan(40);
+      for (let at = 1; at < fitting; at++) await isKnown(own, at, "Large()", large);
+      expect(await isKnown(own, 0, "Large()", large)).toBe(true);
+      await isKnown(own, fitting, "Large()", large);
+      expect(await isKnown(own, 1, "Large()", large)).toBe(false);
+    } finally {
+      own.stop();
+    }
+  });
+});
+
+describe.skipIf(!pikeAvailable)("a type query", () => {
+  test("leaves no message in the diagnostics of the file", async () => {
+    const { source } = placed("make()", PROGRAM.replace("return 0", "return zork"));
+    const before = await worker.diagnose(source, file);
+    expect(await typeAt(worker, "make()")).toMatchObject({ status: "typed" });
+    expect(await typeAt(worker, "nothing")).toMatchObject({ status: "failed" });
+    const after = await worker.diagnose(source, file);
+    expect(before.diagnostics.map(({ message }) => message)).toContain("Undefined identifier zork.");
+    expect(after).toEqual(before);
+  });
+});
+
 describe("with trust off", () => {
+  beforeAll(() => rmSync(marker, { force: true }));
   afterEach(() => setPikeTrust("full"));
 
   test("there is no answer and no process", async () => {

@@ -147,3 +147,60 @@ array normalize_diagnostics(array raw_errors, array raw_warnings,
 
   return result;
 }
+
+//! Must be what typeProbe.ts writes, before and after the expression.
+constant TYPE_PROBE = "__pike_lsp_type";
+constant PROBE_START = TYPE_PROBE + "(typeof(";
+constant PROBE_END = ")),\"" + TYPE_PROBE + "\");})";
+
+//! Members listed of one program, and characters of their names and types.
+//! Pike's largest have a few hundred. The server takes a response of 1 MB.
+constant MEMBERS_MAX = 2000;
+constant MEMBERS_LENGTH_MAX = 400000;
+
+//! The members, and `truncated` when there are more than fit an answer.
+mapping members_of_program(program p) {
+  mapping(string:mapping) members = ([]);
+  int length;
+  // An overriding member comes before the one it hides.
+  foreach (_describe_program(p), array entry) {
+    string name = entry[1];
+    // Functions the compiler makes, for lambdas and initialisers.
+    if (!stringp(name) || has_prefix(name, "__lambda") || members[name]) continue;
+    string type = sprintf("%O", entry[2]);
+    length += sizeof(name) + sizeof(type);
+    if (sizeof(members) >= MEMBERS_MAX || length > MEMBERS_LENGTH_MAX)
+      return ([ "members": map(sort(indices(members)), members), "truncated": Val.true ]);
+    members[name] = ([
+      "name": name,
+      "type": type,
+      "isProtected": entry[0] & 1 ? Val.true : Val.false,
+    ]);
+  }
+  return ([ "members": map(sort(indices(members)), members) ]);
+}
+
+//! Why the probe in the preprocessed `code` would not give the type of what
+//! the document says, or 0. A macro around the expression may repeat the probe,
+//! or show it as a string, which has no PROBE_END.
+string objection_to_probe(string code) {
+  int is_found;
+  foreach ((code / PROBE_START)[1..], string rest) {
+    array(string) parts = rest / PROBE_END;
+    if (sizeof(parts) < 2) continue;
+    is_found = 1;
+    array(string) tokens = ({ ")" }); // For a string that does not end.
+    catch { tokens = Parser.Pike.split(parts[0] + "\n"); };
+    // The probe is a function too, and would get its own type.
+    if (has_value(tokens, "this_function")) return "this_function is not typed.";
+    int depth;
+    foreach (tokens, string token) {
+      if ((< "(", "{", "[", "({", "([", "(<" >)[token]) depth++;
+      else if ((< ")", "}", "]", "})", "])", ">)" >)[token]) depth--;
+      if (depth < 0) break;
+    }
+    // What a macro puts behind the probe would be evaluated.
+    if (depth) return "The brackets of the expression do not balance.";
+  }
+  return !is_found && "The compiler did not reach the expression.";
+}

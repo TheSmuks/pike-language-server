@@ -12,7 +12,7 @@
 
 import type { Position } from "vscode-languageserver-types";
 
-/** Must be the name that worker.pike defines while it compiles. */
+/** Must be the name that worker.pike defines while it compiles. It also marks the end, for worker.pike to find. */
 const TYPE_PROBE = "__pike_lsp_type";
 
 /** `source` with the probe around `expression`. No line moves. Throws when it is not at `position`. */
@@ -21,7 +21,7 @@ export function withTypeProbe(source: string, position: Position, expression: st
   if (expression.trim() === "" || !source.startsWith(expression, start)) {
     throw new Error(`The expression is not at ${position.line + 1}:${position.character + 1}: ${expression.slice(0, 80)}`);
   }
-  const probe = `(lambda(){_Static_assert(${TYPE_PROBE}(typeof(${expression})),"");})`;
+  const probe = `(lambda(){_Static_assert(${TYPE_PROBE}(typeof(${expression})),"${TYPE_PROBE}");})`;
   return source.slice(0, start) + probe + source.slice(start + expression.length);
 }
 

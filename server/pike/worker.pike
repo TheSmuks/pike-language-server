@@ -86,6 +86,32 @@ void refresh_dependencies(array deps) {
     invalidate_module_caches(dep["file"]);
     if (stringp(dep["source"]))
       register_dependency_overlay(dep["file"], dep["source"]);
+    refreshed[dep["file"]] = ({ dep["source"], ++refresh_count });
+  }
+}
+
+//! What each dependency was refreshed with last: its open text, or 0 for the
+//! file on disk, and the number of that refresh. The process restarts after
+//! so many requests, which bounds it.
+mapping(string:array) refreshed = ([]);
+int refresh_count;
+
+//! The state of the files on disk, as the server counts it, for `refreshed`.
+int files_version;
+
+//! Refresh from the first dependency on that is not what it was. All that
+//! follow may use it, as the list is leaf-first. So may one that was refreshed
+//! before a dependency in front of it, for another document.
+void refresh_changed_dependencies(array deps) {
+  int newest;
+  foreach (deps; int at; mixed dep) {
+    if (!is_dependency(dep)) continue;
+    array last = refreshed[dep["file"]];
+    if (!last || last[0] != dep["source"] || last[1] < newest) {
+      refresh_dependencies(deps[at..]);
+      return;
+    }
+    newest = last[1];
   }
 }
 
@@ -114,6 +140,9 @@ int(0..1) is_directory_module(program p) {
 
 //! Give the compiler what the document has: its module, include and program
 //! paths, and the workspace files it uses as they are now.
+//!
+//! Without `files_version` nothing says whether the files on disk changed, so
+//! every dependency is refreshed.
 void prepare_environment(mapping params) {
   // Add module paths if provided. Reversed so the first listed path ends up
   // frontmost in the search order, matching `pike -M` semantics.
@@ -133,8 +162,11 @@ void prepare_environment(mapping params) {
     }
   }
 
+  if (!params["files_version"] || params["files_version"] != files_version)
+    refreshed = ([]);
+  files_version = params["files_version"];
   if (arrayp(params["dependencies"]))
-    refresh_dependencies(params["dependencies"]);
+    refresh_changed_dependencies(params["dependencies"]);
 }
 
 mapping handle_diagnose(mapping params) {
@@ -182,14 +214,8 @@ mapping handle_ping(mapping params) {
 // hands over the type value. The expression itself is typed and not run.
 // ---------------------------------------------------------------------------
 
-//! Must be the name that typeProbe.ts writes.
-constant TYPE_PROBE = "__pike_lsp_type";
-
 //! Arrays of arrays looked into for the members `->` maps over.
 constant ELEMENT_DEPTH_MAX = 8;
-
-//! Members listed of one program. Pike's largest have a few hundred.
-constant MEMBERS_MAX = 2000;
 
 //! What `value[0]` is for an array of this type, or 0.
 mixed element_type(mixed type) {
@@ -211,45 +237,37 @@ program program_of_type(mixed type) {
   return 0;
 }
 
-array(mapping) members_of_program(program p) {
-  mapping(string:mapping) members = ([]);
-  // An overriding member comes before the one it hides.
-  foreach (_describe_program(p), array entry) {
-    if (sizeof(members) >= MEMBERS_MAX) break;
-    string name = entry[1];
-    // Functions the compiler makes, for lambdas and initialisers.
-    if (!stringp(name) || has_prefix(name, "__lambda") || members[name]) continue;
-    members[name] = ([
-      "name": name,
-      "type": sprintf("%O", entry[2]),
-      "isProtected": entry[0] & 1 ? Val.true : Val.false,
-    ]);
-  }
-  return map(sort(indices(members)), members);
-}
-
 mapping handle_type_at(mapping params) {
   prepare_environment(params);
 
+  object common = Common();
   int is_probed;
   mixed type;
-  add_constant(TYPE_PROBE, lambda(mixed given) {
+  add_constant(common->TYPE_PROBE, lambda(mixed given) {
     if (!is_probed) type = given;
     is_probed = 1;
     return 1;
   });
   object handler = make_handler();
-  mixed err = catch { compile_string(params["source"], params["file"], handler); };
-  add_constant(TYPE_PROBE);
+  string objection;
+  // What compile_string() does, with a look at the text in between. The result
+  // is used because the compiler drops a compile() whose result is not.
+  program compiled;
+  mixed err = catch {
+    string code = cpp(params["source"], params["file"], 1, handler);
+    objection = code && common->objection_to_probe(code);
+    if (code && !objection) compiled = compile(code, handler);
+  };
+  add_constant(common->TYPE_PROBE);
 
   // Other errors do not matter: the probe stands where the expression did, and
   // causes some itself.
   if (is_probed) {
     program p = program_of_type(type);
-    return ([ "type": sprintf("%O", type) ]) + (p ? ([ "members": members_of_program(p) ]) : ([]));
+    return ([ "type": sprintf("%O", type) ]) + (p ? common->members_of_program(p) : ([]));
   }
-  if (!sizeof(handler->errors))
-    return ([ "failure": err ? describe_error(err) : "The compiler did not reach the expression.", "line": 0 ]);
+  if (objection || !sizeof(handler->errors))
+    return ([ "failure": objection || (err ? describe_error(err) : "The compiler did not reach the expression."), "line": 0 ]);
   mapping first = handler->errors[0];
   return ([ "failure": first["message"], "line": first["line"] ]);
 }

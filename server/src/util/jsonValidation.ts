@@ -196,7 +196,8 @@ export function validateTypeAtResult(raw: unknown): TypeAtResult {
     assertString(member["type"], `TypeAtResult.members[${i}].type`);
     assertBoolean(member["isProtected"], `TypeAtResult.members[${i}].isProtected`);
   }
-  return { status: "typed", type: raw["type"], members: members as TypeMember[] };
+  const answer = { status: "typed", type: raw["type"], members: members as TypeMember[] } as const;
+  return raw["truncated"] === true ? { ...answer, truncated: true } : answer;
 }
 
 /**
