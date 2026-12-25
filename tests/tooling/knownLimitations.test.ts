@@ -89,6 +89,12 @@ describe("what a pull request closes", () => {
     expect(numbers.sort((a, b) => a - b)).toEqual(github);
   });
 
+  test("a keyword in a code span closes nothing, as GitHub had it for #326", () => {
+    // With the quotes, closingIssuesReferences listed #228. With the code span it did not.
+    expect(closedByText('a branch with a commit "Fixes #228" fails', REPOSITORY).size).toBe(1);
+    expect(closedByText("a branch with a commit `Fixes #228` fails", REPOSITORY).size).toBe(0);
+  });
+
   test("a code fence left open in one text does not hide the next", () => {
     expect(stillListedProblems(listedIssues(LIST), ["```", "fixes #234"], REPOSITORY)).toHaveLength(1);
   });
@@ -184,6 +190,9 @@ describe("the workflows", () => {
     expect(Object.keys(workflow("limitations-pull-request.yml").on)).toEqual(["pull_request"]);
     expect(commands("limitations-pull-request.yml")).toContain("check-known-limitations.ts --pull-request");
     expect(Object.keys(workflow("limitations-live.yml").on).sort()).toEqual(["push", "schedule", "workflow_dispatch"]);
+    // Every text of the pull request is checked: a run for an older one must not replace it.
+    expect(workflow("limitations-pull-request.yml").concurrency).toBeUndefined();
+    expect(workflow("limitations-pull-request.yml").on.pull_request.types).toContain("edited");
     expect(commands("limitations-live.yml")).toContain("check-known-limitations.ts --live");
     expect(commands("ci.yml")).not.toContain("check-known-limitations");
   });

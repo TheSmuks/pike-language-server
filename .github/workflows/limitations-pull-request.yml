@@ -9,9 +9,8 @@ on:
     # "edited": the closing keyword may be added to the text later.
     types: [opened, synchronize, reopened, edited]
 
-concurrency:
-  group: limitations-pull-request-${{ github.ref }}
-  cancel-in-progress: true
+# No `concurrency`: a push and an edit of the text one second apart start two
+# runs, and cancelling kept the one that had read the old text (seen in #326).
 
 permissions:
   contents: read
