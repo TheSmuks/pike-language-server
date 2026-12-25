@@ -32,8 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Too many arguments to add (expected 2 arguments).`: remove the extra arguments, when they are literals or plain names.
   - `Keyword static is deprecated in favour of 'protected'.`, and `nomask` to `final`.
 
+### Removed
+
+- **Three settings that did nothing**: `worker.heartbeatIntervalMs`, `worker.watchdogTimeoutMs` and `hibernation.idleThresholdMs`. No release has started what they describe.
+
 ### Fixed
 
+- **Settings work however your editor sends them** (#288, ADR 0058): in `initializationOptions`, pushed after a change, or when the server asks for them, which it now does. In Neovim, `settings = { pike = … }` did nothing.
+  - A misspelt name or a wrong value is written to the editor's log once, with what is accepted.
+  - A change takes effect without a restart, also for `modulePaths` and the other paths.
+  - `indexing.ignoreGlobs` also counts for the search that Find References and workspace symbols do in the default indexing mode.
+  - `indexing.fullScanFileLimit`, `indexing.dependencyClosureDepth` and `indexing.dependencyClosureCount` can be set in VS Code.
 - **A header changed outside the editor is noticed.** After a `git checkout` or an edit in another program, names from a `.h` or `.inc` file kept their old place, and hover showed an empty box (#285).
   - Files that include it through another header follow too, also when the header is edited in the editor (#251).
   - So do the files that include a header you had open and closed (#248), and those that named it before it existed (#247).

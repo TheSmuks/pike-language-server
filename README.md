@@ -115,7 +115,7 @@ The defaults work for most projects. These are the settings people change most, 
 <details>
 <summary><strong>All other settings</strong></summary>
 
-All names below start with `pike.languageServer.`
+All names below start with `pike.languageServer.` The server says in its log when it cannot use a name or a value, and what it accepts.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -127,18 +127,18 @@ All names below start with `pike.languageServer.`
 | `format.operatorSpacing` | `false` | Add spaces around operators; [can damage `#define` lines](https://github.com/TheSmuks/pike-fmt/issues/30) |
 | `indexing.ignoreGlobs` | `[]` | Files to leave out of the index |
 | `indexing.maxFileSizeBytes` | `1048576` | Skip files larger than this when indexing |
+| `indexing.fullScanFileLimit` | `500` | Most files that `full` indexes at startup, and the largest workspace that `auto` does |
+| `indexing.dependencyClosureDepth` | `5` | Steps to follow `inherit`, `import` and `#include` from an open file |
+| `indexing.dependencyClosureCount` | `200` | Most files to index for one open file that way |
 | `backgroundIndex.enabled` | `true` | Allow background indexing at startup |
 | `backgroundIndex.batchSize` | `8` | Files indexed at the same time |
 | `memory.budgetMb` | `512` | Heap size at which the server starts dropping data it can rebuild (MB) |
-| `hibernation.idleThresholdMs` | `600000` | Idle time before the server goes to sleep (ms) |
 | `worker.requestTimeoutMs` | `5000` | Longest wait for one compiler request (ms) |
 | `worker.idleTimeoutMs` | `300000` | Idle time before the Pike process stops; `0` keeps it running (ms) |
 | `worker.maxRequestsBeforeRestart` | `100` | Restart the Pike process after this many requests; `0` never |
 | `worker.maxActiveMinutes` | `30` | Restart the Pike process after this many minutes; `0` never |
 | `worker.niceValue` | `5` | CPU priority of the Pike process on Linux, `0` to `19` |
 | `worker.ldLibraryPath` | `""` | Folder with shared libraries that Pike needs |
-| `worker.heartbeatIntervalMs` | `10000` | Time between health signals to the Pike process (ms) |
-| `worker.watchdogTimeoutMs` | `60000` | The Pike process exits after this long without a signal (ms) |
 | `log.redactPaths` | `true` | Hide file paths in the log |
 | `debug.telemetry` | `false` | Write extra detail to the local log; nothing is sent anywhere |
 | `trace.server` | `"off"` | Log protocol messages: `off`, `messages` or `verbose` |

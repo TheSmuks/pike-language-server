@@ -12,7 +12,8 @@ import type { Connection } from "vscode-languageserver/node";
 import { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { initParser } from "./parser";
-import { WorkspaceIndex, ModificationSource, type FileEntry } from "./features/workspaceIndex";
+import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
+import { holdsOldIncludes } from "./features/workspaceTypes";
 import { PikeWorker } from "./features/pikeWorker";
 import { LRUCache } from "./util/lruCache";
 import type { PikeCacheEntry } from "./features/diagnosticManager";
@@ -29,12 +30,14 @@ import predefAutodocIndexRaw from "./data/predef-autodoc.json";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
-import { parseResourceConfig } from "./features/resourceConfiguration";
+import { defaultResourceConfig } from "./features/resourceConfiguration";
+import { DEFAULT_SETTINGS } from "./settings";
+import { createSettingsState, type SettingsState } from "./applySettings";
 import type { ResourceConfiguration } from "./features/resourceTypes";
 import { ResourceStateTracker, createResourceStateSender } from "./features/resourceState";
 import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation";
 import { CancellationTokenSource } from "vscode-languageserver/node";
-import { DEFAULT_ROXEN_MODE, roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
+import { roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
 import type { DiagnosticManagerOptions } from "./features/diagnosticManagerTypes";
 import { fileURLToPath } from "node:url";
 import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
@@ -89,6 +92,8 @@ export interface ServerContext {
   formattingConfig: FormattingConfig;
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
+  /** What the client said about settings, and what applies. */
+  settings: SettingsState;
   /** What the client announced. Set by `initialize`. */
   clientFeatures: ClientFeatures;
   /** The client has the command `pike.showReferences` (its option says so). */
@@ -143,7 +148,7 @@ export interface ServerContext {
    * of its own.
    */
   indexRepair: { inFlight: Promise<void> | null; rerun: boolean; requestedAt: number };
-  /** Resource-resilience configuration (indexing, memory, worker, hibernation). */
+  /** Resource-resilience configuration (indexing, memory). Changed in place. */
   resourceConfig: ResourceConfiguration;
   /** Resource-state tracker (activity, hibernation, state transitions). */
   resourceState: ResourceStateTracker;
@@ -219,7 +224,7 @@ function createDiagnosticManager(
     index,
     pikeCache,
     cacheSet,
-    debugTelemetry: false,
+    debugTelemetry: DEFAULT_SETTINGS.debugTelemetry,
     compilerChecks,
   });
 }
@@ -405,20 +410,20 @@ function mutableContextDefaults() {
     dependencyWalks: new Set<Map<string, FoundFile>>(),
     indexedOnDemand: new Set<string>(),
     outlines: new FileOutlines(),
-    formattingConfig: { insertFinalNewline: true, operatorSpacing: false },
-    backgroundIndexEnabled: true,
-    backgroundIndexBatchSize: 8,
+    formattingConfig: { insertFinalNewline: DEFAULT_SETTINGS.formatInsertFinalNewline, operatorSpacing: DEFAULT_SETTINGS.formatOperatorSpacing },
+    backgroundIndexEnabled: DEFAULT_SETTINGS.backgroundIndexEnabled,
+    backgroundIndexBatchSize: DEFAULT_SETTINGS.backgroundIndexBatchSize,
     clientFeatures: readClientFeatures(),
     clientOpensReferences: false,
     clientShowsCompilerChecks: false,
-    debugTelemetry: false,
-    roxenMode: DEFAULT_ROXEN_MODE,
+    debugTelemetry: DEFAULT_SETTINGS.debugTelemetry,
+    roxenMode: DEFAULT_SETTINGS.roxenMode,
     roxenActive: new Map<string, boolean>(),
     pendingParserDocuments: new Map<string, TextDocument>(),
     justOpenedDocuments: new Set<string>(),
     indexRepair: { inFlight: null as Promise<void> | null, rerun: false, requestedAt: 0 },
-    // Own a fresh config rather than aliasing the frozen defaults singleton.
-    resourceConfig: parseResourceConfig(undefined),
+    settings: createSettingsState(),
+    resourceConfig: defaultResourceConfig(),
   };
 }
 
@@ -435,15 +440,6 @@ export function cacheClear(ctx: ServerContext): void {
 // ---------------------------------------------------------------------------
 // Symbol table resolver
 // ---------------------------------------------------------------------------
-
-/**
- * A table holds copies of the names its file includes, so a header changed
- * further down makes it wrong (#251). Inherited names are looked up when asked
- * for: a file that only inherits keeps its table while the user types.
- */
-function holdsOldIncludes({ stale, symbolTable }: FileEntry): boolean {
-  return stale && symbolTable !== null && symbolTable.declarations.some(({ kind }) => kind === "include");
-}
 
 /**
  * Get or build the symbol table for a document.

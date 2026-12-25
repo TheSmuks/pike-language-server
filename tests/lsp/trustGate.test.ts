@@ -117,6 +117,7 @@ async function withServer(options: Record<string, unknown>, use: (session: Sessi
     session.published.set(p.uri, (session.published.get(p.uri) ?? 0) + 1);
   });
   connection.onNotification("pike/log", (p: { lines: string[] }) => { session.log.push(...p.lines); });
+  connection.onNotification("window/logMessage", (p: { message: string }) => { session.log.push(p.message); });
   connection.onNotification("window/showMessage", (p: { message: string }) => { session.popups.push(p.message); });
   connection.onRequest("window/showMessageRequest", (p: { message: string }) => { session.popups.push(p.message); return null; });
   connection.listen();
@@ -206,7 +207,7 @@ describe("trust gate", () => {
 
   test("a misspelt trust value does not start Pike", async () => {
     await withServer({ trust: "syntaxonly" }, async ({ log }) => {
-      expect(log.join("\n")).toContain('unknown value "syntaxonly"');
+      expect(log.join("\n")).toContain('"trust" is "syntaxonly". Accepted: "full", "syntaxOnly". "syntaxOnly" is used.');
     });
     expect(evidence()).toEqual(NOTHING_RAN);
   }, TIMEOUT_MS * 2);

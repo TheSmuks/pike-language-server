@@ -154,7 +154,6 @@ export interface InitializedContext {
   index: WorkspaceIndex;
   worker: PikeWorker;
   diagnosticManager: DiagnosticManager;
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean };
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
   clientFeatures: ClientFeatures;
@@ -257,13 +256,8 @@ function warmUpPikeWorker(connection: Connection, worker: PikeWorker, background
   });
 }
 
-function startBackgroundIndexing(
-  connection: Connection,
-  index: WorkspaceIndex,
-  backgroundIndexEnabled: boolean,
-  backgroundIndexBatchSize: number,
-  ctx: InitializedContext,
-): void {
+export function startBackgroundIndexing(ctx: InitializedContext): void {
+  const { connection, index, backgroundIndexEnabled, backgroundIndexBatchSize } = ctx;
   const mode = ctx.resourceConfig.indexing.mode;
 
   if (!backgroundIndexEnabled) {
@@ -314,7 +308,8 @@ function startMemoryMonitorStep(ctx: InitializedContext, connection: Connection)
   // demotion/recovery hysteresis (ADR 0040: not RSS, which demotion cannot
   // lower).
   const governor = createHeapPressureGovernor({
-    index: ctx.index,
+    // Settings can replace the index while the server runs.
+    get index() { return ctx.index; },
     documents: ctx.documents,
     resourceState: ctx.resourceState,
     memoryBudget: ctx.resourceConfig.memory,
@@ -349,7 +344,7 @@ function handleCacheLoad(
 
   if (!cached) {
     logInfo(connection, "[init] step 7e: no cache found — fresh start");
-    startBackgroundIndexing(connection, index, ctx.backgroundIndexEnabled, ctx.backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
     return;
   }
 
@@ -361,7 +356,7 @@ function handleCacheLoad(
     if (reindexed > 0) {
       logInfo(connection, `[init] step 7e: refreshed ${reindexed} stale cache entries`);
     }
-    startBackgroundIndexing(connection, index, ctx.backgroundIndexEnabled, ctx.backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
   }).catch((err) => {
     logError(connection, ErrorCategory.System, "[init] step 7e: cache refresh failed", err);
   });
@@ -375,7 +370,6 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     worker,
     clientFeatures,
     backgroundIndexEnabled,
-    backgroundIndexBatchSize,
   } = ctx;
 
   logInfo(connection, "[init] step 7: onInitialized — starting post-init");
@@ -404,7 +398,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     const stubs = restoreStubs(index, manifest);
     index.symbolIndex = new SymbolIndex(manifest);
     logInfo(connection, `[init] step 7e: restored ${stubs} stubs, ${index.symbolIndex.size} resident symbols (lazy)`);
-    startBackgroundIndexing(connection, index, backgroundIndexEnabled, backgroundIndexBatchSize, ctx);
+    startBackgroundIndexing(ctx);
   } else {
     loadCache(index.workspaceRoot, currentWasmHash)
       .catch((err) => { logError(connection, ErrorCategory.System, "[init] step 7e FAILED: cache load", err); return null; })
@@ -414,85 +408,4 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
 
   logInfo(connection, "[init] step 7: onInitialized complete — server fully operational");
   startMemoryMonitorStep(ctx, connection);
-}
-
-// ---------------------------------------------------------------------------
-// Configuration change handler (registered via connection.onDidChangeConfiguration)
-// ---------------------------------------------------------------------------
-
-export interface ConfigContext {
-  worker: PikeWorker;
-  diagnosticManager: DiagnosticManager;
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean };
-}
-
-export function handleConfigurationChange(
-  ctx: ConfigContext,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  settings: any,
-): void {
-  const config = settings.settings?.pike?.languageServer;
-  if (!config) return;
-
-  applyDiagnosticConfig(config, ctx.diagnosticManager);
-  applyWorkerConfig(config, ctx.worker);
-  applyFormattingConfig(config, ctx.formattingConfig);
-}
-
-interface DiagnosticConfig {
-  diagnosticMode?: string;
-  diagnosticDebounceMs?: number;
-  maxNumberOfProblems?: number;
-  pikeBinaryPath?: string;
-  workerRequestTimeoutMs?: number;
-  workerIdleTimeoutMs?: number;
-  workerMaxRequestsBeforeRestart?: number;
-  workerMaxActiveMinutes?: number;
-  workerNiceValue?: number;
-  formatInsertFinalNewline?: boolean;
-  formatOperatorSpacing?: boolean;
-}
-
-function applyDiagnosticConfig(
-  config: DiagnosticConfig,
-  diagnosticManager: DiagnosticManager,
-): void {
-  if (config.diagnosticMode) {
-    const mode = config.diagnosticMode;
-    if (mode === "realtime" || mode === "saveOnly" || mode === "off") {
-      diagnosticManager.setDiagnosticMode(mode);
-    }
-  }
-  if (config.diagnosticDebounceMs && config.diagnosticDebounceMs > 0) {
-    diagnosticManager.setDebounceMs(config.diagnosticDebounceMs);
-  }
-  if (config.maxNumberOfProblems && config.maxNumberOfProblems > 0) {
-    diagnosticManager.setMaxNumberOfProblems(config.maxNumberOfProblems);
-  }
-}
-
-function applyWorkerConfig(config: DiagnosticConfig, worker: PikeWorker): void {
-  const u: Partial<{
-    pikeBinaryPath: string; requestTimeoutMs: number; idleTimeoutMs: number;
-    maxRequestsBeforeRestart: number; maxActiveMinutes: number; niceValue: number;
-  }> = {};
-  if (config.pikeBinaryPath) u.pikeBinaryPath = config.pikeBinaryPath;
-  if (config.workerRequestTimeoutMs != null && config.workerRequestTimeoutMs > 0) u.requestTimeoutMs = config.workerRequestTimeoutMs;
-  if (config.workerIdleTimeoutMs != null && config.workerIdleTimeoutMs >= 0) u.idleTimeoutMs = config.workerIdleTimeoutMs;
-  if (config.workerMaxRequestsBeforeRestart != null && config.workerMaxRequestsBeforeRestart >= 0) u.maxRequestsBeforeRestart = config.workerMaxRequestsBeforeRestart;
-  if (config.workerMaxActiveMinutes != null && config.workerMaxActiveMinutes >= 0) u.maxActiveMinutes = config.workerMaxActiveMinutes;
-  if (config.workerNiceValue != null && config.workerNiceValue >= 0) u.niceValue = config.workerNiceValue;
-  if (Object.keys(u).length > 0) worker.updateConfig(u);
-}
-
-function applyFormattingConfig(
-  config: DiagnosticConfig,
-  formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean },
-): void {
-  if (config.formatInsertFinalNewline != null) {
-    formattingConfig.insertFinalNewline = config.formatInsertFinalNewline;
-  }
-  if (config.formatOperatorSpacing != null) {
-    formattingConfig.operatorSpacing = config.formatOperatorSpacing;
-  }
 }

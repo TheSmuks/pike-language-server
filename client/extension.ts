@@ -165,13 +165,10 @@ function computeHeapCapMb(): number {
 }
 
 /**
- * Read language server settings from VSCode configuration.
+ * What the server is told when it starts: about this extension, and the user's
+ * settings as they are. The server has the list of them (server/src/settings.ts).
  */
 function getSettings(): Record<string, unknown> {
-  const config = vscode.workspace.getConfiguration("pike.languageServer");
-  // Roxen settings sit under pike.roxen, not pike.languageServer: they describe
-  // the code being edited, not the server's own behaviour.
-  const roxen = vscode.workspace.getConfiguration("pike.roxen");
   return {
     // Compiling runs workspace code, so the server starts Pike only in a
     // trusted workspace. Granting trust restarts it.
@@ -180,51 +177,7 @@ function getSettings(): Record<string, unknown> {
     showReferencesCommand: true,
     // It also shows pike/compilerChecks in the status bar.
     compilerChecksNotification: true,
-    pikeBinaryPath: config.get<string>("path", "pike"),
-    diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
-    diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
-    maxNumberOfProblems: config.get<number>("maxNumberOfProblems", 100),
-
-    // Pike path overrides — when set, bypass auto-detection
-    pikeHome: config.get<string>("pikeHome", ""),
-    modulePaths: config.get<string[]>("modulePaths", []),
-    includePaths: config.get<string[]>("includePaths", []),
-    programPaths: config.get<string[]>("programPaths", []),
-
-    // Background indexing
-    backgroundIndexEnabled: config.get<boolean>("backgroundIndex.enabled", true),
-    backgroundIndexBatchSize: config.get<number>("backgroundIndex.batchSize", 8),
-
-    // Pike worker lifecycle
-    workerRequestTimeoutMs: config.get<number>("worker.requestTimeoutMs", 5000),
-    workerIdleTimeoutMs: config.get<number>("worker.idleTimeoutMs", 300000),
-    workerMaxRequestsBeforeRestart: config.get<number>("worker.maxRequestsBeforeRestart", 100),
-    workerMaxActiveMinutes: config.get<number>("worker.maxActiveMinutes", 30),
-    workerNiceValue: config.get<number>("worker.niceValue", 5),
-    workerLdLibraryPath: config.get<string>("worker.ldLibraryPath", ""),
-
-    // Formatting
-    formatInsertFinalNewline: config.get<boolean>("format.insertFinalNewline", true),
-    formatOperatorSpacing: config.get<boolean>("format.operatorSpacing", false),
-
-    // Debug telemetry
-    debugTelemetry: config.get<boolean>("debug.telemetry", false),
-
-    // Logging
-    logPathRedactionEnabled: config.get<boolean>("log.redactPaths", true),
-
-    // Roxen
-    roxenMode: roxen.get<string>("mode", "auto"),
-    roxenPath: roxen.get<string>("path", ""),
-
-    // Resource-resilience settings
-    indexingMode: config.get<string>("indexing.mode", "openFiles"),
-    indexIgnoreGlobs: config.get<string[]>("indexing.ignoreGlobs", []),
-    indexMaxFileSizeBytes: config.get<number>("indexing.maxFileSizeBytes", 1048576),
-    memoryBudgetMb: config.get<number>("memory.budgetMb", 512),
-    workerHeartbeatIntervalMs: config.get<number>("worker.heartbeatIntervalMs", 10000),
-    workerWatchdogTimeoutMs: config.get<number>("worker.watchdogTimeoutMs", 60000),
-    hibernationIdleThresholdMs: config.get<number>("hibernation.idleThresholdMs", 600000),
+    pike: vscode.workspace.getConfiguration("pike"),
   };
 }
 

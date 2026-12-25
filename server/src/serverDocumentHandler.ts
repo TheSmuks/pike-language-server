@@ -69,6 +69,12 @@ async function trackEdit(ctx: ServerContext, doc: TextDocument): Promise<void> {
   }
 }
 
+/** Index and check an open document as if it were opened now. */
+export async function reopenDocument(ctx: ServerContext, doc: TextDocument): Promise<void> {
+  ctx.justOpenedDocuments.add(doc.uri);
+  await trackEdit(ctx, doc);
+}
+
 async function indexEdit(ctx: ServerContext, doc: TextDocument): Promise<void> {
   const { version } = doc;
   await refreshRoxenActivation(ctx, doc);

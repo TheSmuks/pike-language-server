@@ -94,6 +94,8 @@ export abstract class PikeWorkerProcess {
   }
 
   updateConfig(config: Partial<PikeWorkerConfig>): void {
+    // That the old one was not found says nothing about the new one.
+    if (config.pikeBinaryPath !== undefined && config.pikeBinaryPath !== this.config.pikeBinaryPath) this.pikeAvailable = null;
     Object.assign(this.config, config);
   }
 

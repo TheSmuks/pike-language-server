@@ -95,7 +95,7 @@ export async function prepareGlobalQuery(
     workspaceRoot,
     indexingMode: "full",
     cancellationToken: options.cancellationToken,
-    ignoreGlobs: options.ignoreGlobs,
+    ignoreGlobs: options.ignoreGlobs ?? index.ignoreGlobs,
     maxFileSizeBytes: options.maxFileSizeBytes,
     fullScanFileLimit: options.fullScanFileLimit,
     contentMustInclude: options.identifier,
