@@ -40,6 +40,7 @@ import { registerInitHandler } from "./serverInitHandler";
 import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
+import { registerCommandHandler } from "./serverCommands";
 import { fitAnswers } from "./features/fitAnswers";
 
 // ---------------------------------------------------------------------------
@@ -105,6 +106,7 @@ function initializedContext(connection: Connection, ctx: ServerContext): Initial
     get backgroundIndexEnabled() { return ctx.backgroundIndexEnabled; },
     get backgroundIndexBatchSize() { return ctx.backgroundIndexBatchSize; },
     get clientFeatures() { return ctx.clientFeatures; },
+    get clientTellsPikeNotFound() { return ctx.settings.startOptions.pikeNotFoundNotification; },
     resourceConfig: ctx.resourceConfig,
     resourceState: ctx.resourceState,
     get backgroundIndexCts() { return ctx.backgroundIndexCts; },
@@ -164,6 +166,8 @@ function registerFeatureHandlers(
     beforeRequest,
   };
 
+  // Not tracked: they are asked when something is stuck, and must not wait for it.
+  registerCommandHandler(connection, ctx, beforeRequest);
   const tracked = fitAnswers(trackRequests(connection, ctx), () => ctx.clientFeatures);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);

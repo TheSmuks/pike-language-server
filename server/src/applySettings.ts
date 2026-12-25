@@ -11,7 +11,7 @@ import type { ServerContext } from "./serverContext";
 import type { ResourceConfiguration } from "./features/resourceTypes";
 import { getPikePaths, type PikePathOverrides } from "./features/pikeDetection";
 import { setLogPathRedactionEnabled } from "./util/errorLog";
-import { DEFAULT_SETTINGS, type ReadSettings, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, DEFAULT_START_OPTIONS, type ReadSettings, type Settings, type StartOptions } from "./settings";
 
 /** Settings that decide what the index finds and which files it holds. */
 export const INDEX_SETTINGS: readonly (keyof Settings)[] = [
@@ -23,6 +23,7 @@ export const INDEX_SETTINGS: readonly (keyof Settings)[] = [
 /** What each source said, and what applies: the client's own settings stand above its start options. */
 export interface SettingsState {
   atStart: Partial<Settings>;
+  startOptions: StartOptions;
   current: Settings;
   /** Sentences not sent yet: a client may drop what comes before `initialized`. */
   waiting: string[];
@@ -36,7 +37,7 @@ export interface SettingsState {
 const REPORTED_MAX = 100;
 
 export function createSettingsState(): SettingsState {
-  return { atStart: {}, current: DEFAULT_SETTINGS, waiting: [], reported: new Set(), update: Promise.resolve() };
+  return { atStart: {}, startOptions: DEFAULT_START_OPTIONS, current: DEFAULT_SETTINGS, waiting: [], reported: new Set(), update: Promise.resolve() };
 }
 
 export function reportSettingProblems(ctx: ServerContext, problems: ReadSettings["problems"]): void {

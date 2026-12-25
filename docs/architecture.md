@@ -59,7 +59,7 @@ TypeScript application using `vscode-languageserver-node`. Handles LSP protocol,
 
 ### VSCode Extension (`client/`)
 
-Hosts the LSP server as a subprocess. Registers Pike as a language for `.pike`, `.pmod`, `.mmod` files. Provides configuration UI.
+Hosts the LSP server as a subprocess. Registers Pike as a language for `.pike`, `.pmod`, `.mmod` files. Provides configuration UI, and the commands: what the server knows is asked of it (`serverCommands.ts`), and Pike is started without a shell (`runPike.ts`) ([0063](decisions/0063-commands-ask-the-server-and-start-pike-without-a-shell.md)).
 
 ### Pike oracle tooling (`tools/pike-oracle/`)
 

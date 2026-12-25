@@ -24,7 +24,7 @@ import { join, extname } from "node:path";
 /** Commands invoked programmatically (e.g. from a server code lens) rather
  *  than surfaced in the command palette — legitimately registered without
  *  being declared in contributes.commands. */
-export const INTERNAL_COMMAND_ALLOWLIST = new Set(["pike.showReferences"]);
+export const INTERNAL_COMMAND_ALLOWLIST = new Set(["pike.showReferences", "pike.openSample"]);
 
 const SKIP_DIRS = new Set(["node_modules", "dist", ".vscode-test", ".git"]);
 

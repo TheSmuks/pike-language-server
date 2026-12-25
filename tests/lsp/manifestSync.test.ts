@@ -66,7 +66,7 @@ describe("the settings in the list, the manifest and the documents are the same"
 
   test("the names outside that comparison are these", () => {
     expect(CLIENT_ONLY_SETTINGS).toEqual(["languageServer.trace.server"]);
-    expect(Object.keys(START_OPTION_RULES)).toEqual(["trust", "showReferencesCommand", "compilerChecksNotification"]);
+    expect(Object.keys(START_OPTION_RULES)).toEqual(["trust", "showReferencesCommand", "compilerChecksNotification", "pikeNotFoundNotification"]);
   });
 
   test("docs/other-editors.md is current; if not, run: bun scripts/settings-table.ts", () => {

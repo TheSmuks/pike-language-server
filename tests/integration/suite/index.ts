@@ -14,6 +14,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as vscode from "vscode";
+import { describeCommands } from "./commands";
 import Mocha = require("mocha");
 
 const EXTENSION_ID_PATTERN = "pike-language-server";
@@ -26,6 +27,8 @@ const mocha = new Mocha({
   timeout: 20_000,
   color: true,
   reporter: "spec",
+  // PIKE_TEST_GREP="Hilfe" bun run test:integration
+  grep: process.env.PIKE_TEST_GREP ?? "",
 });
 
 const ctx = globalThis as typeof globalThis & {
@@ -370,6 +373,8 @@ describe("Pike Language Server — Settings", function () {
     }
   });
 });
+
+describeCommands();
 
 function extensionNotFoundMessage(): string {
   const available = vscode.extensions.all

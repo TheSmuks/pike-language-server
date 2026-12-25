@@ -80,6 +80,7 @@ const EXTRA_PARAMS: Record<string, Record<string, unknown>> = {
   // lsp-probe's raw handler also injects a textDocument the real request has
   // no need for — harmless, since the server ignores it for workspace/symbol.
   "workspace/symbol": { query: "create" },
+  "workspace/executeCommand": { command: "pike.serverStatus" },
   // A delta reply needs SOME previousResultId. "" is exactly what the matrix
   // itself falls back to when no delta has been primed yet
   // (`ctx.previousResultId ?? ""`), so it reproduces the same request shape a

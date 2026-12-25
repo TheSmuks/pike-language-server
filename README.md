@@ -13,7 +13,7 @@
 [![CI](https://github.com/TheSmuks/pike-language-server/actions/workflows/ci.yml/badge.svg)](https://github.com/TheSmuks/pike-language-server/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/TheSmuks/pike-language-server/blob/main/LICENSE)
 
-[Install](#install) · [Features](#features) · [Configuration](#configuration) · [Other editors](#other-editors) · [Troubleshooting](#troubleshooting) · [Contributing](./CONTRIBUTING.md)
+[Install](#install) · [Features](#features) · [Commands](#commands) · [Configuration](#configuration) · [Other editors](#other-editors) · [Troubleshooting](#troubleshooting) · [Contributing](./CONTRIBUTING.md)
 
 </div>
 
@@ -60,6 +60,9 @@ int main() {
 2. Type `g->` on a new line to get `name` and `greet`.
 3. Ctrl+click `Greeter` to jump to the class.
 4. Misspell `write` and the compiler's error appears under it.
+5. Run **Pike: Run File in Terminal** from the command palette. It prints `Hello, world`.
+
+The same steps are in VS Code under **Help > Welcome**, as "Get started with Pike", with the ways to install Pike.
 
 ## Features
 
@@ -95,6 +98,29 @@ Set `pike.roxen.mode` to `on` to treat every file as Roxen code, or to `off` to 
 </details>
 
 The gaps we know about are listed in [Known limitations](./docs/known-limitations.md).
+
+## Commands
+
+In the command palette (Ctrl+Shift+P):
+
+| Command | What it does |
+|---|---|
+| **Pike: Run File in Terminal** | Saves the file and runs it. Errors are also in the Problems panel |
+| **Pike: Send Selection to Hilfe** | Runs the selection, or the line, in Pike's interactive prompt. The next one goes to the same prompt |
+| **Pike: Show Server Status** | Which Pike is used, where it looks for modules, Roxen, trust, the index, the cache and memory |
+| **Pike: Restart Server** | Also when the server hangs |
+| **Pike: Clear Cache and Restart Server** | Deletes the stored index of this workspace only |
+| **Pike: Copy Report for an Issue** | The status and the versions, without your name and paths, for the clipboard |
+
+To run a file with arguments, or as a build task, add a task of the type `pike` to `.vscode/tasks.json`:
+
+```json
+{ "type": "pike", "label": "server", "file": "${workspaceFolder}/server.pike", "args": ["--port", "8080"] }
+```
+
+A shell task that starts Pike, such as `make`, gets clickable errors with `"problemMatcher": "$pike"`.
+
+Running code needs a trusted workspace. Other editors can ask for the status and clear the cache too: see [Commands](./docs/other-editors.md#commands).
 
 ## Configuration
 
@@ -186,14 +212,14 @@ vim.api.nvim_create_autocmd("FileType", {
 
 **Compiler diagnostics run code from the workspace.** Compiling a Pike file evaluates its compile-time assertions and loads the modules it refers to, so opening a file can run code, as build scripts do in other languages. Hover compiles too, without the bodies of the other functions, so it can reach an assertion that diagnostics do not reach because of an error above it. Leave this on only for code you trust.
 
-- **VS Code** does it for you. In [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust) the extension does not start Pike and ignores the workspace's path settings. The status bar says so. Trust the workspace to switch the compiler on.
+- **VS Code** does it for you. In [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust) the extension does not start Pike, runs no file or selection, and ignores the workspace's path settings. The status bar says so. Trust the workspace to switch the compiler on.
 - **Other editors**: start the server with the initialization option `trust` set to `"syntaxOnly"`. The default is `"full"`. See [Other editors](./docs/other-editors.md#trust) for examples.
 
 Without Pike you keep outline, navigation, completion and syntax errors. You lose the compiler's errors and the types only it knows. `diagnosticMode: "off"` is not a substitute: hover and completion still ask the compiler.
 
 ## Troubleshooting
 
-**No errors are shown.** Run `pike --version` in a terminal. If that fails, install Pike or set `pike.languageServer.path` to the binary. Also check that `diagnosticMode` is not `off`, and that the workspace is trusted (see [Security](#security)).
+**No errors are shown.** Run `pike --version` in a terminal. If that fails, [install Pike](./client/walkthrough/install-pike.md) or set `pike.languageServer.path` to the binary. **Pike: Show Server Status** says which one is used. Also check that `diagnosticMode` is not `off`, and that the workspace is trusted (see [Security](#security)).
 
 **A module you installed is reported as undefined.** Add its folder to `pike.languageServer.modulePaths`.
 
@@ -210,7 +236,9 @@ With Remote-SSH, WSL or containers, run this in the remote window's terminal, be
 
 **You use VSCodium, Cursor or another editor based on Open VSX.** The extension is not published there.
 
-Still stuck? Set `pike.languageServer.trace.server` to `verbose` and [open an issue](https://github.com/TheSmuks/pike-language-server/issues) with the output.
+**Answers are old or wrong.** Run **Pike: Clear Cache and Restart Server** from the command palette.
+
+Still stuck? Run **Pike: Copy Report for an Issue** and paste it into [an issue](https://github.com/TheSmuks/pike-language-server/issues). If we ask for more, set `pike.languageServer.trace.server` to `verbose` and add the output.
 
 ## How it works
 
