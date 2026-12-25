@@ -2,7 +2,7 @@
 
 import type { Node, Tree } from "web-tree-sitter";
 import type { ExpressionTyper } from "./expressionType";
-import type { TypeValue, Value } from "./expressionValue";
+import { isModule, type TypeValue, type Value } from "./expressionValue";
 import { memberOf, programScope, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
 import { isAssignedByMacro } from "./macroWrites";
 import { ancestorsOf, programKey } from "./overrideFamily";
@@ -118,7 +118,11 @@ async function isWithin(ctx: ResolutionContext, typer: ExpressionTyper, value: V
     const { text } = alternative;
     if (VAGUE.has(text)) return true;
     if (value.kind === "type" && (value.text === text || value.text.startsWith(`${text}(`))) return true;
-    if (await runtimeType(typer, value) === "object" && (text === "object" || await isOneOf(ctx, await typer.programsOf([value]), await typer.programsOf([alternative])))) return true;
+    if (await runtimeType(typer, value) !== "object") continue;
+    const declaredPrograms = await typer.programsOf([alternative]);
+    // A module is no class, and Pike lets any object in: the object is of its own class all the same.
+    const isNoClass = declaredPrograms.length > 0 && declaredPrograms.every(program => program.kind !== "library" && isModule(program));
+    if (text === "object" || isNoClass || await isOneOf(ctx, await typer.programsOf([value]), declaredPrograms)) return true;
   }
   return false;
 }

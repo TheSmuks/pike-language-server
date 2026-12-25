@@ -49,6 +49,7 @@ const ASSIGNED: Case[] = [
   as("after another first value", "object o = Cat(); o = Dog(); o->§;"),
   as("a class that inherits the declared one", "Animal o; o = Puppy(); o->§;"),
   as("the value a variable is declared with", "Animal o = Puppy(); o->§;"),
+  as("of a class of its own, where a module is declared", "object(Stdio) o = Dog(); o->§;"),
   as("of a parameter", "o = Dog(); o->§;", { parameters: "int z, void|object o" }),
   as("from inside a block", "object o; o = Dog(); if (z) { o->§; }"),
   as("in a block that ended", "object o = Cat(); { o = Dog(); } o->§;"),
@@ -255,6 +256,14 @@ describe("no flow, but the guess", () => {
     expect((await answers(long(199))).typed).toEqual(["bark"]);
     expect((await answers(long(201))).typed).toEqual(["bark", "meow"]);
   });
+});
+
+test("in the arm of a ?: whose other side is not typed yet", async () => {
+  for (const access of ["o->\n", "o?->\n"]) {
+    const { uri, positionOf } = open(`${CLASSES}void f(int z) { object o = Cat(); o = Dog(); int i = z ? ${access} }\n`);
+    const { items } = await server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position: positionOf(access.trim()) }) as { items: { label: string }[] };
+    expect({ access, members: items.map(({ label }) => label).filter(label => OWN.has(label)) }).toEqual({ access, members: ["bark"] });
+  }
 });
 
 test("where the code does not parse, only what is typed at the caret is made to", async () => {

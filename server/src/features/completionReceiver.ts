@@ -57,9 +57,14 @@ export function finishedSource(root: Node, source: string, offset: number): stri
   const name = wordBefore(source, offset) === "" ? "x" : "";
   const isLineEnd = /^[^\S\n]*(?:\/\/[^\n]*)?(?:\n|$)/.test(source.slice(offset, source.indexOf("\n", offset) + 1 || undefined));
   if (!isLineEnd) return source.slice(0, offset) + name + source.slice(offset);
+  return `${source.slice(0, offset)}${name}${openBracketsBefore(root, source, offset)};${source.slice(offset)}`;
+}
+
+/** What closes the brackets open at an offset, up to the statement's start. */
+export function openBracketsBefore(root: Node, source: string, offset: number): string {
   const reader = new BackwardReader(root, source);
   reader.at = offset;
-  return `${source.slice(0, offset)}${name}${reader.openBrackets()};${source.slice(offset)}`;
+  return reader.openBrackets();
 }
 
 /** Where the chain of names, calls and indexings that ends at the reader starts. */
@@ -162,6 +167,7 @@ class BackwardReader {
   /** What closes the brackets open here, up to the statement's start. */
   openBrackets(): string {
     let closers = "";
+    let colons = 0; // After the place that is looked at, in the same brackets.
     for (let step = 0; step < STEPS_MAX && this.at > 0; step++) {
       if (this.closing()) continue;
       const start = this.string();
@@ -170,7 +176,11 @@ class BackwardReader {
       const character = this.source[--this.at];
       const isLiteral = this.source[this.at - 1] === "(";
       if (character === ";" || character === "}" || (character === "{" && !isLiteral)) break;
-      if (character === "(" || character === "[" || character === "{") closers += CLOSER[character];
+      const isArrow = this.source.startsWith("?->", this.at) || this.source.startsWith("->?", this.at - 2);
+      // `a ? b->` still needs its other side.
+      if (character === ":") colons++;
+      else if (character === "?" && !isArrow && --colons < 0) { closers += ":0"; colons = 0; }
+      if (character === "(" || character === "[" || character === "{") { closers += CLOSER[character]; colons = 0; }
       else if (character === "<" && isLiteral) closers += ">";
     }
     return closers;
