@@ -40,6 +40,7 @@ import { registerInitHandler } from "./serverInitHandler";
 import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
+import { registerCommandHandler } from "./serverCommands";
 import { fitAnswers } from "./features/fitAnswers";
 
 // ---------------------------------------------------------------------------
@@ -164,6 +165,8 @@ function registerFeatureHandlers(
     beforeRequest,
   };
 
+  // Not tracked: they are asked when something is stuck, and must not wait for it.
+  registerCommandHandler(connection, ctx, beforeRequest);
   const tracked = fitAnswers(trackRequests(connection, ctx), () => ctx.clientFeatures);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);

@@ -373,6 +373,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | Links in `#include`, `inherit` and `import` | `textDocument/documentLink` |  |
 | Format the file | `textDocument/formatting` |  |
 | Format the selection | `textDocument/rangeFormatting` |  |
+| [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |

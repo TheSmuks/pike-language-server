@@ -14,6 +14,7 @@ import type { InitializeResult } from "vscode-languageserver/node";
 import { SEMANTIC_TOKENS_LEGEND } from "./features/semanticTokens";
 import type { ClientFeatures } from "./clientFeatures";
 import { INSERT_PRAGMA_KIND } from "./features/strictTypesPreview";
+import { SERVER_COMMANDS } from "./serverCommands";
 import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
@@ -132,6 +133,7 @@ export function buildServerCapabilities(
       typeHierarchyProvider: true,
       codeLensProvider: { resolveProvider: true },
       implementationProvider: true,
+      executeCommandProvider: { commands: [...SERVER_COMMANDS] },
       workspace: buildWorkspaceFileOperations(),
     },
   } satisfies InitializeResult;
