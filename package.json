@@ -48,6 +48,7 @@
     "audit:rename": "bun run tools/lsp-audit/rename-run-sweep.ts",
     "audit:references": "bun run tools/lsp-audit/reference-inverse-sweep.ts",
     "audit:diagnostics": "bun run tools/lsp-audit/diagnostics-sweep.ts",
+    "audit:edit-fuzz": "bun tools/edit-fuzz/cli.ts",
     "audit:standalone": "node tools/lsp-audit/standalone-sweep.mjs",
     "audit:client-surface": "node tools/lsp-audit/client-surface-check.mjs",
     "watch:client": "bun run scripts/watch-client.mjs",

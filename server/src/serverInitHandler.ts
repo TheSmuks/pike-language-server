@@ -10,6 +10,7 @@ import type { InitializeParams } from "vscode-languageserver/node";
 import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
 import { deprecatedFieldsRead } from "./features/deprecation";
+import { workspaceRootPath } from "./workspaceRoot";
 import { uriToPath } from "./util/uri";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
@@ -128,8 +129,7 @@ async function handleInitialize(
   }
   logInfo(ctx.connection, "[init] step 6: onInitialize — client connected");
 
-  const rootUri = params.rootUri ?? params.rootPath ?? "";
-  const rootPath = uriToPath(rootUri);
+  const rootPath = workspaceRootPath(params);
   applyClientCapabilities(ctx, params.capabilities);
 
   const initOpts = params.initializationOptions as InitOptions | undefined;

@@ -20,12 +20,28 @@ the number was read by the named instrument, not when the code is merged.
    failures that may only get shorter.
 3. **Write the failing test, fix, then revert the fix and watch it go red.**
    Say in the pull request that this was done.
-4. **One concern per pull request**, with a `CHANGELOG.md` line for anything a
-   user can see. Close the linked issue from the pull request.
+4. **One pull request per backlog item, one concern per commit.** A stack or a
+   set of related fixes is combined into one branch and lands as one pull
+   request with one CI run; the pull requests it replaces are closed with a
+   pointer. `CHANGELOG.md` gets a line for anything a user can see. The pull
+   request body carries the closing references.
 5. **Tick the item in Progress** with the date and the measured number, in the
    same pull request.
-6. Work is delegated to Opus agents in worktrees, two at a time at most. Remove
-   the worktree when its branch is merged.
+6. **One review per landing, blockers only, at most one fix round.** A blocker
+   is: a user loses data or a correct program (a rename changes a program, a
+   mistake `pike` reports is not shown), a crash or a hang, a security
+   regression, or a release that would break. Everything else a reviewer or an
+   agent notices goes into [Noticed, not done](#noticed-not-done), not into an
+   issue and not into another round. If blockers remain after the fix round,
+   the offending part is cut out and the rest lands.
+7. **Issues are for user-visible defects with a reproduction that nothing open
+   covers.** A landing closes more issues than it opens.
+8. **Land before starting.** No new item while a finished one waits to be
+   merged. Progress is two numbers that go down: open pull requests and open
+   issues.
+9. Work is delegated to Opus agents in worktrees, two at a time at most,
+   reviews included. Agents commit and push after each step. Remove the
+   worktree when its branch is merged.
 
 The server targets stock standalone Pike. Do not design around pmp layouts.
 
@@ -147,6 +163,17 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-24 F1-F6 pike-fmt (pike-fmt#39-#47). Files with a token change: default 5 -> 0, operator mode 332 -> 0; string tokens changed 15 -> 0; not idempotent 37 -> 0; Roxen files corrupted by -w 241 -> 0; #define lines changed 652 -> 0; installed command starts; 14,296-line file 620-888 ms -> 156-285 ms. Default mode still rewrites 388 of 463 Roxen files, 162 of them only because tabs become spaces. F7 (release 0.2.0, server adoption) waits for the owner.
 - [x] 2026-12-25 D1 no file loses compiler diagnostics silently (#281, [ADR 0050](../decisions/0050-roxen-neighbours-are-compiled.md)). `tests/lsp/roxenNeighbours.test.ts` compares the server with `pike`: seven files that are not Roxen code (beside and below a module, Roxen in a comment or a string, `inherit "module"` of the project's own program) show all that `pike` says, 0 of 7 → 7 of 7; a file with one Roxen name shows its other errors, 0 of 1 → 1 of 1; with mode `off` nothing is skipped. Files not compiled without a word: all → 0, in VS Code (status bar) and in any other client (`window/logMessage`, `window/showMessage`). The 149 files of Roxen 6.1 without a marker, opened as an installation: 0 messages → 0. Outside one: 519 messages from `pike` in 93 files, shown as 304 messages and 108 notes. Left: after its first error Pike checks less, and the note says so.
 - [x] 2026-12-25 G4 type at position ([ADR 0051](../decisions/0051-type-at-a-position-by-compiling.md), #233). `tests/lsp/typeAt.test.ts`, expected types printed by `pike`: probe expressions typed 0 of 9 → 9 of 9. Hover shows the type of a vague variable's initialiser and of expressions that had no hover. Completion asks the compiler when the source gives no type: accesses in Pike's library with neither a definition nor a member to offer 437 → 418 of 1,500, close to what a compiler can tell. Parity with definition stays: corpus 0 misses, Roxen 32 of 1,014 → 32. CPU of the server and its Pike processes over 32 library files with 694 requests: 6,905 → 8,795 ms. Worker requests now wait in the queue, so an interactive one overtakes compiles. Inferred-type hints are #339: they need several probes in one compile.
+- [x] 2026-12-25 Tooling fixes found on the way (#330, #331, #334, #335, #376): `bun test` runs only `tests/`; the Helix check and the health check end and say why; the CI guide describes the workflows that exist; CI runs on a pull request into any branch.
+- [x] 2026-12-25 **Process changed** (see the Decision Log): 27 open pull requests and 76 open issues at the change. Landings from here on are one pull request per group.
+- [x] 2026-12-25 Landing E: a client that sends only `workspaceFolders` has a workspace (G7, first of seven; `tests/lsp/workspaceRoot.test.ts`, seven sets of initialize parameters), and a checkout without `modules/Introspect.pmod` stops the test run with the command to run instead of five unexplained failures. Replaces #387 and #383.
+- [x] 2026-12-25 G15 quality gates. Seven gates absent → present, and each was seen failing on a planted or real defect:
+  - Downloads in CI without a bounded retry, read by `scripts/check-fetch-retries.ts`: 28 → 0 (#332).
+  - Edit fuzzer (`tools/edit-fuzz/`, #366): none → 24 fixed seeds in the test gate (23 s in CI, 0 false failures in 10 runs) and a long mode. Six long runs of 21 minutes, three on `corpus/files` (9,060 seeds) and three on 59 Roxen 6.1 files (1,636 seeds): 9 distinct defects; a short run on a busy machine found a tenth. Eight are fixed (#353, #354, #355, #360, #368, #371, #379, #382). Two come from Pike's compiler and stay listed with their issues (#348, #349). In the last run of each, with the fixes known then, no answer was wrong or late and the server never stopped.
+  - CPU and memory check (`tools/perf/compare-builds.mjs`, #356): none → five alternating pairs of base and PR build. Ten runs of one unchanged build: ratios of CPU 0.990-1.024, retained heap 0.997-1.004, peak RSS 0.987-1.013, false failures 0. Limits 1.10, 1.05 and 1.08. A deliberate slowdown gave 2.27 and a deliberate leak 1.44, both red.
+  - Pike versions the whole suite runs on in CI: 1 → 2, with 8.0.1956 (#333). Tests that failed there: 4 → 0.
+  - Release binaries started in CI on their own system: 0 → 5 of 5, Windows among them (#343).
+  - Release files with a checksum and a build attestation: none → all, shown in a dry run (#345). The first real release still has to show the attached `SHA256SUMS` and the publishing steps.
+  - Tooling: `bun test` reads only `tests/` (#330), the Helix check and the health check end and report (#334, #335), and the CI guide describes the workflows that exist (#331). The test that failed in about 4 of 10 CI runs (#337) was a real defect of the server: found and fixed in #362, merged with #338.
 - [x] 2026-12-25 G1 stable diagnostic codes (#284, [ADR 0052](../decisions/0052-diagnostic-codes-name-the-rule.md)). `tests/tooling/diagnosticCodes.test.ts` and `bun run audit:diagnostics`: the same message on two lines has one code, no → yes. Corpus, 280 diagnostics: codes made of a line number 280 → 0, distinct codes 61 → 20, equal to the message families; generic 0. Pike's `lib/`, 1,415 diagnostics: line-number codes 1,415 → 0, generic 10 → 0. Pages: 0 → 95, each with a program for which `pike` prints the message.
 - [x] 2026-12-25 G2 diagnostics quality (#286, #230, [ADR 0053](../decisions/0053-one-mistake-is-one-diagnostic.md), [ADR 0054](../decisions/0054-settings-and-comments-switch-codes-off.md)). `bun run audit:diagnostics` over the corpus and over Pike's `lib/`. Unused names with a zero-width range or without the Unnecessary tag: corpus 171 of 195 → 0 of 192; reported twice 3 → 0. Lines where one mistake was several messages: corpus 10 (19 extra) → 0, `lib/` 19 (34 extra) → 0. Compiler messages on the first token of the line instead of on what they are about: corpus 51 of 68 → 0 of 48, `lib/` 49 of 65 → 0 of 65. Deprecated declarations marked in outline, workspace symbols and completion: `lib/` 0 → 95, uses marked 0 → 38. Codes that a setting can switch off or give another severity: 0 → all 96; codes that a comment can suppress: 0 → 92 (`tests/lsp/diagnosticRules.test.ts` applies both quick fixes to the example of every page and compiles the result with `pike`). The hover part of the item is #293 and is not in here.
 
@@ -169,6 +196,9 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 H1: tree-sitter-pike's parser has ABI 15. Neovim 0.10 rejects it ("ABI version mismatch", seen), and Helix 25.01.1 is built on tree-sitter 0.22.6, which reads up to 14 (read in its source, not run). The Helix guide said its highlighting steps were verified on that version.
 - 2026-12-25 H1: `indexing.mode` `full` indexes at most 500 files (`fullScanFileLimit`), which no setting changes. Its description promised the entire workspace.
 - 2026-12-25 D1: an undefined name draws more errors on its own line, and almost none on others: over the 149 Roxen files without a marker, 124 messages on the 88 lines, and 3 elsewhere. So the line can be taken out and the rest kept. What an undefined name does cost is the checks after it: Pike stops looking for type errors at the first error.
+- 2026-12-25 G15: the flaky completion test was right. The server restarted its Pike process after 100 requests and threw away the answers still under way (#362, merged with #338).
+- 2026-12-25 G15: unfinished text can crash the Pike compiler, or damage its heap (`class a h`, #349). The worker restarts, so a user sees diagnostics come late. An upstream report to Pike is the owner's call.
+- 2026-12-25 G15: a server request may carry the same id as a request of the client. `tools/lsp-audit/lsp-stdio.mjs` took one for the other, which looked like a server that does not answer.
 - 2026-12-25 G2: Pike's AutoDoc extractor joins `//!` documentation to its declaration also when a `// pike-lsp:` comment stands between them, so a suppression above a documented declaration is safe.
 - 2026-12-25 G2: `w++` and `if (w)` on a deprecated variable draw no warning from Pike, and `@deprecated` in the documentation alone draws none at all. The server marks these uses itself, as hints.
 
@@ -179,6 +209,13 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 **Type at position uses the compile-time probe from slice C1**, not the provoked type error from slice A. It returns the type value and the member list, and the verifier measured it as the stronger of the two.
 - 2026-12-24 **pike-fmt's default mode stops collapsing interior whitespace** (F4). A formatter that rewrites 421 of 463 files of the largest Pike codebase and destroys its alignment will not be adopted there.
 - 2026-12-24 pike-fmt default mode no longer joins `else` to `}` and no longer shortens runs of blank lines; it changes only leading indentation and trailing whitespace.
+- 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
+
+## Noticed, not done
+
+What reviews and agents saw and did not fix, one line each, with where the
+evidence is. Nothing here blocks a landing. The list is triaged once, when the
+waves are done: each line is fixed, filed as an issue, or dropped with a reason.
 
 ## Outcomes & Retrospective
 

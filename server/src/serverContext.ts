@@ -158,7 +158,10 @@ export interface ServerContext {
 // Cache creation helper
 // ---------------------------------------------------------------------------
 
-/** Create the coupled autodoc + pike LRU caches. */
+/**
+ * Create the autodoc and pike LRU caches. Not coupled: a new compiler answer
+ * says nothing about the documentation, which is taken on open and on save.
+ */
 function createCaches(): {
   autodocCache: LRUCache<AutodocEntry>;
   pikeCache: LRUCache<PikeCacheEntry>;
@@ -173,9 +176,6 @@ function createCaches(): {
     maxEntries: 50,
     maxBytes: 25 * 1024 * 1024,
     estimateSize: (entry) => JSON.stringify(entry).length,
-    onEvict(key) {
-      autodocCache.delete(key);
-    },
   });
 
   return { autodocCache, pikeCache };

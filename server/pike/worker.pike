@@ -417,9 +417,25 @@ mapping handle_heartbeat() {
 // Main loop: read requests from stdin, dispatch, write responses
 // ---------------------------------------------------------------------------
 
+//! The value with every string in it as UTF-8.
+//!
+//! The source arrives as UTF-8 bytes, so a message that quotes it is UTF-8
+//! already. After a @expr{#charset@} line Pike reads characters instead, and a
+//! message quotes those: they need encoding, and a wide string cannot be written.
+//! Decided for each string, because a message can also quote a single byte.
+mixed as_utf8(mixed value) {
+  if (stringp(value)) return catch(utf8_to_string(value)) ? string_to_utf8(value) : value;
+  if (arrayp(value)) return map(value, as_utf8);
+  if (mappingp(value)) return mkmapping(indices(value), map(values(value), as_utf8));
+  return value;
+}
+
+void send_response(mapping response) {
+  Stdio.stdout->write("%s\n", Standards.JSON.encode(as_utf8(response)));
+}
+
 int main() {
   // Signal readiness
-  Stdio.File stdout = Stdio.stdout;
   Stdio.FILE stdin = Stdio.stdin;
 
   // Start the heartbeat watchdog thread if a timeout is configured.
@@ -471,7 +487,7 @@ int main() {
         ]);
       }
 
-      stdout->write("%s\n", Standards.JSON.encode(response));
+      send_response(response);
     };
 
     if (parsed) {
@@ -480,10 +496,10 @@ int main() {
         // Best effort: try to extract id from the raw line
         int error_id = 0;
         sscanf(line, "%*s\"id\":%d", error_id);
-        stdout->write("%s\n", Standards.JSON.encode(([
+        send_response(([
           "id": error_id,
           "error": ([ "code": -1, "message": sprintf("Parse error: %O", parsed) ]),
-        ])));
+        ]));
       };
     }
   }

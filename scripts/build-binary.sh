@@ -53,7 +53,8 @@ build_one() {
   local suffix="${1##*:}"
   local out="$OUT_DIR/pike-language-server-$suffix"
   echo "  building $target -> $(basename "$out")"
-  bun build --compile --target="$target" --define __PIKE_LSP_VERSION__="\"$VERSION\"" "$ENTRY" --outfile "$out"
+  # Bun downloads its runtime for a target other than the host.
+  bash "$SCRIPT_DIR/retry.sh" bun build --compile --target="$target" --define __PIKE_LSP_VERSION__="\"$VERSION\"" "$ENTRY" --outfile "$out"
   # Bun appends .exe for windows targets; keep the name we advertise.
   if [ "$target" = "bun-windows-x64" ] && [ -f "$out.exe" ]; then
     mv "$out.exe" "$out"

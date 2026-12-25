@@ -154,7 +154,7 @@ The same server runs in Neovim, Helix and any other LSP client. Install it from 
 npm install -g pike-language-server
 ```
 
-No Node.js? Each [GitHub release](https://github.com/TheSmuks/pike-language-server/releases/latest) has standalone programs for Linux, macOS and Windows.
+No Node.js? Each [GitHub release](https://github.com/TheSmuks/pike-language-server/releases/latest) has standalone programs for Linux, macOS and Windows. `gh attestation verify <file> --repo TheSmuks/pike-language-server` shows which commit and workflow built the file you downloaded, and `SHA256SUMS` in the release has the checksums.
 
 **Neovim 0.10 or newer** — add to `init.lua`:
 

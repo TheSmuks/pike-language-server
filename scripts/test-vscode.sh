@@ -22,7 +22,7 @@ echo ""
 # Step 2: Install and compile integration tests
 echo "Step 2: Installing and compiling integration tests..."
 cd "$ROOT/tests/integration"
-if ! bun install --frozen-lockfile 2>&1; then
+if ! bash "$SCRIPT_DIR/retry.sh" bun install --frozen-lockfile 2>&1; then
     echo "FAILED: Integration dependency install failed"
     exit 1
 fi

@@ -106,6 +106,21 @@ describe.skipIf(!pikeAvailable)("Worker memory ceiling", () => {
 
     worker.stop();
   });
+
+  test("a ceiling of 0 never restarts the worker", async () => {
+    const worker = new PikeWorker({
+      idleTimeoutMs: 60000,
+      requestTimeoutMs: 5000,
+      maxRequestsBeforeRestart: 0,
+      maxActiveMinutes: 0,
+      niceValue: 0,
+    });
+
+    for (let i = 0; i < 3; i++) await worker.ping();
+    expect(worker.currentRequestCount).toBe(3);
+
+    worker.stop();
+  });
 });
 
 // ---------------------------------------------------------------------------
