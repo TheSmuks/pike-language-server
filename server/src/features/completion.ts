@@ -88,8 +88,8 @@ export async function getCompletions(
   const offset = lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0) + character;
   const access = memberAccessAt(root, ctx.source, offset);
   if (access) {
-    const items = await completeMemberAccess({ at: { line, character }, offset, root, table }, access, ctx);
-    return { isIncomplete: items.length > 50, items };
+    const { items, isLate } = await completeMemberAccess({ at: { line, character }, offset, root, table }, access, ctx);
+    return { isIncomplete: isLate || items.length > 50, items };
   }
 
   // Determine completion context

@@ -41,6 +41,7 @@ import {
 } from "./hoverContent";
 import { getUniqueStdlibEntryByName } from "./completion-stdlib";
 import { pinHoverRange } from "./hoverRange";
+import { canAskCompiler } from "./compilerType";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
@@ -200,7 +201,7 @@ async function withCompilerType(
   { decl, hover }: { decl: Declaration | null; hover: Hover | null },
   token: CancellationToken,
 ): Promise<Hover | null> {
-  if (token.isCancellationRequested) return hover;
+  if (token.isCancellationRequested || !canAskCompiler(ctx, uri)) return hover;
   if (!hover) {
     return withBorrowedTree(parse(source, uri), tree => expressionTypeHover(ctx, uri, source, tree, position, token));
   }

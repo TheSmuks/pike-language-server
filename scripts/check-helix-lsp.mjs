@@ -118,11 +118,15 @@ async function check(name, fn) {
   }
 }
 
+// This script ends right after it kills the server, so an exit seen here is
+// always the server's own. Writing to a dead server raises an error on stdin
+// too; the exit says more, so it is the one reported.
+let initialized = false;
+proc.stdin.on("error", () => {});
 proc.on("exit", (code) => {
-  if (nextId <= 2) {
-    console.error(`  FAIL  server exited (code ${code}) before responding to initialize`);
-    process.exit(1);
-  }
+  const when = initialized ? "during the feature checks" : "before responding to initialize";
+  console.error(`  FAIL  server exited (code ${code}) ${when}`);
+  process.exit(1);
 });
 
 try {
@@ -139,6 +143,7 @@ try {
   proc.kill();
   process.exit(1);
 }
+initialized = true;
 send({ jsonrpc: "2.0", method: "initialized", params: {} });
 send({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: URI, languageId: "pike", version: 1, text: SRC } } });
 await new Promise((r) => setTimeout(r, 3000));

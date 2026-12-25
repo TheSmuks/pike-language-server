@@ -7,9 +7,11 @@
 
 import type { CompletionItem } from "vscode-languageserver/node";
 import { CompletionItemKind } from "vscode-languageserver/node";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Node } from "web-tree-sitter";
 import { buildSymbolTable, type Location, type SymbolTable } from "./symbolTable";
 import type { CompletionContext } from "./completionTrigger";
+import { compilerMembers, type CompletedFile, type Receiver } from "./completion-compiler";
 import { finishedSource, type MemberAccess } from "./completionReceiver";
 import { declToCompletionItem } from "./completion-items";
 import { getStdlibTopLevel } from "./completion-stdlib";
@@ -32,38 +34,66 @@ const OBJECT_MEMBER_PRIORITY = 5;
 /** A place to complete at: the caret, and the open file it is in. */
 interface Caret { at: Location; offset: number; root: Node; table: SymbolTable }
 
+/** The members to offer. `isLate` when the compiler may still know some: ask again. */
 export async function completeMemberAccess(
   caret: Caret, access: MemberAccess, ctx: CompletionContext,
-): Promise<CompletionItem[]> {
-  const { receiver, operator } = access;
-  if (receiver === null) return [];
-  const items = await membersAt(caret, ctx.source, receiver, ctx);
-  if (items.length === 0 && caret.root.hasError) items.push(...await membersInRepairedFile(caret, receiver, ctx));
+): Promise<{ items: CompletionItem[]; isLate: boolean }> {
+  const { operator } = access;
+  if (access.receiver === null) return { items: [], isLate: false };
+  const start = TextDocument.create(ctx.uri, "pike", 0, ctx.source).positionAt(access.start);
+  const receiver: Receiver = { text: access.receiver, start };
+  const file = { uri: ctx.uri, source: ctx.source, root: caret.root, table: caret.table };
+  let items = await membersAt(file, caret.at, receiver.text, ctx);
+  let isLate = false;
+  if (items.length === 0) {
+    const later = isUnfinished(caret, ctx.source)
+      ? await inRepairedFile(caret, ctx, repaired => membersOrAsk(repaired, caret.at, receiver, ctx))
+      : await askedMembers(file, caret.at, receiver, ctx);
+    ({ items, isLate } = later);
+  }
   // `Module.__name` is private by convention; `->` shows such members.
-  return operator === "dot" ? items.filter(item => !item.label.startsWith("__")) : items;
+  return { items: operator === "dot" ? items.filter(item => !item.label.startsWith("__")) : items, isLate };
+}
+
+/** Whether the code does not parse, or has no name after the operator and took the next line's first. */
+function isUnfinished({ root, offset }: Caret, source: string): boolean {
+  return root.hasError || !/\w/.test(source.slice(Math.max(0, offset - 1), offset + 1));
 }
 
 /**
- * The same with the code around the caret made to parse. Only for a receiver
- * that has no members otherwise: the file has to be read again.
+ * Read the file again with the code around the caret made to parse. Only for a
+ * receiver that has no members otherwise.
  */
-async function membersInRepairedFile(
-  caret: Caret, receiver: string, ctx: CompletionContext,
-): Promise<CompletionItem[]> {
+async function inRepairedFile<T>(
+  caret: Caret, ctx: CompletionContext, read: (file: CompletedFile) => Promise<T>,
+): Promise<T> {
   const source = outlineText(finishedSource(caret.root, ctx.source, caret.offset), caret.offset);
   // Parsed without a URI: the tree cache is for the document as it is.
   const tree = parse(source);
   try {
-    const table = buildSymbolTable(tree, ctx.uri, 0, undefined, source);
-    return await membersAt({ ...caret, table }, source, receiver, ctx);
+    return await read({ uri: ctx.uri, source, root: tree.rootNode, table: buildSymbolTable(tree, ctx.uri, 0, undefined, source) });
   } finally {
     tree.delete();
   }
 }
 
+async function membersOrAsk(
+  file: CompletedFile, at: Location, receiver: Receiver, ctx: CompletionContext,
+): Promise<{ items: CompletionItem[]; isLate: boolean }> {
+  const items = await membersAt(file, at, receiver.text, ctx);
+  return items.length > 0 ? { items, isLate: false } : await askedMembers(file, at, receiver, ctx);
+}
+
+async function askedMembers(
+  file: CompletedFile, at: Location, receiver: Receiver, ctx: CompletionContext,
+): Promise<{ items: CompletionItem[]; isLate: boolean }> {
+  if (!ctx.askCompiler) return { items: [], isLate: false };
+  return await compilerMembers(file, receiver, at, resolutionFor(file.table, ctx), ctx.askCompiler);
+}
+
 /** The members of what `receiver` can be in the file that has this source and table. */
 async function membersAt(
-  { table, at }: Caret, source: string, receiver: string, ctx: CompletionContext,
+  { source, table }: CompletedFile, at: Location, receiver: string, ctx: CompletionContext,
 ): Promise<CompletionItem[]> {
   const resolution = resolutionFor(table, ctx);
   const typer = new ExpressionTyper(resolution, async uri => uri === ctx.uri ? source : await readText(ctx, uri));
