@@ -4,7 +4,7 @@
 Error finding program
 ```
 
-The file named by a string, as in `inherit "file.pike"`, was not found or did not compile.
+The file named by a string, as in `inherit "file.pike"`, was not found. When it was found and has errors, the message is [Compilation failed](./compilation-failed.md).
 
 ## Example
 

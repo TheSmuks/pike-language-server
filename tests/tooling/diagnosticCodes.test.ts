@@ -15,9 +15,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { COMPILER_CODES, CONTINUATION_CODES, DIAGNOSTIC_CODES, SERVER_CODES, compilerCode, diagnosticPage } from "../../server/src/features/diagnosticCodes";
 import { indexText, readIndex, readPages } from "../../scripts/diagnostics-index";
-import { compileAll, type PikeMessage } from "../helpers/liveQuickFixes";
+import { compileAll, LiveDiagnostics, runPike, type PikeMessage } from "../helpers/liveQuickFixes";
+import { inOwnFolder } from "../helpers/programFolders";
+import { MISTAKES } from "../fixtures/mistakes";
+import { createTestServer } from "../lsp/helpers";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import { GOLDEN_DIR, produceDiagnostics, readGolden } from "../../tools/pike-oracle/src/diagnosticsGolden";
 import { NUMBERED, families, sweepDiagnostics, type Row } from "../../tools/lsp-audit/diagnostics-sweep";
@@ -74,7 +78,7 @@ describe.skipIf(!pikeAvailable)("the examples on the pages", () => {
   let after: PikeMessage[][];
 
   beforeAll(async () => {
-    before = await compileAll(compiled.map(page => `${page.example}\n`));
+    before = (await runPike(compiled.map(page => inOwnFolder(`${page.example}\n`, page.files)))).map(({ messages }) => messages);
     after = await compileAll(corrected.map(page => `${page.corrected}\n`));
   });
 
@@ -87,6 +91,27 @@ describe.skipIf(!pikeAvailable)("the examples on the pages", () => {
     });
     expect(printed.filter(({ code, page }) => code !== page)).toEqual([]);
     expect(compiled.length).toBe(DIAGNOSTIC_CODES.length - SERVER_CODES.length - 1);
+  });
+
+  test("the server publishes the code of the page", async () => {
+    const server = await createTestServer({ initializationOptions: { diagnosticDebounceMs: 1 } });
+    const live = new LiveDiagnostics(server);
+    const other: string[] = [];
+    for (const page of compiled) {
+      const { source, file } = inOwnFolder(`${page.example}\n`, page.files);
+      const published = await live.open(pathToFileURL(file).href, source);
+      if (!published.some(({ code }) => code === page.code)) other.push(`${page.code}: ${published.map(({ code }) => code)}`);
+    }
+    await server.teardown();
+    expect(other).toEqual([]);
+  }, 60_000);
+
+  test("no message of the programs with mistakes is generic", async () => {
+    const said = await runPike(MISTAKES.map(({ source, files }) => inOwnFolder(source, files)));
+    const messages = said.flatMap(program => program.messages);
+    expect(messages.length).toBeGreaterThan(200);
+    const joined = /^(?:Expected: |Got     : |Function type:)/;
+    expect(messages.filter(message => !joined.test(message.message) && codeOf(message).startsWith("pike-"))).toEqual([]);
   });
 
   test("the corrected examples compile", () => {

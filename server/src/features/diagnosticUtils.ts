@@ -9,6 +9,8 @@ import { createHash } from "node:crypto";
 import {
   Diagnostic,
   DiagnosticSeverity,
+  DiagnosticTag,
+  type PublishDiagnosticsClientCapabilities,
 } from "vscode-languageserver/node";
 
 /**
@@ -53,9 +55,23 @@ export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): 
   return [...problems, ...hints];
 }
 
-/** What a client gets: at most `maxProblems`, each with the page of its code. */
-export function publishable(diagnostics: Diagnostic[], maxProblems: number): Diagnostic[] {
-  return capDiagnostics(diagnostics, maxProblems).map(withPage);
+/** What decides how diagnostics reach the client. */
+export interface PublishOptions {
+  maxProblems: number;
+  /** What the client said it can do with diagnostics. */
+  client: PublishDiagnosticsClientCapabilities;
+}
+
+/** What a client gets: at most `maxProblems`, each with the fields it said it knows. */
+export function publishable(diagnostics: Diagnostic[], { maxProblems, client }: PublishOptions): Diagnostic[] {
+  const knownTags: readonly DiagnosticTag[] = client.tagSupport?.valueSet ?? [];
+  return capDiagnostics(diagnostics, maxProblems).map(({ tags, ...diagnostic }) => {
+    const shown = tags?.filter(tag => knownTags.includes(tag)) ?? [];
+    return {
+      ...(client.codeDescriptionSupport ? withPage(diagnostic) : diagnostic),
+      ...(shown.length > 0 ? { tags: shown } : {}),
+    };
+  });
 }
 
 /** Placeholder shown while a slow diagnose is still running. */

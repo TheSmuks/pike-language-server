@@ -23,7 +23,7 @@ An editor shows the code beside the message and lets the user open it. A filter,
 
 **A message of no known family is `pike-error` or `pike-warning`.** A compile-time assertion (`_Static_assert`) prints any text its author wrote, so it stays there.
 
-**`codeDescription.href` points to `docs/diagnostics/<code>.md` on the `main` branch on GitHub.** Each page has the message, what it means, a program for which `pike` prints it, and the corrected program. The server always sends the link; a client that does not know the field ignores it.
+**`codeDescription.href` points to `docs/diagnostics/<code>.md` on the `main` branch on GitHub.** Each page has the message, what it means, a program for which `pike` prints it, and the corrected program. The server sends the link to a client that announced `codeDescriptionSupport`, as it sends tags to one that announced `tagSupport` with that tag. LSP allows both only then.
 
 **A code and its page are never renamed or removed.** Released servers link to the page on `main`, and settings and comments of users hold the code. A code that is no longer sent keeps its page, with a note.
 
@@ -34,7 +34,8 @@ The retired codes: `P1xxx` → `syntax-error`, `missing-token`, `unexpected-end-
 `tests/tooling/diagnosticCodes.test.ts`:
 
 - Every code has a page and every page a code, and the index is generated from the pages (`bun run scripts/diagnostics-index.ts`).
-- `pike` prints the quoted message for the example of each page, with that code, and compiles the corrected one.
+- `pike` prints the quoted message for the example of each page, and compiles the corrected one. The server publishes a diagnostic with the code of the page for the example.
+- The programs of `tests/fixtures/mistakes.ts`, which made a review find defects, have no generic code.
 - On the corpus and in the goldens no code is a number, none is generic, and one message has one code.
 - The families on the corpus, which `tools/lsp-audit/diagnostics-sweep.ts` reads from the wording without this table, match the codes one to one (`tools/lsp-audit/diagnostic-families.json`).
 

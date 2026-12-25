@@ -17,6 +17,7 @@ the message, and link it to its page.
 | [callback-type-mismatch](./callback-type-mismatch.md) | `` Type mismatch for callback function _sizeof: `` | Pike calls this function itself, such as `_sizeof` or `_sprintf`, and expects another type. |
 | [case-not-constant](./case-not-constant.md) | `` Case label isn't constant. `` | The value after `case` is not known at compile time. |
 | [case-type-mismatch](./case-type-mismatch.md) | `` Type mismatch in case. `` | The value of a `case` can never be equal to the value of the `switch`, because their types differ. |
+| [compilation-failed](./compilation-failed.md) | `` Compilation failed. `` | A file that this one inherits or uses was found, but has errors of its own. |
 | [compile-timeout](./compile-timeout.md) |  | Pike did not finish compiling the file in time, so its errors are not shown. |
 | [constant-evaluation-failed](./constant-evaluation-failed.md) | `` Error evaluating constant. `` | Pike computes a `constant` while it compiles, and the computation failed. |
 | [cyclic-dependency](./cyclic-dependency.md) | `` Cannot inherit program in pass 1 which is only a placeholder. `` | Two classes need each other before either is complete, or a class inherits itself. |
@@ -66,7 +67,7 @@ the message, and link it to its page.
 | [outside-loop-or-switch](./outside-loop-or-switch.md) | `` Break outside loop or switch. `` | `break`, `continue`, `case` or `default` stands where there is no loop or `switch` around it. |
 | [pike-error](./pike-error.md) | `` Assertion failed: one is smaller `` | An error whose message belongs to no family the server knows. |
 | [pike-warning](./pike-warning.md) |  | A warning whose message belongs to no family the server knows. |
-| [program-not-found](./program-not-found.md) | `` Error finding program `` | The file named by a string, as in `inherit "file.pike"`, was not found or did not compile. |
+| [program-not-found](./program-not-found.md) | `` Error finding program `` | The file named by a string, as in `inherit "file.pike"`, was not found. |
 | [prototype-mismatch](./prototype-mismatch.md) | `` Prototype doesn't match for function size. `` | The function is declared twice with different types: once without a body, once with it. |
 | [redundant-soft-cast](./redundant-soft-cast.md) | `` Soft cast to int is a noop. `` | `[type] value` names the type the value already has. |
 | [reserved-word](./reserved-word.md) | `` class is a reserved word. `` | A keyword stands where a name is expected. |

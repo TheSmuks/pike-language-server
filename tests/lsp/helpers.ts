@@ -17,6 +17,7 @@ import {
   createMessageConnection,
   MessageConnection,
 } from "vscode-jsonrpc/node";
+import type { PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
 import {
   Connection,
   createConnection,
@@ -73,6 +74,8 @@ export interface TestServerOptions {
   workDoneProgress?: boolean;
   /** Advertise snippets in workspace edits (LSP 3.18 `snippetEditSupport`). */
   snippetEdits?: boolean;
+  /** What the client says it can do with published diagnostics; everything, unless a test says less. */
+  publishDiagnostics?: PublishDiagnosticsClientCapabilities;
   /** Initialization options passed to the server during initialize. */
   initializationOptions?: Record<string, unknown>;
 }
@@ -171,6 +174,10 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
       workspace: options?.snippetEdits
         ? { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }
         : undefined,
+      textDocument: {
+        publishDiagnostics: options?.publishDiagnostics
+          ?? { relatedInformation: true, codeDescriptionSupport: true, tagSupport: { valueSet: [1, 2] } },
+      },
     },
     initializationOptions: options?.initializationOptions,
   });

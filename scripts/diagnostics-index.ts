@@ -18,6 +18,8 @@ export interface Page {
   message?: string;
   meaning: string;
   example?: string;
+  /** Other files the example needs, by name. */
+  files: Record<string, string>;
   /** The example without the mistake. */
   corrected?: string;
 }
@@ -40,6 +42,7 @@ function parsePage(code: string, text: string): Page {
     message: block(intro, "text"),
     meaning: intro.replace(/^# .*\n/, "").replace(/```text\n.*?\n```/s, "").trim(),
     example: block(head, "pike"),
+    files: Object.fromEntries([...head.matchAll(/```pike (\S+)\n(.*?)\n```/gs)].map(([, name, text]) => [name, `${text}\n`])),
     corrected: block(advice, "pike"),
   };
 }

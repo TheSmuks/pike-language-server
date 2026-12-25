@@ -19,11 +19,12 @@ const PAGES = "https://github.com/TheSmuks/pike-language-server/blob/main/docs/d
 export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   // Names
   "undefined-identifier": /^Undefined identifier /,
-  "index-not-in-module": /^(?:Index '.*' not present in module|Error looking up '.*' in module)/s,
+  "index-not-in-module": /^(?:Index '.*' not present in module|Error looking up '.*' in module|(?:Failed to|Couldn't) index (?:a )?module\b)/s,
   "no-such-inherit": /^No (?:inherit or surrounding class|such inherit) /,
   "not-in-local-scope": /^\S+ not defined in local scope\.$/,
   "unknown-reserved-symbol": /^Unknown reserved symbol /,
   "program-not-found": /^(?:Error finding program|Couldn't find program)/,
+  "compilation-failed": /^(?:Compilation failed\.$|Cpp\(\) failed$|Cast ".*" to program failed in )/,
   "not-a-program": /^(?:Illegal program (?:pointer|identifier)|Inherit identifier is not a constant program|Not a valid program specifier|(?:Invalid|Unknown) program identifier)/,
   "object-as-type": /^Using object as program identifier\.$/,
   "module-not-found": /^(?:Module is neither mapping nor object|Couldn't find module to import|Error finding module to import)/,
@@ -34,7 +35,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "bad-assignment-type": /^Bad type in assignment\.$/,
   "bad-argument-type": /^Bad argument \d+ to /,
   "wrong-return-type": /^Wrong return type\.$/,
-  "too-few-arguments": /^Too few arguments to (?!macro )/,
+  "too-few-arguments": /^(?:Too few arguments to (?!macro )|Odd number of arguments to )/,
   "too-many-arguments": /^Too many arguments to /,
   "not-a-function": /^Attempt to call a non function value /,
   "illegal-index": /^Indexing on illegal type\.$/,
@@ -50,7 +51,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "invalid-soft-cast": /^Soft cast of .+ to .+ isn't a valid cast\.$/s,
   "redundant-soft-cast": /^Soft cast .*is a noop\.$/s,
   "unequal-replace": /^(?:Optimizer failure in replace\(\)|Replace must have equal-sized from and to arrays)\.$/,
-  "bad-format-string": /^(?:Error in format string|Unknown sscanf token|Expected \] in format string)/,
+  "bad-format-string": /^(?:Error in (?:sscanf )?format string|Unknown sscanf token|Expected \] in format string)/,
   // Only under `#pragma strict_types`
   "strict-assignment-type": /^An expression of type .+ cannot be assigned to a variable of type /s,
   "strict-argument-type": /^Type mismatch in argument \d+ to /,
@@ -61,7 +62,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "void-assignment": /^Assigning a void expression\.$/,
   "void-index": /^Indexing a void expression\.$/,
   "void-return": /^Returning a void expression\./,
-  "void-condition": /^(?:\S+(?: - while)?\(\): )?Conditional expression is void\.$/,
+  "void-condition": /^(?:(?:\S+(?: - while)?\(\): )?Conditional expression is void|Conditional uses void expression)\.$/,
   "void-loop": /^foreach\(\): (?:Looping over a void expression|No expression to loop over)\.$/,
   "void-cast": /^(?:Casting a void expression|Soft cast to void\.)/,
   "void-variable": /^(?:Local variable .+ is void|Variables can't be of type void)\.$/,
@@ -85,7 +86,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 
   // Constants
   "not-constant": /^(?:Constant|Enum) definition is not constant\.$/,
-  "constant-evaluation-failed": /^(?:Error evaluating constant|Failed to evaluate constant expression|Expected constant expression)\.$/,
+  "constant-evaluation-failed": /^(?:Error evaluating constant|Failed to evaluate constant expression|Expected constant expression|Error in enum definition)\.$/,
   "division-by-zero": /^Divide by constant 0$/,
 
   // Statements
@@ -98,12 +99,12 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 
   // Syntax
   "syntax-error": /^syntax error/,
-  "missing-token": /^Missing '[^']*'(?: in do-while loop)?\.$/,
+  "missing-token": /^(?:Missing '[^']*'(?: in do-while loop)?|Expected '[^']*'(?: after default)?)\.$/,
   "unexpected-end-of-file": /^Unexpected end of file/,
   "reserved-word": /^(?:.+ is a reserved word|.+ will soon be a reserved keyword)\.$/,
   "else-without-if": /^else without if\.$/,
   "dots-mismatch": /^(?:Elipsis|Range indicator) \(.*\) (?:where|expected)/,
-  "unterminated-literal": /^(?:Newline in (?:string|char)|End of file in (?:string|character constant))\.$/,
+  "unterminated-literal": /^(?:Newline in (?:string|char)|End of file in (?:string|character constant)|Missing end quote in character constant|Unterminated string constant)\.$/,
   "unterminated-comment": /^End of file in comment\.$/,
   "empty-character-constant": /^Zero-length character constant\.$/,
   "illegal-character": /^Illegal (?:character |` identifier)/,
@@ -112,12 +113,12 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 
   // Preprocessor
   "unbalanced-conditional": /^(?:Unmatched #|End of file while searching for #endif)/,
-  "unknown-directive": /^Unknown preprocessor directive/,
+  "unknown-directive": /^(?:Unknown preprocessor directive|Invalid preprocessor directive character )/,
   "unknown-pragma": /^Unknown #pragma directive\.$/,
   "malformed-directive": /^(?:#ifn?def what\?|Define what\?|Undefine what\?|What charset\?|Expected file to include|Expecting '>' in include|Syntax error in #if|Missing '\.' in #pike|#charset directive inside )/,
   "unknown-charset": /^Unknown character encoding /,
   "macro-arguments": /^(?:Too few arguments to macro |Wrong number of arguments to macro|Missing \) in the macro |End of file in macro call)/,
-  "malformed-macro-definition": /^(?:Expecting comma in macro definition|Expected argument for macro|Missing \) in macro definition)/,
+  "malformed-macro-definition": /^(?:Expecting comma in macro definition|Expected argument for macro|Missing \) in macro definition|Expected \) after \.\.\.|Too many arguments in macro definition)/,
   // `#error text` and `#warning text`: Pike prints the quoted text and nothing else.
   "message-directive": /^".*"$/s,
 };
