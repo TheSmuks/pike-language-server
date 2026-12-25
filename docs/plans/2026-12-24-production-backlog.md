@@ -262,7 +262,8 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-25 **G8** renaming a file updates the lines that name it ([ADR 0066](../decisions/0066-renaming-a-file-updates-the-lines-that-name-it.md), [guide](../other-editors.md#renaming-a-file)). The instrument is `bun run audit:file-rename`: every file renamed in its place, and `pike` run before and after.
   - Renames that break a program without a word: corpus 13 of 87 → 0, `tests/fixtures/rename` with the two-folder fixtures of #399 68 of 118 → 0, `tests/fixtures/file-rename` 18 of 29 → 0. Programs broken: 15, 90 and 27 → 0.
   - Declined with a message, and not fixed: 2, 13 and 7. The two of the corpus are `module.pmod` files, which have the name of their folder.
-  - To names that the workspace has already (`--used`): 1,440 renames on the fixtures, 131 with edits, 148 declined, 0 broken.
+  - To names that the workspace has already (`--used`, samples): 1,555 renames, 250 on the corpus, 564 and 741 on the two fixture trees; 368 with edits, 612 declined, 0 broken. The first run found one, a file renamed to `this.pike`.
+  - To names that Pike cannot read in a path (`de"fs.h`, `größe.h`): edits that broke the program → declined, with 6 tests that failed first.
   - Time to the answer: corpus 34 ms (median), 120 ms at most; Roxen 6.1 507 ms, 95 % within 841 ms, 5.3 s at most, in a new server without a cache. After 15 s the server declines.
   - Rename and references: the numbers of `main`. In VS Code: 35 → 37 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.977, heap after a collection 1.004, peak RSS 1.014.
   - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart.
@@ -505,6 +506,9 @@ From G8 (`feat/file-rename`):
 - F2 on the name of a module could rename the file (`RenameFile` in the edit), on the same search. Today it says to rename the file.
 - A folder that is not a module, `lib/` in `inherit "lib/dog.pike"`, can be renamed without a word: the server asks to be told of Pike files, headers and `.pmod` folders only.
 - A name that the program builds from pieces none of which is the file's name, or that reaches `resolv()` or a cast through a variable, is not seen. A module named in a Roxen configuration file is not either.
+- A name with letters outside ASCII is always declined. With `#charset utf-8` in every file that names it, all but a cast would work.
+- A path written with an escape, `"dog\56pike"`, is not seen.
+- A header or a `#string` text with another extension than `.pike`, `.pmod`, `.h` and `.inc` is renamed without the server being asked.
 - When a file that is closed and excluded by the settings names the renamed file, nothing is said: such files are not searched, and the guide says so.
 
 ## Outcomes & Retrospective

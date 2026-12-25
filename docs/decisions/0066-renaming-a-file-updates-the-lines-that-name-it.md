@@ -33,6 +33,7 @@ What others do:
 - several files at once, another directory, another extension;
 - a module folder `Foo.pmod/`, and `module.pmod`, whose name is that of its folder;
 - a new name that is no Pike identifier, or is a builtin, where code uses the name;
+- a new name that Pike cannot read in every line that names the file. A quote, a backslash or a line break breaks the path, and `>` the one in `<>`. Letters outside ASCII are found only after the right `#charset`, and in a cast only without it (both Pike versions);
 - a new name that is taken: by a file beside it with the same name before the extension, by a module on the path, Pike's own included, or by something nearer at a place that would get the name. `Gmp.pmod` in a workspace breaks Pike's own modules, and a `this.pike` on the module path every program that says `this`, so this holds also when no code names the file;
 - a name that programs of two workspace folders take for two files (ADR 0062);
 - a place in a file that is not the workspace's, or that the exclusion settings leave out. The server knows those that are open; closed ones it never searches, by the user's wish.

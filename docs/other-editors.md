@@ -497,6 +497,8 @@ names the file, and
 - the new name is taken, by a file beside it, a module on the module path or one of
   Pike's own, or means something else at a place that would get it;
 - code names the file, and the new name is no Pike identifier or is a builtin of Pike;
+- the new name has letters outside ASCII, quotes, `\`, `<`, `>` or control characters,
+  which Pike does not read in every such line;
 - a program puts the name together or passes it on as text, such as
   `compile_file(dir + "/dog.pike")` or `master()->resolv("Dog")`;
 - two folders of the workspace have a module of that name, and programs mean both;
