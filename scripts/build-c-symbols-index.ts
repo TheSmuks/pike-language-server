@@ -15,7 +15,7 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CSymbolEntry, CSymbolPlace, CSymbolsDocumentation, CSymbolsIndex } from "../server/src/features/cSymbols";
+import { splitPath, type CSymbolEntry, type CSymbolPlace, type CSymbolsDocumentation, type CSymbolsIndex } from "../server/src/features/cSymbols";
 import { versionSymbols, type CSymbol, type VersionSymbols } from "./c-symbols/version";
 
 const DATA = join(import.meta.dir, "../server/src/data");
@@ -48,11 +48,10 @@ function merge(versions: string[], found: VersionSymbols[]): { index: CSymbolsIn
   // The newest release that has a symbol says what it is.
   const newest = new Map<string, CSymbol>(found.flatMap(({ symbols }) => [...symbols]));
   for (const [path, symbol] of sorted(newest)) {
-    const cut = path.lastIndexOf(".");
-    const holder = path.slice(0, Math.max(0, cut));
+    const [holder, name] = splitPath(path);
     const implied = symbol.kind === "class" || symbol.kind === "module";
     const entry: CSymbolEntry = [symbol.kind, implied ? "" : symbol.signature, ...found.map(({ symbols }) => placeOf(symbols.get(path)))];
-    (index.symbols[holder] ??= {})[path.slice(cut + 1)] = entry;
+    (index.symbols[holder] ??= {})[name] = entry;
     if (!symbol.markdown) continue;
     const first = firstWith.get(symbol.markdown);
     documentation[path] = first ? [first] : symbol.markdown;

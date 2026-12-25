@@ -63,6 +63,7 @@ describe("a page for", () => {
     ["predef::`->", "mixed m = predef::`->§;", "`->", "operators.c"],
     ["predef::`+", "int n = predef::`+§(1, 2);", "`+", "operators.c"],
     ["`+", "int n = `+§(1, 2);", "`+", "operators.c"],
+    ["an operator with dots", "mixed m = `[..]§;", "`[..]", "operators.c"],
     // Members, by the type of the value, also of a class that Pike's class inherits.
     ["n->powm", "mixed f(Gmp.mpz n) { return n->powm§(1, 2); }", "Gmp.mpz.powm", "modules/Gmp/mpz_glue.c"],
     ["n->`+", "mixed f(Gmp.mpz n) { return n->`+§(1); }", "Gmp.mpz.`+", "modules/Gmp/mpz_glue.c"],

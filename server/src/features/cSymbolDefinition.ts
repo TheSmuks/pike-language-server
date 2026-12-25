@@ -12,7 +12,7 @@ import { parse, withBorrowedTree } from "../parser";
 import { ErrorCategory, logError } from "../util/errorLog.js";
 import { receiverTypeAt, type ResolutionContext } from "./accessResolver";
 import { renderPage, splitHover, writePage, type HoverText } from "./cSymbolPage";
-import { loadCSymbol } from "./cSymbols";
+import { loadCSymbol, splitPath } from "./cSymbols";
 import { isAccessOperator } from "./expressionType";
 import { handleHover } from "./hoverHandler";
 import { lineText, modulePathAtPosition } from "./modulePathText";
@@ -40,10 +40,10 @@ export async function cSymbolDefinition(
   const hover = await handleHover(ctx, resolutionCtx, params, token);
   // Half a hover would be written into the page.
   if (token.isCancellationRequested) return null;
-  const cut = symbol.path.lastIndexOf(".");
+  const [holder] = splitPath(symbol.path);
   const text = renderPage({
     symbol, version,
-    holder: symbol.positions.size === 0 && cut > 0 ? await loadCSymbol(symbol.path.slice(0, cut)) : null,
+    holder: symbol.positions.size === 0 && holder ? await loadCSymbol(holder) : null,
     hover: hover && MarkupContent.is(hover.contents) ? hoverOfSymbol(hover.contents.value) : null,
   });
   try {

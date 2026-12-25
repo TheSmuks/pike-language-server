@@ -47,8 +47,10 @@ function own<T>(record: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function splitPath(path: string): [holder: string, name: string] {
-  const cut = path.lastIndexOf(".");
+/** The name of an operator can have dots: `` `[..] ``. */
+export function splitPath(path: string): [holder: string, name: string] {
+  const operator = path.indexOf("`");
+  const cut = operator < 0 ? path.lastIndexOf(".") : operator - 1;
   return cut < 0 ? ["", path] : [path.slice(0, cut), path.slice(cut + 1)];
 }
 

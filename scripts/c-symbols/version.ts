@@ -3,6 +3,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { splitPath } from "../../server/src/features/cSymbols";
 import { canonicalizeType } from "../stdlib-runtime-reconcile";
 import { documentedSymbols, type DocumentedSymbol } from "./documentation";
 import { SourceTree, type DeclarationKind, type SourceDeclaration } from "./sources";
@@ -41,8 +42,8 @@ interface Place { file: string | null; line: number | null }
 interface Found { kind: CSymbol["kind"]; signature: string; file: string | null; near: number | null; declared?: string }
 type Placed = SourceDeclaration & { file: string };
 
-const lastName = (path: string): string => path.slice(path.lastIndexOf(".") + 1);
-const holderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf(".")));
+const lastName = (path: string): string => splitPath(path)[1];
+const holderOf = (path: string): string => splitPath(path)[0];
 
 async function readRuntime(pike: string): Promise<Runtime> {
   const script = join(import.meta.dir, "names.pike");
@@ -224,10 +225,10 @@ class Joiner {
     const own = this.documentedAt.get(path);
     if (own) return own.find(symbol => symbol.file === file) ?? own[0];
     if (!file) return undefined;
-    const names = path.split(".");
-    const tail = names.slice(-2).join(".");
+    const [holder, name] = splitPath(path);
+    const tail = `${lastName(holder)}.${name}`;
     const same = this.documented.filter(symbol =>
-      (symbol.path === tail || symbol.path.endsWith(`.${tail}`)) && dirname(symbol.file) === dirname(file) && names.length > 2);
+      (symbol.path === tail || symbol.path.endsWith(`.${tail}`)) && dirname(symbol.file) === dirname(file) && holder.includes("."));
     return same.length === 1 ? same[0] : undefined;
   }
 
@@ -236,7 +237,7 @@ class Joiner {
     const candidates = file
       ? this.tree.files.filter(candidate => candidate.startsWith(`${dirname(file)}/`) && (file.split("/").length > 2 || !candidate.includes("/", 4)))
       : this.moduleFiles(path);
-    if (kind === "module" && !path.includes(".")) return this.moduleStart(this.moduleFiles(path)) ?? { file, line: null };
+    if (kind === "module" && !holderOf(path)) return this.moduleStart(this.moduleFiles(path)) ?? { file, line: null };
     const wanted: DeclarationKind = kind === "class" || kind === "module" ? kind : "registration";
     for (const files of [file ? [file] : [], candidates]) {
       const found = files.flatMap(candidate => this.tree.declarations(candidate)
@@ -249,7 +250,7 @@ class Joiner {
     // Pike gives the file that sets the module up for a class that another file adds.
     if (file) return this.tree.text(file).includes(name.replace("`", "")) ? { file, line: null } : { file, line: null, ...this.mentionedIn(candidates, name) };
     // `chmod` is a global function that the module `system` registers.
-    const global = path.includes(".") ? [] : this.registeredAnywhere(name);
+    const global = holderOf(path) ? [] : this.registeredAnywhere(name);
     return global.length === 1 ? global[0] : this.onlyMention(candidates, name);
   }
 
@@ -286,7 +287,7 @@ class Joiner {
     // `ADD_EFUN("getuid", f_getuid` and `ADD_FUNCTION2("getuid", f_getuid` are one function.
     const [first] = found;
     if (first.target && found.every(({ target, file: other }) => target === first.target && other === first.file)) return first;
-    const module = lastName(holderOf(path)).toLowerCase();
+    const module = lastName(holderOf(path)).replace(/^_+/, "").toLowerCase();
     const inNamesake = found.filter(place => [module, `${module}s`].includes(basename(place.file).replace(/\.\w+$/, "").toLowerCase()));
     if (inNamesake.length === 1) return inNamesake[0];
     if (!near || !file) return null;
@@ -317,7 +318,7 @@ class Joiner {
     const plain = (name: string): string => name.replace(/^_+/, "").toLowerCase();
     const root = plain(path.split(".")[0]);
     const directory = root === "httpaccept" ? "httploop" : root;
-    const own = path.includes(".") || this.modules.has(path)
+    const own = holderOf(path) || this.modules.has(path)
       ? this.tree.files.filter(file => file.split("/").length > 3 && plain(file.split("/")[2]) === directory) : [];
     return own.length > 0 ? own : this.tree.files.filter(file => file.split("/").length === 2);
   }
@@ -325,7 +326,7 @@ class Joiner {
 
 /** The declarations of the best sort there is: code before comments, and those comments before what only passes the name on. */
 function preferred(found: Placed[], path: string): Placed[] {
-  const isGlobal = !path.includes(".");
+  const isGlobal = !holderOf(path);
   const cost = ({ by }: Placed): number => {
     if (by === "PIKECLASS" || by === "PIKEFUN" || by === "DECLARE_ERROR") return 0;
     if (by === "document") return 1;

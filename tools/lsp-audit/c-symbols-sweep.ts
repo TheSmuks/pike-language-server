@@ -26,6 +26,7 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { splitPath } from "../../server/src/features/cSymbols";
 import { createTestServer, type TestServer } from "../../tests/lsp/helpers";
 import { PIKE_BINARY } from "../../tests/helpers/pikeAvailable";
 import { flag } from "./audit-session";
@@ -63,7 +64,7 @@ interface Described {
 const run = promisify(execFile);
 
 function sampleOf(path: string, kind: SampleKind, defined: string, receiver?: string): Sample {
-  const name = path.slice(path.lastIndexOf(".") + 1);
+  const name = splitPath(path)[1];
   const before = receiver ? `mixed probe(${receiver} value) { return value->` : `mixed probe = ${path.slice(0, path.length - name.length)}`;
   return { path, kind, defined, text: `${before}${name};${receiver ? " }" : ""}\n`, character: before.length };
 }
@@ -76,7 +77,7 @@ async function candidates(holder: string): Promise<Sample[]> {
   const isInC = (path: string): boolean => path === holder || names.some(name => name.path === path);
   for (const [path, key] of Object.entries(paths)) {
     // A class that a module written in Pike passes on has a declaration there.
-    if (!isInC(path.slice(0, path.lastIndexOf(".")))) continue;
+    if (!isInC(splitPath(path)[0])) continue;
     const { defined, members } = classes[key];
     found.push(sampleOf(path, "class", defined));
     for (const [name] of members) found.push(sampleOf(`${path}.${name}`, "member", defined, path));
@@ -137,7 +138,7 @@ export function linkProblems(url: string, { path, kind }: Pick<Sample, "path" | 
   try {
     text = readFileSync(join(sources, file), "latin1");
   } catch { return [`no such file in ${tag}: ${file}`]; }
-  const name = path.slice(path.lastIndexOf(".") + 1);
+  const name = splitPath(path)[1];
   const names = path === "werror" ? [name, "write"] : [name];
   const place = line ? text.split("\n")[Number(line) - 1] ?? "" : text;
   if (kind === "module" && /PIKE_MODULE_INIT/.test(place)) return [];
