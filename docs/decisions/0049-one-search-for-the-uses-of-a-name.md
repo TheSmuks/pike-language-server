@@ -57,7 +57,13 @@ What Pike does, each point checked by running 8.0.1116:
 
 **References also lists doubts, but only near the declaration:** in its file and in the files that depend on it. A wrong line there costs a glance.
 
-**Go to Definition does not guess a member either.** When nothing says what `x` is, `x->name` has no answer. It used to open a `name` that the file inherits, a module file called `name`, or the member of a module file called `x` (#312, #317). References then had to agree with a guess. On Roxen this drops 299 of 12,153 answers for member accesses; in the first 70 read by hand about a quarter were right.
+**Go to Definition on a declaration's own name, and document highlight, ask the same search.** Highlight searches one file (`within`) and does not index the workspace for it.
+
+**Go to Definition does not guess a member either.** When nothing says what `x` is, `x->name` has no answer. It used to open a `name` that the file inherits, a module file called `name`, or the member of a module file called `x` (#312, #317). References then had to agree with a guess.
+
+**What a function assigned, or a documentation comment declares, is no guess.** For a variable declared `object` or `mixed`, the last value assigned above in the same function gives the type (`variableSources.ts`), then the type in its `@decl`. The variable can have changed since, so rename treats such a use as a doubt (`guessed`), and references list it.
+
+**There is no fallback to the only class that declares the member.** Of 25,002 accesses with `->` in Roxen, Go to Definition answered 9,824 with the guesses, 9,403 without them, and 9,687 with the types above. Of the 421 that were lost 17 came back, 8 of them with the same answer. We read a sample of 60 of the others by hand (seed 311). The old answer was right in 10. In 35 of the 60 exactly one class that the file can reach declares the member, and that class was right in 7: one in five, far from the nine in ten that would justify it. Most of the others index a mapping: `id->misc->foldlist`, `args->xsize`.
 
 **A name that Roxen's loader gives a value in place is a target:** in `add_constant("roxenp", lambda() …)` the string is the declaration. References work from it, and rename is refused.
 
@@ -82,4 +88,3 @@ What Pike does, each point checked by running 8.0.1116:
 - A name that is a macro up to an `#undef` and a variable after it counts as the macro throughout.
 - References on `x` do not list `this` or `this_object()`, although Go to Definition on them opens the class: they do not spell its name.
 - Uses under another spelling are not listed: `werror` is Roxen's `roxen_perror` ([#316](https://github.com/TheSmuks/pike-language-server/issues/316)).
-- Checking each candidate costs time. With all of Roxen open, references take 41 ms of CPU per query instead of 25. In the default mode, where files are read on demand, they take 12 % less than before.
