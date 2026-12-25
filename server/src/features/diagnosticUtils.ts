@@ -61,12 +61,15 @@ export interface PublishOptions {
   maxProblems: number;
   /** What the client said it can do with diagnostics. */
   client: PublishDiagnosticsClientCapabilities;
+  /** The severities the user has set. */
+  rules: DiagnosticRules;
 }
 
-/** What a client gets: at most `maxProblems`, each with the fields it said it knows. */
-export function publishable(uri: string, findings: Finding[], { maxProblems, client }: PublishOptions): Diagnostic[] {
+/** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
+export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules }: PublishOptions): Diagnostic[] {
   const knownTags: readonly DiagnosticTag[] = client.tagSupport?.valueSet ?? [];
-  return capDiagnostics(findings, maxProblems).map(finding => {
+  // Again after the cap, which adds a notice with a code of its own.
+  return rules.apply(capDiagnostics(rules.apply(findings), maxProblems)).map(finding => {
     const whole = withFollowUps(finding, uri);
     const { tags, ...diagnostic } = client.relatedInformation ? whole : relatedAsText(whole, uri);
     const shown = tags?.filter(tag => knownTags.includes(tag)) ?? [];
@@ -107,6 +110,7 @@ import { foldDeprecated, nameDeprecated } from "./deprecatedMessages";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { joinFollowUps, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
+import type { DiagnosticRules } from "./diagnosticRules";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------

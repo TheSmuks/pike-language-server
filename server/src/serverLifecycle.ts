@@ -5,6 +5,7 @@
  * project convention.
  */
 
+import { applyDiagnosticOptions } from "./features/diagnosticOptions";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Connection, TextDocuments, DidChangeWatchedFilesNotification, CancellationTokenSource } from "vscode-languageserver/node";
@@ -436,15 +437,12 @@ export function handleConfigurationChange(
   const config = settings.settings?.pike?.languageServer;
   if (!config) return;
 
-  applyDiagnosticConfig(config, ctx.diagnosticManager);
+  applyDiagnosticOptions(ctx.diagnosticManager, config);
   applyWorkerConfig(config, ctx.worker);
   applyFormattingConfig(config, ctx.formattingConfig);
 }
 
-interface DiagnosticConfig {
-  diagnosticMode?: string;
-  diagnosticDebounceMs?: number;
-  maxNumberOfProblems?: number;
+interface WorkerAndFormatConfig {
   pikeBinaryPath?: string;
   workerRequestTimeoutMs?: number;
   workerIdleTimeoutMs?: number;
@@ -455,25 +453,7 @@ interface DiagnosticConfig {
   formatOperatorSpacing?: boolean;
 }
 
-function applyDiagnosticConfig(
-  config: DiagnosticConfig,
-  diagnosticManager: DiagnosticManager,
-): void {
-  if (config.diagnosticMode) {
-    const mode = config.diagnosticMode;
-    if (mode === "realtime" || mode === "saveOnly" || mode === "off") {
-      diagnosticManager.setDiagnosticMode(mode);
-    }
-  }
-  if (config.diagnosticDebounceMs && config.diagnosticDebounceMs > 0) {
-    diagnosticManager.setDebounceMs(config.diagnosticDebounceMs);
-  }
-  if (config.maxNumberOfProblems && config.maxNumberOfProblems > 0) {
-    diagnosticManager.setPublishing({ maxProblems: config.maxNumberOfProblems });
-  }
-}
-
-function applyWorkerConfig(config: DiagnosticConfig, worker: PikeWorker): void {
+function applyWorkerConfig(config: WorkerAndFormatConfig, worker: PikeWorker): void {
   const u: Partial<{
     pikeBinaryPath: string; requestTimeoutMs: number; idleTimeoutMs: number;
     maxRequestsBeforeRestart: number; maxActiveMinutes: number; niceValue: number;
@@ -488,7 +468,7 @@ function applyWorkerConfig(config: DiagnosticConfig, worker: PikeWorker): void {
 }
 
 function applyFormattingConfig(
-  config: DiagnosticConfig,
+  config: WorkerAndFormatConfig,
   formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean },
 ): void {
   if (config.formatInsertFinalNewline != null) {

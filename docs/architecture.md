@@ -192,6 +192,8 @@ A lint finding is left out where Pike reports the same thing in the same place, 
 
 `deprecation.ts` decides what is deprecated and marks the declarations of a symbol table; the outline, workspace symbols, completion and semantic tokens read that mark. The lint rule finds the uses a table resolves itself, `deprecatedElsewhere.ts` those of names from other files, and `mergeDiagnostics` turns each into a warning where Pike warns about the line.
 
+Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch off and `diagnosticRules.ts` applies the severities of the user, before the cap ([0054](decisions/0054-settings-and-comments-switch-codes-off.md)).
+
 ## External Integrations
 
 | Dependency | Purpose | Version |

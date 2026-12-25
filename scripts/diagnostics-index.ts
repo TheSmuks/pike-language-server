@@ -59,6 +59,17 @@ Every diagnostic of the Pike language server has a code. It names the kind of
 problem and stays the same wherever the problem occurs. Editors show it beside
 the message, and link it to its page.
 
+To switch one off or change its severity, use the setting
+\`pike.languageServer.diagnosticSeverity\` (initialization option
+\`diagnosticSeverity\`), for example \`{ "unused-parameter": "off" }\`. To
+suppress it in one place, write a comment on a line of its own, or choose one of
+the two "Suppress" quick fixes, which write it:
+
+\`\`\`pike
+// pike-lsp: ignore-next-line unused-local
+// pike-lsp: ignore-file unused-parameter, missing-return
+\`\`\`
+
 | Code | Message, for example | Meaning |
 |---|---|---|
 ${rows.join("\n")}

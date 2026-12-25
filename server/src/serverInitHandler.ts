@@ -26,6 +26,7 @@ import { getSymbolTable, type ServerContext } from "./serverContext";
 import { parseResourceConfig, type RawResourceSettings } from "./features/resourceConfiguration";
 import { getRoxenPaths } from "./features/roxenDetection.js";
 import { DEFAULT_ROXEN_MODE, isRoxenMode, type RoxenMode } from "./features/roxenActivation.js";
+import { applyDiagnosticOptions, type DiagnosticOptions } from "./features/diagnosticOptions";
 import type { ResourceConfiguration } from "./features/resourceTypes";
 import { SERVER_VERSION } from "./version.js";
 
@@ -33,17 +34,14 @@ import { SERVER_VERSION } from "./version.js";
 // Types
 // ---------------------------------------------------------------------------
 
-interface InitOptions {
+interface InitOptions extends DiagnosticOptions {
   /** "full" (default) or "syntaxOnly": never start Pike (ADR 0046). */
   trust?: string;
   /** The client has the command `pike.showReferences`, so the reference lens may run it. */
   showReferencesCommand?: boolean;
   /** The client handles `pike/compilerChecks`; any other is told through `window/*`. */
   compilerChecksNotification?: boolean;
-  diagnosticMode?: string;
   pikeBinaryPath?: string;
-  diagnosticDebounceMs?: number;
-  maxNumberOfProblems?: number;
   backgroundIndexEnabled?: boolean;
   backgroundIndexBatchSize?: number;
   workerRequestTimeoutMs?: number;
@@ -144,7 +142,7 @@ async function handleInitialize(
   logInfo(ctx.connection, `[init] step 6a: workspace root = ${rootPath || "(none)"}`);
 
   await applyWorkspaceIndex(ctx, rootPath, initOpts);
-  applyDiagnosticOptions(ctx, initOpts);
+  if (initOpts) applyDiagnosticOptions(ctx.diagnosticManager, initOpts);
   await applyWorkerOptions(ctx, rootPath, initOpts);
   applyBackgroundIndexOptions(ctx, initOpts);
   applyFormattingOptions(ctx, initOpts);
@@ -318,23 +316,6 @@ async function indexFromDisk(ctx: ServerContext, targetUri: string): Promise<Fil
       logError(ctx.connection, ErrorCategory.Index, `on-demand index: ${targetUri}`, err);
     }
     return null;
-  }
-}
-
-function applyDiagnosticOptions(
-  ctx: ServerContext,
-  initOpts?: InitOptions,
-): void {
-  if (!initOpts) return;
-  const mode = initOpts.diagnosticMode;
-  if (mode === "realtime" || mode === "saveOnly" || mode === "off") {
-    ctx.diagnosticManager.setDiagnosticMode(mode);
-  }
-  if (initOpts.diagnosticDebounceMs && initOpts.diagnosticDebounceMs > 0) {
-    ctx.diagnosticManager.setDebounceMs(initOpts.diagnosticDebounceMs);
-  }
-  if (initOpts.maxNumberOfProblems && initOpts.maxNumberOfProblems > 0) {
-    ctx.diagnosticManager.setPublishing({ maxProblems: initOpts.maxNumberOfProblems });
   }
 }
 

@@ -198,6 +198,7 @@ ones most often needed:
 | `diagnosticMode` | `"realtime"`, `"saveOnly"` or `"off"` | `"realtime"` |
 | `diagnosticDebounceMs` | wait after a keystroke before compiling | `500` |
 | `maxNumberOfProblems` | per file | `100` |
+| `diagnosticSeverity` | [codes](diagnostics/README.md) with `"off"`, `"hint"`, `"information"`, `"warning"` or `"error"`: `{ "unused-parameter": "off" }` | `{}` |
 | `trust` | `"full"`, or `"syntaxOnly"` to [never start Pike](#trust) | `"full"` |
 | `pikeBinaryPath` | the Pike to use | `pike` on `PATH` |
 | `modulePaths`, `includePaths` | lists of folders to search | what Pike reports |

@@ -164,6 +164,32 @@ function computeHeapCapMb(): number {
   return Math.max(budget + 256, Math.round(budget * 1.5));
 }
 
+/** The settings that bound what the server and its Pike worker use. */
+function resourceSettings(config: vscode.WorkspaceConfiguration): Record<string, unknown> {
+  return {
+    // Background indexing
+    backgroundIndexEnabled: config.get<boolean>("backgroundIndex.enabled", true),
+    backgroundIndexBatchSize: config.get<number>("backgroundIndex.batchSize", 8),
+
+    // Pike worker lifecycle
+    workerRequestTimeoutMs: config.get<number>("worker.requestTimeoutMs", 5000),
+    workerIdleTimeoutMs: config.get<number>("worker.idleTimeoutMs", 300000),
+    workerMaxRequestsBeforeRestart: config.get<number>("worker.maxRequestsBeforeRestart", 100),
+    workerMaxActiveMinutes: config.get<number>("worker.maxActiveMinutes", 30),
+    workerNiceValue: config.get<number>("worker.niceValue", 5),
+    workerLdLibraryPath: config.get<string>("worker.ldLibraryPath", ""),
+
+    // Resource-resilience settings
+    indexingMode: config.get<string>("indexing.mode", "openFiles"),
+    indexIgnoreGlobs: config.get<string[]>("indexing.ignoreGlobs", []),
+    indexMaxFileSizeBytes: config.get<number>("indexing.maxFileSizeBytes", 1048576),
+    memoryBudgetMb: config.get<number>("memory.budgetMb", 512),
+    workerHeartbeatIntervalMs: config.get<number>("worker.heartbeatIntervalMs", 10000),
+    workerWatchdogTimeoutMs: config.get<number>("worker.watchdogTimeoutMs", 60000),
+    hibernationIdleThresholdMs: config.get<number>("hibernation.idleThresholdMs", 600000),
+  };
+}
+
 /**
  * Read language server settings from VSCode configuration.
  */
@@ -184,24 +210,13 @@ function getSettings(): Record<string, unknown> {
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
     maxNumberOfProblems: config.get<number>("maxNumberOfProblems", 100),
+    diagnosticSeverity: config.get<Record<string, string>>("diagnosticSeverity", {}),
 
     // Pike path overrides — when set, bypass auto-detection
     pikeHome: config.get<string>("pikeHome", ""),
     modulePaths: config.get<string[]>("modulePaths", []),
     includePaths: config.get<string[]>("includePaths", []),
     programPaths: config.get<string[]>("programPaths", []),
-
-    // Background indexing
-    backgroundIndexEnabled: config.get<boolean>("backgroundIndex.enabled", true),
-    backgroundIndexBatchSize: config.get<number>("backgroundIndex.batchSize", 8),
-
-    // Pike worker lifecycle
-    workerRequestTimeoutMs: config.get<number>("worker.requestTimeoutMs", 5000),
-    workerIdleTimeoutMs: config.get<number>("worker.idleTimeoutMs", 300000),
-    workerMaxRequestsBeforeRestart: config.get<number>("worker.maxRequestsBeforeRestart", 100),
-    workerMaxActiveMinutes: config.get<number>("worker.maxActiveMinutes", 30),
-    workerNiceValue: config.get<number>("worker.niceValue", 5),
-    workerLdLibraryPath: config.get<string>("worker.ldLibraryPath", ""),
 
     // Formatting
     formatInsertFinalNewline: config.get<boolean>("format.insertFinalNewline", true),
@@ -216,15 +231,7 @@ function getSettings(): Record<string, unknown> {
     // Roxen
     roxenMode: roxen.get<string>("mode", "auto"),
     roxenPath: roxen.get<string>("path", ""),
-
-    // Resource-resilience settings
-    indexingMode: config.get<string>("indexing.mode", "openFiles"),
-    indexIgnoreGlobs: config.get<string[]>("indexing.ignoreGlobs", []),
-    indexMaxFileSizeBytes: config.get<number>("indexing.maxFileSizeBytes", 1048576),
-    memoryBudgetMb: config.get<number>("memory.budgetMb", 512),
-    workerHeartbeatIntervalMs: config.get<number>("worker.heartbeatIntervalMs", 10000),
-    workerWatchdogTimeoutMs: config.get<number>("worker.watchdogTimeoutMs", 60000),
-    hibernationIdleThresholdMs: config.get<number>("hibernation.idleThresholdMs", 600000),
+    ...resourceSettings(config),
   };
 }
 

@@ -38,6 +38,22 @@ export function joinFollowUps(diagnostics: Diagnostic[], heads: (number | null)[
   return findings.filter((_, i) => heads[i] === null);
 }
 
+/**
+ * Change each message by itself, as a setting or a comment does by its code;
+ * null takes it away. What followed from a message that goes becomes a finding
+ * of its own, and so does what is now more severe than its head.
+ */
+export function changeMessages(findings: Finding[], change: (message: Diagnostic) => Diagnostic | null): Finding[] {
+  return findings.flatMap(({ followUps = [], ...own }) => {
+    const head = change(own);
+    const rest = followUps.flatMap(followUp => change(followUp) ?? []);
+    if (!head) return rest;
+    const isMoreSevere = ({ severity }: Diagnostic): boolean => (severity ?? 1) < (head.severity ?? 1);
+    const folded = rest.filter(followUp => !isMoreSevere(followUp));
+    return [folded.length > 0 ? { ...head, followUps: folded } : head, ...rest.filter(isMoreSevere)];
+  });
+}
+
 /** The finding as one diagnostic, with its follow-ups as related information. */
 export function withFollowUps({ followUps = [], pikeKnows: _, relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
   const related = [...relatedInformation, ...followUps.flatMap(({ message, range, relatedInformation: more = [] }) =>

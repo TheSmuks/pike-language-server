@@ -93,6 +93,9 @@ export async function codeActionsFor(
   }) as CodeAction[];
 }
 
+/** The actions that change the code. Every message can also be suppressed (diagnosticRules.test.ts). */
+export const fixes = (actions: CodeAction[]): CodeAction[] => actions.filter(({ title }) => !title.startsWith("Suppress "));
+
 /** The text after the action, with every tab stop left at its default. */
 export function applyAction(uri: string, text: string, action: CodeAction): string {
   const edits: (TextEdit | SnippetTextEdit)[] = action.edit?.changes?.[uri] ??
