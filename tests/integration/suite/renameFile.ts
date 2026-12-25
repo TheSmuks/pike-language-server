@@ -34,6 +34,7 @@ export function describeRenameFile(): void {
       scratch = fs.mkdtempSync(path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, "rename-"));
       const files = {
         "dog.pike": "int age = 4;\n", "main.pike": '// dog.pike\ninherit "dog.pike";\nint f() { return age; }\n',
+        "bull.pike": "int age = 6;\n", "herd.pike": 'inherit "bull";\n',
         "listed.pike": "int age = 5;\n", "list.pike": 'inherit "listed.pike";\narray(string) all = ({ "listed.pike" });\n',
       };
       for (const [name, text] of Object.entries(files)) fs.writeFileSync(uriOf(name).fsPath, text);
@@ -58,16 +59,26 @@ export function describeRenameFile(): void {
       });
     });
 
-    it("says why when it cannot update every line, and updates none", async function () {
+    it("updates the lines it is sure of, and names the place that it is not sure of", async function () {
       this.timeout(TEST_MS_MAX);
-      const before = await textOf("list.pike");
       await answering("showWarningMessage", undefined, async (said) => {
         await rename("listed.pike", "named.pike");
         await until("the message", () => said.length > 0);
         assert.equal(said.length, 1);
-        assert.match(said[0], /^The lines that name listed\.pike were not updated\. .*list\.pike:2:25 has "listed\.pike" in a string/);
+        assert.match(said[0], /^Lines that may name listed\.pike too were not updated\. .*list\.pike:2:25 has "listed\.pike" in a string/);
       });
-      assert.equal(await textOf("list.pike"), before);
+      assert.equal(await textOf("list.pike"), 'inherit "named.pike";\narray(string) all = ({ "listed.pike" });\n');
+    });
+
+    it("updates no line for a name that does not fit, and says why", async function () {
+      this.timeout(TEST_MS_MAX);
+      const before = await textOf("herd.pike");
+      await answering("showWarningMessage", undefined, async (said) => {
+        await rename("bull.pike", "ox.pike.pike");
+        await until("the message", () => said.length > 0);
+        assert.deepEqual(said, ['The lines that name bull.pike were not updated. Pike does not find the file as "ox.pike", without the extension.']);
+      });
+      assert.equal(await textOf("herd.pike"), before);
     });
   });
 }
