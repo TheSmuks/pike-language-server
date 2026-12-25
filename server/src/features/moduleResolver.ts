@@ -35,6 +35,7 @@ import {
   moduleTreeRoot,
   type IncludeDeps,
 } from "./moduleResolverInternal";
+import { builtinNames } from "./builtinNames";
 import { foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
@@ -259,8 +260,8 @@ export class ModuleResolver {
     // empty first segment in a dotted resolv path).
     const isRelative = modulePath.startsWith(".");
     const segments = (isRelative ? modulePath.slice(1) : modulePath).split(".");
-    if (segments.length === 0) return null;
-    if (segments[0] === "") return null;
+    // Pike knows its builtins before any module.
+    if (segments[0] === "" || (!isRelative && builtinNames.has(segments[0]))) return null;
 
     // Build the search paths for this file
     const searchPaths = isRelative
