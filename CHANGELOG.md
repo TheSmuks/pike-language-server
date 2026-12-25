@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Completion offers the modules of an imported folder** (#352): after `import Shapes;`, `Circle` for `Shapes.pmod/Circle.pike`, also when the folder has a `module.pmod`.
 - **Hover describes an operator function** such as ``predef::`->`` or `` `+(a, b) `` (#323). Go to Definition still has no answer for one.
 - **Hover shows the type of a variable declared in a `foreach`, a destructuring or an `sscanf`** (#340): `string s`, where it showed `s`.
 - **Hover shows an initialiser as it is written** (#341). `mixed y = map(({ "a" }), f);` was cut at its first brace, and `string url = "http://…"` at the slashes. A value over several lines is still cut there, now with a `…`. The same for a macro.
