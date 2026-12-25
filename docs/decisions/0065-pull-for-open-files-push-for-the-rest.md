@@ -89,6 +89,6 @@ Files *without* a problem are not checked again before the next "Check workspace
 ## Consequences
 
 - Starting the process costs about half a second for each check, also for the check after a save.
-- Every save compiles every listed file once more, at low priority: 287 files, 10 s and 14 s of CPU on Roxen 6.1, while hover stays at 3 ms. With nothing listed, a save costs nothing.
+- Every save compiles every listed file once more, at low priority: 287 files, 10 s and 14 s of CPU on Roxen 6.1, while hover and completion stay as quick as without it. With nothing listed, a save costs nothing.
 - There are two Pike processes while a check runs.
 - A document that VS Code keeps open after its tab was closed is no longer pulled, and its problems are gone until it is closed. That is how VS Code treats every server that is pulled.
