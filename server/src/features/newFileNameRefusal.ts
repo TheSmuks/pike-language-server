@@ -11,23 +11,29 @@ import type { CancellationToken } from "vscode-jsonrpc";
 import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { WorkspaceIndex } from "./workspaceIndex";
-import { readDocument } from "./accessResolver";
-import { fileAt, filesOf, hasModuleName, namesFile, usesInCode, type FileMentions, type PathMention } from "./fileMentions";
-import { bindName, placeOfReference } from "./nameBinding";
+import { fileAt, hasModuleName, namesFile, usesInCode, wordsIn, type FileMentions, type PathMention, type WorkspaceTexts } from "./fileMentions";
+import { dottedPathTo } from "./modulePathText";
+import { bindName, fileEntity, memberOf, placeOfReference } from "./nameBinding";
+import { isHeader } from "./nameReach";
 import { newNameRefusal } from "./newNameRefusal";
 import { protectedNames, stdlibModules } from "./navigationRefactoring";
 import type { Occurrences } from "./occurrences";
-import { pathsTo } from "./pathsInText";
+import { FileName, importsOf, pathsTo } from "./pathsInText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { isAccess } from "./query";
-import { receiverSourceOf } from "./receiverText";
 import { placeOfUse } from "./renameRefusal";
+import type { Spelling } from "./renameText";
+import { mayHide } from "./stringLiterals";
 import { validateRenameName } from "./rename";
-import { normalizeUri, pathToUri, uriToPath } from "../util/uri";
-import { shownPath } from "../util/workspaceFolders";
+import { RequestTurn } from "../util/requestTurn";
+import { canonicalUri, normalizeUri, pathToUri, uriToPath } from "../util/uri";
+import { isInside, shownPath } from "../util/workspaceFolders";
 
-interface Check { index: WorkspaceIndex; from: string; to: string; mentions: FileMentions }
+interface Move { index: WorkspaceIndex; texts: WorkspaceTexts; from: string; to: string }
+interface Check extends Move { mentions: FileMentions }
 
+/** How far before a name an arrow stands. */
+const BEFORE_CHARS_MAX = 40;
 const isMember = (path: string): boolean => dirname(path).endsWith(".pmod");
 const isOnModulePath = ({ pikePaths }: WorkspaceIndex, path: string): boolean => pikePaths.modulePaths.some(each => resolve(each) === dirname(path));
 const stemOf = (path: string): string => basename(path, extname(path));
@@ -35,48 +41,64 @@ const stemOf = (path: string): string => basename(path, extname(path));
 export async function newFileNameRefusal(check: Check, token?: CancellationToken): Promise<string | null> {
   const { index, from, to, mentions: { found, paths } } = check;
   return takenBeside(check) ?? await takenOnPath(check) ??
-    (namesFile(check.mentions) ? unreadable(stemOf(to)) : null) ??
+    (namesFile(check.mentions) ? unreadable(check) : null) ??
     (found && found.uses.length > 0 ? await notInCode(check, found) : null) ??
     (found && hasModuleName(to) && (found.uses.length > 0 || isMember(from)) ? await newNameRefusal(index, found, stemOf(to), token) : null) ??
-    await usedInCode(check, token) ??
-    await otherFileAt(check, paths) ?? await pathsThatWouldLead(check);
+    await otherFileAt(check, paths) ?? await foundBySomething(check, token);
+}
+
+/** Why the place that a file or folder gets, which nothing names, does not fit: in another folder, or with another extension. */
+export async function newPlaceRefusal(move: Move, token?: CancellationToken): Promise<string | null> {
+  return takenBeside(move) ?? await takenOnPath(move) ?? await foundBySomething(move, token);
+}
+
+/** What would find the file by its new name, and found something else or nothing. */
+async function foundBySomething(move: Move, token?: CancellationToken): Promise<string | null> {
+  return await usedInCode(move, token) ?? await usedAroundFolder(move, token) ?? await pathsThatWouldLead(move, token);
 }
 
 /** `X.pmod` hides `X.pike`, and `inherit "x"` finds `x.pike` first. */
-function takenBeside({ index, from, to }: Check): string | null {
+function takenBeside({ index, from, to }: Move): string | null {
   // On a disk that does not tell `Dog.pike` from `dog.pike`, both are the file itself.
   const isRespelled = to.toLowerCase() === from.toLowerCase();
   const besides = /\.(?:pike|pmod)$/.test(to) ? [".pike", ".pmod", ".so"].map(extension => join(dirname(to), stemOf(to) + extension)) : [to];
-  const taken = besides.find(path => existsSync(path) && !(isRespelled && path === to));
+  const taken = besides.find(path => path !== from && existsSync(path) && !(isRespelled && path === to));
   return taken === undefined ? null : `There is ${shownPath(index.workspaceRoot, taken)} already.`;
 }
 
 /**
  * Pike ends a path at a quote or, in `<>`, at `>`, and reads `\` as an escape.
  * Letters outside ASCII reach the file only after the right `#charset`, and in
- * a cast only without it.
+ * a cast only without it. And Pike adds no `.pike` to a path that ends in one.
  */
-function unreadable(name: string): string | null {
+function unreadable({ from, to, mentions: { paths } }: Check): string | null {
+  const name = stemOf(to);
+  if (/\.(?:pike|so)$/.test(name) && paths.some(({ path }) => !path.endsWith(extname(from)))) {
+    return `Pike does not find the file as "${name}", without the extension.`;
+  }
   return /^[ !#-;=?-[\]-~]*$/.test(name) ? null : `Pike cannot read "${name}" in every line that names the file.`;
 }
 
 /** A module that programs find by the name now. */
-async function takenOnPath({ index, from, to }: Check): Promise<string | null> {
+async function takenOnPath({ index, from, to }: Move): Promise<string | null> {
   if (!hasModuleName(to)) return null;
   const name = stemOf(to);
-  const directory = dirname(from);
-  const { resolver } = index.resolutionCtx();
-  if (isMember(from)) {
-    const member = await resolver.resolveSubModule(`${pathToUri(directory)}/`, name);
-    return member && `${basename(directory, ".pmod")} has a "${name}" already, in ${shownPath(index.workspaceRoot, uriToPath(member))}.`;
+  const directory = dirname(to);
+  const ctx = index.resolutionCtx();
+  const isOther = (uri: string | null | undefined): uri is string => uri != null && !isInside(from, uriToPath(uri));
+  if (isMember(to)) {
+    const module = await ctx.resolver.findDirectoryModulePmod(pathToUri(to));
+    const member = module ? await memberOf(ctx, fileEntity(module), name) : null;
+    const taken = member?.uri ?? await ctx.resolver.resolveSubModule(`${pathToUri(directory)}/`, name);
+    return isOther(taken) ? `${basename(directory, ".pmod")} has a "${name}" already, in ${shownPath(index.workspaceRoot, uriToPath(taken))}.` : null;
   }
-  if (!isOnModulePath(index, from)) return null;
+  if (!isOnModulePath(index, to)) return null;
   // Pike finds a `this.pike` where a program means itself, and takes a `class.pike` for nothing.
   const invalid = PIKE_KEYWORDS.has(name) ? null : validateRenameName(name);
   if (invalid) return invalid;
   if (stdlibModules.has(name)) return `"${name}" is a module of Pike.`;
-  const module = await resolver.resolveModule(name, from);
-  return module && `"${name}" is a module already, in ${shownPath(index.workspaceRoot, uriToPath(module.uri))}.`;
+  const module = (await ctx.resolver.resolveModule(name, from))?.uri;
+  return isOther(module) ? `"${name}" is a module already, in ${shownPath(index.workspaceRoot, uriToPath(module))}.` : null;
 }
 
 /** Something nearer than the file at a place that would get the name. */
@@ -96,11 +118,67 @@ async function notInCode({ index, to }: Check, { files, uses }: Occurrences): Pr
 }
 
 /** Code that has the name already, where nothing declares it: `#if constant(Shapes)`. */
-async function usedInCode({ index, from, to }: Check, token?: CancellationToken): Promise<string | null> {
-  if (!hasModuleName(to) || !(isMember(from) || isOnModulePath(index, from))) return null;
-  const { found: { doubts: [doubt] }, unread } = await usesInCode(index, normalizeUri(index.filesOnDisk.uriOf(from)), to, token);
+async function usedInCode({ index, from, to }: Move, token?: CancellationToken): Promise<string | null> {
+  if (!hasModuleName(to) || !(isMember(to) || isOnModulePath(index, to))) return null;
+  const { found: { doubts: [doubt] }, unread } = await usesInCode(index, canonicalUri(pathToUri(from)), to, token);
   const place = doubt ? { uri: doubt.uri, ...doubt.ref.loc } : unread;
-  return place && `"${stemOf(to)}" is already used at ${placeOfUse(index, place.uri, place)}, and could come to mean the file there.`;
+  return place && usedAlready(index, to, place);
+}
+
+const usedAlready = (index: WorkspaceIndex, to: string, place: Spelling): string =>
+  `"${stemOf(to)}" is already used at ${placeOfUse(index, place.uri, place)}, and could come to mean the file there.`;
+
+/**
+ * Code that looks in the file's folder for the name: `#if constant(.Lynx)`, or
+ * `Lynx` in a file that imports the folder, where the import comes before a
+ * builtin and before every other module.
+ */
+async function usedAroundFolder({ index, texts, to }: Move, token?: CancellationToken): Promise<string | null> {
+  if (!hasModuleName(to)) return null;
+  const name = stemOf(to);
+  const turn = new RequestTurn(token);
+  const importsFolder = await importersOf(index, texts, dirname(to), turn);
+  for (const uri of texts.files) {
+    if (!(await texts.read(uri)).includes(name)) continue;
+    const source = await texts.sourceOf(uri);
+    for (const offset of wordsIn(source.code, name)) {
+      await turn.next();
+      const path = dottedPathTo(source.code, offset, name);
+      const isBare = !/(?:->\??|\?->|::|\.)\s*$/.test(source.code.slice(Math.max(0, offset - BEFORE_CHARS_MAX), offset));
+      const isUsed = path?.includes(".") ? await isFolder(index, uri, path.slice(0, -name.length - 1), dirname(to)) : isBare && importsFolder(uri);
+      if (isUsed) return usedAlready(index, to, { uri, ...source.locationOf(offset) });
+    }
+  }
+  return null;
+}
+
+/** Which files get the modules of a folder as names of their own. A header can be in any that does. */
+async function importersOf(index: WorkspaceIndex, texts: WorkspaceTexts, folder: string, turn: RequestTurn): Promise<(uri: string) => boolean> {
+  const importers = new Set<string>();
+  for (const uri of texts.files) {
+    await turn.next();
+    if (!/\bimport\b/.test(await texts.read(uri))) continue;
+    for (const path of importsOf(await texts.sourceOf(uri))) {
+      const isOurs = path.startsWith('"')
+        ? await isSameFolder((await index.resolutionCtx().resolver.resolveImport(path, uriToPath(uri)))?.uri, folder)
+        : await isFolder(index, uri, path.replace(/^\.$/, ""), folder);
+      if (isOurs) importers.add(uri);
+    }
+  }
+  return uri => importers.has(uri) || (importers.size > 0 && isHeader(uri));
+}
+
+/** Does a module path, or nothing for the folder of the file itself, lead to the folder? */
+async function isFolder(index: WorkspaceIndex, uri: string, path: string, folder: string): Promise<boolean> {
+  if (path === "") return isSameFolder(pathToUri(dirname(uriToPath(uri))), folder);
+  return isSameFolder((await index.resolutionCtx().resolver.resolveModule(path, uriToPath(uri)))?.uri, folder);
+}
+
+/** A module folder is its module.pmod, or ends in a slash when it has none. */
+function isSameFolder(uri: string | undefined, folder: string): boolean {
+  if (uri === undefined) return false;
+  const real = normalizeUri(uri.replace(/\/(?:module\.pmod)?$/, ""));
+  return real === normalizeUri(pathToUri(folder));
 }
 
 /** A path that would lead to another file than the renamed one: one of a search path. */
@@ -119,14 +197,19 @@ function respelled(path: string, from: string, to: string): string {
 }
 
 /** A path with the new name that leads elsewhere or nowhere now, and would find the renamed file. */
-async function pathsThatWouldLead({ index, to }: Check): Promise<string | null> {
+async function pathsThatWouldLead({ index, texts, to }: Move, token?: CancellationToken): Promise<string | null> {
   const { resolver, resolver: { includePaths } } = index.resolutionCtx();
-  const [name, extension] = [stemOf(to), extname(to)];
-  for (const uri of filesOf(index)) {
-    const text = await readDocument(index, uri);
-    if (!text?.includes(name)) continue;
-    for (const { path, use, at } of pathsTo(receiverSourceOf(uri, text), name, extension)) {
-      if (use === "unknown" || use === "read") continue;
+  const extension = extname(to);
+  const name = new FileName(stemOf(to), extension);
+  const turn = new RequestTurn(token);
+  for (const uri of texts.files) {
+    await turn.next();
+    const text = await texts.read(uri);
+    if (!text.includes(name.stem) && !mayHide(text, name.stem)) continue;
+    for (const written of pathsTo(await texts.sourceOf(uri), name, null)) {
+      await turn.next();
+      if (!written || written.use === "unknown") continue;
+      const { path, use, at } = written;
       const searched = [...(use === "system" ? [] : [dirname(uriToPath(uri))]),
         ...(use === "program" ? index.pikePaths.programPaths : use === "system" ? includePaths : []), ...resolver.workspaceRoot];
       const file = path.endsWith(extension) ? path : path + extension;

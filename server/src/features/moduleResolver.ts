@@ -413,7 +413,6 @@ export class ModuleResolver {
   private async resolveInheritModulePath(pathText: string, currentFile: string): Promise<ResolveResult | null> {
     const isRelative = pathText.startsWith(".");
     const segments = (isRelative ? pathText.slice(1) : pathText).split(".");
-    if (segments.length === 0) return null;
     if (segments[0] === "") return null;
 
     // Resolve the first segment: relative paths search only the current

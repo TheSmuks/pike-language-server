@@ -2,8 +2,9 @@
  * Renaming a file updates the lines that name it (ADR 0066).
  *
  * The editor asks before it renames, and applies the edits first. It renames
- * the file whatever the answer is, so there are edits for every line that
- * names the file, or none and a message that says why.
+ * the file whatever the answer is. So every line that names the file is edited,
+ * and a message says where one could be that the server is not sure of; or none
+ * is, and the message says why.
  */
 
 import { statSync } from "node:fs";
@@ -14,18 +15,17 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import type { WorkspaceIndex } from "./workspaceIndex";
-import { readDocument } from "./accessResolver";
 import { workspaceFiles } from "./backgroundIndex";
-import { filesOf, mentionsOf, namesFile, placesOf } from "./fileMentions";
+import { mentionsOf, namesFile, placesOf, shownDoubts, textsOf, type WorkspaceTexts } from "./fileMentions";
 import { prepareNameQuery } from "./globalQueryPrep";
 import { hasWord } from "./identifierText";
 import { fileOfOneFolder } from "./meaningByFolder";
-import { newFileNameRefusal } from "./newFileNameRefusal";
+import { newFileNameRefusal, newPlaceRefusal } from "./newFileNameRefusal";
 import { namesBeside } from "./pathsInText";
-import { receiverSourceOf } from "./receiverText";
 import { buildWorkspaceEdit } from "./rename";
 import { placeOfUse } from "./renameRefusal";
 import { misspelledPlace, type Spelling } from "./renameText";
+import { mayHide, stringLiterals } from "./stringLiterals";
 import { withSweepableIndex } from "./restoreLiveEntries";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { isInside } from "../util/workspaceFolders";
@@ -33,7 +33,9 @@ import { isInside } from "../util/workspaceFolders";
 /** The editor waits for the answer before it renames the file. */
 export const FILE_RENAME_MS_MAX = 15_000;
 
-type Plan = { kind: "none" } | { kind: "declined"; reason: string; isNamed: boolean } | { kind: "edits"; places: Spelling[] };
+type Plan = { kind: "none" } | { kind: "declined"; reason: string; isNamed: boolean } |
+  /** With what to say of the places that nobody can decide, if there are any. */
+  { kind: "edits"; places: Spelling[]; doubt: string | null };
 interface PathChange { from: string; to: string }
 
 const NONE: Plan = { kind: "none" };
@@ -69,9 +71,15 @@ export async function willRenameFiles(
     throw error;
   });
   const answer = await Promise.race([late, cancelled, plan]);
-  if (answer.kind === "edits") return buildWorkspaceEdit(answer.places.map(place => ({ ...place, length: stemOf(changes[0].from).length })), stemOf(changes[0].to));
-  if (answer.kind === "declined") await tellDeclined(ctx.connection, changes, answer);
-  return null;
+  const renamed = changes.length === 1 ? basename(changes[0].from) : `${basename(changes[0].from)} and ${changes.length - 1} more`;
+  if (answer.kind === "declined") {
+    await warn(ctx.connection, `${answer.isNamed ? `The lines that name ${renamed} were not updated.` : `Renaming ${renamed} can break programs.`} ${answer.reason}`);
+  }
+  if (answer.kind !== "edits") return null;
+  const isSure = answer.places.length > 0;
+  if (answer.doubt !== null) await warn(ctx.connection, `Lines that may name ${renamed}${isSure ? " too" : ""} were not updated. ${answer.doubt}`);
+  if (!isSure) return null;
+  return buildWorkspaceEdit(answer.places.map(place => ({ ...place, length: stemOf(changes[0].from).length })), stemOf(changes[0].to));
 }
 
 /** A folder ends with a slash in some clients. */
@@ -80,12 +88,8 @@ function pathOf(uri: string): string {
   return path.endsWith(sep) ? path.slice(0, -1) : path;
 }
 
-async function tellDeclined(connection: Connection, [{ from }, ...others]: PathChange[], { reason, isNamed }: Extract<Plan, { kind: "declined" }>): Promise<void> {
-  const renamed = others.length === 0 ? basename(from) : `${basename(from)} and ${others.length} more`;
-  await connection.sendNotification(ShowMessageNotification.type, {
-    type: MessageType.Warning,
-    message: `${isNamed ? `The lines that name ${renamed} were not updated.` : `Renaming ${renamed} can break programs.`} ${reason}`,
-  });
+async function warn(connection: Connection, message: string): Promise<void> {
+  await connection.sendNotification(ShowMessageNotification.type, { type: MessageType.Warning, message });
 }
 
 // ---------------------------------------------------------------------------
@@ -97,8 +101,12 @@ async function planFileRename(ctx: NavigationContext, changes: readonly PathChan
   for (const { from, to } of changes) {
     const reason = outOfScope(from, to, changes.length);
     if (reason === null) return await planPlainRename(ctx, { from, to }, token);
-    if (!await prepareNameQuery(ctx, nameInCode(from), token)) return NONE;
-    if (await isNamed(ctx.index, from, to, token)) return { kind: "declined", reason, isNamed: true };
+    for (const name of new Set([nameInCode(from), stemOf(from), stemOf(to)])) if (!await prepareNameQuery(ctx, name, token)) return NONE;
+    if (await isNamed(ctx.index, await textsOf(ctx.index), from, to, token)) return { kind: "declined", reason, isNamed: true };
+  }
+  for (const { from, to } of changes) {
+    const reason = basename(to) === "module.pmod" ? OF_FOLDER : await newPlaceRefusal({ index: ctx.index, texts: await textsOf(ctx.index), from, to }, token);
+    if (reason !== null) return { kind: "declined", reason, isNamed: false };
   }
   return NONE;
 }
@@ -106,13 +114,16 @@ async function planFileRename(ctx: NavigationContext, changes: readonly PathChan
 async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
   const { index } = ctx;
   if (!await prepareNameQuery(ctx, stemOf(from), token, stemOf(to))) return NONE;
-  const mentions = await mentionsOf(index, from, token);
+  const texts = await textsOf(index);
+  const mentions = await mentionsOf(index, texts, from, token);
   const places = placesOf(mentions);
   const isNamed = namesFile(mentions);
-  const reason = mentions.doubt ?? await newFileNameRefusal({ index, from, to, mentions }, token) ??
+  const reason = await newFileNameRefusal({ index, texts, from, to, mentions }, token) ??
     (isNamed ? await fileOfOneFolder(index, normalizeUri(index.filesOnDisk.uriOf(from))) : null) ?? await unwritable(index, stemOf(from), places);
   if (reason !== null) return { kind: "declined", reason, isNamed };
-  return isNamed ? { kind: "edits", places } : NONE;
+  if (!isNamed) return NONE;
+  const doubt = mentions.doubts.length > 0 ? shownDoubts(index, mentions.doubts) : null;
+  return { kind: "edits", places, doubt };
 }
 
 /** A place that is not the server's to edit: in a file outside the workspace, or one that the settings leave out. */
@@ -124,6 +135,8 @@ async function unwritable(index: WorkspaceIndex, name: string, places: readonly 
   return misspelled && `${placeOfUse(index, misspelled.uri, misspelled)} names it in a way that the server cannot edit.`;
 }
 
+const OF_FOLDER = "A module.pmod has the name of its folder.";
+
 /** Why the server does not work out what the rename needs, or null for one file that gets another name in its place. */
 function outOfScope(from: string, to: string, count: number): string | null {
   if (count > 1) return "The server updates them for one file at a time.";
@@ -131,7 +144,7 @@ function outOfScope(from: string, to: string, count: number): string | null {
   if (dirname(from) !== dirname(to)) return "The server does not update them for a file that moves to another folder.";
   if (extname(from) !== extname(to)) return "The server does not update them for a file that gets another extension.";
   if (stemOf(from) === "module" || stemOf(to) === "module") {
-    return /\.pmod$/.test(from) ? "A module.pmod has the name of its folder." : null;
+    return /\.pmod$/.test(from) ? OF_FOLDER : null;
   }
   return null;
 }
@@ -146,22 +159,31 @@ function nameInCode(path: string): string {
 }
 
 /** Does something name the file or folder, or the file something beside it that it would no longer find? */
-async function isNamed(index: WorkspaceIndex, from: string, to: string, token: CancellationToken): Promise<boolean> {
-  if (isDirectory(from)) return await isFolderNamed(index, from);
-  if (basename(from) === "module.pmod") return await isFolderNamed(index, dirname(from));
-  if (namesFile(await mentionsOf(index, from, token))) return true;
+async function isNamed(index: WorkspaceIndex, texts: WorkspaceTexts, from: string, to: string, token: CancellationToken): Promise<boolean> {
+  if (isDirectory(from)) return await isFolderNamed(texts, from) || (dirname(from) !== dirname(to) && await namesOutside(texts, from));
+  if (basename(from) === "module.pmod" && await isFolderNamed(texts, dirname(from))) return true;
+  if (namesFile(await mentionsOf(index, texts, from, token))) return true;
   if (dirname(from) === dirname(to)) return false;
-  const uri = index.filesOnDisk.uriOf(from);
-  return namesBeside(receiverSourceOf(uri, await readDocument(index, uri) ?? ""));
+  return namesBeside(await texts.sourceOf(index.filesOnDisk.uriOf(from)));
 }
 
-/** Does a file outside a module folder spell its name, in code or in a string? There are no edits, so spelling will do. */
-async function isFolderNamed(index: WorkspaceIndex, folder: string): Promise<boolean> {
+/** Does a file spell the name of a module folder, in code or in a string? There are no edits, so spelling will do. */
+async function isFolderNamed(texts: WorkspaceTexts, folder: string): Promise<boolean> {
   const name = stemOf(folder);
-  for (const file of filesOf(index)) {
-    if (isInside(folder, uriToPath(file))) continue;
-    const source = receiverSourceOf(file, await readDocument(index, file) ?? "");
-    if (hasWord(source.code, name) || source.stringsWith(name).length > 0) return true;
+  for (const file of texts.files) {
+    const source = await texts.sourceOf(file);
+    if (hasWord(source.code, name) || source.stringsWith(name).length > 0 || mayHide(source.text, name)) return true;
+  }
+  return false;
+}
+
+/** Does a file in a folder name something by the way out of it: `inherit "../base.pike"`? */
+async function namesOutside(texts: WorkspaceTexts, folder: string): Promise<boolean> {
+  for (const file of texts.files) {
+    if (!isInside(folder, uriToPath(file))) continue;
+    const source = await texts.sourceOf(file);
+    // Bounded: each string is a part of the text.
+    for (const { value } of stringLiterals(source)) if (/(?:^|\/)\.\.(?:\/|$)/.test(value)) return true;
   }
   return false;
 }

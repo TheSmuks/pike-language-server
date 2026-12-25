@@ -31,9 +31,9 @@ export type ProtectedNames = ReadonlySet<string>;
 const NOTHING_CHANGED = "so nothing was changed.";
 const DECLARE_TYPE = "Declaring the type of that variable makes the rename possible.";
 /** Doubtful places that one message names. */
-const PLACES_MAX = 10;
+export const PLACES_MAX = 10;
 
-const DOUBTS: Record<Doubt, string> = {
+export const DOUBTS: Record<Doubt, string> = {
   receiver: "the type of what it is a member of is not known",
   guessed: "the type of what it is a member of is not known",
   elsewhere: "the type of what it is a member of is not known",
@@ -42,6 +42,7 @@ const DOUBTS: Record<Doubt, string> = {
   header: "a header can use names of the file that includes it",
   path: "nothing declares it, and an inherit or import there leads nowhere",
   undeclared: "nothing the server finds declares it, and a program with another module path can find the file",
+  link: "it leads to a symbolic link to the file, or to the file that the link leads to",
   macro: "it is written in or for a macro, and what it names depends on that",
 };
 const UNTYPED: ReadonlySet<Doubt> = new Set(["receiver", "guessed", "elsewhere"]);
@@ -104,7 +105,7 @@ async function doubtRefusal(
 }
 
 /** The places that may mean the name, and why that is not known. */
-export function doubtfulPlaces(index: WorkspaceIndex, name: string, [first, ...others]: Occurrences["doubts"]): string {
+function doubtfulPlaces(index: WorkspaceIndex, name: string, [first, ...others]: Occurrences["doubts"]): string {
   const places = others.slice(0, PLACES_MAX - 1).map(({ uri, ref }) => placeOfUse(index, uri, ref.loc));
   const rest = others.length - places.length;
   return [

@@ -13,7 +13,7 @@ import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { LRUCache } from "../util/lruCache";
 
 /** Strings, characters and comments: where a bracket or an arrow means nothing. */
-const OPAQUE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+export const OPAQUE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
 /** The text with a filler for what is opaque, every offset and line kept. */
 export function codeOf(text: string): string {
@@ -89,6 +89,14 @@ export class ReceiverSource {
     return range ? this.text.slice(this.offsetOf(range.start), this.offsetOf(range.end)) : this.text;
   }
 
+  /** The code of a line up to a place, with the lines before it that end in a backslash; no more than says what directive it is. */
+  lineBefore(offset: number): string {
+    let { line } = this.locationOf(offset);
+    for (let back = 0; back < LINKS_MAX && line > 0 && /\\\r?\n$/.test(this.text.slice(Math.max(0, this.lineStarts[line] - 3), this.lineStarts[line])); back++) line--;
+    const start = this.lineStarts[line];
+    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\\\r?\n/g, " ");
+  }
+
   /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */
   before(member: Location): string | null {
     const offset = this.offsetOf(member);
@@ -158,7 +166,7 @@ export class ReceiverSource {
     return (this.lineStarts[line] ?? 0) + character;
   }
 
-  private locationOf(offset: number): Location {
+  locationOf(offset: number): Location {
     // The last line that starts at or before the offset.
     let line = 0;
     for (let high = this.lineStarts.length - 1; line < high;) {

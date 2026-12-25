@@ -13,6 +13,7 @@
 
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 /**
  * Convert a file:// URI to a filesystem path.
@@ -93,4 +94,10 @@ export function normalizeUri(uri: string): string {
       return uri;
     }
   }
+}
+
+/** The URI of a path whose folders are the real ones. A link keeps its own name: renaming it leaves alone what it leads to. */
+export function canonicalUri(uri: string): string {
+  const path = uriToPath(uri);
+  return pathToUri(join(uriToPath(normalizeUri(pathToUri(dirname(path)))), basename(path)));
 }

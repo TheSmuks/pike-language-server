@@ -2,11 +2,16 @@
  * Paths of files that a Pike text writes: `inherit "dog.pike"`, `#include
  * <defs.h>`, `(program)"dog.pike"`. Read from the text, because a cast is in no
  * symbol table and an include there has lost its quotes' place.
+ *
+ * A string that Pike does not make a path of itself can still become one while
+ * the program runs: `load("dog")`. Which ones is a question of what the
+ * workspace does with strings (`Reach`) and of what happens to this one.
  */
 
 import type { Location } from "./symbolTable";
-import { isNameCharacter } from "./identifierText";
+import { NAME_CHARACTER } from "./identifierText";
 import type { ReceiverSource } from "./receiverText";
+import { stringLiterals, type StringLiteral } from "./stringLiterals";
 
 /** `#include` with its path in `<>` or quotes. */
 export const INCLUDE = /^[ \t]*#[ \t]*include[ \t]*(?:<([^>\n]+)>|"([^"\n]+)")/gm;
@@ -14,27 +19,45 @@ export const INCLUDE = /^[ \t]*#[ \t]*include[ \t]*(?:<([^>\n]+)>|"([^"\n]+)")/g
 export const BEFORE_PATH = /(?:\binherit|\bimport|\(\s*program\s*\))\s*$/;
 export const BEFORE_PATH_CHARS_MAX = 40;
 
-/** `inherit` and a cast take a program; the strings of an import are folders. */
-const BEFORE_PROGRAM = /(?:\binherit|\(\s*program\s*\))\s*$/;
-const FILE_DIRECTIVE = /^[ \t]*#[ \t]*(?:include|string)[ \t]*$/;
+/** What takes a program: Pike finds the one of `(object)"dog"` as that of `(program)"dog"`. */
+const BEFORE_PROGRAM = /(?:\binherit|\(\s*(?:program|object)\s*\))\s*#?$/;
+const BEFORE_FOLDER = /\bimport\s*$/;
+const FILE_DIRECTIVE = /^[ \t]*#[ \t]*(?:include|string)[ \t]*#?$/;
+const DEFINE = /^[ \t]*#[ \t]*define\b/;
+/** Its words are text: `#error dog.pike is gone`. */
+const MESSAGE_DIRECTIVE = /^[ \t]*#[ \t]*(?:error|warning|pragma|charset|pike|line)\b/;
+/** The path in `<>` of a directive. */
+const ANGLE = /^[ \t]*#[ \t]*(include|string|define)\b([^\n<]*)<([^<>\n]*)>/gm;
+const MACRO_BODY = /^[ \t]*#[ \t]*define[ \t]+\w+[ \t]+(?=\S)([^\n]*)/gm;
 
 /** What makes a program or path of the string in it. */
-const READS_STRING = /\b(?:compile_string|compile_file|compile|resolv|cpp|cast_to_program)\s*\(|\(\s*program\s*\)/;
+const READS_STRING = /\b(?:compile_string|compile_file|compile|resolv|cpp|cast_to_(?:program|object))\s*\(|\(\s*(?:program|object)\s*\)/;
 /** What makes a program of any string of the file. */
 const COMPILES = /\b(?:compile_string|compile|cpp)\s*\(/;
-/** The name in a string that is code: `inherit Dog;`, `Dog()`, `Dog.age`. */
-const CODE_BEFORE = /\b(?:inherit|import)\b[^;]*$/;
-const CODE_AFTER = /^\s*(?:\(|\.\s*\w|::|->)/;
-/** How far around a name its string and statement are read. */
+/** How far around a string its statement is read. */
 const AROUND_CHARS_MAX = 500;
-
-/** How the text uses a string that has the name of a file. */
+/** Functions of Pike and Roxen that only show a string or look for it: nothing that they return has it. */
+const SHOWS = String.raw`(?<![\w>.:])(?:write|w?error|report_\w+|search|has_(?:value|index|prefix|suffix)|m_delete|zero_type)\s*`;
+/** An argument of one. What is in more brackets is something else: `write((program)("dog"))`. */
+const SHOWN = new RegExp(String.raw`${SHOWS}\((?:[^()[\]{}]|\([^()]*\))*$`);
+/** The file has a function of its own by such a name. */
+const DECLARES_SHOW = new RegExp(String.raw`${SHOWS}\([^()]*\)\s*\{`);
+const COMPARED_BEFORE = /(?:[=!]=|\bcase)\s*$/;
+const COMPARED_AFTER = /^\s*[=!]=/;
+/** A module path is short, and a string of data can be long. */
+const MODULE_PATH_CHARS_MAX = 500;
+/** Doubts looked for in one file. Nobody reads more, and the paths to edit are all found. */
+const DOUBTS_MAX = 1000;
+/** `x["dog"]`, but not `x["dog"] = 1`, which makes a key that a loop can take. */
+const INDEX_BEFORE = /[\w)\]]\s*\[\s*$/;
+const INDEX_AFTER = /^\s*\](?!\s*=(?!=))/;
+/** How the text uses what has the name of a file. */
 export type PathUse =
   /** `#include "x"` or `#string "x"`. */
   | "beside"
   /** `#include <x>`. */
   | "system"
-  /** `inherit "x"` or `(program)"x"`. */
+  /** `inherit "x"`, `(program)"x"` or `(object)"x"`. */
   | "program"
   /** What the program does with it is not said. */
   | "unknown"
@@ -42,63 +65,177 @@ export type PathUse =
   | "read";
 
 export interface WrittenPath {
-  /** Where the name of the file starts. */
+  /** Where the name of the file starts, or what stands for it. */
   at: Location;
-  /** The whole path, as it is written; of what is read, the name. */
+  /** The whole path, as Pike reads it; of what is unknown or read, the name. */
   path: string;
   use: PathUse;
+  /** The name is written there letter by letter: not `"d\157g"` or `"do" "g"`. */
+  isPlain: boolean;
+}
+
+/** What the programs of a workspace do with strings. */
+export interface Reach {
+  /** One makes a program of a string that is not written there: `(program)name`. */
+  loads: boolean;
+  /** One takes a member of the module folder that the file is in, by a string: `Zoo[name]`. */
+  indexesFolder: boolean;
+  /** One includes what a macro says: `#include HEADER`. */
+  includesMacro: boolean;
+}
+
+const LOADS = [
+  /\(\s*(?:program|object)\s*\)\s*[^\s"#]/,
+  /\b(?:resolv|cast_to_program|cast_to_object|compile_file|compile_string)\b(?!\s*\(\s*"[^"\n]*"\s*[,)])/,
+  /^[ \t]*#[ \t]*define\b.*\b(?:inherit|import)\b/m,
+];
+const INCLUDES_MACRO = /^[ \t]*#[ \t]*(?:include|string)[ \t]+[A-Za-z_]/m;
+
+/** Add what one text does. A comment can say it too: that only makes more doubts. */
+export function addReach(reach: Reach, text: string, folderAsValue: RegExp | null): void {
+  reach.loads ||= LOADS.some(pattern => pattern.test(text));
+  reach.includesMacro ||= INCLUDES_MACRO.test(text);
+  reach.indexesFolder ||= folderAsValue?.test(text) === true;
+}
+
+/** The name of a file, and how to find it in a string. */
+export class FileName {
+  /** Only a program can be meant without its extension. */
+  readonly isProgram: boolean;
+  private readonly word: string;
+
+  constructor(readonly stem: string, readonly extension: string) {
+    this.isProgram = /^\.(?:pike|pmod)$/.test(extension);
+    this.word = stem.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  }
+
+  /** `dog.pike` as a word: not that of `hotdog.pike` or `dog.pike2`. */
+  readonly whole = lazy(() => new RegExp(`(?<![\\w.-])${this.word}\\${this.extension}(?![\\w-])`));
+  /** `dog` as a part of a path of files or modules: `plugins/dog`, `Zoo.Dog.Klass`. */
+  readonly part = lazy(() => new RegExp(`(?<=^|[./])${this.word}(?=$|[.:])`));
+  /** The same in a string that is a module path and nothing else. */
+  readonly modulePath = lazy(() => new RegExp(`(?<=^(?:\\w*\\.)*)${this.word}(?=(?:\\.\\w+)*$)`));
+  readonly listed = lazy(() => new RegExp(`(?<![\\w.-])${this.word}(?![\\w.-])`));
+  /** The name in a string that is code: `inherit Dog;`, `Dog()`, `Dog.age`. */
+  readonly coded = lazy(() => new RegExp(
+    `(?<=\\b(?:inherit|import)\\b[^;\\n]{0,200}?(?<!${NAME_CHARACTER}))${this.word}(?!${NAME_CHARACTER})|` +
+    `(?<!${NAME_CHARACTER})${this.word}(?=\\s*(?:\\(|\\.\\s*\\w|::|->))`, "u"));
+
+  /** Where the name starts in a path that ends in the file, or -1. `inherit "dog"` finds `dog.pike`. */
+  endOf(path: string, isProgramPath: boolean): number {
+    const end = path.endsWith(this.stem + this.extension) ? path.length - this.extension.length
+      : isProgramPath && this.isProgram && path.endsWith(this.stem) ? path.length : -1;
+    const start = end - this.stem.length;
+    return end >= 0 && (start === 0 || path[start - 1] === "/") ? start : -1;
+  }
+}
+
+function lazy<T>(make: () => T): () => T {
+  let made: T | undefined;
+  return () => made ??= make();
 }
 
 /**
- * The places outside comments that write `stem` as the last part of a path,
- * with the extension or, where only a program can be meant, without it. And
- * those in strings that become a program or path when the program runs.
+ * The places outside comments that write the name of a file as a path, and
+ * those that can become its path when the program runs. Null is one step of
+ * work that found nothing: a line can have a hundred thousand strings. Without
+ * a `reach`, only the paths that Pike itself reads.
  */
-export function pathsTo(source: ReceiverSource, stem: string, extension: string): WrittenPath[] {
-  const { text } = source;
-  const found: WrittenPath[] = [];
-  let [line, lineStart] = [0, 0];
-  for (let start = text.indexOf(stem); start >= 0; start = text.indexOf(stem, start + 1)) {
-    const end = start + stem.length;
-    for (let next = text.indexOf("\n", lineStart); next >= 0 && next < start; next = text.indexOf("\n", lineStart)) [line, lineStart] = [line + 1, next + 1];
-    const known = pathAround(source, lineStart, start, end, extension) ?? (isRead(source, start, end) ? { path: stem, use: "read" as const } : null);
-    if (known) found.push({ at: { line, character: start - lineStart }, ...known });
+export function* pathsTo(source: ReceiverSource, name: FileName, reach: Reach | null): Generator<WrittenPath | null> {
+  let doubts = 0;
+  for (const literal of stringLiterals(source)) {
+    const written = inLiteral(source, literal, name, doubts < DOUBTS_MAX ? reach : null);
+    if (written?.use === "unknown" || written?.use === "read") doubts++;
+    yield written;
   }
-  return found;
+  yield* inDirectives(source, name, reach);
 }
 
-function pathAround(
-  source: ReceiverSource, lineStart: number, start: number, end: number, extension: string,
-): Pick<WrittenPath, "path" | "use"> | null {
-  const { text } = source;
-  const [, open, before] = /(["<])([^"<>\\\n]*)$/.exec(text.slice(lineStart, start)) ?? [];
-  const after = /^([^">\\\n]*)[">]/.exec(text.slice(end, end + extension.length + 2))?.[1];
-  if (open === undefined || before === undefined || (before !== "" && !before.endsWith("/"))) return null;
-  if (after !== extension && after !== "") return null;
-  const use = useOf(source, lineStart, start - before.length - 1, end + after.length + 1);
-  return use === null || (after === "" && use !== "program") ? null : { path: text.slice(start - before.length, end) + after, use };
+function inLiteral(source: ReceiverSource, literal: StringLiteral, name: FileName, reach: Reach | null): WrittenPath | null {
+  const { value } = literal;
+  if (!value.includes(name.stem)) return null;
+  const line = source.lineBefore(literal.start);
+  const written = (from: number, path: string, use: PathUse): WrittenPath => {
+    const { offset, isPlain } = literal.placeOf(from, from + name.stem.length);
+    return { at: source.locationOf(offset), path, use, isPlain };
+  };
+  const before = source.code.slice(Math.max(0, literal.start - BEFORE_PATH_CHARS_MAX), literal.start);
+  if (!literal.isSum) {
+    if (BEFORE_FOLDER.test(before) || MESSAGE_DIRECTIVE.test(line)) return null;
+    const use = FILE_DIRECTIVE.test(line) ? "beside" : BEFORE_PROGRAM.test(before) ? "program" : null;
+    if (use) {
+      const from = name.endOf(value, use === "program");
+      return from < 0 ? null : written(from, value, use);
+    }
+  }
+  if (reach === null || isShown(source, literal)) return null;
+  const whole = name.whole().exec(value);
+  if (whole) return written(whole.index, whole[0], "unknown");
+  if (!name.isProgram) return null;
+  const statement = statementBefore(source, literal.start);
+  const read = readIn(source, literal, name, statement);
+  if (read >= 0) return written(read, name.stem, "read");
+  if (!(reach.loads || reach.indexesFolder || DEFINE.test(line) || /\binherit\b/.test(statement))) return null;
+  const possible = possiblePath(source, literal, name);
+  return possible < 0 ? null : written(possible, name.stem, "unknown");
 }
 
-/** Is the name in a string that a call around it makes a program or path of, or in one that is code in a file that compiles strings? */
-function isRead(source: ReceiverSource, start: number, end: number): boolean {
+/** The code of the statement that a place is in, up to it. */
+function statementBefore({ code }: ReceiverSource, offset: number): string {
+  const before = code.slice(Math.max(0, offset - AROUND_CHARS_MAX), offset);
+  return before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}")) + 1);
+}
+
+/** Where a string can be the file's name for something the program does with it, or -1. */
+function possiblePath({ code }: ReceiverSource, { value, end }: StringLiteral, name: FileName): number {
+  const path = name.endOf(value, true);
+  if (path >= 0) return path;
+  const module = value.length > MODULE_PATH_CHARS_MAX ? null : name.modulePath().exec(value);
+  if (module) return module.index;
+  // `"dog cat" / " "` is a list of names.
+  return /^\s*\/(?![/*])/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX)) ? name.listed().exec(value)?.index ?? -1 : -1;
+}
+
+/** Where the name is in a string that a call around it makes a program or path of, or in one that is code in a file that compiles strings; or -1. */
+function readIn(source: ReceiverSource, { value }: StringLiteral, name: FileName, statement: string): number {
+  const part = READS_STRING.test(statement) ? name.part().exec(value) : null;
+  return (part ?? (source.hasCode(COMPILES) ? name.coded().exec(value) : null))?.index ?? -1;
+}
+
+/** Is the string only compared, looked up or printed? Then it is certainly no path. */
+function isShown(source: ReceiverSource, { start, end }: StringLiteral): boolean {
+  const before = source.code.slice(Math.max(0, start - AROUND_CHARS_MAX), start);
+  const near = before.slice(-BEFORE_PATH_CHARS_MAX);
+  const after = source.code.slice(end, end + BEFORE_PATH_CHARS_MAX);
+  return COMPARED_BEFORE.test(near) || COMPARED_AFTER.test(after) || (INDEX_BEFORE.test(near) && INDEX_AFTER.test(after)) ||
+    (SHOWN.test(before) && !source.hasCode(DECLARES_SHOW));
+}
+
+/** Paths in `<>`, and what a macro says that a directive may take: `#define H <dog.h>`, `#define N dog`. */
+function* inDirectives(source: ReceiverSource, name: FileName, reach: Reach | null): Generator<WrittenPath | null> {
   const { text, code } = source;
-  if (code[start] !== "0" || isNameCharacter(text[start - 1] ?? " ") || isNameCharacter(text[end] ?? " ")) return false;
-  const from = Math.max(0, start - AROUND_CHARS_MAX);
-  if (READS_STRING.test(/[^;{}]*$/.exec(code.slice(from, start))![0])) return true;
-  const isCode = CODE_BEFORE.test(text.slice(from, start)) || CODE_AFTER.test(text.slice(end, end + AROUND_CHARS_MAX));
-  return isCode && source.hasCode(COMPILES);
+  for (const { index, 0: all, 1: directive, 2: before, 3: path } of text.matchAll(ANGLE)) {
+    yield null;
+    const from = name.endOf(path, false);
+    if (from < 0 || code[index + all.indexOf("#")] !== "#") continue;
+    const start = index + all.length - 1 - path.length;
+    if (directive !== "define" && code.slice(start - 1 - before.length, start - 1).trim() !== "") continue;
+    yield { at: source.locationOf(start + from), path, use: directive === "define" ? "unknown" : "system", isPlain: true };
+  }
+  if (name.isProgram || !reach?.includesMacro) return;
+  for (const { index, 0: all, 1: body } of code.matchAll(MACRO_BODY)) {
+    yield null;
+    const word = name.listed().exec(body);
+    if (word) yield { at: source.locationOf(index + all.length - body.length + word.index), path: name.stem, use: "unknown", isPlain: true };
+  }
 }
 
-/** Null for what is no path: a comment, or `a < old` in code. */
-function useOf({ text, code }: Pick<ReceiverSource, "text" | "code">, lineStart: number, opening: number, end: number): PathUse | null {
-  const before = code.slice(lineStart, opening);
-  if (text[opening] === "<") return FILE_DIRECTIVE.test(before) ? "system" : null;
-  // In a comment the code is blank; a string is masked with zeros.
-  if (code[opening] !== "0") return null;
-  if (FILE_DIRECTIVE.test(before)) return "beside";
-  // `"lib/" "dog.pike"` is one string to Pike.
-  const isWhole = !/^\s*0/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX));
-  return isWhole && BEFORE_PROGRAM.test(code.slice(Math.max(0, opening - BEFORE_PATH_CHARS_MAX), opening)) ? "program" : "unknown";
+/** What the text imports: the paths of strings with quotes, as Pike reads them, and those of modules. */
+export function importsOf(source: ReceiverSource): string[] {
+  const { code } = source;
+  const folders = [...stringLiterals(source)].filter(({ start }) => BEFORE_FOLDER.test(code.slice(Math.max(0, start - BEFORE_PATH_CHARS_MAX), start)));
+  const modules = [...code.matchAll(/\bimport\b\s*([.A-Za-z_][.\w\s]*)/g)].map(([, path]) => path.replace(/\s+/g, ""));
+  return [...folders.map(({ value }) => `"${value}"`), ...modules];
 }
 
 const STRING = /"((?:\\.|[^"\\])*)"/g;
