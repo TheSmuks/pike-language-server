@@ -51,12 +51,12 @@
       "category": "unknown",
       "line": 25,
       "message": "Missing '}'.",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
-      "line": 25,
-      "message": "Opening '{' was here.",
+      "related": [
+        {
+          "line": 25,
+          "message": "Opening '{' was here."
+        }
+      ],
       "severity": "error"
     },
     {
@@ -69,12 +69,12 @@
       "category": "unknown",
       "line": 25,
       "message": "Missing '}'.",
-      "severity": "error"
-    },
-    {
-      "category": "unknown",
-      "line": 25,
-      "message": "Opening '{' was here.",
+      "related": [
+        {
+          "line": 25,
+          "message": "Opening '{' was here."
+        }
+      ],
       "severity": "error"
     },
     {

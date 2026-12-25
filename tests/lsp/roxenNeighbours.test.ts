@@ -95,8 +95,9 @@ async function openSession(name: FileName, options: Record<string, unknown> = {}
     // The placeholder of a slow compile is not the last word.
     if (p.uri !== uri || p.diagnostics.some((d) => d.message.includes("being updated"))) return;
     published++;
-    seen.errors = p.diagnostics.filter((d) => d.source === "pike")
-      .map((d) => `${d.range.start.line + 1}: ${d.message.split("\n")[0]}`).sort();
+    // What follows from a message is in the lines below it (ADR 0053), as are the types.
+    seen.errors = p.diagnostics.filter((d) => d.source === "pike").flatMap((d) => d.message.split("\n")
+      .filter((line) => !/^(Expected|Got): /.test(line)).map((line) => `${d.range.start.line + 1}: ${line}`)).sort();
     seen.syntax = p.diagnostics.filter((d) => /parse error|missing/i.test(d.message)).length;
     seen.notes = p.diagnostics.filter((d) => d.code === "roxen-name");
   });

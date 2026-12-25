@@ -469,7 +469,7 @@ function applyDiagnosticConfig(
     diagnosticManager.setDebounceMs(config.diagnosticDebounceMs);
   }
   if (config.maxNumberOfProblems && config.maxNumberOfProblems > 0) {
-    diagnosticManager.setMaxNumberOfProblems(config.maxNumberOfProblems);
+    diagnosticManager.setPublishing({ maxProblems: config.maxNumberOfProblems });
   }
 }
 

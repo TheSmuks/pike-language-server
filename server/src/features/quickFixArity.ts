@@ -16,7 +16,7 @@ import { functionArguments, typeAlternatives } from "./typeText";
 const TOO_FEW_RE = /^Too few arguments to (\w+) \(got (\d+)\)\./;
 const TOO_MANY_RE = /^Too many arguments to (\w+) \(expected (\d+) arguments\)\./;
 /** The callee's type, which the server appends to Pike's message. */
-const SIGNATURE_RE = /\nGot: (function\(.*\))$/s;
+const SIGNATURE_RE = /\nGot: (function\(.*\))$/m;
 
 /** A name or a number, string or character. */
 const INERT_ARGUMENT_RE = /^(?:\w+|\d+\.\d+|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)+')$/;

@@ -42,28 +42,32 @@ export async function compileAll(sources: string[]): Promise<PikeMessage[][]> {
 
 const DIAGNOSE_TIMEOUT_MS = 20_000;
 
-/** Open files and collect the compiler diagnostics the server publishes for them. */
+/** Open files and read what the server publishes once the compiler has answered. */
 export class LiveDiagnostics {
-  private readonly waiting = new Map<string, (diagnostics: Diagnostic[]) => void>();
+  private readonly published = new Map<string, Diagnostic[]>();
+  private readonly waiting = new Map<string, () => void>();
 
   constructor(
     private readonly server: TestServer,
-    wanted: (diagnostic: Diagnostic) => boolean = ({ source }) => source === "pike",
+    private readonly wanted: (diagnostic: Diagnostic) => boolean = ({ source }) => source === "pike",
   ) {
     server.client.onNotification("textDocument/publishDiagnostics",
       (params: { uri: string; diagnostics: Diagnostic[] }) => {
-        // Parse errors are published before Pike has answered.
-        if (!server.server.context.pikeCache.get(params.uri)) return;
-        this.waiting.get(params.uri)?.(params.diagnostics.filter(wanted));
+        this.published.set(params.uri, params.diagnostics);
+        if (server.server.context.pikeCache.get(params.uri)) this.waiting.get(params.uri)?.();
       });
   }
 
-  open(uri: string, text: string): Promise<Diagnostic[]> {
-    return new Promise((resolve, reject) => {
+  async open(uri: string, text: string): Promise<Diagnostic[]> {
+    await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no compiler diagnostics for ${uri}`)), DIAGNOSE_TIMEOUT_MS);
-      this.waiting.set(uri, diagnostics => { clearTimeout(timer); resolve(diagnostics); });
+      this.waiting.set(uri, () => { clearTimeout(timer); resolve(); });
       this.server.openDoc(uri, text);
     });
+    // The parse errors are published before Pike has answered, and may be read
+    // after it. The answer to a request comes behind both.
+    await this.server.client.sendRequest("textDocument/foldingRange", { textDocument: { uri } });
+    return this.published.get(uri)!.filter(this.wanted);
   }
 }
 

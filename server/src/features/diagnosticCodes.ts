@@ -122,20 +122,6 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "message-directive": /^".*"$/s,
 };
 
-/**
- * Lines Pike adds to the message before them, as messages of their own. They
- * have that message's code. `Expected:`, `Got     :` and `Function type:` are
- * joined to it earlier, in Common.pike.
- */
-export const CONTINUATION_CODES: Readonly<Record<string, RegExp>> = {
-  "index-not-in-module": /^Indexed module was: /,
-  "illegal-index": /^Index   : /,
-  "missing-token": /^Opening '.' was here\.$/,
-  "cyclic-dependency": /^\(You probably have a cyclic symbol dependency/,
-  "not-constant": /^Pass2: Constant disappeared!$/,
-  "constant-evaluation-failed": /^Error in (?:constant|enum) definition\.$/,
-};
-
 /** What the server itself says: its lint rules and its notices. */
 export const SERVER_CODES = [
   "unused-parameter", "unreachable-code", "missing-return",
@@ -151,7 +137,7 @@ export type ServerCode = (typeof SERVER_CODES)[number];
 export const DIAGNOSTIC_CODES: readonly string[] =
   [...Object.keys(COMPILER_CODES), ...SERVER_CODES, ...GENERIC_CODES].sort();
 
-const PATTERNS = [...Object.entries(COMPILER_CODES), ...Object.entries(CONTINUATION_CODES)];
+const PATTERNS = Object.entries(COMPILER_CODES);
 
 /** The code of a message of the Pike compiler. */
 export function compilerCode(message: string, severity: "error" | "warning" | "information"): string {

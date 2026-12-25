@@ -19,7 +19,7 @@ An editor shows the code beside the message and lets the user open it. A filter,
 
 **The server and the compiler share a code when they find the same thing.** "Unused local variable x." from Pike and "Variable 'x' is unused" from the server are both `unused-local`.
 
-**A line that continues another message has the code of that message.** `Index   : "x".` belongs to `index-not-in-module`.
+**A line that continues another message has no code of its own.** `Index   : "x".` is part of the message before it ([0053](0053-one-mistake-is-one-diagnostic.md)).
 
 **A message of no known family is `pike-error` or `pike-warning`.** A compile-time assertion (`_Static_assert`) prints any text its author wrote, so it stays there.
 

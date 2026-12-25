@@ -34,7 +34,7 @@ import { uriToPath } from "../util/uri";
 import { isConnectionClosed } from "../util/connectionClosed";
 import {
   computeContentHash, mergeDiagnostics, publishable,
-  buildStaleDiagnostic, buildTimeoutDiagnostic,
+  buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
 import { type FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
@@ -60,7 +60,7 @@ export class DiagnosticManager {
   private debounceMs: number;
   private readonly staleMs: number;
   private mode: DiagnosticMode;
-  private maxProblems: number;
+  private readonly publishing: PublishOptions;
   private debugTelemetry: boolean;
   private readonly compilerChecks: CompilerChecks;
   private disposed = false;
@@ -77,7 +77,7 @@ export class DiagnosticManager {
     this.debounceMs = options.debounceMs ?? 500;
     this.staleMs = options.staleMs ?? 2000;
     this.mode = options.mode ?? "realtime";
-    this.maxProblems = options.maxNumberOfProblems ?? 100;
+    this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, relatedInformation: false };
     this.debugTelemetry = options.debugTelemetry ?? false;
     this.compilerChecks = new CompilerChecks(options.connection, options.compilerChecks);
   }
@@ -116,9 +116,9 @@ export class DiagnosticManager {
     this.debounceMs = ms;
   }
 
-  /** Update the maximum number of diagnostics per file. */
-  setMaxNumberOfProblems(max: number): void {
-    this.maxProblems = max;
+  /** Update how diagnostics reach the client. */
+  setPublishing(options: Partial<PublishOptions>): void {
+    Object.assign(this.publishing, options);
   }
 
   /**
@@ -144,10 +144,10 @@ export class DiagnosticManager {
         const parseDiags = getParseDiagnostics(tree);
         const cached = this.pikeCache.get(uri);
         const pikeDiags = cached ? cached.diagnostics : [];
-        const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri));
+        const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
-          diagnostics: publishable(merged, this.maxProblems),
+          diagnostics: publishable(merged, this.publishing),
         });
       }
     } catch (err) {
@@ -252,7 +252,7 @@ export class DiagnosticManager {
   private publishParseAndLintDiagnostics(uri: string, source: string, doc: { version: number }, pikeDiagnostics: PikeDiagnostic[] = []): void {
     const { tree: parseTree, diagnostics: parseDiags, lines } = this.safeParse(source, uri);
     const lintDiags = this.safeLintDiagnostics(parseTree, uri, doc.version, source);
-    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri));
+    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
     this.publishDiagnostics(uri, lspDiagnostics, doc.version);
   }
 
@@ -430,7 +430,7 @@ export class DiagnosticManager {
       }
     }
 
-    const truncated = publishable(diagnostics, this.maxProblems);
+    const truncated = publishable(diagnostics, this.publishing);
     const state = this.fileStates.get(uri);
     if (state) {
       state.lastDiagnostics = truncated;

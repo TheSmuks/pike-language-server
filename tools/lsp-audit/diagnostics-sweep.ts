@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Diagnostic } from "vscode-languageserver/node";
+import { LiveDiagnostics } from "../../tests/helpers/liveQuickFixes";
 import { createTestServer } from "../../tests/lsp/helpers";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
@@ -24,7 +25,6 @@ import { GENERIC_CODES } from "../../server/src/features/diagnosticCodes";
 /** One published diagnostic. */
 export interface Row extends Diagnostic { file: string }
 
-const ANSWER_TIMEOUT_MS = 30_000;
 const PROBLEMS_MAX = 10_000;
 /** The codes of old: a letter and the line, or the place in a list. None at all is no better. */
 export const NUMBERED = /^(?:P?\d+|undefined)$/;
@@ -47,30 +47,16 @@ async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
   const rows: Row[] = [];
   const server = await createTestServer({
     rootUri: pathToFileURL(root).href,
+    publishDiagnostics: { relatedInformation: true },
     initializationOptions: { maxNumberOfProblems: PROBLEMS_MAX, roxenMode: "off", diagnosticDebounceMs: 1 },
   });
-  const { client } = server;
-  let last: { uri: string; diagnostics: Diagnostic[] } | undefined;
-  let answered = (): void => {};
-  client.onNotification("textDocument/publishDiagnostics", (params: { uri: string; diagnostics: Diagnostic[] }) => {
-    last = params;
-    if (server.server.context.pikeCache.get(params.uri)) answered();
-  });
+  const live = new LiveDiagnostics(server, () => true);
   try {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-      const textDocument = { uri: pathToFileURL(path).href };
-      const text = decodeSource(readFileSync(path)).text;
-      await new Promise<void>((done, fail) => {
-        const timer = setTimeout(() => fail(new Error(`no answer for ${path}`)), ANSWER_TIMEOUT_MS);
-        answered = () => { clearTimeout(timer); done(); };
-        server.openDoc(textDocument.uri, text);
-      });
-      // The parse errors are published before Pike has answered, and may be read
-      // after it. The answer to a request comes behind both.
-      await client.sendRequest("textDocument/foldingRange", { textDocument });
-      if (last?.uri !== textDocument.uri) throw new Error(`another file was published while waiting for ${path}`);
-      rows.push(...last.diagnostics.map(diagnostic => ({ file: relative(root, path), ...diagnostic })));
-      void client.sendNotification("textDocument/didClose", { textDocument });
+      const uri = pathToFileURL(path).href;
+      const published = await live.open(uri, decodeSource(readFileSync(path)).text);
+      rows.push(...published.map(diagnostic => ({ file: relative(root, path), ...diagnostic })));
+      void server.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
     }
   } finally {
     await server.teardown();

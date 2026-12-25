@@ -125,6 +125,9 @@ async function handleInitialize(
   const editSupport = params.capabilities?.workspace?.workspaceEdit;
   ctx.clientSupportsSnippetEdits =
     editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
+  ctx.diagnosticManager.setPublishing({
+    relatedInformation: params.capabilities?.textDocument?.publishDiagnostics?.relatedInformation === true,
+  });
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;
@@ -326,7 +329,7 @@ function applyDiagnosticOptions(
     ctx.diagnosticManager.setDebounceMs(initOpts.diagnosticDebounceMs);
   }
   if (initOpts.maxNumberOfProblems && initOpts.maxNumberOfProblems > 0) {
-    ctx.diagnosticManager.setMaxNumberOfProblems(initOpts.maxNumberOfProblems);
+    ctx.diagnosticManager.setPublishing({ maxProblems: initOpts.maxNumberOfProblems });
   }
 }
 
