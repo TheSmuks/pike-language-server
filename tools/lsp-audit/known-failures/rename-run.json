@@ -227,7 +227,7 @@
     "sig-help-classes.pike:11:5:this": "\"this\" is a keyword of Pike.",
     "sig-help-classes.pike:15:8:bark": "err-type-member.pike:25:23 may name this \"bark\" too: the type of what it is a member of is not known. Declaring the type of that variable makes the rename possible. Renaming could break that place, so nothing was changed.",
     "sig-help-classes.pike:16:5:write": "\"write\" is a builtin of Pike.",
-    "sig-help-classes.pike:31:8:meow": "sig-help-classes.pike:32:12 may name this \"meow\" too: it is written in a string. So may err-type-member.pike:22:22. Renaming could break these places, so nothing was changed.",
+    "sig-help-classes.pike:31:8:meow": "err-type-member.pike:22:22 may name this \"meow\" too: the type of what it is a member of is not known. So may sig-help-classes.pike:32:12. Renaming could break these places, so nothing was changed.",
     "sig-help-classes.pike:42:5:main": "Pike itself calls \"main\" by this name, and would no longer find it.",
     "stdlib-array.pike:10:24:Array": "\"Array\" is declared outside the workspace, in <pike>/lib/modules/Array.pmod.",
     "stdlib-array.pike:10:30:map": "\"map\" is declared outside the workspace, in <pike>/lib/modules/Array.pmod.",

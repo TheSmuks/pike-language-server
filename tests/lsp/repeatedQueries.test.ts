@@ -13,6 +13,7 @@ import { FileChangeType, LSPErrorCodes } from "vscode-languageserver/node";
 import { FilesOnDisk } from "../../server/src/features/filesOnDisk";
 import { occurrencesAt } from "../../server/src/features/occurrences";
 import { indexWorkspaceFiles } from "../../server/src/features/backgroundIndex";
+import { PIKE_FILE_GLOBS } from "../../server/src/features/pikeFiles";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import { initParser } from "../../server/src/parser";
 import type { Connection } from "vscode-languageserver/node";
@@ -83,8 +84,9 @@ describe("a file that appears between two queries", () => {
 
     workspace.write("extra.h", 'inherit "base.pike";\nint b() { return spark(); }\n');
     workspace.tell("extra.h", FileChangeType.Created);
-    expect(await workspace.references("base.pike", 1, 5)).toEqual(["extra.h:2:18"]);
-    expect(workspace.server.watchedGlobs).toEqual(["**/*.{pike,pmod,h,inc}"]);
+    // Pike gives main.pike the `spark` that its header inherits.
+    expect(await workspace.references("base.pike", 1, 5)).toEqual(["extra.h:2:18", "main.pike:2:18"]);
+    expect(workspace.server.watchedGlobs).toEqual(PIKE_FILE_GLOBS);
   });
 });
 
@@ -152,7 +154,7 @@ test("a cancelled query stops, and says so instead of giving half an answer", as
   workspace.write("main.pike", "int spark;\nint main() { return spark; }\n");
   const index = new WorkspaceIndex({ workspaceRoot: workspace.root });
   const connection = {
-    sendRequest: async () => { throw new Error("no progress"); }, console: { log() {}, info() {}, warn() {}, error() {} },
+    window: { createWorkDoneProgress: async () => ({ begin() {}, report() {}, done() {} }) }, console: { log() {}, info() {}, warn() {}, error() {} },
   } as unknown as Connection;
   await indexWorkspaceFiles({ connection, index, workspaceRoot: workspace.root, indexingMode: "full" });
   const at = { line: 0, character: 4 };
