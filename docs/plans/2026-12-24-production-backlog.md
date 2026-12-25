@@ -175,7 +175,14 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-25 Tooling fixes found on the way (#330, #331, #334, #335, #376): `bun test` runs only `tests/`; the Helix check and the health check end and say why; the CI guide describes the workflows that exist; CI runs on a pull request into any branch.
 - [x] 2026-12-25 **Process changed** (see the Decision Log): 27 open pull requests and 76 open issues at the change. Landings from here on are one pull request per group.
 - [x] 2026-12-25 Landing E: a client that sends only `workspaceFolders` has a workspace (G7, first of seven; `tests/lsp/workspaceRoot.test.ts`, seven sets of initialize parameters), and a checkout without `modules/Introspect.pmod` stops the test run with the command to run instead of five unexplained failures. Replaces #387 and #383.
-- [x] 2026-12-25 **G15, the CI part** (replaces #332, #333, #343, #345, #356). Every download in a workflow retries, and `scripts/check-fetch-retries.ts` fails when one does not; the test job also runs on Pike 8.0.1956; each released binary is started on the system it is for and asked for its version (Windows included); release files get `SHA256SUMS` and a build provenance attestation, and `release.yml` can be run by hand as a dry run in which every publishing step is skipped (`tests/tooling/releaseWorkflow.test.ts` fails when one is not); a `performance` job compares CPU time and memory of a corpus session with the base build, in turn on one runner, medians of five. Each: absent → present. The edit fuzzer is the other part of G15.
+- [x] 2026-12-25 G15 quality gates. Seven gates absent → present, and each was seen failing on a planted or real defect:
+  - Downloads in CI without a bounded retry, read by `scripts/check-fetch-retries.ts`: 28 → 0 (#332).
+  - Edit fuzzer (`tools/edit-fuzz/`, #366): none → 24 fixed seeds in the test gate (23 s in CI, 0 false failures in 10 runs) and a long mode. Six long runs of 21 minutes, three on `corpus/files` (9,060 seeds) and three on 59 Roxen 6.1 files (1,636 seeds): 9 distinct defects; a short run on a busy machine found a tenth. Eight are fixed (#353, #354, #355, #360, #368, #371, #379, #382). Two come from Pike's compiler and stay listed with their issues (#348, #349). In the last run of each, with the fixes known then, no answer was wrong or late and the server never stopped.
+  - CPU and memory check (`tools/perf/compare-builds.mjs`, #356): none → five alternating pairs of base and PR build. Ten runs of one unchanged build: ratios of CPU 0.990-1.024, retained heap 0.997-1.004, peak RSS 0.987-1.013, false failures 0. Limits 1.10, 1.05 and 1.08. A deliberate slowdown gave 2.27 and a deliberate leak 1.44, both red.
+  - Pike versions the whole suite runs on in CI: 1 → 2, with 8.0.1956 (#333). Tests that failed there: 4 → 0.
+  - Release binaries started in CI on their own system: 0 → 5 of 5, Windows among them (#343).
+  - Release files with a checksum and a build attestation: none → all, shown in a dry run (#345). The first real release still has to show the attached `SHA256SUMS` and the publishing steps.
+  - Tooling: `bun test` reads only `tests/` (#330), the Helix check and the health check end and report (#334, #335), and the CI guide describes the workflows that exist (#331). The test that failed in about 4 of 10 CI runs (#337) was a real defect of the server: found and fixed in #362, merged with #338.
 
 ## Surprises & Discoveries
 
@@ -205,6 +212,9 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 H1: tree-sitter-pike's parser has ABI 15. Neovim 0.10 rejects it ("ABI version mismatch", seen), and Helix 25.01.1 is built on tree-sitter 0.22.6, which reads up to 14 (read in its source, not run). The Helix guide said its highlighting steps were verified on that version.
 - 2026-12-25 H1: `indexing.mode` `full` indexes at most 500 files (`fullScanFileLimit`), which no setting changes. Its description promised the entire workspace.
 - 2026-12-25 D1: an undefined name draws more errors on its own line, and almost none on others: over the 149 Roxen files without a marker, 124 messages on the 88 lines, and 3 elsewhere. So the line can be taken out and the rest kept. What an undefined name does cost is the checks after it: Pike stops looking for type errors at the first error.
+- 2026-12-25 G15: the flaky completion test was right. The server restarted its Pike process after 100 requests and threw away the answers still under way (#362, merged with #338).
+- 2026-12-25 G15: unfinished text can crash the Pike compiler, or damage its heap (`class a h`, #349). The worker restarts, so a user sees diagnostics come late. An upstream report to Pike is the owner's call.
+- 2026-12-25 G15: a server request may carry the same id as a request of the client. `tools/lsp-audit/lsp-stdio.mjs` took one for the other, which looked like a server that does not answer.
 
 ## Decision Log
 

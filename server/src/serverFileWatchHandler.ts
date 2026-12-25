@@ -86,7 +86,9 @@ async function handleFileCreatedOrChanged(
 
   ctx.index.removeFile(uri);
   ctx.pikeCache.delete(uri);
-  ctx.autodocCache.delete(uri);
+  // An open file's documentation comes from its text in the editor, on open and
+  // on save. This event follows the save, and nothing would extract it again.
+  if (!ctx.documents.get(uri)) ctx.autodocCache.delete(uri);
 
   // Invalidate global prep — the workspace is no longer guaranteed complete.
   // The next global query (workspace symbol, references, etc.) will re-scan
@@ -143,7 +145,7 @@ function handleFileDeleted(
  * Propagate invalidation to dependents after a file is removed or changed.
  *
  * Shared by handleFileCreatedOrChanged and handleFileDeleted. Invalidates
- * each dependent's symbol table, clears pike/autodoc caches (so stale
+ * each dependent's symbol table, clears the pike cache (so stale
  * diagnostics don't get merged), and triggers diagnostic refresh for open
  * dependents. Also requests a semantic token refresh.
  */
@@ -155,9 +157,9 @@ function propagateDependentInvalidation(
 
   for (const depUri of dependents) {
     ctx.index.invalidate(depUri);
-    // Clear caches so stale pike diagnostics aren't merged.
+    // Clear the cache so stale pike diagnostics aren't merged. The documentation
+    // stays: it comes from the dependent's own text, which did not change.
     ctx.pikeCache.delete(depUri);
-    ctx.autodocCache.delete(depUri);
 
     const depDoc = ctx.documents.get(depUri);
     if (depDoc) {

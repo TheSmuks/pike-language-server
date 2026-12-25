@@ -38,15 +38,17 @@ export function createClient(proc, options = {}) {
       if (buf.length < sep + 4 + len) return;
       const msg = JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString());
       buf = buf.subarray(sep + 4 + len);
-      if (msg.id !== undefined && pending.has(msg.id)) {
-        pending.get(msg.id)(msg);
-        pending.delete(msg.id);
-      } else if (msg.id !== undefined && msg.method) {
+      if (msg.id !== undefined && msg.method) {
         // Server-to-client request: answer null so the server is not left
         // waiting. A non-VSCode client that never replies can deadlock it.
+        // Before the answers, because the two sides count their ids apart:
+        // this id may also be one of ours that is still open.
         send({ jsonrpc: "2.0", id: msg.id, result: null });
       } else if (msg.method) {
         options.onNotification?.(msg);
+      } else if (pending.has(msg.id)) {
+        pending.get(msg.id)(msg);
+        pending.delete(msg.id);
       }
     }
   });
@@ -58,7 +60,7 @@ export function createClient(proc, options = {}) {
       const timer = setTimeout(() => rej(new Error("timed out")), timeoutMs);
       pending.set(id, (msg) => {
         clearTimeout(timer);
-        msg.error ? rej(new Error(msg.error.message)) : res(msg.result);
+        msg.error ? rej(Object.assign(new Error(msg.error.message), { code: msg.error.code })) : res(msg.result);
       });
       send({ jsonrpc: "2.0", id, method, params });
     });
