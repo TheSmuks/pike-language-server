@@ -168,7 +168,7 @@ export function registerHoverHandler(
 }
 
 /** Handle a hover request. */
-async function handleHover(
+export async function handleHover(
   ctx: HoverContext,
   resolutionCtx: ResolutionContext,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },

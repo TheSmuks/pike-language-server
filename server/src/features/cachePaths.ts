@@ -45,6 +45,11 @@ function userCacheBase(): string {
   return process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
 }
 
+/** Where the generated pages are, beside the caches of the workspaces (ADR 0064). */
+export function getCSymbolPagesPath(): string {
+  return join(userCacheBase(), GLOBAL_CACHE_NAMESPACE, "c-symbols");
+}
+
 /**
  * Get the cache root path for a workspace.
  *
