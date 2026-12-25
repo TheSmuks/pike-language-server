@@ -16,7 +16,6 @@ import {
   CloseAction,
   State,
   LanguageClient,
-  LanguageClientOptions,
   ServerOptions,
   TransportKind,
   Trace,
@@ -195,6 +194,9 @@ function handleClientStateChange(label: string): (event: StateChangeEvent) => vo
       : `unknown(${event.newState})`;
     log("info", "CLIENT", `[${label}] state change: ${stateLabel}`);
 
+    // Stopped by the extension, for a new one.
+    if (replacing) return;
+
     // Auto-restart on unexpected server crash. The decision lives in
     // RestartPolicy so it can be unit-tested: resetting the attempt counter the
     // moment the server reported Running let a crash loop restart forever, and
@@ -211,38 +213,111 @@ function handleClientStateChange(label: string): (event: StateChangeEvent) => vo
         }
       }, decision.delayMs);
     } else if (decision.action === "give-up") {
-      log("error", "CLIENT", `Server crashed ${decision.maxAttempts} times — giving up. Reload window to retry.`);
+      log("error", "CLIENT", `Server crashed ${decision.maxAttempts} times — giving up. Run "Pike: Restart Server" to try again.`);
     }
   };
 }
 
+/** What the extension shows of what the server says without being asked. */
+function listenToServer(newClient: LanguageClient): void {
+  newClient.onNotification("pike/errorCount", ({ count }: { count: number }) => setErrorCount(count));
+  newClient.onNotification("pike/resourceState", setResourceState);
+  newClient.onNotification("pike/compilerChecks", setCompilerChecks);
+  // In the same output channel, tagged [SERVER], so that both sides read alike.
+  newClient.onNotification("pike/log", ({ level, lines }: { level: string; lines: string[] }) => {
+    const shown = level === "WARN" ? "warn" : level === "ERROR" ? "error" : level === "DEBUG" ? "debug" : "info";
+    for (const line of lines) log(shown, "SERVER", line);
+  });
+}
+
+function serverOptionsOf(context: vscode.ExtensionContext): ServerOptions {
+  const run = {
+    module: context.asAbsolutePath(path.join("server", "dist", "server.mjs")),
+    transport: TransportKind.stdio,
+  };
+  // Hard-cap the server's V8 old-space so a single window cannot balloon toward
+  // Node's ~2GB default ceiling. The soft governor (memory.budgetMb) evicts under
+  // pressure first; this is a last-resort ceiling sized with headroom above the
+  // budget for young-gen + native (tree-sitter WASM) allocations that RSS also counts.
+  // --expose-gc lets the server's memory governor force a collection after
+  // demoting files under pressure, so the reclaim shows up in RSS immediately.
+  const heapCapArgs = [`--max-old-space-size=${computeHeapCapMb()}`, "--expose-gc"];
+  const env = { PIKE_LSP_STDIO: "1" };
+  return {
+    run: { ...run, options: { execArgv: heapCapArgs, env } },
+    debug: { ...run, options: { execArgv: ["--nolazy", "--inspect=6009", ...heapCapArgs], env } },
+  };
+}
+
+/** A client for the settings and the trust of this moment, not started yet. */
+function createClient(context: vscode.ExtensionContext, label: string): LanguageClient {
+  const newClient = new LanguageClient("pikeLanguageServer", "Pike Language Server", serverOptionsOf(context), {
+    documentSelector: [{ scheme: "file", language: "pike" }],
+    synchronize: { fileEvents: fileWatcher },
+    initializationOptions: getSettings(),
+    // Route server errors through our custom handler (no popup spam).
+    errorHandler: makeErrorHandler("SERVER"),
+    // Share our LogOutputChannel so the LanguageClient doesn't create
+    // a second one with the same name.
+    outputChannel,
+  });
+  context.subscriptions.push(newClient.onDidChangeState(handleClientStateChange(label)));
+  listenToServer(newClient);
+  return newClient;
+}
+
+/** How long a server that is still starting may take before it counts as hanging. */
+const START_MS_MAX = 5_000;
+let replacing: Promise<void> | undefined;
+
+/**
+ * End the server, however it is doing, and wait until a new one answers.
+ *
+ * Calls that come while the old one ends share the new one. None is lost:
+ * settings and trust are read after the old server has stopped, and nothing is
+ * awaited between that and the end of `replacing`.
+ */
+async function restartServer(context: vscode.ExtensionContext, reason: string): Promise<void> {
+  replacing ??= replaceClient(context, reason).finally(() => { replacing = undefined; });
+  await replacing;
+  await client?.start();
+}
+
+/** For what is not a command, so that nobody waits: a failure is in the log. */
+function restartInBackground(context: vscode.ExtensionContext, reason: string): void {
+  restartServer(context, reason).catch((error: unknown) => log("error", "EXT", `Restart failed: ${String(error)}`));
+}
+
+async function replaceClient(context: vscode.ExtensionContext, reason: string): Promise<void> {
+  // First `replacing` has to be set: stop() reports the new state before it returns.
+  await Promise.resolve();
+  log("info", "EXT", `${reason} — restarting server...`);
+  try {
+    if (client) await stopClientForRestart(client);
+  } catch (error) {
+    // It hangs, which is a reason to restart it. The language client ends its process.
+    log("warn", "EXT", `The old server did not stop: ${String(error)}`);
+  }
+  client = createClient(context, "restart");
+  startClient(client);
+}
+
+function startClient(newClient: LanguageClient): void {
+  newClient.start().catch((error: unknown) => log("error", "EXT", `The server did not start: ${String(error)}`));
+  applyTraceSetting(newClient);
+}
+
+/**
+ * `start()` resolves later than the state says Running. A client stopped in
+ * between registers its features after it has cleared them: they stay behind,
+ * and the next client cannot register the commands of the server.
+ */
 async function stopClientForRestart(activeClient: LanguageClient): Promise<void> {
   if (activeClient.state === State.Stopped) return;
-  if (activeClient.state === State.Starting) {
-    await waitForClientStateSettled(activeClient);
-    const settledState = getClientState(activeClient);
-    if (settledState !== State.Running) return;
-  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([activeClient.start(), new Promise<void>((resolve) => { timer = setTimeout(resolve, START_MS_MAX); })]);
+  clearTimeout(timer);
   await activeClient.stop();
-}
-
-function getClientState(activeClient: LanguageClient): State {
-  return activeClient.state as State;
-}
-
-function waitForClientStateSettled(activeClient: LanguageClient): Promise<void> {
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      disposable.dispose();
-      resolve();
-    }, 10_000);
-    const disposable = activeClient.onDidChangeState((event) => {
-      if (event.newState === State.Starting) return;
-      clearTimeout(timeout);
-      disposable.dispose();
-      resolve();
-    });
-  });
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -302,105 +377,18 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(statusBarItem);
   log("info", "EXT", "[init] step 4/6: status bar created");
 
-  const serverModule = context.asAbsolutePath(path.join("server", "dist", "server.mjs"));
-
-  // Hard-cap the server's V8 old-space so a single window cannot balloon toward
-  // Node's ~2GB default ceiling. The soft governor (memory.budgetMb) evicts under
-  // pressure first; this is a last-resort ceiling sized with headroom above the
-  // budget for young-gen + native (tree-sitter WASM) allocations that RSS also counts.
-  // --expose-gc lets the server's memory governor force a collection after
-  // demoting files under pressure, so the reclaim shows up in RSS immediately.
-  const heapCapArgs = [`--max-old-space-size=${computeHeapCapMb()}`, "--expose-gc"];
-
-  const serverOptions: ServerOptions = {
-    run: {
-      module: serverModule,
-      transport: TransportKind.stdio,
-      options: { execArgv: heapCapArgs, env: { PIKE_LSP_STDIO: "1" } },
-    },
-    debug: {
-      module: serverModule,
-      transport: TransportKind.stdio,
-      options: {
-        execArgv: ["--nolazy", "--inspect=6009", ...heapCapArgs],
-        env: { PIKE_LSP_STDIO: "1" },
-      },
-    },
-  };
-
   // Dispose any previous watcher before creating a new one (prevents leak on restart).
   fileWatcher?.dispose();
   fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{pike,pmod,mmod,h,inc}");
   context.subscriptions.push(fileWatcher);
 
-  const clientOptions: LanguageClientOptions = {
-    documentSelector: [
-      { scheme: "file", language: "pike" },
-    ],
-    synchronize: {
-      fileEvents: fileWatcher,
-    },
-    initializationOptions: getSettings(),
-    // Route server errors through our custom handler (no popup spam).
-    errorHandler: makeErrorHandler("SERVER"),
-    // Share our LogOutputChannel so the LanguageClient doesn't create
-    // a second one with the same name.
-    outputChannel,
-  };
-
   // step 5: create and start LanguageClient
-  log("info", "EXT", "[init] step 5/6: creating LanguageClient");
-  client = new LanguageClient(
-    "pikeLanguageServer",
-    "Pike Language Server",
-    serverOptions,
-    clientOptions,
-  );
-
-  // Listen for state transitions to update status bar.
-  context.subscriptions.push(
-    client.onDidChangeState(handleClientStateChange("init")),
-  );
-
   log("info", "EXT", "[init] step 5/6: starting server process...");
-  client.start();
-
-  // Apply initial trace setting.
-  applyTraceSetting(client);
+  client = createClient(context, "init");
+  startClient(client);
 
   // step 6: register commands and notification handlers
   log("info", "EXT", "[init] step 6/6: registering commands and notification handlers");
-
-  client.onNotification(
-    "pike/errorCount",
-    (params: { count: number }) => {
-      setErrorCount(params.count);
-    },
-  );
-
-  client.onNotification(
-    "pike/resourceState",
-    (params: import("../server/src/features/resourceTypes").ResourceStateNotification) => {
-      setResourceState(params);
-    },
-  );
-
-  client.onNotification("pike/compilerChecks", setCompilerChecks);
-
-  // Server log lines — written to the same output channel with [SERVER] tag
-  // so the format is consistent with client-side logs.
-  client.onNotification(
-    "pike/log",
-    (params: { level: string; lines: string[] }) => {
-      const level = params.level === "WARN" ? "warn"
-        : params.level === "ERROR" ? "error"
-        : params.level === "DEBUG" ? "debug"
-        : "info";
-      for (const line of params.lines) {
-        log(level, "SERVER", line);
-      }
-    },
-  );
 
   // Register a command that shows the output channel and resets error count.
   // The user can run this from the Command Palette to see full error details.
@@ -410,6 +398,7 @@ export function activate(context: vscode.ExtensionContext): void {
       setErrorCount(0); // Dismiss badge on view
     }),
   );
+
 
   // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(
@@ -448,81 +437,16 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   // Restart the server when settings change or the workspace becomes trusted.
-  // Guard against rapid-fire changes creating duplicate clients. None is lost:
-  // settings and trust are read after the old server has stopped, and nothing
-  // is awaited between that and the end of the guard.
-  let restarting = false;
-  const restartServer = async (reason: string): Promise<void> => {
-    if (restarting) return;
-    restarting = true;
-    log("info", "EXT", `${reason} — restarting server...`);
-    try {
-      if (client) await stopClientForRestart(client);
-      client = new LanguageClient(
-        "pikeLanguageServer",
-        "Pike Language Server",
-        serverOptions,
-        {
-          ...clientOptions,
-          initializationOptions: getSettings(),
-          // Re-apply custom error handler after restart.
-          errorHandler: makeErrorHandler("SERVER"),
-          // Re-share the output channel.
-          outputChannel,
-        },
-      );
-      const stateDisposable = client.onDidChangeState(handleClientStateChange("restart"));
-      context.subscriptions.push(stateDisposable);
-
-      // Re-register notification handlers on the new client.
-      context.subscriptions.push(
-        client.onNotification(
-          "pike/errorCount",
-          (params: { count: number }) => {
-            setErrorCount(params.count);
-          },
-        ),
-      );
-      context.subscriptions.push(
-        client.onNotification(
-          "pike/resourceState",
-          (params: import("../server/src/features/resourceTypes").ResourceStateNotification) => {
-            setResourceState(params);
-          },
-        ),
-      );
-      context.subscriptions.push(client.onNotification("pike/compilerChecks", setCompilerChecks));
-      context.subscriptions.push(
-        client.onNotification(
-          "pike/log",
-          (params: { level: string; lines: string[] }) => {
-            const level = params.level === "WARN" ? "warn"
-              : params.level === "ERROR" ? "error"
-              : params.level === "DEBUG" ? "debug"
-              : "info";
-            for (const line of params.lines) {
-              log(level, "SERVER", line);
-            }
-          },
-        ),
-      );
-
-      client.start();
-      applyTraceSetting(client);
-    } finally {
-      restarting = false;
-    }
-  };
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       // pike.roxen is watched alongside pike.languageServer: both are delivered
       // as initializationOptions, so both only take effect on a restart.
       if (event.affectsConfiguration("pike.languageServer") || event.affectsConfiguration("pike.roxen")) {
-        void restartServer("Settings changed");
+        restartInBackground(context, "Settings changed");
       }
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      void restartServer("Workspace trusted");
+      restartInBackground(context, "Workspace trusted");
     }),
   );
 
