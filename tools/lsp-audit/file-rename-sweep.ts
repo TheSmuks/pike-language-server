@@ -84,8 +84,8 @@ function targets(workspace: Workspace, isUsed: boolean, sample: number): Array<[
   const stems = [...workspace.texts.values()].flatMap(text => text.match(/(?<![\p{L}\p{N}_])[\p{L}_][\p{L}\p{N}_-]*/gu) ?? []);
   const names = [...new Set([...files.map(stemOf), ...stems, "Gmp", "Stdio", "write"])].sort();
   const pairs = files.flatMap(file => names.map((name): [string, string] => [file, inPlace(file, name)]))
-    // An editor asks before it overwrites a file, and that is another matter.
-    .filter(([from, to]) => from !== to && !workspace.texts.has(to));
+    // An editor asks before it overwrites a file or folder, and that is another matter.
+    .filter(([from, to]) => from !== to && !files.some(file => file === to || file.startsWith(`${to}/`)));
   const step = sample > 0 ? Math.max(1, pairs.length / sample) : 1;
   return Array.from({ length: Math.min(sample || pairs.length, pairs.length) }, (_, index) => pairs[Math.floor(index * step)]);
 }
