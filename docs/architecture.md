@@ -96,6 +96,8 @@ Multi-stage completion: (1) keyword, (2) scoped local symbols from symbol table,
 - `completion-stdlib.ts` — stdlib index loading and search
 - `completionReceiver.ts` — reads the receiver before `->` or `.` backwards from the caret
 - `completion-members.ts` — types that receiver and lists its members
+- `completion-keys.ts` — the keys of a mapping that the function already uses, after `->` and in `["` (ADR 0066)
+- `completion-resolution.ts` — the index and the files as completion reads them, with the typed copy in place of the open file
 - `completion-compiler.ts` — asks the compiler for the members of a receiver the source does not type ([ADR 0051](decisions/0051-type-at-a-position-by-compiling.md))
 - `programMembers.ts` — every member of a class or file, by the rules Go to Definition finds one by
 - `completion-callArgs.ts` — argument-list completion
@@ -159,6 +161,8 @@ Definition follows Pike's own binding order (ADR 0044, ADR 0045). A name never r
 - `crossFileDefinition.ts` — a name this file does not declare: headers, inherits, imports, globals, modules
 - `accessTarget.ts` — the member in `expr->name` and `Module.name`
 - `expressionType.ts` — what an expression can be, read from the source; `macroArguments.ts` reads what a macro's parameter is from its calls
+- `flowValues.ts` — what a local variable holds where it is read (ADR 0066): `variableFlow.ts` finds the last assignment and the checks that hold there, `variableWrites.ts` and `macroWrites.ts` what assigns it, `typeChecks.ts` reads the conditions. Definition, hover and completion ask for it; rename, references and call hierarchy never do
+- `mappingKeys.ts` — the string keys a function uses on one mapping, for completion and hover. A key is no declaration: definition and references know none
 - `nameBinding.ts` — one name in one place: each scope from the inside out (its own names and its headers', inherits, imports) → globals → module path
 - `occurrences.ts` — every use of a name, for references, rename, code lens and call hierarchy (ADR 0049); `overrideFamily.ts` finds the members that replace one another, `receiverText.ts` reads the receiver of an access without parsing the file
 - `programPaths.ts` — the inherits and imports of a file in textual order, with its headers expanded; every search goes through this list

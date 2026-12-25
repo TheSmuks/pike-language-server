@@ -52,7 +52,9 @@ It gives no answer at all (not even a check) when:
 
 `foreach (list, x)` assigns the elements of `list`, and an initialiser is an assignment. When two paths assign different values the rule does not hold: an `object` then offers the members of both, as before.
 
-The assigned value replaces the guess. Against a declared type that says something it counts only when it says more: an alternative of the declared type, a class that inherits from the declared one, or `array(Dog)` for `array`. An assigned value with no known type (`x = 0`, `x = f()` for an `f` without a type) changes nothing.
+The assigned value replaces the guess. Against a declared type that says something it counts only when it says more: an alternative of the declared type, a class that inherits from the declared one, or `array(Dog)` for `array`. An assigned value with no known type (`x = 0`, `x = f()` for an `f` without a type) changes nothing. A declared type that is a module (`object(Stdio) o = Dog()`, which compiles and runs) is no class, so it says nothing against the class of the object.
+
+**What flow says of a receiver is the last word on it.** Three later answers would otherwise contradict it, and stand back: the member that the symbol table bound to the first value when the file was read, the older resolver by type name, and the question to the compiler, which knows no flow. When flow finds the assignment but not its type, the compiler is asked for the type of the assigned expression rather than of the variable. A class that Pike implements in C (ADR 0064) is a value like any other: `o = Stdio.Buffer(); o->read` opens the page of that symbol.
 
 ### Step 2: a type check
 
@@ -73,9 +75,13 @@ A check that holds keeps the alternatives of the type that can pass. `mixed` bec
 
 For a mapping, declared or narrowed, `args->` and `args["` offer the string keys this function reads or writes on the same receiver: `args->title`, `args["title"]`, and the keys of `args = ([ "title": … ])`. The receiver is a name or a chain of names (`id->misc`). The first name must be the same variable. Only the enclosing function is read, with its lambdas.
 
-The list says which keys are **used here**, not which exist. The item's detail and the hover say so.
+The list says which keys are **used here**, not which exist. The item's detail and the hover say so. After `->` only keys that are identifiers are offered; `args["` offers them all.
 
-Go to Definition on a key leads to its first use in the function: that is where the key comes from, as far as this function tells. Hover names the mapping, the number of uses and the first line, and the value's type when it is declared. A key that is used once leads to itself, as other names with nothing behind them do.
+Hover on a key says how often the function uses it, links to the first use, and gives the value's type when that is declared. For a key that is used once it says nothing, for then there is nothing to say.
+
+**Go to Definition answers nothing for a key.** This was built and taken out again. A key has no declaration, and what definition resolves, references must find: rename, references and definition agree on every use in the corpus because of that rule, and references does not follow a mapping's keys. The link in the hover leads to the same place and claims less.
+
+At most 400 places are read in a function of at most 200,000 characters, and in a mapping literal at most 20,000 characters. Beyond the first two nothing is offered; a longer literal gives no keys.
 
 `"` becomes a completion trigger. Outside of an index it answers an empty list.
 
@@ -93,4 +99,5 @@ Go to Definition on a key leads to its first use in the function: that is where 
 ## Consequences
 
 - The members of a class that the variable no longer holds are gone.
-- Find References on a member lists what it listed before. For a use that only flow can type, it lists the use as a doubtful one of the same file.
+- Definition can resolve a use that references does not list: `.first f = .both(); f->depth` in tests/fixtures/rename/member-of-another-parent, where the assigned object says more than the declaration. Rename still refuses there, with its reason. The use is listed in `reference-inverse-fixtures.json`; the corpus has none.
+- While a name is typed, `z ? o->` gets the other side of its `?:` in the copy that is read. `for (…; i < sizeof(o->` and `foreach (o->` at the end of a line do not parse even so, and keep the guess.
