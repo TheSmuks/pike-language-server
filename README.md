@@ -177,6 +177,10 @@ vim.api.nvim_create_autocmd("FileType", {
 
 **Anything else** — start `pike-language-server --stdio` for `.pike`, `.pmod` and `.mmod` files. See [Other editors](./docs/other-editors.md) for more.
 
+## Command line and CI
+
+`pike-language-server check --trust` prints the same problems for a whole project, as text, JSON or SARIF, and exits with 1 when there is an error. [The guide](./docs/check.md) has a pre-commit hook and a GitHub Actions workflow.
+
 ## Security
 
 **Compiler diagnostics run code from the workspace.** Compiling a Pike file evaluates its compile-time assertions and loads the modules it refers to, so opening a file can run code, as build scripts do in other languages. Hover compiles too, without the bodies of the other functions, so it can reach an assertion that diagnostics do not reach because of an error above it. Leave this on only for code you trust.

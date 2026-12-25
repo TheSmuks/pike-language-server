@@ -212,6 +212,11 @@ Asked once, when the rest is done. A recommendation is given for each.
   - "Diagnostics are being updated…" stayed in place of the compiler's messages after two saves in a row: 5 of 5 sessions on `main` → 0 of 5, and after a save together with a changed setting, 5 of 5 before the fix round → 0 of 5. A document has one diagnosis at a time (`tests/lsp/diagnosticsOfTheLatestText.test.ts`).
   - Memory of a session on the corpus, `main` → branch: peak RSS 148 → 145 MB, heap after a collection 29.6 → 24.4 MB ([ADR 0059](../decisions/0059-indexes-beside-the-bundle.md)). It was 1.084 of `main` in CI before that.
   - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
+- [x] 2026-12-25 **G3** ([ADR 0060](../decisions/0060-check-is-the-server-without-an-editor.md), [guide](../check.md)). Packages with the command: 0 → 3 of the 3 that have a command line, and the server in the VSIX has it too; `scripts/check-distributions.sh` runs it once in each.
+  - Corpus, 87 files, 267 diagnostics: 986 ms wall (median of 7, 946 to 1,053, load 4), 1,440 ms of CPU with Pike's. The native binary: 1,009 ms.
+  - The same diagnostics as an editor's session: 87 of 87 files, and in a tree with names that another file deprecates and severities of the user (`tests/lsp/checkParity.test.ts`). Five runs give the same bytes.
+  - SARIF: 0 errors against the 2.1.0 schema of OASIS, for the corpus and for a tree with every kind of entry (`tests/lsp/checkFormats.test.ts`).
+  - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
 
 ## Surprises & Discoveries
 
@@ -325,6 +330,14 @@ From G1/G2 (`feat/land-diagnostics`):
   - A module whose initialiser throws shows nothing in the file that uses it.
   - The edit fuzzer found one failure that is not on its list and that `main` has too (seeds from 700000).
 - 100 assignments or deprecated uses on one line take 18 and 21 ms to place, against 8 and 6 ms on `main`, which put them all at the start of the line.
+
+From G3 (`feat/check-command`):
+
+- After three crashes of Pike in a row the server answers "no diagnostics" for 30 s without asking it, and keeps that answer for the text. In the editor such a file looks clean. `check` reads `notAsked` and reports it; the editor could show the same.
+- The native binary unpacks its Pike runtime into `$TMPDIR/pike-lsp-runtime-*` at each start, and the server never removes it. `check` does.
+- `bin/pike-language-server` ends with status 0 when its server is killed by a signal. For `check` it is 2; for the server it was left as it is.
+- Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
+- "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
 
 ## Outcomes & Retrospective
 
