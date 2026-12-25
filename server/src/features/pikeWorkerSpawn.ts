@@ -28,7 +28,12 @@ export function trySpawnWorker(
 ): SpawnAttempt {
   assertPikeAllowed();
   try {
-    return { proc: spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"], cwd, env }) };
+    const proc = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"], cwd, env });
+    // A write can fail after it returned, when the process dies before it has
+    // read it. An unlistened `error` ends the server. The request needs nothing
+    // from here: the process's `exit` rejects it, or its timeout.
+    proc.stdin.on("error", () => {});
+    return { proc };
   } catch (error) {
     return { error };
   }
