@@ -8,7 +8,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { setPriority } from "node:os";
+import { constants, getPriority, setPriority } from "node:os";
 import { createInterface } from "node:readline";
 import { setPikeTrust } from "../features/pikeTrust";
 import type { JobAnswer, WorkspaceJob } from "./jobProtocol";
@@ -19,6 +19,7 @@ import { CheckSession } from "./session";
 
 let session: CheckSession | undefined;
 let filesMax = 0;
+const LOWEST_PRIORITY = constants.priority.PRIORITY_LOW;
 
 export function runWorkspaceJob(): void {
   // Stdout has the answers only. The server's own code logs with console.debug.
@@ -33,9 +34,8 @@ async function work(job: WorkspaceJob): Promise<void> {
   // Before anything else: from here on nothing in this process can start Pike.
   setPikeTrust(job.isTrusted ? "full" : "syntaxOnly");
   ({ filesMax } = job);
-  const { workerNiceValue } = job.settings;
-  // Pike is started from here and takes it over.
-  setPriority(workerNiceValue);
+  // Pike is started from here and takes it over. On top of what the server has: nobody may ask for more.
+  setPriority(Math.min(LOWEST_PRIORITY, getPriority() + job.settings.workerNiceValue));
   const found = filesOf(job);
   await say({ kind: "files", ...found });
   if (found.files.length > 0) {

@@ -338,6 +338,12 @@ describe("the process that checks", () => {
     expect(await end("console.error('out of paper'); process.exit(3)")).toEqual({ kind: "cannot", reason: "its process ended (3) out of paper" });
     expect(await end("console.log('no answer'); setInterval(() => {}, 1000)")).toEqual({ kind: "cannot", reason: "its process wrote something else than an answer: no answer" });
   });
+  // Only root may lower a nice value: an editor started with nice 10 has a server that cannot go back to 5.
+  test.skipIf(process.platform === "win32")("starts below a server that is itself behind others", async () => {
+    const job = { folders: [folder({ "readme.txt": "" })], filesMax: 1, settings: { ...DEFAULT_SETTINGS, workerNiceValue: 5 }, isTrusted: false, shows: {} };
+    const program = ["nice", "-n", "10", process.execPath, join(REPOSITORY, "server", "src", "main.ts")];
+    expect(await startJob(job, () => {}, { program }).ended).toEqual({ kind: "done" });
+  });
   test("that hangs is ended", async () => {
     expect(await end("process.stdin.on('end', () => {}); setInterval(() => {}, 1000)")).toMatchObject({ kind: "cannot", reason: expect.stringContaining("no sign of life for 1.003 s") });
   });
