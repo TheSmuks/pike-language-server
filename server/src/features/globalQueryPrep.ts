@@ -157,7 +157,7 @@ export async function prepareNameQuery(
  * (getDependents), and a scanned file is inserted with them unresolved (ADR
  * 0023), so a reference in a file the user had not opened was never found,
  * however long the scan ran. Stubs restored from the persistent cache carry
- * their cached edges (depsResolved) and are hydrated by the sweep itself.
+ * their cached edges (depsResolved); restoreEmptyLiveEntries gives them tables.
  * Bounded by the number of index entries; each file resolves once.
  */
 async function resolveDependenciesOfUsers(index: WorkspaceIndex, name: string): Promise<void> {
