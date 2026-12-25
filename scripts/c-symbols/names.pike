@@ -69,7 +69,8 @@ void describe_class(program class_program) {
 //! What a holder has. A class does not say what is in it, and is not to be
 //! instantiated for that.
 array names_in(mixed holder) {
-  return programp(holder) ? column(_describe_program(holder), 1) : indices(holder);
+  // A directory of modules lists its own module.pmod as `module`.
+  return (programp(holder) ? column(_describe_program(holder), 1) : indices(holder)) - ({ "module" });
 }
 
 void visit_members(string path, mixed holder, int depth) {

@@ -11,6 +11,8 @@ const REGISTRATION = /\b([A-Za-z_]\w*)\s*\(\s*"((?:[^"\\\n]|\\.)+)"\s*(?:\)|,\s*
 const REGISTERS = /^(?:(?:simple_|low_)?add_|ADD_|(?:PIKE_)?MAP_VARIABLE|map_variable|end_class|\w*FUNC|\w*_CONST)/;
 /** `PIKECLASS Fd`, `#cmod_define PIKE_NAME AES`, and the documentation's own `@class` and `**! submodule`. */
 const NAMED = /^\s*(?:(PIKECLASS|#cmod_define\s+PIKE_NAME)|\/?\*[*!\s]*(?:@|!\s*)(class|module|submodule))\s+([A-Za-z_]\w*)/;
+/** `DECLARE_ERROR(bad_argument, BadArgument, …` makes the class `BadArgumentError`. */
+const ERROR_CLASS = /^DECLARE_(?:PURE_)?ERROR\s*\(\w+,\s*(\w+)/;
 const TYPE_WORDS = new Set(["array", "mapping", "multiset", "function", "object", "program", "int", "string", "type", "float"]);
 
 export type DeclarationKind = "registration" | "class" | "module";
@@ -34,7 +36,7 @@ export class SourceTree {
   constructor(readonly root: string) {
     this.files = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
       .map(file => `src/${file}`)
-      .filter(file => /\.(?:c|cmod|h|H)$/.test(file) && !/^src\/(?:test|win32)/.test(file))
+      .filter(file => /\.(?:c|cmod|h|H|list)$/.test(file) && !/^src\/(?:test|win32)/.test(file))
       .sort();
   }
 
@@ -71,11 +73,16 @@ export class SourceTree {
   declarations(file: string): SourceDeclaration[] {
     let found = this.declared.get(file);
     if (!found) {
-      found = scan(this.lines(file));
+      found = file.endsWith(".list") ? scanList(this.lines(file)) : scan(this.lines(file));
       this.declared.set(file, found);
     }
     return found;
   }
+}
+
+/** The error numbers of `system` are a list, from which the build makes the code that registers them. */
+function scanList(lines: string[]): SourceDeclaration[] {
+  return lines.flatMap((text, index) => /^\w+$/.test(text) ? [{ name: text, line: index + 1, kind: "registration" as const, by: "list" }] : []);
 }
 
 function scan(lines: string[]): SourceDeclaration[] {
@@ -84,6 +91,8 @@ function scan(lines: string[]): SourceDeclaration[] {
     const line = index + 1;
     const named = NAMED.exec(text);
     if (named) found.push({ name: named[3], line, kind: named[2]?.endsWith("module") ? "module" : "class", by: named[1] ? "PIKECLASS" : "document" });
+    const errorClass = ERROR_CLASS.exec(text);
+    if (errorClass) found.push({ name: `${errorClass[1]}Error`, line, kind: "class", by: "DECLARE_ERROR" });
     for (const [, macro, quoted, target] of text.matchAll(REGISTRATION)) {
       if (!REGISTERS.test(macro) || /ERROR/.test(macro)) continue;
       const name = quoted.replace(/\\(.)/g, "$1");

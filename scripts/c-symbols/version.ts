@@ -96,6 +96,8 @@ class Joiner {
   };
   /** From the key of a class to the path it goes by here. */
   private readonly classPaths = new Map<string, string>();
+  /** From that path to the names of the class: `Array.Iterator` is `array_iterator` in the source. */
+  private readonly classNames = new Map<string, string[]>();
 
   private readonly modules: Set<string>;
 
@@ -141,6 +143,7 @@ class Joiner {
     for (const { keys, paths } of byDeclaration.values()) {
       const best = [...paths].sort((a, b) => this.rank(a) - this.rank(b) || (a < b ? -1 : 1))[0];
       if (!best) continue;
+      this.classNames.set(best, [...new Set(paths.map(lastName))]);
       for (const key of keys) this.classPaths.set(key, best);
       for (const path of paths) if (path !== best) this.result.aliases.set(path, best);
     }
@@ -157,7 +160,7 @@ class Joiner {
    * with the file that includes it.
    */
   private place(defined: string, name: string): { file: string | null; line: number | null } {
-    const [, path, given] = /(?:^|\/)(src\/.*?)(?::(\d+))?$/.exec(defined) ?? [];
+    const [, path, given] = /^(?:.*\/)?(src\/.*?)(?::(\d+))?$/.exec(defined) ?? [];
     if (!path || !this.tree.files.includes(path) || /^src\/(?:module|dynamic_load)\.c$/.test(path)) return { file: null, line: null };
     const line = Number(given) || null;
     if (!line || !path.endsWith(".cmod") || this.tree.names(path, line, name)) return { file: path, line };
@@ -167,8 +170,13 @@ class Joiner {
   }
 
   private addClass(path: string, described: RuntimeClass): void {
-    const { file, line } = this.place(described.defined, lastName(path));
-    this.add(path, { kind: "class", signature: `class ${lastName(path)}`, file, near: line });
+    const own = lastName(path);
+    const declared = [own, ...this.classNames.get(path) ?? []].find((name) => {
+      const { file, line } = this.place(described.defined, name);
+      return file && line && this.tree.declarations(file).some(at => at.by === "PIKECLASS" && at.name === name && at.line === line);
+    });
+    const { file, line } = this.place(described.defined, declared ?? own);
+    this.add(path, { kind: "class", signature: `class ${own}`, file, near: line, declared });
     this.addInherits(path, described.inherits);
   }
 
@@ -238,7 +246,8 @@ class Joiner {
       if (chosen) return chosen;
       if (found.length > 0 && found.every(place => place.file === found[0].file)) return { file: found[0].file, line: null };
     }
-    if (file) return { file, line: null };
+    // Pike gives the file that sets the module up for a class that another file adds.
+    if (file) return this.tree.text(file).includes(name.replace("`", "")) ? { file, line: null } : { file, line: null, ...this.mentionedIn(candidates, name) };
     // `chmod` is a global function that the module `system` registers.
     const global = path.includes(".") ? [] : this.registeredAnywhere(name);
     return global.length === 1 ? global[0] : this.onlyMention(candidates, name);
@@ -249,14 +258,17 @@ class Joiner {
       .filter(declared => declared.name === name && /efun/i.test(declared.by)).map(({ line }) => ({ file, line })));
   }
 
-  /** A name that some macro registers is in one file only, or it is not known where. */
+  private mentionedIn(files: string[], name: string): Place | null {
+    const found = this.onlyMention(files, name);
+    return found.file ? found : null;
+  }
+
+  /** A name that is written as a string in one file only is registered there, by a macro the scan does not know. */
   private onlyMention(files: string[], name: string): Place {
-    const word = new RegExp(`(?<![\\w\`])${name.replace(/[^\w]/g, "\\$&")}(?!\\w)`);
-    const mentions = files.filter(file => this.tree.text(file).includes(name)).map(file => ({ file, lines: this.tree.lines(file).flatMap((text, index) => word.test(text) ? [index + 1] : []) }))
-      .filter(({ lines }) => lines.length > 0);
-    if (mentions.length !== 1) return { file: null, line: null };
-    const [{ file, lines }] = mentions;
-    return { file, line: lines.length === 1 ? lines[0] : null };
+    const mentions = files.flatMap(file => this.tree.text(file).includes(`"${name}"`)
+      ? this.tree.lines(file).flatMap((text, index) => text.includes(`"${name}"`) ? [{ file, line: index + 1 }] : []) : []);
+    if (new Set(mentions.map(({ file }) => file)).size !== 1) return { file: null, line: null };
+    return { file: mentions[0].file, line: null };
   }
 
   /** The function that sets the module up. The directory has the module's name. */
@@ -275,7 +287,7 @@ class Joiner {
     const [first] = found;
     if (first.target && found.every(({ target, file: other }) => target === first.target && other === first.file)) return first;
     const module = lastName(holderOf(path)).toLowerCase();
-    const inNamesake = found.filter(place => basename(place.file).replace(/\.\w+$/, "").toLowerCase() === module);
+    const inNamesake = found.filter(place => [module, `${module}s`].includes(basename(place.file).replace(/\.\w+$/, "").toLowerCase()));
     if (inNamesake.length === 1) return inNamesake[0];
     if (!near || !file) return null;
     return this.inClass(found.filter(place => place.file === file), near, file);
@@ -315,7 +327,7 @@ class Joiner {
 function preferred(found: Placed[], path: string): Placed[] {
   const isGlobal = !path.includes(".");
   const cost = ({ by }: Placed): number => {
-    if (by === "PIKECLASS" || by === "PIKEFUN") return 0;
+    if (by === "PIKECLASS" || by === "PIKEFUN" || by === "DECLARE_ERROR") return 0;
     if (by === "document") return 1;
     return /efun/i.test(by) === isGlobal ? 2 : 3;
   };
