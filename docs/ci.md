@@ -37,7 +37,7 @@ into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
 | `smoke-test` | yes | The built server and the standalone bundle answer real requests |
 | `distributions` | yes | Each artifact (`tarball`, `npm`, `binary`, `vsix`) serves LSP outside the checkout |
 | `vscode-integration` | yes | The extension in a real VS Code (`scripts/test-vscode.sh`) |
-| `test` | yes | `bun run test` with `REQUIRE_PIKE=1`, then the Pike tests (`scripts/test-pike.sh`) |
+| `test` | yes | Once with Pike 8.0.1116 and once with 8.0.1956, the newest stable release: `bun run test` with `REQUIRE_PIKE=1`, then the Pike tests (`scripts/test-pike.sh`) |
 | `dispatched-status` | no | In a run started by hand only: posts the result as a commit status, because GitHub does not show such a run on the pull request |
 
 ## Jobs of `release.yml`
@@ -57,13 +57,16 @@ only. Do not rename it. See "Releasing" in `AGENTS.md`.
 ## Pike in CI
 
 The jobs marked "yes" use the action `.github/actions/setup-pike-introspect`.
-It builds Pike 8.0.1116 from the source release, puts `pike` and `pmp` on
+It builds Pike from the source release (input `pike-version`, 8.0.1116 when not given), puts `pike` and `pmp` on
 `PATH`, exports `PIKE_BINARY`, and installs the pmp modules `Introspect` and
 `PUnit`.
 
 - The build is cached. The key holds the Pike version and the runner image,
   because a Pike built on one image links against that image's libraries. The
   first run on a new image takes several minutes longer.
+- The oracle snapshots come from 8.0.1116. Its parser says "syntax error,
+  unexpected '('"; the parser of 8.0.1956 says "syntax error". The snapshot
+  test ignores that one difference when the versions differ.
 - The action fails when the `Image` or `Parser.HTML` module is missing. Pike's
   configure drops a module it cannot build without an error.
 - `REQUIRE_PIKE=1` makes a missing Pike a failure. Without it, tests that need

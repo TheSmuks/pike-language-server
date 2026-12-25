@@ -191,8 +191,15 @@ jobs:
       - run: bash scripts/test-vscode.sh
 
   test:
+    name: test (Pike ${{ matrix.pike }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.0.1116 is what the snapshots were taken with. 8.0.1956 is the
+        # newest stable release, and what Debian, Homebrew and the AUR ship.
+        pike: [8.0.1116, 8.0.1956]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -210,6 +217,8 @@ jobs:
       # which C-module symbols hover as nothing instead of failing a test.
       - name: Install Pike and pmp modules
         uses: ./.github/actions/setup-pike-introspect
+        with:
+          pike-version: ${{ matrix.pike }}
 
       - name: Run Bun tests with real Pike oracle
         env:
