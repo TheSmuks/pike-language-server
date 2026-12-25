@@ -19,8 +19,9 @@ import { declarationsNamed, referencesAt } from "./tableLookup";
 import type { TypeResolutionContext } from "./typeResolver";
 import { resolveMemberAccess, resolveLhsTypeName, elementTypeOf } from "./typeResolver";
 import type { WorkspaceIndex } from "./workspaceIndex";
+import { ownDefinitionAt } from "./crossFileDefinition";
 import { parse } from "../parser";
-import { resolveAccessTarget } from "./accessTarget";
+import { resolveAccessTarget, settledType } from "./accessTarget";
 import { readSource } from "../util/sourceDecoder";
 import { uriToPath } from "../util/uri";
 import type { Tree, Node } from "web-tree-sitter";
@@ -68,9 +69,9 @@ export async function resolveAccessCore(
 ): Promise<AccessResult | null> {
   const ref = accessReferenceAt(table, line, character) ?? macroMemberAt(table, line, character);
   if (!ref) return null;
-  const target = await resolveAccessTarget(
+  const { found, isSettled } = await resolveAccessTarget(
     ctx.index.resolutionCtx(), table, uri, ref, file => readDocument(ctx, file));
-  if (target) return target;
+  if (found || isSettled) return found;
 
   const site = await locateAccessSite(ctx, table, uri, line, character, tree);
   if (!site) return null;
@@ -93,10 +94,25 @@ export async function resolveAccessCore(
 }
 
 /**
+ * The declaration this file's table binds the position to. The table binds
+ * `x->name` by the first value of `x`; not when the code before the access
+ * says what `x` holds there (ADR 0066), which `resolveAccessCore` answers.
+ */
+export async function boundDefinitionAt(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, { line, character }: { line: number; character: number },
+): Promise<Declaration | null> {
+  const decl = await ownDefinitionAt(ctx.index.resolutionCtx(), table, uri, line, character);
+  const ref = decl && accessReferenceAt(table, line, character);
+  if (!ref) return decl;
+  const { isSettled } = await resolveAccessTarget(ctx.index.resolutionCtx(), table, uri, ref, file => readDocument(ctx, file));
+  return isSettled ? null : decl;
+}
+
+/**
  * The member reference under the cursor. A range match, not exact-start: the
  * cursor may sit anywhere inside the identifier (`f->op|en`).
  */
-function accessReferenceAt(table: SymbolTable, line: number, character: number): Reference | null {
+export function accessReferenceAt(table: SymbolTable, line: number, character: number): Reference | null {
   return referencesAt(table, line, character)
     .find(r => r.kind === 'arrow_access' || r.kind === 'dot_access') ?? null;
 }
@@ -193,7 +209,7 @@ export async function resolveAccessQualifiedType(
 ): Promise<{ typeName: string; memberName: string } | null> {
   const site = await locateAccessSite(ctx, table, uri, line, character, tree);
   if (!site) return null;
-  const typeName = await typeNameOfReceiver(site, table);
+  const typeName = await typeNameOfReceiver(ctx, site, table);
   return typeName ? { typeName, memberName: site.memberName } : null;
 }
 
@@ -203,10 +219,14 @@ export async function receiverTypeAt(
 ): Promise<string | null> {
   const lhsNode = receiverNodeAt(tree, uri, line, character);
   if (!lhsNode) return null;
-  return typeNameOfReceiver({ lhsNode, typeCtx: { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex } }, table);
+  return typeNameOfReceiver(ctx, { lhsNode, typeCtx: { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex } }, table);
 }
 
-async function typeNameOfReceiver(site: Pick<AccessSite, "lhsNode" | "typeCtx">, table: SymbolTable): Promise<string | null> {
+async function typeNameOfReceiver(
+  ctx: ResolutionContext, site: Pick<AccessSite, "lhsNode" | "typeCtx">, table: SymbolTable,
+): Promise<string | null> {
+  const settled = await settledType(ctx.index.resolutionCtx(), table, site.typeCtx.uri, site.lhsNode, file => readDocument(ctx, file));
+  if (settled !== undefined) return settled;
   const lhsDecl = await resolveLhsDeclaration(site.lhsNode, table, site.typeCtx, 0);
   const lhsName = site.lhsNode.type === 'identifier' ? site.lhsNode.text : '';
   const declaredTypeName = resolveLhsTypeName(lhsName, lhsDecl, site.typeCtx);

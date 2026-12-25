@@ -12,6 +12,7 @@ import { placedExpression, readableType, type PlacedExpression } from "./compile
 import { padSortKey } from "./completion-items";
 import { isCompletableIdentifier } from "./completion-stdlib";
 import { valueSource } from "./expressionType";
+import type { Given } from "./flowValues";
 import { bindName, scopeAt } from "./nameBinding";
 import type { TypeAtResult, TypeMember } from "./pikeWorkerTypes";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
@@ -35,20 +36,26 @@ const BARE: ReadonlySet<string> = new Set([...OPEN, "mapping", "multiset", "func
 /** A receiver, and where it starts. The code before the caret stands at the same line and column in every reading of the file. */
 export interface Receiver { text: string; start: Position }
 
-/** The members of the receiver before `at`. `isLate` when the compiler has not answered in time. */
+/** What the code before says of a variable: what it was last given, and whether a check leaves only arrays. */
+export interface KnownReceiver { given: Given | null; isArray: boolean }
+
+/**
+ * The members of the receiver before `at`. `isLate` when the compiler has not
+ * answered in time.
+ */
 export async function compilerMembers(
-  file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext, ask: AskCompiler,
+  file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext, ask: AskCompiler, known: KnownReceiver,
 ): Promise<{ items: CompletionItem[]; isLate: boolean }> {
   const none = { items: [], isLate: false };
   let isIterated = false;
   const answer = await ask(async () => {
-    const asked = await expressionToAsk(file, receiver, at, resolution);
+    const asked = await expressionToAsk(file, receiver, at, resolution, known.given);
     isIterated = asked?.isIterated === true;
     return asked && asked.expression;
   });
   if (answer?.status === "timedOut") return { items: [], isLate: true };
   if (answer?.status !== "typed" || !answer.members) return none;
-  if (isIterated && !isArray(answer.type)) return none;
+  if ((isIterated || known.isArray) && !isArray(answer.type)) return none;
   return { items: answer.members.filter(isOffered).map(member => itemFor(member, file.uri)), isLate: false };
 }
 
@@ -66,7 +73,7 @@ interface AskedExpression { expression: PlacedExpression; isIterated: boolean }
 
 /** The expression whose type has the receiver's members, or null when no compile can tell. */
 async function expressionToAsk(
-  file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext,
+  file: CompletedFile, receiver: Receiver, at: Location, resolution: ResolutionContext, given: Given | null,
 ): Promise<AskedExpression | null> {
   const { uri, table } = file;
   const source = withPlainMember(file.source, at);
@@ -84,6 +91,7 @@ async function expressionToAsk(
   // For the compiler too, a `mixed` variable is `mixed`. Only its first value has a type.
   if (!isAlone || !types.some(type => OPEN.has(type))) return null;
   if (entity?.kind !== "declaration" || entity.uri !== uri) return null;
+  if (given) return { expression: placedExpression(source, given), isIterated: given.isIterated };
   const value = valueSource(file.root, decl);
   return value && { expression: placedExpression(source, value.expression), isIterated: value.isIterated };
 }

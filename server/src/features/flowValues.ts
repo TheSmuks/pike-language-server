@@ -1,0 +1,202 @@
+/** The values a variable has where it is read, from the flow of its function (ADR 0066). */
+
+import type { Node, Tree } from "web-tree-sitter";
+import type { ExpressionTyper } from "./expressionType";
+import type { TypeValue, Value } from "./expressionValue";
+import { memberOf, programScope, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
+import { isAssignedByMacro } from "./macroWrites";
+import { ancestorsOf, programKey } from "./overrideFamily";
+import { PRIMITIVE_TYPES } from "./scope-helpers";
+import type { Location } from "./symbolTable";
+import type { Check, CheckedType } from "./typeChecks";
+import { typeAlternatives } from "./typeText";
+import { variableFlow, type Flow } from "./variableFlow";
+import type { Assignment } from "./variableWrites";
+import type { ResolutionContext } from "./workspaceResolution";
+
+export interface FlowOptions {
+  /** What to read instead of the file while something is typed in it: a copy where that is finished. */
+  finished?: () => Tree;
+  /** What flow said of the variable read last, for those who would guess when a member is not found. */
+  settled?: { name: string; values: Value[] } | null;
+  /** What every path gave it last, also when that has a type only the compiler can tell. */
+  given?: Given | null;
+}
+
+/** The text of an expression, and where it starts. */
+export interface Given { name: string; text: string; start: Location; isIterated: boolean }
+
+/** Types that hold values of each other: a class can be in a `function`, and both can be called. */
+const CALLABLE: ReadonlySet<string> = new Set(["function", "program", "callable"]);
+const VAGUE: ReadonlySet<string> = new Set(["mixed", "any", "auto"]);
+const NOTHING: ReadonlySet<string> = new Set(["void", "zero"]);
+
+const LITERALS: ReadonlyMap<string, string> = new Map([
+  ["mapping_literal", "mapping"], ["array_literal", "array"], ["multiset_literal", "multiset"], ["string_literal", "string"],
+  ["string_concat", "string"], ["float_literal", "float"], ["lambda_expr", "function"],
+]);
+
+/** More levels of precedence than the grammar has. */
+const WRAPPERS_MAX = 40;
+
+/** What a variable held before flow was read: its declared type, or a guess. */
+type Known = () => Promise<Value[]>;
+
+/** The values of the variable at `use`: what it was last given there, less what the checks rule out. */
+export async function valuesAt(
+  ctx: ResolutionContext, typer: ExpressionTyper, options: FlowOptions, entity: DeclarationEntity, use: Place, depth: number, known: Known,
+): Promise<Value[]> {
+  const flow = await flowOf(ctx, typer, options, entity, use);
+  const assigned = flow?.assigned ? await assignedValues(typer, flow.assigned, use, depth) : [];
+  const isAssigned = await saysMore(ctx, typer, entity, assigned);
+  let values = isAssigned ? assigned : await known();
+  for (const check of flow?.checks ?? []) values = await passing(ctx, typer, values, check, use);
+  // Last, for the values above can need other variables.
+  const isSettled = isAssigned || (flow !== null && flow.checks.length > 0);
+  options.settled = isSettled ? { name: entity.decl.name, values } : null;
+  options.given = flow?.assigned ? givenBy(flow.assigned, entity.decl.name) : null;
+  return values;
+}
+
+function givenBy({ expression: { text, startPosition: { row, column } }, isIterated }: Assignment, name: string): Given {
+  return { name, text, start: { line: row, character: column }, isIterated };
+}
+
+async function flowOf(
+  ctx: ResolutionContext, typer: ExpressionTyper, options: FlowOptions, entity: DeclarationEntity, use: Place,
+): Promise<Flow | null> {
+  const { decl, uri } = entity;
+  if ((decl.kind !== "variable" && decl.kind !== "parameter") || decl.varargs || uri !== use.uri) return null;
+  const tree = options.finished?.() ?? await typer.sources.treeAround(entity);
+  const flow = tree && variableFlow(tree.rootNode, decl.name, decl.nameRange.start, use.at);
+  if (!flow) return null;
+  return await isAssignedByMacro(ctx, typer.sources, use, decl.name, flow.code) ? null : flow;
+}
+
+async function assignedValues(typer: ExpressionTyper, { expression, isIterated }: Assignment, use: Place, depth: number): Promise<Value[]> {
+  const { row: line, column: character } = expression.startPosition;
+  const at = { line, character };
+  const place = { ...use, scopeId: scopeAt(use.table, at), at };
+  const literal = literalType(expression);
+  if (literal !== null) return isIterated ? [] : [{ kind: "type", text: literal, place }];
+  const values = await typer.values(expression, place, depth + 1);
+  return isIterated ? await typer.indexed(values) : values;
+}
+
+function literalType(expression: Node): string | null {
+  // Each level of precedence wraps it once.
+  let node = expression;
+  for (let level = 0; node.childCount === 1 && node.child(0)?.isNamed && level < WRAPPERS_MAX; level++) node = node.child(0) ?? node;
+  if (node.type === "integer_literal") return Number(node.text) === 0 ? null : "int";
+  return LITERALS.get(node.type) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// The assigned value against the declared type
+// ---------------------------------------------------------------------------
+
+/** Do the assigned values say more than the declaration, and nothing against it? */
+async function saysMore(ctx: ResolutionContext, typer: ExpressionTyper, { decl, table, uri }: DeclarationEntity, values: Value[]): Promise<boolean> {
+  if (values.length === 0) return false;
+  const place = { table, uri, scopeId: decl.scopeId, at: decl.nameRange.start };
+  const declared = await typer.alternativesOf({ kind: "type", text: decl.declaredType ?? "mixed", place });
+  const isOpen = declared.every(({ text }) => VAGUE.has(text) || NOTHING.has(text) || text === "object");
+  const alternatives = (await Promise.all(values.map(value => value.kind === "type" ? typer.alternativesOf(value) : [value]))).flat()
+    .filter(value => !(value.kind === "type" && NOTHING.has(value.text)));
+  const known = alternatives.filter(value => value.kind !== "type" || !(VAGUE.has(value.text) || value.text === "object"));
+  if (known.length === 0) return false;
+  if (isOpen) return true;
+  if (known.length < alternatives.length) return false;
+  for (const value of known) {
+    if (!await isWithin(ctx, typer, value, declared)) return false;
+  }
+  return true;
+}
+
+async function isWithin(ctx: ResolutionContext, typer: ExpressionTyper, value: Value, declared: TypeValue[]): Promise<boolean> {
+  for (const alternative of declared) {
+    const { text } = alternative;
+    if (VAGUE.has(text)) return true;
+    if (value.kind === "type" && (value.text === text || value.text.startsWith(`${text}(`))) return true;
+    if (await runtimeType(typer, value) === "object" && (text === "object" || await isOneOf(ctx, await typer.programsOf([value]), await typer.programsOf([alternative])))) return true;
+  }
+  return false;
+}
+
+/** Is each program one of `parents`, or a class that inherits one? */
+async function isOneOf(ctx: ResolutionContext, programs: Awaited<ReturnType<ExpressionTyper["programsOf"]>>, parents: typeof programs): Promise<boolean> {
+  const keys = new Set<string>();
+  for (const parent of parents) {
+    const scope = parent.kind === "library" ? null : await scopedProgram(ctx, parent);
+    if (scope) keys.add(programKey(scope));
+  }
+  for (const program of programs) {
+    const scope = program.kind === "library" ? null : await scopedProgram(ctx, program);
+    if (!scope) return false;
+    if (keys.has(programKey(scope))) continue;
+    const ancestors = await ancestorsOf(ctx, scope);
+    if (![...keys].some(key => ancestors.has(key))) return false;
+  }
+  return programs.length > 0;
+}
+
+async function scopedProgram(ctx: ResolutionContext, entity: Entity): Promise<Parameters<typeof programKey>[0] | null> {
+  const found = await programScope(ctx, entity);
+  return found && { file: { table: found.table, uri: found.uri }, scope: found.scope };
+}
+
+// ---------------------------------------------------------------------------
+// The checks
+// ---------------------------------------------------------------------------
+
+/** The values that pass the check, or that fail it when it does not hold. */
+async function passing(ctx: ResolutionContext, typer: ExpressionTyper, values: Value[], { type, holds }: Check, place: Place): Promise<Value[]> {
+  // An array of functions is callable, and a class can be in a `function`: what fails these can still be of that type.
+  if (!holds && CALLABLE.has(type)) return values;
+  const passed: Value[] = [];
+  for (const value of values) {
+    for (const each of value.kind === "type" ? await typer.alternativesOf(value) : [value]) {
+      const own = await runtimeType(typer, each);
+      const kept = !holds ? own !== type : own === null || canBe(own, type) || await answersChecks(ctx, typer, each, own);
+      if (kept) passed.push(holds && own === "mixed" && type !== "callable" ? { kind: "type", text: type, place } : each);
+    }
+  }
+  if (passed.length > 0) return passed;
+  return [{ kind: "type", text: !holds ? "zero" : type === "callable" ? "mixed" : type, place }];
+}
+
+function canBe(own: string, type: CheckedType): boolean {
+  if (own === "mixed" || own === type || (CALLABLE.has(own) && CALLABLE.has(type))) return true;
+  return type === "callable" && (own === "object" || own === "array");
+}
+
+/** An object passes the checks its `_is_type()` says it does. */
+async function answersChecks(ctx: ResolutionContext, typer: ExpressionTyper, value: Value, own: string): Promise<boolean> {
+  for (const program of own === "object" ? await typer.programsOf([value]) : []) {
+    if (program.kind !== "library" && await memberOf(ctx, program, "_is_type")) return true;
+  }
+  return false;
+}
+
+/** What `sprintf("%t")` prints for the value, "mixed" when it can be anything, null when a name in it is not known. */
+async function runtimeType(typer: ExpressionTyper, value: Value): Promise<string | null> {
+  if (value.kind === "object") return "object";
+  if (value.kind === "library") return value.isObject ? "object" : null;
+  if (value.kind === "entity") {
+    if (value.entity.kind === "file") return value.entity.isObject ? "object" : "program";
+    const { kind } = value.entity.decl;
+    return kind === "class" ? "program" : kind === "function" || kind === "method" ? "function" : null;
+  }
+  const [name] = /^[\w.]+/.exec(value.text) ?? [""];
+  if (VAGUE.has(name)) return "mixed";
+  if (NOTHING.has(name) || name === "bool") return "int";
+  if (PRIMITIVE_TYPES.has(name)) return name;
+  return (await typer.programsOf([value])).length > 0 ? "object" : null;
+}
+
+/** What passed the checks: something that can be an object, only arrays of who knows what, or nothing with members. */
+export function mayHaveMembers(values: Value[]): "object" | "array" | "none" {
+  const types = values.flatMap(value => value.kind === "type" ? typeAlternatives(value.text) : ["object"]);
+  if (types.some(type => !/^(?:string|int|float|function|program|mapping|multiset|array|zero|void)\b/.test(type))) return "object";
+  return types.some(type => type === "array" || /^array\((?:mixed|object)\)$/.test(type)) ? "array" : "none";
+}

@@ -10,8 +10,14 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator } from "./expressionType";
 import type { Value } from "./expressionValue";
 import type { ReadText } from "./expressionSources";
+import type { FlowOptions } from "./flowValues";
+import { libraryPathOf } from "./libraryPath";
 import { macroReceiverExpression } from "./preprocMacros";
-import { bindPath, memberOf, placeOfReference, targetOf, type Entity, type Place } from "./nameBinding";
+import { bindPath, memberOf, placeOfReference, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
+import { programName } from "./typeText";
+
+/** `isSettled` when the code before says what the receiver holds. If that has no such member, no guess is right. */
+export interface AccessTarget { found: AccessResult | null; isSettled: boolean }
 
 export async function resolveAccessTarget(
   ctx: ResolutionContext,
@@ -19,18 +25,47 @@ export async function resolveAccessTarget(
   uri: string,
   ref: Reference,
   readText: ReadText,
-): Promise<AccessResult | null> {
+): Promise<AccessTarget> {
   const place = placeOfReference(table, uri, ref);
-  const typer = new ExpressionTyper(ctx, readText);
+  const flow: FlowOptions = {};
+  const typer = new ExpressionTyper(ctx, readText, { flow });
   try {
     const tree = await typer.sources.treeOf(uri);
     const node = tree?.rootNode.descendantForPosition({ row: ref.loc.line, column: ref.loc.character });
-    if (!node) return null;
+    if (!node) return { found: null, isSettled: false };
     const entity = await accessedEntity(ctx, typer, node, place);
-    return entity ? targetOf(entity, ref.name) : null;
+    const isSettled = flow.settled != null && flow.settled.name === node.previousSibling?.previousSibling?.text;
+    return { found: entity && targetOf(entity, ref.name), isSettled };
   } finally {
     typer.dispose();
   }
+}
+
+/**
+ * The type of a variable where the code before says what it holds there, null
+ * when that has no name, and undefined when the code does not say.
+ */
+export async function settledType(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, receiver: Node, readText: ReadText,
+): Promise<string | null | undefined> {
+  // The same text is as good as the node: each level of precedence wraps it once.
+  if (!/^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(receiver.text)) return undefined;
+  const flow: FlowOptions = {};
+  const typer = new ExpressionTyper(ctx, readText, { flow });
+  try {
+    const at = { line: receiver.startPosition.row, character: receiver.startPosition.column };
+    await typer.values(receiver, { table, uri, scopeId: scopeAt(table, at), at });
+    if (flow.settled?.name !== receiver.text) return undefined;
+    return flow.settled.values.map(value => typeNameOf(ctx, value)).find(name => name !== null) ?? null;
+  } finally {
+    typer.dispose();
+  }
+}
+
+function typeNameOf(ctx: ResolutionContext, value: Value): string | null {
+  if (value.kind === "library") return value.path;
+  if (value.kind === "type") return programName(value.text) ?? value.text;
+  return libraryPathOf(ctx, value.entity) ?? (value.entity.kind === "declaration" ? value.entity.decl.name : null);
 }
 
 /** What the member a reference spells can be. */

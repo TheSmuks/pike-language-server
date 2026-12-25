@@ -40,7 +40,7 @@ function contains({ range }: Declaration, { line, character }: Location): boolea
 }
 
 /** The arguments of a call, from the text after its name; none when it is no call. */
-function splitArguments(text: string): string[] {
+export function splitArguments(text: string): string[] {
   const open = /^\s*\(/.exec(text);
   if (!open) return [];
   const parts: string[] = [""];

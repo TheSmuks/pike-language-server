@@ -15,13 +15,14 @@ import type {
   Hover,
 } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
-import { ownDefinitionAt } from "./crossFileDefinition";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { parse, withBorrowedTree } from "../parser";
 import type { Tree, Node } from "web-tree-sitter";
 import { getLocalDeclarationAt, type SymbolTable, type Declaration } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import {
+  accessReferenceAt,
+  boundDefinitionAt,
   resolveAccessDeclaration,
   resolveAccessQualifiedType,
   type ResolutionContext,
@@ -182,8 +183,7 @@ async function handleHover(
 
   // `Outer::this` leads to a class, and is described as that class's object.
   const decl = isScopedThisAt(table, params.position)
-    ? null : await ownDefinitionAt(
-      ctx.index.resolutionCtx(), table, doc.uri, params.position.line, params.position.character);
+    ? null : await boundDefinitionAt(resolutionCtx, table, doc.uri, params.position);
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
     : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
@@ -244,9 +244,10 @@ async function resolveHoverFallback(
   doc: { getText(): string; uri: string },
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): Promise<Hover | null> {
-  const crossFile = await ctx.index.resolveCrossFileDefinition(
-    params.textDocument.uri, params.position.line, params.position.character,
-  );
+  const { line, character } = params.position;
+  // A member is looked up in what its receiver is, below.
+  const crossFile = accessReferenceAt(table, line, character)
+    ? null : await ctx.index.resolveCrossFileDefinition(params.textDocument.uri, line, character);
   // `this` outside every class leads to this file, which has no signature.
   const isFileObject = crossFile?.decl.scopeId === -1 && crossFile.uri === params.textDocument.uri;
   if (crossFile && !isFileObject) return crossFileHover(crossFile, ctx, params.position);
