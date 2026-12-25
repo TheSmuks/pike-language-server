@@ -41,7 +41,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Compiling Pike code can run code from the workspace. Until you trust the workspace, Pike is not started: outline, navigation and completion work, compiler errors and compiler-inferred types are off.",
+      "description": "Compiling Pike code can run code from the workspace. Until you trust the workspace, Pike is not started: outline, navigation and completion work, compiler errors and compiler-inferred types are off, and files and selections are not run.",
       "restrictedConfigurations": [
         "pike.languageServer.path",
         "pike.languageServer.pikeHome",
@@ -145,6 +145,61 @@
       {
         "command": "pike.copyIssueReport",
         "title": "Pike: Copy Report for an Issue"
+      },
+      {
+        "command": "pike.runFile",
+        "title": "Pike: Run File in Terminal"
+      },
+      {
+        "command": "pike.sendSelectionToHilfe",
+        "title": "Pike: Send Selection to Hilfe"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "pike",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The Pike file to run. May be a variable, such as ${file}."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments for the program."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "pike",
+        "label": "Pike",
+        "owner": "pike",
+        "source": "pike",
+        "severity": "error",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+?\\.[A-Za-z]\\w*):(\\d+):(?: (Warning): |(?! ))(.*)$",
+          "file": 1,
+          "line": 2,
+          "severity": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "pike-absolute",
+        "label": "Pike (whole paths)",
+        "base": "$pike",
+        "fileLocation": "absolute"
       }
     ],
     "keybindings": [

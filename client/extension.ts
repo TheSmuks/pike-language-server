@@ -34,6 +34,7 @@ import {
 } from "./resourceNotificationState";
 
 import { setCompilerChecks, onCompilerChecksChange, onServerState } from "./compilerChecksState";
+import { registerPikeCommands } from "./runPike";
 import { registerServerCommands } from "./serverCommands";
 import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
@@ -405,6 +406,7 @@ export function activate(context: vscode.ExtensionContext): void {
     settled: async () => { await replacing?.catch(() => {}); },
     restart: (reason) => restartServer(context, reason),
   });
+  registerPikeCommands(context);
 
   // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(

@@ -141,6 +141,111 @@ function serverCommandTests(): void {
   });
 }
 
+function runFileTests(): void {
+  it("Run File in Terminal saves the file and hands Pike its name as it is", async function () {
+    this.timeout(TEST_MS_MAX);
+    const editor = await openFile(`${TRAP}.pike`, "int main() { return 3; }\n");
+    const program = 'int main(int argc, array(string) argv) { Stdio.write_file(argv[0] + ".out", "ran"); return argc; }\n';
+    await editor.edit((edit) => edit.replace(new vscode.Range(0, 0, 1, 0), program));
+    const ended = taskEnd();
+    await vscode.commands.executeCommand("pike.runFile");
+    assert.equal(await ended, 1, "one argument: the file");
+    assert.equal(fileText(path.join(scratch, `${TRAP}.pike.out`)), "ran");
+    assert.deepEqual(fs.readdirSync(scratch).filter((name) => name === "pwned"), []);
+  });
+
+  it("Run File in Terminal does not let VS Code replace a part of the name", async function () {
+    const started: string[] = [];
+    const listener = vscode.tasks.onDidStartTask(({ execution }) => started.push(execution.task.name));
+    await openFile("a${command:pike.restartServer}.pike", "int main() { return 0; }\n");
+    await answering("showErrorMessage", undefined, async (said) => {
+      await vscode.commands.executeCommand("pike.runFile");
+      assert.match(said.join(), /\$\{ in its path/);
+    });
+    listener.dispose();
+    assert.deepEqual(started, []);
+  });
+
+  it("a pike task of tasks.json puts the errors of the file into the Problems list", async function () {
+    this.timeout(TEST_MS_MAX);
+    const file = path.join(scratch, "broken.pike");
+    fs.writeFileSync(file, "#pragma strict_types\nint main() {\n  int unused;\n  return nope;\n}\n");
+    const tasks = vscode.workspace.getConfiguration("tasks");
+    await tasks.update("version", "2.0.0", vscode.ConfigurationTarget.Workspace);
+    await tasks.update("tasks", [{ type: "pike", file, label: "broken", problemMatcher: "$pike" }], vscode.ConfigurationTarget.Workspace);
+    try {
+      const task = await until("the task is known", async () =>
+        (await vscode.tasks.fetchTasks({ type: "pike" })).find(({ name }) => name === "broken"));
+      const ended = taskEnd();
+      await vscode.tasks.executeTask(task);
+      assert.equal(await ended, 1);
+      const [problem] = await until("the problem is listed", () => {
+        const found = vscode.languages.getDiagnostics(vscode.Uri.file(file));
+        return found.length > 0 && found;
+      });
+      assert.equal(problem.message, "Undefined identifier nope.");
+      assert.equal(problem.range.start.line, 3);
+      assert.equal(problem.severity, vscode.DiagnosticSeverity.Error);
+    } finally {
+      fs.rmSync(path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, ".vscode", "tasks.json"), { force: true });
+    }
+  });
+}
+
+function hilfeTests(): void {
+  let count = 0;
+  async function send(code: string): Promise<void> {
+    // A new file each time: one that is open keeps its text for a moment when the file changes.
+    const editor = await openFile(`selection-${++count}.pike`, code);
+    editor.selection = new vscode.Selection(0, 0, editor.document.lineCount, 0);
+    await vscode.commands.executeCommand("pike.sendSelectionToHilfe");
+  }
+
+  it("Send Selection to Hilfe hands the code over as it is, to one and the same Hilfe", async function () {
+    this.timeout(TEST_MS_MAX);
+    const out = path.join(scratch, "hilfe.out");
+    const text = "$(touch pwned) `touch pwned` 'q' ; & | \\\"z\\\"\ttab";
+    // Longer than the 1024 bytes Hilfe reads at once.
+    const lines = Array.from({ length: 200 }, (_, index) => `  total += ${index}; // $(touch pwned)`);
+    await send(["int total;", `string text = "${text}";`, "void add() {", ...lines, "}", "add();", ""].join("\n"));
+    await send(`Stdio.write_file(${JSON.stringify(out)}, text + total);\n`);
+    assert.equal(await until("Hilfe wrote the file", () => fileText(out)), "$(touch pwned) `touch pwned` 'q' ; & | \"z\"\ttab19900");
+    assert.equal(hilfeTerminals().length, 1);
+  });
+
+  it("starts another Hilfe when the first is closed", async function () {
+    this.timeout(TEST_MS_MAX);
+    const out = path.join(scratch, "hilfe-again.out");
+    for (const terminal of hilfeTerminals()) terminal.dispose();
+    await until("the first is closed", () => hilfeTerminals().length === 0);
+    await send(`Stdio.write_file(${JSON.stringify(out)}, "again");\n`);
+    assert.equal(await until("Hilfe wrote the file", () => fileText(out)), "again");
+    for (const terminal of hilfeTerminals()) terminal.dispose();
+    await until("it is closed", () => hilfeTerminals().length === 0);
+  });
+}
+
+function trustTests(): void {
+  it("starts no Pike in a workspace that is not trusted", async function () {
+    const editor = await openFile("untrusted.pike", 'int main() { Stdio.write_file("untrusted.out", "ran"); return 0; }\n');
+    editor.selection = new vscode.Selection(0, 0, 0, 5);
+    const started: string[] = [];
+    const listener = vscode.tasks.onDidStartTask(({ execution }) => started.push(execution.task.name));
+    await replacing(vscode.workspace, "isTrusted", false, () => answering("showWarningMessage", undefined, async (said) => {
+      await vscode.commands.executeCommand("pike.runFile");
+      await vscode.commands.executeCommand("pike.sendSelectionToHilfe");
+      assert.equal(said.length, 2);
+      assert.match(said[0], /not trusted/);
+      assert.deepEqual((await vscode.tasks.fetchTasks({ type: "pike" })).map(({ name }) => name), []);
+    }));
+    listener.dispose();
+    assert.deepEqual(started, []);
+    assert.deepEqual(hilfeTerminals(), []);
+    // The same call offers one when the workspace is trusted.
+    assert.equal((await vscode.tasks.fetchTasks({ type: "pike" })).length, 1);
+  });
+}
+
 export function describeCommands(): void {
   describe("Pike Language Server — Commands", function () {
     before(() => { scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "commands-"))); });
@@ -149,5 +254,8 @@ export function describeCommands(): void {
       fs.rmSync(scratch, { recursive: true, force: true });
     });
     serverCommandTests();
+    runFileTests();
+    hilfeTests();
+    trustTests();
   });
 }
