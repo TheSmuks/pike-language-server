@@ -275,12 +275,12 @@ export class WorkspaceIndex {
     return entry.symbolTable;
   }
 
-  /** Get symbol table, triggering on-demand indexing if not yet available. */
+  /** Get symbol table, triggering on-demand indexing if not yet available. Null for a folder: no text to read. */
   async getOrIndexSymbolTable(uri: string): Promise<SymbolTable | null> {
     const normalizedUri = normUri(uri);
     const existing = this.getSymbolTable(normalizedUri);
     if (existing) return existing;
-    if (!this.onDemandIndex) return null;
+    if (!this.onDemandIndex || uri.endsWith("/")) return null;
     const indexed = await indexOnDemand(this.onDemandIndex, normalizedUri, "workspaceIndex");
     if (indexed?.symbolTable && !indexed.stale) return indexed.symbolTable;
     return null;

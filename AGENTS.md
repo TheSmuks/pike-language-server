@@ -11,8 +11,9 @@ This file is auto-discovered by AI coding agents. It provides project-level cont
 ## Build & Run
 
 ```bash
-# Install dependencies
+# Install dependencies, in every new worktree too (git ignores both results)
 bun install
+pmp install   # modules/Introspect.pmod; pmp 0.6.0 or newer
 
 # Build
 bun run build
@@ -64,7 +65,8 @@ thing you trust before pushing.
 - **Perf bench recipe**: `bun run build`, then `node tools/perf/session-probe.mjs . /tank/projects/roxen-6.1/server <scratch>`
   replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
   `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
-  wall time follows machine load. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
+  wall time follows machine load. `node tools/perf/compare-builds.mjs <old repo> <new repo> corpus/files <scratch>` does that, as CI does.
+  Server logs arrive as `pike/log` notifications, not `window/logMessage`.
   `library-requests.mjs` counts the CPU of completion and hover with Pike included; `worker-wait.ts` measures who
   waits for whom at the Pike worker (ADR 0051).
 
@@ -259,7 +261,7 @@ When an AI agent is working in this repository:
 2. **Run available validation before requesting review.** Execute lint, type-check, and test commands before declaring work complete.
 3. **Read before editing.** Read the full file or section before making changes.
 4. **Check references before renaming.** Use `grep` or language-server tools to find every consumer of a symbol before changing it.
-5. **One concern per change.** A PR should address one issue or feature. Do not bundle unrelated refactors.
+5. **One concern per commit, one pull request per item.** A pull request addresses one issue, feature or backlog item, in commits of one concern each. Do not bundle unrelated refactors, and do not split one item into a stack of pull requests: every pull request costs a review, a CI run and a CHANGELOG conflict.
 6. **Update documentation in the same change.** If code behavior changes, update comments, doc strings, and relevant docs in the same commit.
 7. **Preserve invariants.** If the codebase has patterns, follow them. Do not introduce a new pattern without removing the old one.
 8. **Clean up after yourself.** Remove unused imports, dead code, and temporary files.
@@ -321,6 +323,20 @@ when that run is green: its last jobs, "offered to users", run `scripts/check-pu
 and fail unless the Marketplace and npm offer the new version. Both use
 trusted publishing (OIDC): no stored token, but each site's policy names `release.yml`.
 A new npm policy expires unless a publish succeeds within 2 days: set it up, then publish at once.
+Before a release that changes `release.yml`, do a dry run: `gh workflow run release.yml --ref <branch>`.
+
+A release also carries `SHA256SUMS` and a signed build provenance attestation for
+every file. A user checks a download with:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS    # the file is complete
+gh attestation verify <file> --repo TheSmuks/pike-language-server \
+  --signer-workflow TheSmuks/pike-language-server/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z                  # release.yml built it from that tag
+```
+
+Keep `--source-ref`: dry runs sign what they build too, from a branch. The npm package
+has npm's own attestation (`npm audit signatures`).
 
 ## Template Version
 

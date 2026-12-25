@@ -34,7 +34,7 @@ export function shouldEvictIdle(
 
 /**
  * Decide whether the worker should be force-restarted due to request-count
- * or active-time ceilings.
+ * or active-time ceilings. A ceiling of 0 never restarts it.
  */
 export function shouldForceRestart(
   proc: ChildProcess | null,
@@ -45,9 +45,9 @@ export function shouldForceRestart(
 ): boolean {
   if (!proc || proc.killed) return false;
 
-  if (requestCount >= maxRequests) return true;
+  if (maxRequests > 0 && requestCount >= maxRequests) return true;
 
-  if (startTime > 0) {
+  if (startTime > 0 && maxActiveMinutes > 0) {
     const activeMinutes = (Date.now() - startTime) / 60_000;
     if (activeMinutes >= maxActiveMinutes) return true;
   }

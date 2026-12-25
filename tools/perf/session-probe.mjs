@@ -3,7 +3,7 @@
  * Measure one realistic editing session on a large Pike workspace.
  *
  * Drives a built server over stdio with a fresh index cache and default
- * settings: opens eight Roxen files one after another, times what an editor
+ * settings: opens files one after another, times what an editor
  * asks for on open, types one character, and asks again. Reports latency per
  * request, server CPU (utime + stime, the number to compare on a busy
  * machine), RSS, V8 heap, and the CPU used while idle.
@@ -16,12 +16,14 @@
  *                      so two builds can be diffed
  *   --full-change      send the edit as a full document, not as a range
  *   --no-idle          skip the 30 s idle measurement
+ *   --all-files        open every .pike and .pmod file directly in <workspace>,
+ *                      not the eight Roxen files; for the corpus
  *
  * <repo> is the checkout whose server/dist/server.mjs runs, so an old and a
  * new build can be probed by the same script. Interleave A/B runs.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "../lsp-audit/lsp-stdio.mjs";
@@ -32,15 +34,18 @@ const PROBE_FILES = [
   "protocols/http.pike", "etc/modules/RXML.pmod/module.pmod",
   "modules/proxies/proxy.pike", "config_interface/actions/tablist.pike",
 ];
+const HEAP_SAMPLE_MS = 20;
 const REQUEST_TIMEOUT_MS = 120_000;
 const SETTLE_MS = 8_000;
+/** The corpus compiles in well under a second. */
+const SETTLE_ALL_FILES_MS = 3_000;
 const IDLE_MS = 30_000;
 /** Linux reports CPU time in clock ticks of 10 ms (USER_HZ = 100). */
 const MS_PER_TICK = 10;
 
 const [repo, root, scratch] = process.argv.slice(2).map((path) => resolve(path));
 if (!scratch || process.argv.slice(2, 5).some((arg) => arg.startsWith("--"))) {
-  console.error("usage: session-probe.mjs <repo> <workspace> <scratch> [--cpu-prof dir] [--answers file] [--full-change] [--no-idle]");
+  console.error("usage: session-probe.mjs <repo> <workspace> <scratch> [--cpu-prof dir] [--answers file] [--full-change] [--no-idle] [--all-files]");
   process.exit(2);
 }
 const hasFlag = (name) => process.argv.includes(name);
@@ -50,12 +55,36 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const sessionDir = mkdtempSync(join(scratch, "session-"));
 const heapFile = join(sessionDir, "heap.json");
 
-/** Preloaded into the server: SIGUSR2 writes its memory usage to heapFile. */
-const heapReporter = `data:text/javascript,import{writeFileSync}from"node:fs";process.on("SIGUSR2",()=>writeFileSync(${JSON.stringify(heapFile)},JSON.stringify(process.memoryUsage())))`;
+/** The files of the session, relative to the workspace. */
+function sessionFiles() {
+  if (!hasFlag("--all-files")) return PROBE_FILES;
+  const files = readdirSync(root).sort()
+    .filter((name) => /\.(pike|pmod)$/.test(name) && statSync(join(root, name)).isFile());
+  if (files.length === 0) throw new Error(`no Pike files in ${root}`);
+  return files;
+}
+
+/**
+ * Preloaded into the server. Samples the heap for its peak, and on SIGUSR2
+ * writes the numbers to heapFile: heapUsed as it is, and heapRetained after a
+ * full collection, which does not depend on when V8 last collected.
+ */
+const heapReporter = `data:text/javascript,${encodeURIComponent(`
+  import { writeFileSync } from "node:fs";
+  let heapPeak = 0;
+  const sample = () => { heapPeak = Math.max(heapPeak, process.memoryUsage().heapUsed); };
+  setInterval(sample, ${HEAP_SAMPLE_MS}).unref();
+  process.on("SIGUSR2", () => {
+    sample();
+    const { heapUsed } = process.memoryUsage();
+    gc();
+    const heapRetained = process.memoryUsage().heapUsed;
+    writeFileSync(${JSON.stringify(heapFile)}, JSON.stringify({ heapUsed, heapPeak, heapRetained }));
+  });`)}`;
 
 function startServer() {
   const profileDir = flagValue("--cpu-prof");
-  const nodeArgs = ["--import", heapReporter];
+  const nodeArgs = ["--expose-gc", "--import", heapReporter];
   if (profileDir) nodeArgs.push("--cpu-prof", "--cpu-prof-dir", profileDir);
   return spawn("node", [...nodeArgs, join(repo, "server/dist/server.mjs"), "--stdio"], {
     env: { ...process.env, XDG_CACHE_HOME: sessionDir },
@@ -63,6 +92,7 @@ function startServer() {
   });
 }
 
+const FILES = sessionFiles();
 const startedAt = performance.now();
 const server = startServer();
 const demotions = [];
@@ -81,8 +111,12 @@ async function memoryMb() {
   server.kill("SIGUSR2");
   for (let wait = 0; wait < 100 && !existsSync(heapFile); wait++) await sleep(20);
   await sleep(20);
-  const heapUsedMb = Math.round(JSON.parse(readFileSync(heapFile, "utf8")).heapUsed / 2 ** 20);
-  return { rssMb: readMb("VmRSS"), rssPeakMb: readMb("VmHWM"), heapUsedMb };
+  const heap = JSON.parse(readFileSync(heapFile, "utf8"));
+  const inMb = (bytes) => Math.round(bytes / 2 ** 20 * 10) / 10;
+  return {
+    rssMb: readMb("VmRSS"), rssPeakMb: readMb("VmHWM"), heapUsedMb: inMb(heap.heapUsed),
+    heapPeakMb: inMb(heap.heapPeak), heapRetainedMb: inMb(heap.heapRetained),
+  };
 }
 
 async function time(method, params) {
@@ -164,9 +198,9 @@ await client.request("initialize", {
 });
 client.notify("initialized", {});
 const report = { initMs: Math.round(performance.now() - startedAt), files: {} };
-for (const file of PROBE_FILES) report.files[file] = await probeFile(file);
+for (const file of FILES) report.files[file] = await probeFile(file);
 report.cpuMsAtLastAnswer = cpuMs();
-await sleep(SETTLE_MS);
+await sleep(hasFlag("--all-files") ? SETTLE_ALL_FILES_MS : SETTLE_MS);
 report.afterOpen = { ...(await memoryMb()), cpuMsTotal: cpuMs() };
 if (!hasFlag("--no-idle")) {
   const idleFromCpuMs = cpuMs();
@@ -180,8 +214,8 @@ if (answersFile) {
   const answers = {};
   // Asked twice, the second answers kept: the first hover on a library symbol
   // can time out while the Pike worker compiles what it needs.
-  for (const file of PROBE_FILES) await collectAnswers(file);
-  for (const file of PROBE_FILES) answers[file] = await collectAnswers(file);
+  for (const file of FILES) await collectAnswers(file);
+  for (const file of FILES) answers[file] = await collectAnswers(file);
   writeFileSync(answersFile, JSON.stringify(answers, null, 1));
 }
 console.log(JSON.stringify(report, null, 1));
@@ -189,5 +223,7 @@ console.log(JSON.stringify(report, null, 1));
 // SIGINT, not SIGKILL: node writes the --cpu-prof file on a clean exit.
 const exited = new Promise((done) => server.once("exit", done));
 try { await client.request("shutdown", null); client.notify("exit"); } catch { server.kill(); }
-await Promise.race([exited, sleep(10_000).then(() => server.kill("SIGKILL"))]);
+const killTimer = setTimeout(() => server.kill("SIGKILL"), 10_000);
+await exited;
+clearTimeout(killTimer);
 rmSync(sessionDir, { recursive: true, force: true });

@@ -24,3 +24,7 @@ daily run reports issues that were closed by hand
 - References on a class leave out the files that import and inherit it: [#272](https://github.com/TheSmuks/pike-language-server/issues/272)
 - "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)
 - "Extract to variable" can change a program in which the extracted call replaces the object it is called on, or the variable it is assigned into: [#309](https://github.com/TheSmuks/pike-language-server/issues/309)
+- Unfinished text such as `class a h` can crash the Pike compiler. The server starts it again, and the messages of that moment are missing: [#349](https://github.com/TheSmuks/pike-language-server/issues/349)
+- Pike's backtrace for some unfinished text appears in the log as an error of the server: [#348](https://github.com/TheSmuks/pike-language-server/issues/348)
+- Completion of a plain name does not offer the names of an inherited file (`inherit "b";`): [#364](https://github.com/TheSmuks/pike-language-server/issues/364)
+- Completion does not offer the modules of an imported folder that has no `module.pmod`: [#352](https://github.com/TheSmuks/pike-language-server/issues/352)

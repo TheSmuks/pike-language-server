@@ -19,7 +19,8 @@ jobs:
     steps:
       - name: Delete branch
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
+          # The name comes from the environment: written into the script, a
+          # branch called `x"; command; "` would run that command.
           # Guard against deleting main or protected branches
           case "$BRANCH_NAME" in
             main|master|develop) echo "Skipping protected branch: $BRANCH_NAME"; exit 0 ;;
@@ -36,3 +37,4 @@ jobs:
             --jq '.'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}

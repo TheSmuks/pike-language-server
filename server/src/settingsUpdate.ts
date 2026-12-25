@@ -6,7 +6,6 @@
 
 import { DidChangeConfigurationNotification } from "vscode-languageserver/node";
 import type { ServerContext } from "./serverContext";
-import { cacheClear } from "./serverContext";
 import { startBackgroundIndexing, type InitializedContext } from "./serverLifecycle";
 import { createWorkspaceIndex } from "./serverInitHandler";
 import { reopenDocument } from "./serverDocumentHandler";
@@ -108,7 +107,8 @@ async function askClient(ctx: ServerContext): Promise<Record<string, unknown> | 
 async function replaceIndex(ctx: ServerContext): Promise<void> {
   ctx.backgroundIndexCts?.cancel();
   await createWorkspaceIndex(ctx, ctx.index.workspaceRoot);
-  cacheClear(ctx);
+  // The documentation stays: it comes from each document's own text.
+  ctx.pikeCache.clear();
   ctx.outlines.forget();
   ctx.indexedOnDemand.clear();
   for (const doc of ctx.documents.all()) await reopenDocument(ctx, doc);

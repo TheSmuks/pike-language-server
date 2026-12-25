@@ -1,0 +1,70 @@
+[
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/348",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr]",
+    "detail": "compile_string(",
+    "harmless": true,
+    "seed": 1069,
+    "file": "cross-inherit-chain-c.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/348",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] Cast",
+    "detail": "handle_type_at(",
+    "harmless": true,
+    "seed": 300046,
+    "file": "roxen: languages/german.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "Pike worker exited",
+    "detail": "signal=SIG",
+    "seed": 1300,
+    "file": "sig-help-classes.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] corrupted double-linked list",
+    "seed": 201,
+    "file": "roxen: etc/modules/SloppyDOM.pmod"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] munmap_chunk",
+    "seed": 5644,
+    "file": "rename-crossfile-cat.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] free",
+    "seed": 100116,
+    "file": "inference-return.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] double free or corruption",
+    "seed": 100232,
+    "file": "class-create.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[worker] worker.stderr message: [pike-worker stderr] Type mark stack underflow",
+    "seed": 100471,
+    "file": "nested-scope-chain.pike"
+  },
+  {
+    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
+    "kind": "logged-error",
+    "where": "[diagnostics] diagnosticManager.dispatchDiagnose message: write EPIPE",
+    "seed": 200609,
+    "file": "rename-base.pike"
+  }
+]

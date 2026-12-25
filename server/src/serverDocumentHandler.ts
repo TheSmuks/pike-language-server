@@ -138,7 +138,12 @@ async function parseAndIndexDocument(
   source: ModificationSource,
   prepare?: (tree: Tree) => Promise<void>,
 ): Promise<number> {
+  const isReplaced = (): boolean => doc.getText() !== content;
   const promise = (async () => {
+    // Edits can arrive faster than they parse. The messages already in the pipe
+    // are read first, and only the last text of a burst is parsed.
+    await yieldToRequests();
+    if (isReplaced()) return 0;
     // Stored in the tree cache. Requests that need only the syntax (outline,
     // folding) get their turn here instead of waiting for the table, which
     // takes ten times as long. Requests that need the table wait for this
@@ -147,7 +152,7 @@ async function parseAndIndexDocument(
     await yieldToRequests();
     // Typing faster than the index builds: the edit that replaced this text has
     // its own event and indexes the newer one.
-    if (doc.getText() !== content) return 0;
+    if (isReplaced()) return 0;
     // Closed meanwhile: the index is back to the file on disk.
     if (ctx.documents.get(doc.uri) !== doc) return 0;
     if (prepare) await withBorrowedTree(parse(content, doc.uri), prepare);
@@ -204,13 +209,15 @@ async function handleOpenedOrChangedContent(
     return;
   }
 
-  // Consumed before the null-content bail-out below: leaving the URI recorded
-  // would make some much later keystroke look like this document's open event.
-  const isOpenEvent = ctx.justOpenedDocuments.delete(doc.uri);
-
+  const isOpenEvent = ctx.justOpenedDocuments.has(doc.uri);
   const content = validateDocumentContent(ctx.connection, doc);
-  if (content === null) return;
+  if (content === null) {
+    // Left recorded, some much later keystroke would look like the open event.
+    ctx.justOpenedDocuments.delete(doc.uri);
+    return;
+  }
 
+  const followed = ctx.index.getFile(doc.uri)?.dependencies;
   let included: ReadonlySet<string> = new Set();
   const prepareOpened = async (tree: Tree): Promise<void> => {
     included = await indexIncludedFiles(ctx, doc.uri, tree, content);
@@ -226,25 +233,56 @@ async function handleOpenedOrChangedContent(
     return;
   }
 
+  if (isOpenEvent) {
+    // An edit overtook the open event before it was indexed. The document stays
+    // recorded, so that the edit indexes what it includes and inherits.
+    if (doc.getText() !== content) return;
+    ctx.justOpenedDocuments.delete(doc.uri);
+  }
+
   if (invalidatedCount > 1) {
     logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (change in ${doc.uri})`);
   }
 
-  // Both this upsert and the closure walk can drop the symbol table of an open
-  // document that depends on what they indexed, so one repair follows the two.
-  // On open only: on a keystroke it would rebuild every open dependent per
-  // edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
-  // awaited: diagnostics for the document the user just opened must not queue
-  // behind its dependencies.
-  if (isOpenEvent) {
-    void indexDependencyClosure(ctx, doc.uri, included)
-      .then(() => requestIndexRepair(ctx))
-      .catch((err) => {
-        logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${doc.uri})`, err);
-      });
-  }
+  if (isOpenEvent || hasNewDependency(ctx, doc.uri, followed)) indexDependencies(ctx, doc.uri, included);
 
+  // The edit that replaced this text brings its own diagnostics.
+  if (doc.getText() !== content) return;
   triggerDiagnostics(ctx, doc.uri);
+}
+
+/**
+ * Whether the text now in the index depends on a file that nobody has followed:
+ * one without a table, or with a table that a request built on its own.
+ *
+ * Only what the text before it did not depend on counts. Some dependencies never
+ * get a table, and those would start a walk on every keystroke.
+ */
+function hasNewDependency(ctx: ServerContext, uri: string, followed: ReadonlySet<string> = new Set()): boolean {
+  for (const dependency of ctx.index.getFile(uri)?.dependencies ?? []) {
+    if (followed.has(dependency)) continue;
+    if (ctx.indexedOnDemand.has(dependency)) return true;
+    if (!ctx.index.getFile(dependency)?.symbolTable) return true;
+  }
+  return false;
+}
+
+/**
+ * Index in the background what a document depends on.
+ *
+ * Both its own upsert and this walk can drop the symbol table of an open
+ * document that depends on what they indexed, so one repair follows the two.
+ * On open and for a new dependency only: on a keystroke it would rebuild every
+ * open dependent per edit, which the stale-mark plus lazy-rebuild design exists
+ * to avoid. Not awaited: diagnostics for the document must not queue behind its
+ * dependencies.
+ */
+function indexDependencies(ctx: ServerContext, uri: string, included: ReadonlySet<string>): void {
+  void indexDependencyClosure(ctx, uri, included)
+    .then(() => requestIndexRepair(ctx))
+    .catch((err) => {
+      logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${uri})`, err);
+    });
 }
 
 /**
@@ -306,6 +344,7 @@ function handleDidClose(
   deleteTree(uri);
   ctx.index.removeFile(uri);
   ctx.pikeCache.delete(uri);
+  ctx.autodocCache.delete(uri);
   ctx.pendingParserDocuments.delete(uri);
   ctx.justOpenedDocuments.delete(uri);
   ctx.roxenActive.delete(uri);
