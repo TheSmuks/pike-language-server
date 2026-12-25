@@ -21,6 +21,7 @@ import {
 } from "../../server/src/util/workspaceFolders";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 import { poll, startStdioServer, type StdioServer } from "../helpers/stdioClient";
+import { runCheck } from "../helpers/runCheck";
 import { fileOf, pikeRuns, textOf, twoFolders, uriOf } from "../helpers/twoFolders";
 import { asWorkspaceFolder, createTestServer } from "./helpers";
 
@@ -256,6 +257,21 @@ test.skipIf(!pikeAvailable)("the compiler takes a module of the file's own folde
   await server.teardown();
   for (const own of [ws, ws2]) for (const file of ["Util.pmod", "uses_util.pike"]) rmSync(join(own, file));
 }, 15_000);
+
+test.skipIf(!pikeAvailable)("a relative path starts at the only folder too, for the compiler and wherever the server was started", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "folders-relative-")));
+  mkdirSync(join(base, "ws/lib"), { recursive: true });
+  writeFileSync(join(base, "ws/lib/InLib.pmod"), "int two() { return 2; }\n");
+  writeFileSync(join(base, "ws/uses_lib.pike"), "int main() { return InLib.two() - 2; }\n");
+  writeFileSync(join(base, "settings.json"), JSON.stringify({ "pike.languageServer.modulePaths": ["lib"] }));
+  expect(pikeRuns([join(base, "ws")], join(base, "ws/uses_lib.pike")).status).not.toBe(0);
+  expect(pikeRuns([join(base, "ws"), join(base, "ws/lib")], join(base, "ws/uses_lib.pike"))).toMatchObject({ status: 0 });
+  for (const startedIn of [base, join(base, "ws")]) {
+    const { status, stdout } = await runCheck(["--trust", "--settings", join(base, "settings.json"), "--root", join(base, "ws"), join(base, "ws")], startedIn);
+    expect({ status, stdout }).toEqual({ status: 0, stdout: "" });
+  }
+  rmSync(base, { recursive: true });
+}, 30_000);
 
 describe("Pike runs for all folders or for none", () => {
   /** How often a session with two folders, that gets a third, starts Pike. */

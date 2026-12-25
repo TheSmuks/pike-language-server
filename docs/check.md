@@ -118,8 +118,9 @@ pike-language-server check --trust --settings .vscode/settings.json
 }
 ```
 
-The file holds the [settings of the extension](../README.md#configuration). Settings
-of other extensions in it are ignored. It must be plain JSON, without comments.
+The file holds the [settings of the extension](../README.md#configuration). A relative
+path in `modulePaths`, `includePaths` or `programPaths` starts at the root that is
+checked. Settings of other extensions in the file are ignored. It must be plain JSON, without comments.
 A `pike` setting or a code that does not exist, or a value out of range, is an
 error: a misspelt severity would let through what the check is there to stop.
 
