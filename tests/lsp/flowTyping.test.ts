@@ -348,6 +348,47 @@ describe.skipIf(!pikeAvailable)("a class that Pike implements in C (ADR 0064)", 
   });
 });
 
+describe.skipIf(!pikeAvailable)("a check that only tells it is an object leaves the first value, for what Pike says of its member", () => {
+  // `Calendar.now()` is declared to give an `object`, but its members can be read from it.
+  test.each([
+    ["mixed, when it is none the function returns", "mixed o = Calendar.now(); if (!objectp(o)) return;", "timezone"],
+    ["mixed, in the branch", "mixed o = Calendar.now(); if (objectp(o))", "ruleset"],
+  ])("%s", async (_, body, member) => {
+    const { stdout } = spawnSync(PIKE_BINARY, ["-e", `write("%O", _typeof(Calendar.now()->${member}))`], { encoding: "utf8" });
+    expect(stdout).toStartWith("function(");
+    const { uri, positionOf } = open(`void f() { ${body} o->${member}(); }\n`);
+    const { line, character } = positionOf(`o->${member}`);
+    const at = { textDocument: { uri }, position: { line, character: character - 1 } };
+    const hover = await server.client.sendRequest("textDocument/hover", at) as { contents: { value: string } } | null;
+    expect(hover?.contents.value ?? "").toContain(`${stdout} ${member}`);
+  });
+});
+
+describe.skipIf(!pikeAvailable)("a member of Pike's library has the signature of its source, not the one the index keeps", () => {
+  const shownFor = async (text: string, member: string): Promise<string> => {
+    const { uri, positionOf } = open(text);
+    const { line, character } = positionOf(`o->${member}`);
+    const at = { textDocument: { uri }, position: { line, character: character - 1 } };
+    const hover = await server.client.sendRequest("textDocument/hover", at) as { contents: { value: string } };
+    return hover.contents.value.split("```")[1].replace("pike\n", "").trim();
+  };
+
+  test.each([
+    ["assigned", "object o = Stdio.File();"],
+    ["declared", "Stdio.File o = Stdio.File();"],
+  ])("Stdio.File()->close, %s", async (_, body) => {
+    const { stdout } = spawnSync(PIKE_BINARY, ["-e", 'write("%O", _typeof(Stdio.File()->close))'], { encoding: "utf8" });
+    expect(stdout).toBe("function(void | string : int)");
+    expect(await shownFor(`void f() { ${body} o->close(); }\n`, "close")).toBe("int close(void|string how)");
+  });
+
+  test("Standards.ASN1.Types.Integer(4)->value", async () => {
+    const { stdout } = spawnSync(PIKE_BINARY, ["-e", 'write("%d", object_program(Standards.ASN1.Types.Integer(4)->value) == Gmp.mpz)'], { encoding: "utf8" });
+    expect(stdout).toBe("1");
+    expect(await shownFor("void f() { object o = Standards.ASN1.Types.Integer(4); o->value; }\n", "value")).toBe("Gmp.mpz value");
+  });
+});
+
 describe.skipIf(!pikeAvailable)("a class is compared as a class, not by its name", () => {
   const definitionIn = async (to: TestServer, uri: string, text: string, place: string) => {
     const before = text.slice(0, text.indexOf(place) + place.length).split("\n");

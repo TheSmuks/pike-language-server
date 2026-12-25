@@ -13,6 +13,7 @@ import type {
   Connection,
   CancellationToken,
   Hover,
+  MarkupContent,
 } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -26,6 +27,7 @@ import {
   readDocument,
   resolveAccessDeclaration,
   resolveAccessQualifiedType,
+  type AccessResult,
   type ResolutionContext,
 } from "./accessResolver";
 import type { PikeWorker } from "./pikeWorker";
@@ -300,7 +302,7 @@ async function hoverFromTree(
     const qualified = await hoverFromQualifiedStdlib(
       ctx, resolutionCtx, table, params, hoverTree,
     );
-    if (qualified) return qualified;
+    if (qualified) return withDeclaredSignature(qualified, accessDecl, ctx);
 
     return formatHover(declForHover(accessDecl.decl, accessDecl.uri, ctx));
   }
@@ -406,6 +408,20 @@ function hoverFromStdlibAccess(
     character: decl.nameRange.start.character,
     isAutodoc: true,
   };
+}
+
+/**
+ * `hover` of a member of Pike's library with the signature its source has. The
+ * index keeps one of the signatures that the autodoc spells, which can leave
+ * out arguments: it has `void close()` for `int close(void|string how)`.
+ */
+function withDeclaredSignature(hover: Hover, { decl, uri }: AccessResult, ctx: HoverContext): Hover {
+  const isMethod = decl.kind === "function" || decl.kind === "method";
+  const signature = isMethod ? declForHover(decl, uri, ctx)?.signature : decl.declaredType && `${decl.declaredType} ${decl.name}`;
+  if (!signature?.includes(decl.name)) return hover;
+  const contents = hover.contents as MarkupContent;
+  const value = contents.value.replace(/^```pike\n[^\n]*\n```/, () => `\`\`\`pike\n${signature}\n\`\`\``);
+  return { ...hover, contents: { ...contents, value } };
 }
 
 /**
