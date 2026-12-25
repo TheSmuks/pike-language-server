@@ -2,14 +2,14 @@
 
 import type { Node, Tree } from "web-tree-sitter";
 import type { ExpressionTyper } from "./expressionType";
-import { isModule, type TypeValue, type Value } from "./expressionValue";
+import { isModule, type Program, type TypeValue, type Value } from "./expressionValue";
 import { memberOf, programScope, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
 import { isAssignedByMacro } from "./macroWrites";
 import { ancestorsOf, programKey } from "./overrideFamily";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import type { Location } from "./symbolTable";
 import type { Check, CheckedType } from "./typeChecks";
-import { typeAlternatives } from "./typeText";
+import { programName, typeAlternatives } from "./typeText";
 import { variableFlow, type Flow } from "./variableFlow";
 import type { Assignment } from "./variableWrites";
 import type { ResolutionContext } from "./workspaceResolution";
@@ -48,11 +48,11 @@ export async function valuesAt(
 ): Promise<Value[]> {
   const flow = await flowOf(ctx, typer, options, entity, use);
   const assigned = flow?.assigned ? await assignedValues(typer, flow.assigned, use, depth) : [];
-  const isAssigned = await saysMore(ctx, typer, entity, assigned);
-  let values = isAssigned ? assigned : await known();
+  const said = await againstDeclared(ctx, typer, entity, assigned);
+  let values = said === "more" ? assigned : await known();
   for (const check of flow?.checks ?? []) values = await passing(ctx, typer, values, check, use);
   // Last, for the values above can need other variables.
-  const isSettled = isAssigned || (flow !== null && flow.checks.length > 0);
+  const isSettled = said !== "nothing" || (flow !== null && flow.checks.length > 0);
   options.settled = isSettled ? { name: entity.decl.name, values } : null;
   options.given = flow?.assigned ? givenBy(flow.assigned, entity.decl.name) : null;
   return values;
@@ -95,53 +95,73 @@ function literalType(expression: Node): string | null {
 // The assigned value against the declared type
 // ---------------------------------------------------------------------------
 
-/** Do the assigned values say more than the declaration, and nothing against it? */
-async function saysMore(ctx: ResolutionContext, typer: ExpressionTyper, { decl, table, uri }: DeclarationEntity, values: Value[]): Promise<boolean> {
-  if (values.length === 0) return false;
+/**
+ * What the assigned values add to the declaration: "same" when they are what it
+ * says, which then keeps the path it is written with, "nothing" when they are
+ * unknown or contradict it.
+ */
+type Said = "more" | "same" | "nothing";
+
+async function againstDeclared(ctx: ResolutionContext, typer: ExpressionTyper, { decl, table, uri }: DeclarationEntity, values: Value[]): Promise<Said> {
+  if (values.length === 0) return "nothing";
   const place = { table, uri, scopeId: decl.scopeId, at: decl.nameRange.start };
   const declared = await typer.alternativesOf({ kind: "type", text: decl.declaredType ?? "mixed", place });
   const isOpen = declared.every(({ text }) => VAGUE.has(text) || NOTHING.has(text) || text === "object");
   const alternatives = (await Promise.all(values.map(value => value.kind === "type" ? typer.alternativesOf(value) : [value]))).flat()
     .filter(value => !(value.kind === "type" && NOTHING.has(value.text)));
   const known = alternatives.filter(value => value.kind !== "type" || !(VAGUE.has(value.text) || value.text === "object"));
-  if (known.length === 0) return false;
-  if (isOpen) return true;
-  if (known.length < alternatives.length) return false;
-  for (const value of known) {
-    if (!await isWithin(ctx, typer, value, declared)) return false;
-  }
-  return true;
+  if (known.length === 0) return "nothing";
+  if (isOpen) return "more";
+  if (known.length < alternatives.length) return "nothing";
+  const said = await Promise.all(known.map(value => withinDeclared(ctx, typer, value, declared)));
+  if (said.includes("nothing")) return "nothing";
+  const isAll = declared.filter(({ text }) => !NOTHING.has(text)).length === 1;
+  return isAll && said.every(each => each === "same") ? "same" : "more";
 }
 
-async function isWithin(ctx: ResolutionContext, typer: ExpressionTyper, value: Value, declared: TypeValue[]): Promise<boolean> {
+async function withinDeclared(ctx: ResolutionContext, typer: ExpressionTyper, value: Value, declared: TypeValue[]): Promise<Said> {
   for (const alternative of declared) {
     const { text } = alternative;
-    if (VAGUE.has(text)) return true;
-    if (value.kind === "type" && (value.text === text || value.text.startsWith(`${text}(`))) return true;
+    if (VAGUE.has(text)) return "more";
+    // The same name can be another class in another scope: those are compared below.
+    const isClass = !PRIMITIVE_TYPES.has(text) && programName(text) !== null;
+    if (value.kind === "type" && value.text === text && !isClass) return "same";
+    if (value.kind === "type" && value.text.startsWith(`${text}(`)) return "more";
     if (await runtimeType(typer, value) !== "object") continue;
     const declaredPrograms = await typer.programsOf([alternative]);
     // A module is no class, and Pike lets any object in: the object is of its own class all the same.
     const isNoClass = declaredPrograms.length > 0 && declaredPrograms.every(program => program.kind !== "library" && isModule(program));
-    if (text === "object" || isNoClass || await isOneOf(ctx, await typer.programsOf([value]), declaredPrograms)) return true;
+    if (text === "object" || isNoClass) return "more";
+    const said = await amongPrograms(ctx, await typer.programsOf([value]), declaredPrograms);
+    if (said !== "nothing") return said;
   }
-  return false;
+  return "nothing";
 }
 
-/** Is each program one of `parents`, or a class that inherits one? */
-async function isOneOf(ctx: ResolutionContext, programs: Awaited<ReturnType<ExpressionTyper["programsOf"]>>, parents: typeof programs): Promise<boolean> {
+/** "same" when each program is one of `parents`, "more" when some only inherit one. */
+async function amongPrograms(ctx: ResolutionContext, programs: Program[], parents: Program[]): Promise<Said> {
   const keys = new Set<string>();
   for (const parent of parents) {
-    const scope = parent.kind === "library" ? null : await scopedProgram(ctx, parent);
-    if (scope) keys.add(programKey(scope));
+    const key = await keyOf(ctx, parent);
+    if (key !== null) keys.add(key);
   }
+  let said: Said = programs.length > 0 ? "same" : "nothing";
   for (const program of programs) {
+    const key = await keyOf(ctx, program);
+    if (key !== null && keys.has(key)) continue;
     const scope = program.kind === "library" ? null : await scopedProgram(ctx, program);
-    if (!scope) return false;
-    if (keys.has(programKey(scope))) continue;
-    const ancestors = await ancestorsOf(ctx, scope);
-    if (![...keys].some(key => ancestors.has(key))) return false;
+    const ancestors = scope && await ancestorsOf(ctx, scope);
+    if (!ancestors || ![...keys].some(each => ancestors.has(each))) return "nothing";
+    said = "more";
   }
-  return programs.length > 0;
+  return said;
+}
+
+/** A program of Pike's library that no file here declares is known by its path. */
+async function keyOf(ctx: ResolutionContext, program: Program): Promise<string | null> {
+  if (program.kind === "library") return program.path;
+  const scope = await scopedProgram(ctx, program);
+  return scope && programKey(scope);
 }
 
 async function scopedProgram(ctx: ResolutionContext, entity: Entity): Promise<Parameters<typeof programKey>[0] | null> {

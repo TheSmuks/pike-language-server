@@ -16,9 +16,10 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 import { createTestServer, type TestServer } from "./helpers";
 
@@ -282,5 +283,50 @@ describe.skipIf(!pikeAvailable)("a class that Pike implements in C (ADR 0064)", 
     expect(page.uri).toEndWith("/String.Buffer.add.md");
     const hover = await server.client.sendRequest("textDocument/hover", at) as { contents: { value: string } };
     expect(hover.contents.value).toContain("Adds data to the buffer.");
+  });
+});
+
+describe.skipIf(!pikeAvailable)("a class is compared as a class, not by its name", () => {
+  const definitionIn = async (to: TestServer, uri: string, text: string, place: string) => {
+    const before = text.slice(0, text.indexOf(place) + place.length).split("\n");
+    const position = { line: before.length - 1, character: before[before.length - 1].length - 1 };
+    return await to.client.sendRequest("textDocument/definition", { textDocument: { uri }, position }) as { uri: string; range: { start: { line: number } } } | null;
+  };
+
+  // As in base_server/cache.pike of Roxen 6.1.
+  test("an inner class of the same name stays the declared one", async () => {
+    const text = `class Entry { int size() { return 1; } }
+mapping(string:Entry) all = ([]);
+class Cache {
+  class Entry { inherit global::Entry; int own() { return 2; } }
+  void create() { all->a = Entry(); }
+  int f() { int sum; foreach (values(all), Entry each) sum += each->own(); Entry one = all->a; return sum + one->own(); }
+}
+int main() { write("%d", Cache()->f()); }
+`;
+    const directory = mkdtempSync(join(tmpdir(), "flow-typing-"));
+    try {
+      writeFileSync(join(directory, "same.pike"), text);
+      expect(spawnSync(PIKE_BINARY, [join(directory, "same.pike")], { encoding: "utf8" }).stdout).toBe("4");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+    const { uri } = open(text);
+    for (const place of ["each->own", "one->own"]) expect((await definitionIn(server, uri, text, place))?.range.start.line).toBe(3);
+  });
+
+  test("a class of Pike's own source, open as a workspace, keeps the path it is declared with", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "flow-typing-"));
+    mkdirSync(join(directory, "Stdio.pmod"));
+    writeFileSync(join(directory, "Stdio.pmod/module.pmod"), "class UDP { inherit _Stdio.UDP; }\n");
+    const own = await createTestServer({ rootUri: pathToFileURL(directory).href });
+    try {
+      const text = "void f() { Stdio.UDP udp = Stdio.UDP(); udp->bind(0); }\n";
+      const uri = own.openDoc(pathToFileURL(join(directory, "main.pike")).href, text);
+      expect((await definitionIn(own, uri, text, "udp->bind"))?.uri).toEndWith("/Stdio.UDP.bind.md");
+    } finally {
+      await own.teardown();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
