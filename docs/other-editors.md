@@ -232,8 +232,8 @@ command that opens a list of references, so by default the lens is a title
 without a command, and a click does nothing.
 
 A client that can open the list says so with the initialization option
-`showReferencesCommand: true`. The lens then carries the command
-`pike.showReferences` with two arguments: the document URI and the position of
+`showReferencesCommand: true`. A lens that counts at least one then carries the
+command `pike.showReferences` with two arguments: the document URI and the position of
 the function's name. The client has to provide that command. In Neovim, with
 `init_options = { showReferencesCommand = true }`, this one puts the references
 into the quickfix list when you run `vim.lsp.codelens.run()` on the line:

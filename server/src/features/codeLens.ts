@@ -86,7 +86,8 @@ export function produceCodeLenses(
  *
  * Opening the list is the client's part, and no LSP command does it. A client
  * without `pike.showReferences` gets the empty command, which editors show as
- * plain text (VS Code's own TypeScript lens does the same).
+ * plain text (VS Code's own TypeScript lens does the same). So does every lens
+ * with a count of 0: there is nothing to open.
  */
 export async function resolveCodeLens(
   lens: CodeLens,
@@ -99,7 +100,7 @@ export async function resolveCodeLens(
   const count = await countReferences(uri, line, character, workspaceIndex);
 
   const title = `${count} reference${count !== 1 ? "s" : ""}`;
-  lens.command = clientOpensReferences
+  lens.command = clientOpensReferences && count > 0
     ? { title, command: "pike.showReferences", arguments: [uri, { line, character }] }
     : { title, command: "" };
   return lens;
