@@ -54,7 +54,9 @@ A variable that `foreach` fills has the members of the array's elements. For any
 
 **The worker has one request at a time** (`pikeWorkerQueue.ts`). The next is written when the last is answered. Until now each was written to the pipe at once. The worker reads the pipe in order, so an urgent request could not overtake a compile, nor could a cancelled one be left out.
 
-- Hover and completion go before diagnostics. A diagnose that has waited for 1 s goes next, and then an urgent one again. Otherwise a moving pointer keeps diagnostics away for as long as it moves.
+- Hover and completion go before diagnostics, but hold them back for 50 ms at most (`backgroundWaitMsMax`), plus the compile that runs then. Otherwise a moving pointer keeps diagnostics away for as long as it moves.
+- The 50 ms count from when the diagnose was queued, or from when the last one was done, whichever is later. So quick requests that wait together stay together, a slow one hands over at once, and in a crowd of diagnoses hover still waits only for the one that runs.
+- The start of a process does not count towards them. It takes longer (91 ms measured), and a hover at the 100th request would wait for a diagnose too.
 - The time limit of 5 s begins when a request is sent. When it began in the queue, a request that never got its turn ended a healthy process and was reported as a compile that took too long.
 - A process that hangs or dies takes only the request it had with it. What waited goes to the next one.
 - A question that nobody waits for any more stays in the queue only until the next such question.
@@ -69,6 +71,7 @@ An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `t
 
 - **Read the type from a deliberate error message.** `_Static_assert(0, sprintf("%O", typeof(e)))` gives the text but no type value, so no members. The tests use it as their second opinion.
 - **Repair the `typeof` request.** File scope has no locals, which are what is asked about.
+- **Another order in the queue** (numbers under Evidence). A diagnose that goes first once it has waited since it was queued: in a crowd all have waited, so each hover gets a compile put before it. Counting from the edit is that rule with 0 ms, since the debounce of 500 ms has passed by then. Strict turns: a hover that needs two requests, its autodoc and a type, pays with a compile between them. First come, first served: a hover waits for every diagnose before it.
 - **Several expressions in one compile.** An error in one expression keeps the compiler from all that follow, so they would have to be asked again one by one. Nothing asks for more than one yet.
 
 ## Consequences
@@ -110,3 +113,45 @@ What it costs. CPU is that of the server and of every Pike process it started. T
 | whole run with opening and diagnosing, CPU | 7,310, 6,500 ms | 8,880, 8,710 ms |
 
 The whole run costs a fifth to a quarter more CPU: 27 % in these runs, 21 % over all five pairs measured. The requests themselves cost twice as much, 1,310 → 2,630 ms on average, about half of the increase in Pike and half in the server. The rest of the whole run differs by less than two runs of one build do. An editing session in Roxen (`tools/perf/session-probe.mjs`) shows none of this: it asks nothing about Roxen code, and it counts the server process alone.
+
+`tools/perf/library-requests.mjs` measures this table. Run again from the final branch, three alternated runs on a busier machine: 9,390 → 11,583 ms for the whole run (+23 %), 1,903 → 3,577 ms for the requests. What to do about it is #384.
+
+**Who waits for the worker** (`tools/perf/worker-wait.ts`). Every compile takes a set time. The error is typed while the pointer moves over code that needs a compile per place; the time runs from the edit and includes 500 ms of debounce. "Busy" is one request after the other while three diagnoses are always waiting. Median of three runs, all builds at the same time:
+
+| Compiles of 150 ms | Before G4 | 1,000 ms since queued | **50 ms held back** | 100 ms held back |
+|---|---|---|---|---|
+| error shown, median / slowest | 504 / 512 ms | 1,578 / 1,650 ms | **619 / 661 ms** | 642 / 832 ms |
+| diagnose behind two compiles, median / slowest | 240 / 301 ms | 1,084 / 1,144 ms | **136 / 196 ms** | 180 / 240 ms |
+| hover while busy, median / p95 | 1 / 3 ms, no type | 79 / 144 ms | **79 / 144 ms** | 80 / 145 ms |
+| completion while busy, median / p95 | 2 / 6 ms, no members | 79 / 146 ms | **79 / 144 ms** | 79 / 143 ms |
+
+| Compiles of 400 ms | Before G4 | 1,000 ms since queued | **50 ms held back** | 100 ms held back |
+|---|---|---|---|---|
+| error shown, median / slowest | 509 / 529 ms | 1,777 / 1,834 ms | **829 / 944 ms** | 947 / 1,009 ms |
+| diagnose behind two compiles, median / slowest | 640 / 802 ms | 1,205 / 1,370 ms | **281 / 441 ms** | 319 / 482 ms |
+| hover while busy, median / p95 | 2 / 6 ms, no type | 181 / 352 ms | **181 / 355 ms** | 183 / 364 ms |
+| completion while busy, median / p95 | 5 / 14 ms, no members | 183 / 353 ms | **236 / 353 ms** | 183 / 353 ms |
+
+Before G4 hover never asked the compiler, so an error waited for nothing but its debounce. Now it can come behind a compile that has begun, which nothing interrupts: at 400 ms that alone puts the slowest above 900 ms.
+
+Both rules with other waits, one run of 12 hovers and 12 completions each, before the start of a process was left out:
+
+| Waited since queued | Error shown, 150 / 400 ms compiles | Hover while busy, p95, 150 ms | Hovers with a type while busy, 400 ms |
+|---|---|---|---|
+| 0 ms | 631 / 589 ms | 491 ms | 0 of 12 |
+| 150 ms | 781 / 980 ms | 447 ms | 0 of 12 |
+| 300 ms | 920 / 968 ms | 452 ms | 0 of 12 |
+| 500 ms | 1,073 / 1,372 ms | 145 ms | 0 of 12 |
+| 1,000 ms | 1,570 / 1,791 ms | 143 ms | 11 of 12 |
+| strict turns | 616 ms / not measured | 387 ms | not measured |
+
+| Held back | Error shown, 150 / 400 ms compiles | Hover while busy, p95, 150 ms | Hovers with a type while busy, 400 ms |
+|---|---|---|---|
+| 0 ms | 623 / 604 ms | 253 ms | 5 of 12 |
+| 50 ms | 630 / 833 ms | 144 ms | 10 of 12 |
+| 100 ms | 655 / 938 ms | 144 ms | 11 of 12 |
+| 150 ms | 766 / 963 ms | 141 ms | 11 of 12 |
+| 300 ms | 912 / 972 ms | 146 ms | 11 of 12 |
+| 500 ms | 1,089 / 1,329 ms | 201 ms | 11 of 12 |
+
+50 ms is the shortest that costs hover nothing. With 0 ms an error shows 230 ms earlier behind compiles of 400 ms, and most hovers there lose their type.

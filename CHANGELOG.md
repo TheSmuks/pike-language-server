@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **What you ask for no longer waits behind queued compiles.** Requests to Pike were handed over all at once, in the order they came, so a hover waited for every compile before it and a cancelled request was compiled anyway.
-  - Diagnostics are not kept waiting for ever either: one that has waited for a second goes next.
+  - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.
   - "Compilation timed out" now means that the file took 5 seconds to compile, not that it waited for others. Only that file is given up on.
   - The Pike process is still replaced after 100 requests, but no request gets lost with it: a hover or a completion could be empty for that reason.
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.

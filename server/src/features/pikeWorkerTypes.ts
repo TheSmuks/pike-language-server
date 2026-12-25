@@ -17,7 +17,12 @@ export interface PikeWorkerConfig {
   maxActiveMinutes: number;
   /** How long the worker may take for one request, in milliseconds. Waiting for its turn does not count. Default: 5000 (5s). */
   requestTimeoutMs: number;
-  /** After how many milliseconds a background request goes before more urgent ones. Default: 1000. */
+  /**
+   * For how many milliseconds more urgent requests may hold a background one
+   * back; what it waits for others like it does not count. Longer than two
+   * quick requests take, shorter than a compile that is felt (ADR 0051).
+   * Default: 50.
+   */
   backgroundWaitMsMax: number;
   /** Process nice value (Linux). Default: 5. Set to 0 to disable. */
   niceValue: number;
@@ -43,7 +48,7 @@ export const DEFAULT_CONFIG: PikeWorkerConfig = {
   maxRequestsBeforeRestart: 100,
   maxActiveMinutes: 30,
   requestTimeoutMs: 5_000,
-  backgroundWaitMsMax: 1_000,
+  backgroundWaitMsMax: 50,
   niceValue: 5,
   pikeBinaryPath: process.env.PIKE_BINARY ?? "pike",
 };

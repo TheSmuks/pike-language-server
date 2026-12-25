@@ -56,8 +56,8 @@ Requests to the Pike worker are queued with priority. Diagnostics from the slow
 layer (see [[two-speed-diagnostics]]) are lower priority than interactive
 requests (`typeAt` for hover and completion). The worker gets one request at a
 time, so an interactive one waits for the compile that runs and for no other, and
-a cancelled one that has not started is dropped. A background request that has
-waited for a second goes next all the same. The process is replaced between two
+a cancelled one that has not started is dropped. Interactive requests hold a
+background one back for 50 ms at most. The process is replaced between two
 requests, and one that hangs or dies loses only the request it had (ADR 0051).
 
 ## Cache Limits

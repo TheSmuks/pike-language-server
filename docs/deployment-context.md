@@ -61,7 +61,7 @@ All values are configurable via `PikeWorkerConfig`:
 | `maxRequestsBeforeRestart` | 100 | Force restart after this many requests |
 | `maxActiveMinutes` | 30 | Force restart after this many active minutes |
 | `requestTimeoutMs` | 5000 (5s) | Per-request timeout, from when the request is sent |
-| `backgroundWaitMsMax` | 1000 (1s) | A diagnose that has waited this long goes before hover and completion |
+| `backgroundWaitMsMax` | 50 | How long hover and completion may hold a diagnose back, in milliseconds. It then goes after the compile that runs |
 | `niceValue` | 5 | Linux nice value for Pike subprocess |
 
 Cache limits are in `server.ts`:

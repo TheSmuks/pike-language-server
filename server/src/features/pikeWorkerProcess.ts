@@ -285,6 +285,7 @@ export abstract class PikeWorkerProcess {
     try {
       if (!this.health.checkAndClearBackoff()) throw this.backoffError();
       if (this.shouldForceRestart()) this.endProcess();
+      if (!this.isAlive) this.queue.discountStart();
       this.start();
     } catch (err) {
       this.abandonWorker(err instanceof Error ? err : new Error(String(err)));
