@@ -12,13 +12,13 @@
  */
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createClient } from "./lsp-stdio.mjs";
 import { pikeFiles } from "./definition-judge";
-import { createTestServer } from "../../tests/lsp/helpers";
+import { asWorkspaceFolder, createTestServer } from "../../tests/lsp/helpers";
 import { getCachePath } from "../../server/src/features/cachePaths";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 
@@ -32,6 +32,8 @@ export type ServerState = typeof SERVER_STATES[number];
 /** The Pike files of a workspace, headers included. */
 export interface Workspace {
   root: string;
+  /** What the client opens: the folders of `foldersIn`. */
+  folders: readonly string[];
   /** Text by path relative to the root. */
   texts: ReadonlyMap<string, string>;
   uriOf(file: string): string;
@@ -57,11 +59,24 @@ const ALL_OPEN = { indexingMode: "full", diagnosticMode: "off", memoryBudgetMb: 
 /** What a user gets, without the diagnostics no sweep reads. */
 const ONE_OPEN = { diagnosticMode: "off" };
 
+/**
+ * The folders of the `*.code-workspace` file in a directory, as VS Code reads
+ * it, or the directory itself when it has none.
+ */
+export function foldersIn(root: string): string[] {
+  const file = readdirSync(root).find(name => name.endsWith(".code-workspace"));
+  if (file === undefined) return [root];
+  const { folders } = JSON.parse(readFileSync(join(root, file), "utf8")) as { folders: { path: string }[] };
+  if (folders.length < 2) throw new Error(`${file} has fewer than two folders`);
+  return folders.map(({ path }) => join(root, path));
+}
+
 export function readWorkspace(root: string): Workspace {
   const texts = new Map(pikeFiles(root).map(path =>
     [relative(root, path), decodeSource(readFileSync(path)).text]));
   return {
     root,
+    folders: foldersIn(root),
     texts,
     uriOf: file => pathToFileURL(join(root, file)).href,
     fileOf: (uri) => {
@@ -71,8 +86,11 @@ export function readWorkspace(root: string): Workspace {
   };
 }
 
-async function inProcess(rootUri: string, initializationOptions: object): Promise<Transport> {
-  const server = await createTestServer({ rootUri, initializationOptions: { ...initializationOptions } });
+/** What `initialize` says of the folders: `rootUri` alone, as ever, or the list. */
+type ClientFolders = { rootUri: string } | { workspaceFolders: string[] };
+
+async function inProcess(client: ClientFolders, initializationOptions: object): Promise<Transport> {
+  const server = await createTestServer({ ...client, initializationOptions: { ...initializationOptions } });
   return {
     request: (method, params) => server.client.sendRequest(method, params),
     open: (uri, text) => { server.openDoc(uri, text); },
@@ -84,13 +102,15 @@ async function inProcess(rootUri: string, initializationOptions: object): Promis
   };
 }
 
-async function builtServer(rootUri: string, initializationOptions: object, serverPath: string): Promise<Transport> {
+async function builtServer(folders: ClientFolders, initializationOptions: object, serverPath: string): Promise<Transport> {
   const server = spawn("node", ["--max-old-space-size=4096", serverPath, "--stdio"], {
     env: process.env, stdio: ["pipe", "pipe", "ignore"],
   });
+  const { rootUri, workspaceFolders } = { rootUri: null, workspaceFolders: undefined, ...folders };
   const client = createClient(server, { timeoutMs: REQUEST_TIMEOUT_MS });
   await client.request("initialize", {
     processId: process.pid, rootUri, capabilities: {}, initializationOptions,
+    workspaceFolders: workspaceFolders?.map(asWorkspaceFolder) ?? null,
   });
   client.notify("initialized", {});
   return {
@@ -113,10 +133,11 @@ async function builtServer(rootUri: string, initializationOptions: object, serve
  */
 export async function openSession(workspace: Workspace, options: { serverPath?: string; file?: string } = {}): Promise<AuditSession> {
   const { serverPath, file } = options;
-  const rootUri = pathToFileURL(workspace.root).href;
+  const folders = workspace.folders.length > 1
+    ? { workspaceFolders: [...workspace.folders] } : { rootUri: pathToFileURL(workspace.root).href };
   const initialization = file === undefined ? ALL_OPEN : ONE_OPEN;
   const transport = serverPath
-    ? await builtServer(rootUri, initialization, serverPath) : await inProcess(rootUri, initialization);
+    ? await builtServer(folders, initialization, serverPath) : await inProcess(folders, initialization);
   const session: AuditSession = {
     ...workspace,
     request: (method, asked, params = {}) =>
@@ -143,7 +164,7 @@ export interface StateSessions {
 export async function sessionsIn(
   state: ServerState, workspace: Workspace, serverPath?: string,
 ): Promise<StateSessions> {
-  const cache = getCachePath(workspace.root);
+  const cache = getCachePath(workspace.folders);
   const clear = (): void => rmSync(cache, { recursive: true, force: true });
   clear();
   if (state === "open") {
