@@ -52,6 +52,14 @@ The pattern: each section names a problem, names the LSP(s) that solved it, and 
 
 **Apply to Pike LSP.** Decided per file in [ADR 0065](decisions/0065-pull-for-open-files-push-for-the-rest.md).
 
+## Renaming a file
+
+**Problem.** The editor renames a file, and every line that names it is wrong afterwards. The rename waits for the server's answer (`workspace/willRenameFiles`), and nothing the server says stops it.
+
+**What others do.** rust-analyzer answers for renames within one directory, leaves `mod.rs` out, and answers nothing where its rename of the module fails (`handle_will_rename_files` in `crates/rust-analyzer/src/handlers/request.rs`). TypeScript resolves each import again and rewrites those that led to the moved file (`src/services/getEditsForFileRename.ts`); its VS Code extension asks the user, after the rename. gopls does not implement the request. None of them says which lines it left.
+
+**Apply to Pike LSP.** All lines or none, and a message for none: [ADR 0066](decisions/0066-renaming-a-file-updates-the-lines-that-name-it.md).
+
 ## Cross-translation-unit indexing (relevant for cross-file resolution)
 
 **Problem.** Going from "this identifier" to "its definition somewhere in the workspace" requires an index. The index has to handle hundreds of thousands of symbols, update incrementally, and survive the user editing files.
