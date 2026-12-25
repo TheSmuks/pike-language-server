@@ -107,6 +107,6 @@ export function changedFolders(before: readonly string[], { added, removed }: Wo
 export function searchedFolders(ofClient: readonly string[]): string[] {
   const once = new Map(ofClient.map((folder) => [realPath(resolve(folder)), folder]));
   if (once.size === 0) return [""];
-  // One is as the client has it.
-  return [...once.size > 1 ? once.keys() : once.values()].slice(0, WORKSPACE_FOLDERS_MAX);
+  // When the client has one, it is as the client writes it.
+  return [...ofClient.length > 1 ? once.keys() : once.values()].slice(0, WORKSPACE_FOLDERS_MAX);
 }

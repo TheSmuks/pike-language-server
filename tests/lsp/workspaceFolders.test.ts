@@ -93,6 +93,7 @@ describe("the list", () => {
     for (const name of ["link", "third"]) expect(folderOf(searched, join(root, name, "Gamma.pmod"))).toBe(join(root, "third"));
     // Of a folder and a link to it, both open, one is left. One folder alone is as the client has it.
     expect(searchedFolders([join(root, "third"), link, join(root, "ws")])).toEqual(folders("third", "ws"));
+    for (const twice of [[join(root, "third"), link], [link, join(root, "third")]]) expect(searchedFolders(twice)).toEqual(folders("third"));
     expect(searchedFolders([link])).toEqual([link]);
     rmSync(link);
   });
