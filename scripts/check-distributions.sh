@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Verify every release artifact actually serves LSP, the way a user gets it.
+# Verify every release artifact actually serves LSP, and that its `check` command
+# finds a mistake, the way a user gets it.
 #
 # Usage:
 #   bash scripts/check-distributions.sh            # all four
@@ -58,8 +59,45 @@ FLAGS
   FAILED=1
 }
 
+# `check` ends by itself, so it needs its own look at each artifact (ADR 0060):
+# a package in which Pike or the parser is missing must not say 0. The finding
+# must be one of the compiler, because those of the parser need no Pike.
+write_check_probe() { # $1 = destination .mjs
+  cat > "$1" <<'PROBE'
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const [bin, ...args] = JSON.parse(process.argv[2]).filter((word) => word !== "--stdio");
+const dir = mkdtempSync(join(tmpdir(), "pike-check-"));
+writeFileSync(join(dir, "degraded.pike"), "int main() {\n  return undefined_identifier_xyz;\n}\n");
+const run = (...options) => spawnSync(bin, [...args, "check", "--format", "json", ...options], { cwd: dir, encoding: "utf8", timeout: 60000 });
+
+function report(good, what, ...runs) {
+  console.log(`  ${good ? "PASS" : "FAIL"}  ${what}`);
+  if (good) return;
+  for (const { status, signal, stdout, stderr, error } of runs) console.error({ status, signal, stdout: stdout?.slice(0, 1500), stderr: stderr?.slice(-1500), error });
+  process.exitCode = 1;
+}
+
+const refused = run();
+report(refused.status === 2 && refused.stdout === "" && refused.stderr.includes("--trust"), "check refuses without --trust", refused);
+const pikeBin = process.env.PIKE_BINARY ?? "pike";
+if (spawnSync(pikeBin, ["--version"]).status !== 0) {
+  console.log(`  SKIP  no ${pikeBin} on PATH — cannot see check find a mistake`);
+} else {
+  const found = run("--trust");
+  report(found.status === 1 && found.stdout.includes('"source": "pike"'), "check --trust finds what Pike says, with status 1", found);
+}
+rmSync(dir, { recursive: true, force: true });
+PROBE
+}
+
 sweep() { # $1 = JSON argv array
   check_flags "$1"
+  write_check_probe "$WORK/check-probe.mjs"
+  node "$WORK/check-probe.mjs" "$1" || FAILED=1
   if PIKE_LSP_SERVER_CMD="$1" node "$SCRIPT_DIR/check-helix-lsp.mjs"; then
     return 0
   fi
@@ -240,6 +278,7 @@ masked_binary_check() { # $1 = binary, already outside the checkout
   cp "$SCRIPT_DIR/check-helix-lsp.mjs" "$masked/scripts/"
   cp "$ROOT/tools/lsp-audit/lsp-stdio.mjs" "$masked/tools/lsp-audit/"
   write_liveness_probe "$masked/probe.mjs"
+  write_check_probe "$masked/check-probe.mjs"
 
   local -a mask
   read -r -a mask <<< "$(mask_command)"
@@ -257,6 +296,7 @@ masked_binary_check() { # $1 = binary, already outside the checkout
   if "${mask[@]}" sh -c "
         mount -t tmpfs none '$CHECKOUT' || exit 1
         export PIKE_LSP_SERVER_CMD='[\"$1\",\"--stdio\"]'
+        node '$masked/check-probe.mjs' \"\$PIKE_LSP_SERVER_CMD\" || exit 1
         node '$masked/probe.mjs' || exit 1
         node '$masked/scripts/check-helix-lsp.mjs' || exit 1"; then
     return 0
