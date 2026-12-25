@@ -70,7 +70,7 @@ export interface ModuleResolverOptions {
 // ---------------------------------------------------------------------------
 
 export class ModuleResolver {
-  private readonly workspaceRoot: string;
+  readonly workspaceRoot: string;
   private readonly pikePaths: import("./pikeDetection").PikePaths;
   private readonly pikeVersion: { major: number; minor: number } | null;
   private readonly roxenModuleDirs: readonly string[];

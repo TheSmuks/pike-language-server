@@ -8,11 +8,11 @@ import type { Location as LspLocation } from "vscode-languageserver/node";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { NavigationContext } from "./navigationHandler";
 import type { Declaration, Reference, SymbolTable } from "./symbolTable";
 import { referencesAt } from "./tableLookup";
 import { declToLspLocation } from "./navigationLocation";
-import { crossFileTarget } from "./crossFileDefinition";
+import { crossFileTarget, type Located } from "./crossFileDefinition";
+import type { ResolutionContext } from "./workspaceResolution";
 import { bindName, placeOfReference, targetOf } from "./nameBinding";
 import { normalizeUri, uriToPath } from "../util/uri";
 
@@ -50,26 +50,20 @@ function covers(decl: Declaration, { line, character }: Position): boolean {
  * So the name binds as if the path were not there, and a later import counts:
  * after `import X; inherit Y; import Z;`, a `Y` below that is Z's.
  */
-export async function followInheritName(
-  ctx: NavigationContext,
-  table: SymbolTable,
-  decl: Declaration,
-  params: { textDocument: { uri: string }; position: Position },
-): Promise<LspLocation | LspLocation[] | null> {
+export async function inheritNameTarget(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, decl: Declaration, position: Position,
+): Promise<Located | null> {
   if (decl.kind !== "inherit" && decl.kind !== "import") return null;
-  if (covers(decl, params.position)) return null;
-  const { line, character } = params.position;
+  if (covers(decl, position)) return null;
+  const { line, character } = position;
   const ref = referencesAt(table, line, character).find(({ kind }) => BARE_KINDS.has(kind));
   if (!ref) return null;
-  const resolution = ctx.index.resolutionCtx();
-  const place = placeOfReference(table, normalizeUri(params.textDocument.uri), ref);
-  const entity = await bindName(resolution, place, ref.name);
+  const place = placeOfReference(table, normalizeUri(uri), ref);
+  const entity = await bindName(ctx, place, ref.name);
   const bound = entity && targetOf(entity, ref.name);
-  if (bound) return declToLspLocation(bound.uri, bound.decl);
+  if (bound) return bound;
   const { start } = decl.nameRange;
-  const target = await crossFileTarget(
-    resolution, normalizeUri(decl.sourceUri ?? params.textDocument.uri), start.line, start.character);
-  return target && await targetLocations(target);
+  return await crossFileTarget(ctx, normalizeUri(decl.sourceUri ?? uri), start.line, start.character);
 }
 
 /** A target as the editor opens it: a directory module is the files in it. */

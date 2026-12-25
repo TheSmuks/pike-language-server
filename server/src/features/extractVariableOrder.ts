@@ -95,7 +95,9 @@ class StateReads {
     if (modules.some(access => !MODULE_PATH_RE.test(access.text))) return true;
     for (const identifier of node.descendantsOfType("identifier")) {
       if (isMemberName(identifier)) continue;
-      const entity = await bindName(this.resolution, this.place, identifier.text);
+      // Where it stands: in `int x = f();` the `x` is the new one, and `f()` could not name it.
+      const { row: line, column: character } = identifier.startPosition;
+      const entity = await bindName(this.resolution, { ...this.place, at: { line, character } }, identifier.text);
       if (this.isState(entity, identifier)) return true;
     }
     return false;

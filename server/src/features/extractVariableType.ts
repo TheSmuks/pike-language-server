@@ -6,7 +6,9 @@
 
 import type { Node } from "web-tree-sitter";
 import type { ResolutionContext } from "./workspaceResolution";
-import { ExpressionTyper, type ReadText, type Value } from "./expressionType";
+import { ExpressionTyper } from "./expressionType";
+import type { Value } from "./expressionValue";
+import type { ReadText } from "./expressionSources";
 import { bindName, bindPath, targetOf, type Place } from "./nameBinding";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { typeAlternatives } from "./typeText";

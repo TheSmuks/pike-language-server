@@ -1,120 +1,115 @@
 #!/usr/bin/env bun
 /**
- * Rename every declaration of a workspace and let Pike judge the result.
+ * Rename every name of a workspace and let Pike judge the result.
  *
  * A rename changes no program: each one must exit with the same status and
- * print the same output as before. The sweep asks the server for every rename,
- * applies each to a copy of the workspace, runs the programs that depend on an
- * edited file, and restores the copy.
+ * print the same output as before. The sweep asks the server for the rename of
+ * every name, at declarations and at uses, in three server states
+ * (`audit-session.ts`), applies each distinct set of edits to a copy of the
+ * workspace, runs the programs that depend on an edited file, and restores the
+ * copy. When no program runs an edited file, Pike compiles it and the files
+ * that depend on it: a weaker judge, which does not see a member that is
+ * missing at run time. What neither can judge is counted apart.
  *
- * Three things count as a failure, each with its own list in
- * known-failures/rename-run.json:
+ * What counts as a failure, each with its own list in
+ * known-failures/rename-*.json:
  * - `broken`: a program behaves differently, or an edit replaces other text.
  * - `refused`: the server declined. Listed so that refusing everything is not
  *   a way to pass.
- * - `disagrees`: rename edits other places than references lists.
+ * - `unexplained`: it declined with a reason that is none (a timeout).
+ * - `disagrees`: rename edits other places than references lists, or answers
+ *   something else in another state or from another place of the same name.
  *
  * A program that prints the time is not counted: programs run twice, at least
  * RERUN_GAP_MS apart, before any rename, and one that seems to break is run
  * again unedited.
  *
- * Usage: bun tools/lsp-audit/rename-run-sweep.ts [--root dir] [--server server.mjs]
- *          [--jobs N] [--write-known file.json]
+ * Usage: bun tools/lsp-audit/rename-run-sweep.ts [--root dir | --fixtures dir]
+ *          [--server server.mjs] [--jobs N] [--out sweep.json] [--write-known file.json]
+ *
+ * `--fixtures` takes a directory of workspaces, one per case, and gives every
+ * name of every file its own server; `--root` one per file.
  */
 
 import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { flag, openSession, type AuditSession, type Location, type Position, type Range } from "./audit-session";
+import { flag, inParallel, readWorkspace, SERVER_STATES, useOwnCache, type Position, type ServerState, type Workspace } from "./audit-session";
 import { writeKnownFailures, type Failures } from "./known-failures";
-import { initParser, parse } from "../../server/src/parser";
-import { buildSymbolTable } from "../../server/src/features/symbolTable";
+import {
+  askInEveryState, askInProcesses, disagreements, editedPlaces, NEW_NAME, refusals, type RenameAnswer, type StateAnswers, type TextEdit,
+} from "./rename-answers";
+import { initParser } from "../../server/src/parser";
 
-/** A name no corpus file uses. */
-const NEW_NAME = "zqRenamed";
 /** More than the second a clock is usually printed to. */
 const RERUN_GAP_MS = 1_100;
 const PROGRAM_TIMEOUT_MS = 10_000;
 const JOBS_MAX = 8;
+/** Fixture workspaces swept at the same time: most of a question is waiting for a server to start or stop. */
+const FIXTURES_MAX = 8;
+/** `pike -e` with a file to compile; what it says about the file goes to stderr. */
+const COMPILE = "mixed err = catch(compile_file(argv[-1])); exit(!!err);";
 
-interface TextEdit { range: Range; newText: string }
 interface Outcome { status: number | null; output: string; error: string }
 
-export interface RenamedDeclaration {
-  /** `file:line:name`, with the 1-based line. */
+/** One distinct set of edits, and the states that gave it. */
+export interface Rename {
   key: string;
   name: string;
   edits: ReadonlyMap<string, TextEdit[]>;
-  refusal: string | null;
-  disagreement: string | null;
+  states: ServerState[];
+  /** What the edits write, when it is not `NEW_NAME`. */
+  newName?: string;
 }
+
+export const FAILURE_LISTS = ["broken", "refused", "unexplained", "disagrees"] as const;
 
 export interface RenameSweep {
   programs: number;
   /** Programs whose output differs from run to run. */
   unstable: string[];
+  /** Per state: names asked, how many of them were refused, distinct edits, and distinct edits that break a program. */
+  states: Record<ServerState, { asked: number; refused: number; renames: number; broken: number }>;
+  /** Distinct sets of edits over all states, by who judged them. */
   renames: number;
-  exercised: number;
+  ran: number;
+  compiled: number;
+  unjudged: string[];
   pikeRuns: number;
-  failures: Record<"broken" | "refused" | "disagrees", Failures>;
+  failures: Record<typeof FAILURE_LISTS[number], Failures>;
 }
 
 const place = ({ line, character }: Position): string => `${line + 1}:${character + 1}`;
 
-/** Every name a file declares, locals and parameters too. */
-function declarationsOf(session: AuditSession, file: string): Array<{ name: string; at: Position }> {
-  const text = session.texts.get(file) ?? "";
-  const lines = text.split("\n");
-  const uri = session.uriOf(file);
-  const table = buildSymbolTable(parse(text, uri), uri, 1, undefined, text);
-  const found = new Map<string, { name: string; at: Position }>();
-  for (const decl of table.declarations) {
-    const isPath = decl.kind === "inherit" || decl.kind === "import" || decl.kind === "include";
-    const range = isPath ? decl.aliasRange : decl.nameRange;
-    const name = isPath ? decl.alias : decl.name;
-    if (!range || !name || !/^\w+$/.test(name)) continue;
-    const at = range.start;
-    if (lines[at.line]?.startsWith(name, at.character)) found.set(place(at), { name, at });
+/** The distinct renames of all states, each under the first place it was asked at. */
+export function distinctRenames(answers: Record<ServerState, StateAnswers>): Rename[] {
+  const renames = new Map<string, Rename>();
+  const keys = new Set<string>();
+  for (const state of SERVER_STATES) {
+    for (const answer of answers[state].values()) {
+      if (answer.refusal !== null) continue;
+      const known = renames.get(signature(answer));
+      if (!known) {
+        // Another state can answer something else at the same place.
+        const key = keys.has(answer.key) ? `${answer.key} ${state}` : answer.key;
+        keys.add(key);
+        renames.set(signature(answer), { key, name: answer.name, edits: answer.edits, states: [state] });
+      }
+      else if (!known.states.includes(state)) known.states.push(state);
+    }
   }
-  return [...found.values()].sort((a, b) => a.at.line - b.at.line || a.at.character - b.at.character);
+  return [...renames.values()];
 }
 
-async function askForRename(
-  session: AuditSession, file: string, name: string, at: Position,
-): Promise<RenamedDeclaration> {
-  const edits = new Map<string, TextEdit[]>();
-  let refusal: string | null = null;
-  try {
-    const result = await session.request("textDocument/rename", file, { position: at, newName: NEW_NAME }) as
-      { changes?: Record<string, TextEdit[]> } | null;
-    for (const [uri, list] of Object.entries(result?.changes ?? {})) edits.set(session.fileOf(uri) ?? uri, list);
-    if (edits.size === 0) refusal = "no edits";
-  } catch (error) {
-    refusal = error instanceof Error ? error.message : String(error);
-  }
-  const references = await session.request("textDocument/references", file, {
-    position: at, context: { includeDeclaration: true },
-  }) as Location[] | null;
-  const listed = new Set((references ?? []).map(({ uri, range }) => `${session.fileOf(uri) ?? uri}:${place(range.start)}`));
-  const edited = new Set([...edits].flatMap(([path, list]) => list.map(edit => `${path}:${place(edit.range.start)}`)));
-  const onlyListed = [...listed].filter(key => !edited.has(key));
-  const onlyEdited = [...edited].filter(key => !listed.has(key));
-  const isSame = onlyListed.length === 0 && onlyEdited.length === 0;
+const signature = (answer: RenameAnswer): string => `${answer.name} ${editedPlaces(answer).join(" ")}`;
+
+/** The same edits, with another new name. */
+export function renamedTo({ edits, ...rename }: Rename, newName: string): Rename {
   return {
-    key: `${file}:${at.line + 1}:${name}`, name, edits, refusal,
-    disagreement: refusal !== null || isSame ? null
-      : `only in references: ${onlyListed.join(" ") || "-"}; only in rename: ${onlyEdited.join(" ") || "-"}`,
+    ...rename, newName,
+    edits: new Map([...edits].map(([file, list]) => [file, list.map(edit => ({ ...edit, newText: newName }))])),
   };
-}
-
-/** Ask the server to rename every declaration. */
-export async function askForRenames(session: AuditSession): Promise<RenamedDeclaration[]> {
-  const renames: RenamedDeclaration[] = [];
-  for (const file of session.texts.keys()) {
-    for (const { name, at } of declarationsOf(session, file)) renames.push(await askForRename(session, file, name, at));
-  }
-  return renames;
 }
 
 /** `text` with the edits applied, or what is wrong with them. */
@@ -131,9 +126,9 @@ function applyEdits(text: string, edits: TextEdit[], name: string): { text: stri
   return { text: lines.join("\n") };
 }
 
-function runProgram(directory: string, file: string): Promise<Outcome> {
+function runPike(directory: string, args: string[]): Promise<Outcome> {
   return new Promise((done, fail) => {
-    const pike = spawn(process.env.PIKE_BINARY ?? "pike", [`-M${directory}`, join(directory, file)], {
+    const pike = spawn(process.env.PIKE_BINARY ?? "pike", [`-M${directory}`, ...args], {
       cwd: directory, timeout: PROGRAM_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
@@ -144,6 +139,9 @@ function runProgram(directory: string, file: string): Promise<Outcome> {
     pike.once("close", status => done({ status, output, error }));
   });
 }
+
+const runProgram = (directory: string, file: string): Promise<Outcome> => runPike(directory, [join(directory, file)]);
+const compileFile = (directory: string, file: string): Promise<Outcome> => runPike(directory, ["-e", COMPILE, join(directory, file)]);
 
 /**
  * What each program is built from: the files its text names, and theirs. A
@@ -171,13 +169,10 @@ async function inCopies<T>(
   root: string, jobs: number, items: readonly T[], task: (directory: string, item: T) => Promise<void>,
 ): Promise<void> {
   const scratch = mkdtempSync(join(tmpdir(), "pike-rename-run-"));
-  const queue = [...items];
+  const directories = Array.from({ length: Math.min(jobs, items.length) }, (_, worker) => join(scratch, `${worker}`));
+  for (const directory of directories) cpSync(root, directory, { recursive: true });
   try {
-    await Promise.all(Array.from({ length: jobs }, async (_, worker) => {
-      const directory = join(scratch, `${worker}`);
-      cpSync(root, directory, { recursive: true });
-      for (let item = queue.shift(); item !== undefined; item = queue.shift()) await task(directory, item);
-    }));
+    await inParallel(items, jobs, (item, worker) => task(directories[worker], item));
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -213,83 +208,156 @@ function complaint(before: Outcome, after: Outcome, directory: string): string {
   return `exit ${after.status}: ${line?.trim() ?? "other output"}`;
 }
 
-/** What a judged rename did: the programs it could reach, and what one of them said. */
-interface Verdict { runs: number; why: string | null; unstable?: string }
-
 interface Bench {
+  root: string;
   texts: ReadonlyMap<string, string>;
   /** What each stable program did before any rename. */
   stable: ReadonlyMap<string, Outcome>;
+  /** The files Pike compiles as they are, without those a program runs. */
+  compiles: ReadonlyMap<string, Outcome>;
   builtFrom: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** Apply a rename in `directory` and run each program built from an edited file. */
-async function judge(bench: Bench, directory: string, { edits, name }: RenamedDeclaration): Promise<Verdict> {
-  const restore = (): void => {
-    for (const file of edits.keys()) writeFileSync(join(directory, file), bench.texts.get(file) ?? "");
-  };
-  const edited = new Map<string, string>();
+/** What a judged rename did: who judged it, and what went wrong. */
+interface Verdict { ran: number; compiled: number; why: string | null; unstable?: string }
+
+/** The edited files as bytes, in the encoding they had, or what is wrong with the edits. */
+function editedFiles({ root, texts }: Bench, { edits, name }: Rename): Map<string, Buffer> | string {
+  const edited = new Map<string, Buffer>();
   for (const [file, list] of edits) {
-    const text = bench.texts.get(file);
-    if (text === undefined) return { runs: 0, why: `edits ${file}, which is not in the workspace` };
+    const text = texts.get(file);
+    if (text === undefined) return `edits ${file}, which is not in the workspace`;
     const result = applyEdits(text, list, name);
-    if ("problem" in result) return { runs: 0, why: `${file}: ${result.problem}` };
-    edited.set(file, result.text);
+    if ("problem" in result) return `${file}: ${result.problem}`;
+    const before = readFileSync(join(root, file));
+    const encoding = (["utf8", "latin1"] as const).find(each => Buffer.from(text, each).equals(before));
+    if (!encoding) return `${file} is in an encoding this sweep cannot write`;
+    edited.set(file, Buffer.from(result.text, encoding));
   }
-  for (const [file, text] of edited) writeFileSync(join(directory, file), text);
-  let runs = 0;
+  return edited;
+}
+
+/** Apply a rename in `directory`, and run or compile what is built from an edited file. */
+async function judge(bench: Bench, directory: string, rename: Rename): Promise<Verdict> {
+  const edited = editedFiles(bench, rename);
+  const unused = editedFiles(bench, renamedTo(rename, NEW_NAME));
+  if (typeof edited === "string") return { ran: 0, compiled: 0, why: edited };
+  if (typeof unused === "string") return { ran: 0, compiled: 0, why: unused };
+  const write = (files: Map<string, Buffer>): void => { for (const [file, bytes] of files) writeFileSync(join(directory, file), bytes); };
+  const restore = (): void => { for (const file of edited.keys()) cpSync(join(bench.root, file), join(directory, file)); };
+  const isBuiltFromEdited = (file: string): boolean => [...edited.keys()].some(each => bench.builtFrom.get(file)?.has(each));
+  const programs = [...bench.stable].filter(([file]) => isBuiltFromEdited(file));
+  const judges = programs.length > 0 ? programs : [...bench.compiles].filter(([file]) => isBuiltFromEdited(file));
+  const run = programs.length > 0 ? runProgram : compileFile;
+  const verdict: Verdict = { ran: programs.length, compiled: programs.length > 0 ? 0 : judges.length, why: null };
+  write(edited);
   try {
-    for (const [program, before] of bench.stable) {
-      if (![...edits.keys()].some(file => bench.builtFrom.get(program)?.has(file))) continue;
-      runs++;
-      const after = await runProgram(directory, program);
-      if (isSameRun(before, { ...after, output: after.output.replaceAll(NEW_NAME, name) })) continue;
+    for (const [program, before] of judges) {
+      const after = await run(directory, program);
+      if (isSameRun(before, { ...after, output: after.output.replaceAll(NEW_NAME, rename.name) })) continue;
+      if (rename.newName !== undefined) {
+        // It may print its names, so compare with what it prints when nothing else has the new one.
+        write(unused);
+        const { output, ...outcome } = await run(directory, program);
+        if (isSameRun(after, { ...outcome, output: output.replaceAll(NEW_NAME, rename.newName) })) { write(edited); continue; }
+      }
       restore();
       // Unedited, it may print something else by now too.
-      if (!isSameRun(before, await runProgram(directory, program))) return { runs, why: null, unstable: program };
-      return { runs, why: `${program}: ${complaint(before, after, directory)}` };
+      if (!isSameRun(before, await run(directory, program))) return { ...verdict, unstable: program };
+      return { ...verdict, why: `${program}: ${complaint(before, after, directory)}` };
     }
-    return { runs, why: null };
+    return verdict;
   } finally {
     restore();
   }
 }
 
-export async function runRenameSweep(
-  root: string, renames: RenamedDeclaration[], texts: ReadonlyMap<string, string>,
-  jobs = Math.min(JOBS_MAX, availableParallelism()),
-): Promise<RenameSweep> {
+async function benchOf({ root, texts }: Workspace, jobs: number): Promise<Bench & { unstable: string[] }> {
   const { stable, unstable } = await runUnedited(root, jobs, [...texts.keys()].filter(file => file.endsWith(".pike")));
-  const bench: Bench = { texts, stable, builtFrom: programFiles(texts) };
-  const sweep: RenameSweep = {
-    programs: stable.size, unstable, renames: renames.length, exercised: 0, pikeRuns: 0,
-    failures: { broken: {}, refused: {}, disagrees: {} },
-  };
-  await inCopies(root, jobs, renames, async (directory, rename) => {
-    if (rename.disagreement !== null) sweep.failures.disagrees[rename.key] = rename.disagreement;
-    if (rename.refusal !== null) { sweep.failures.refused[rename.key] = rename.refusal; return; }
-    const verdict = await judge(bench, directory, rename);
-    sweep.pikeRuns += verdict.runs;
-    if (verdict.runs > 0) sweep.exercised++;
-    if (verdict.unstable) unstable.push(verdict.unstable);
-    if (verdict.why !== null) sweep.failures.broken[rename.key] = verdict.why;
+  const compiles = new Map<string, Outcome>();
+  const others = [...texts.keys()].filter(file => !stable.has(file) && !file.endsWith(".h"));
+  await inCopies(root, jobs, others, async (directory, file) => {
+    const outcome = await compileFile(directory, file);
+    if (outcome.status === 0) compiles.set(file, outcome);
+  });
+  return { root, texts, stable, compiles, builtFrom: programFiles(texts), unstable };
+}
+
+/** Judge what the server answered in every state. */
+export async function runRenameSweep(
+  workspace: Workspace, answers: Record<ServerState, StateAnswers>, jobs = Math.min(JOBS_MAX, availableParallelism()),
+): Promise<RenameSweep> {
+  const renames = distinctRenames(answers);
+  const sweep = await judgeRenames(workspace, renames, jobs);
+  Object.assign(sweep.failures, refusals(answers), { disagrees: disagreements(answers) });
+  for (const state of SERVER_STATES) {
+    const all = [...answers[state].values()];
+    const given = renames.filter(({ states }) => states.includes(state));
+    sweep.states[state] = {
+      asked: all.length, refused: all.filter(({ refusal }) => refusal !== null).length, renames: given.length,
+      broken: given.filter(({ key }) => key in sweep.failures.broken).length,
+    };
+  }
+  return sweep;
+}
+
+export async function judgeRenames(workspace: Workspace, renames: Rename[], jobs: number): Promise<RenameSweep> {
+  const { unstable, ...bench } = await benchOf(workspace, jobs);
+  const sweep: RenameSweep = { ...emptySweep(), programs: bench.stable.size, unstable, renames: renames.length };
+  await inCopies(workspace.root, jobs, renames, async (directory, rename) => {
+    const { ran, compiled, why, unstable: program } = await judge(bench, directory, rename);
+    sweep.pikeRuns += ran + compiled;
+    if (ran > 0) sweep.ran++;
+    else if (compiled > 0) sweep.compiled++;
+    else if (why === null) sweep.unjudged.push(rename.key);
+    if (program) unstable.push(program);
+    if (why !== null) sweep.failures.broken[rename.key] = why;
   });
   return sweep;
 }
 
+function emptySweep(): RenameSweep {
+  const none = (): RenameSweep["states"][ServerState] => ({ asked: 0, refused: 0, renames: 0, broken: 0 });
+  return {
+    programs: 0, unstable: [], states: { open: none(), first: none(), later: none() },
+    renames: 0, ran: 0, compiled: 0, unjudged: [], pikeRuns: 0,
+    failures: { broken: {}, refused: {}, unexplained: {}, disagrees: {} },
+  };
+}
+
+/** The sweep of each workspace in a directory, as one: places are `workspace/file:…`. */
+export async function sweepFixtures(directory: string, serverPath?: string): Promise<RenameSweep> {
+  const names = readdirSync(directory).sort();
+  const total = emptySweep();
+  await inParallel(names, FIXTURES_MAX, async (name) => {
+    const workspace = readWorkspace(join(directory, name));
+    const sweep = await runRenameSweep(workspace, await askInEveryState(workspace, serverPath), 1);
+    for (const count of ["programs", "renames", "ran", "compiled", "pikeRuns"] as const) total[count] += sweep[count];
+    for (const list of ["unstable", "unjudged"] as const) total[list].push(...sweep[list].map(each => `${name}/${each}`));
+    for (const state of SERVER_STATES) {
+      for (const count of ["asked", "refused", "renames", "broken"] as const) total.states[state][count] += sweep.states[state][count];
+    }
+    for (const list of FAILURE_LISTS) {
+      for (const [key, why] of Object.entries(sweep.failures[list])) total.failures[list][`${name}/${key}`] = why;
+    }
+  });
+  return total;
+}
+
 async function main(): Promise<void> {
-  const root = resolve(flag("root") ?? join(import.meta.dir, "../../corpus/files"));
+  useOwnCache();
   await initParser();
   const start = performance.now();
-  const session = await openSession(root, flag("server"));
-  const renames = await askForRenames(session).finally(() => session.close());
-  const asked = performance.now();
-  const { failures, ...counts } = await runRenameSweep(root, renames, session.texts, Number(flag("jobs") ?? 0) || undefined);
+  const fixtures = flag("fixtures");
+  const workspace = readWorkspace(resolve(flag("root") ?? join(import.meta.dir, "../../corpus/files")));
+  const serverPath = flag("server");
+  const sweep = fixtures ? await sweepFixtures(resolve(fixtures), serverPath)
+    : await runRenameSweep(workspace, await askInProcesses(workspace.root, serverPath), Number(flag("jobs") ?? 0) || undefined);
+  const { failures, unjudged, ...counts } = sweep;
   const lengths = Object.entries(failures).map(([list, entries]) => [list, Object.keys(entries).length]);
-  console.log(JSON.stringify({
-    failures, ...counts, ...Object.fromEntries(lengths),
-    askMs: Math.round(asked - start), runMs: Math.round(performance.now() - asked),
-  }, null, 1));
+  console.log(JSON.stringify({ ...counts, unjudged: unjudged.length, ...Object.fromEntries(lengths), ms: Math.round(performance.now() - start) }));
+  const out = flag("out");
+  if (out) writeFileSync(out, JSON.stringify(sweep));
   const known = flag("write-known");
   if (known) writeKnownFailures(known, failures);
 }

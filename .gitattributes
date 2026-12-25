@@ -41,3 +41,7 @@
 *.woff2 binary
 *.ttf binary
 *.eot binary
+
+# Fixtures whose bytes are the point: CRLF line ends, a Latin-1 file.
+tests/fixtures/rename/crlf-and-tabs/* -text
+tests/fixtures/rename/latin1-file/* -text

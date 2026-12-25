@@ -8,7 +8,7 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { BuildState } from './symbolTable';
+import type { BuildState, Declaration } from './symbolTable';
 import {
   findDeclInScope, findEnclosingClassScopeId, findInheritedDecl, findScopeForNode,
   resolveName, toLoc,
@@ -217,7 +217,8 @@ export function resolveInheritedScopeMember(
  * stays unresolved: the inherit's declaration is named `Doc`, and renaming or
  * finding references to that must not reach `doc`. The same holds for
  * `Klass::` after `inherit Path.Klass;`: a `Klass` on the module path is
- * another class.
+ * another class. When nothing in the file has the name, an inherited program
+ * may have an inherit of that name; it is never a module.
  *
  * Bare `::` has no identifier child and is skipped: there is no qualifier to
  * point at.
@@ -232,7 +233,7 @@ export function collectScopeQualifierRef(scopeNode: Node, state: BuildState): vo
   state.references.push({
     name: qualifier.text,
     loc: toLoc(qualifier.startPosition),
-    kind: isInherit ? 'inherit_ref' : 'type_ref',
+    kind: declId === null ? 'inherit_ref' : 'type_ref',
     resolvesTo: declId,
     confidence: declId !== null ? 'high' : 'low',
   });
@@ -245,7 +246,9 @@ function namesInheritPath(qualifier: string, refNode: Node, state: BuildState): 
     const scope = state.scopeMap.get(scopeId);
     if (!scope) return false;
     const decls = scope.declarations.map(id => state.declMap.get(id));
-    if (decls.some(d => d && d.name !== qualifier && inheritMatchesQualifier(d, qualifier))) return true;
+    // `inherit Doc : Doc;`: the alias is what counts, though it is spelled like the class.
+    const isPathOrAlias = (d: Declaration): boolean => d.name !== qualifier || d.alias !== undefined;
+    if (decls.some(d => d && isPathOrAlias(d) && inheritMatchesQualifier(d, qualifier))) return true;
     scopeId = scope.parentId;
   }
   return false;

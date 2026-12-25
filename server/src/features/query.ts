@@ -387,3 +387,8 @@ function lhsTypeContainsDecl(table: SymbolTable, targetDeclId: number, ref: Refe
   if (!typeClass) return true; // unknown type — include
   return isMemberOfClass(table, targetDeclId, typeClass);
 }
+
+/** Is the name asked of something, as in `x->name` and `Module.name`, also in a macro's text? */
+export function isAccess(ref: Reference): boolean {
+  return ref.kind === "arrow_access" || ref.kind === "dot_access" || (ref.inMacro === true && ref.lhsName !== undefined);
+}

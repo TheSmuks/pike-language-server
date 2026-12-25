@@ -81,3 +81,20 @@ function blank(text: string): string {
   const lines = text.split("\n");
   return "\n".repeat(lines.length - 1) + " ".repeat(lines[lines.length - 1].length);
 }
+
+/** The text up to a line, with every line before another one emptied, so that positions stay the same. */
+export function onlyLines(text: string, first: number, last: number): string {
+  const start = lineStart(text, 0, first);
+  return "\n".repeat(first) + text.slice(start, lineStart(text, start, last - first + 1));
+}
+
+/** Where the line starts that comes `count` lines after the one at `from`; the end of the text when there is none. */
+function lineStart(text: string, from: number, count: number): number {
+  let at = from;
+  for (let line = 0; line < count; line++) {
+    const end = text.indexOf("\n", at);
+    if (end < 0) return text.length;
+    at = end + 1;
+  }
+  return at;
+}

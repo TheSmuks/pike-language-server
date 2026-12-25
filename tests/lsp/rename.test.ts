@@ -9,19 +9,16 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import { createTestServer, type TestServer } from "./helpers";
 import { initParser, parse } from "../../server/src/parser";
-import {
-  buildSymbolTable,
-  wireInheritance,
-  type SymbolTable,
-  type Declaration,
-} from "../../server/src/features/symbolTable";
+import type { SymbolTable, Declaration } from "../../server/src/features/symbolTable";
 import {
   validateRenameName,
-  getRenameLocations,
   buildWorkspaceEdit,
-  prepareRename,
+  planRename,
+  type ProtectedNames,
+  type RenameLocation,
 } from "../../server/src/features/rename";
 import { WorkspaceIndex, ModificationSource } from "../../server/src/features/workspaceIndex";
 import { protectedNames as derivedProtectedNames } from "../../server/src/features/navigationRefactoring";
@@ -49,10 +46,30 @@ function corpusUri(filename: string): string {
   return `file://${join(CORPUS_DIR, filename)}`;
 }
 
-function buildTable(filename: string): SymbolTable {
-  const src = readCorpus(filename);
-  const tree = parse(src);
-  return buildSymbolTable(tree, corpusUri(filename), 1, undefined, src);
+const TEST_URI = "file:///test.pike";
+
+/** An index that holds one file, open in the editor. */
+async function indexOf(src: string): Promise<{ index: WorkspaceIndex; table: SymbolTable }> {
+  const index = new WorkspaceIndex({ workspaceRoot: "/" });
+  index.documents = { get: uri => uri === TEST_URI ? TextDocument.create(uri, "pike", 1, src) : undefined };
+  await index.upsertFile(TEST_URI, 1, parse(src), src, ModificationSource.DidOpen);
+  return { index, table: index.getSymbolTable(TEST_URI)! };
+}
+
+/** The name and range prepareRename offers, or null when it offers none. */
+async function prepareRename(
+  src: string, line: number, character: number, protectedNames?: ProtectedNames,
+): Promise<{ name: string; line: number; character: number } | null> {
+  const plan = await planRename((await indexOf(src)).index, TEST_URI, line, character, protectedNames);
+  return plan.kind === "edits" ? plan : null;
+}
+
+/** What rename edits, or null when it does not. */
+async function getRenameLocations(
+  index: WorkspaceIndex, uri: string, line: number, character: number, protectedNames?: ProtectedNames,
+): Promise<{ oldName: string; locations: RenameLocation[] } | null> {
+  const plan = await planRename(index, uri, line, character, protectedNames);
+  return plan.kind === "edits" ? { oldName: plan.name, locations: plan.locations } : null;
 }
 
 function findDecl(table: SymbolTable, name: string, kind?: string): Declaration | undefined {
@@ -105,7 +122,7 @@ describe("validateRenameName", () => {
     expect(validateRenameName("foo__")).toBeNull();
   });
 
-  test("rejects identifiers with special characters", () => {
+  test("rejects identifiers with special characters", async () => {
     expect(validateRenameName("my-var")).not.toBeNull();
     expect(validateRenameName("my.var")).not.toBeNull();
     expect(validateRenameName("my var")).not.toBeNull();
@@ -121,37 +138,31 @@ describe("prepareRename — direct API", () => {
     await initParser();
   });
 
-  test("returns range for declaration", () => {
+  test("returns range for declaration", async () => {
     const src = `class Animal {
   string name;
   void speak() { write(name); }
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
     // Position on "Animal" class declaration
-    const result = prepareRename(table, 0, 6);
+    const result = await prepareRename(src, 0, 6);
     expect(result).not.toBeNull();
     expect(result!.name).toBe("Animal");
     expect(result!.line).toBe(0);
     expect(result!.character).toBe(6);
   });
 
-  test("returns range for member declaration", () => {
+  test("returns range for member declaration", async () => {
     const src = `class Animal {
   string name;
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
     // Position on "name" declaration
-    const result = prepareRename(table, 1, 9);
+    const result = await prepareRename(src, 1, 9);
     expect(result).not.toBeNull();
     expect(result!.name).toBe("name");
   });
 
 
-  test("returns the range of the occurrence under the cursor, not the declaration (C3)", () => {
+  test("returns the range of the occurrence under the cursor, not the declaration (C3)", async () => {
     // Audit iteration 7, finding C3. LSP requires the prepareRename range to
     // contain the requested position — clients use it to pre-select the text
     // being renamed. Returning the declaration's range makes the editor
@@ -160,18 +171,15 @@ describe("prepareRename — direct API", () => {
   int tally;
   void bump() { tally = tally + 1; }
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
     // Cursor on the REFERENCE at line 2, not the declaration at line 1.
-    const result = prepareRename(table, 2, 16);
+    const result = await prepareRename(src, 2, 16);
     expect(result).not.toBeNull();
     expect(result!.name).toBe("tally");
     expect(result!.line).toBe(2);
     expect(result!.character).toBe(16);
   });
 
-  test("returns null on the keyword `this` rather than offering the class (C3)", () => {
+  test("returns null on the keyword `this` rather than offering the class (C3)", async () => {
     // `this` resolved to the enclosing class, and the keyword guard tested the
     // RESOLVED declaration's name ("Builder"), not the token typed. Accepting
     // that rename would have rewritten a class the user never pointed at.
@@ -179,21 +187,15 @@ describe("prepareRename — direct API", () => {
   int value;
   object self() { return this; }
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
     // Cursor on `this`.
-    const result = prepareRename(table, 2, 26);
+    const result = await prepareRename(src, 2, 26);
     expect(result).toBeNull();
   });
 
 
-  test("refuses to rename an inherit declaration (would leave it dangling)", async () => {
-    // Found by the pre-release whole-branch review. Renaming through an
-    // `inherit` produces edits at the inherit clause but NOT at the class
-    // declaration itself, so accepting it yields source that no longer
-    // compiles. Renaming a class is a legitimate operation — but it must be
-    // driven from the class, not from an inherit that merely names it.
+  test("offers the class at an inherit clause and before ::", async () => {
+    // Refused as long as rename could not edit those two places. Now the class,
+    // the clause and the qualifier change together, from any of the three.
     const src = `class Zoinker {
   int value() { return 1; }
 }
@@ -201,38 +203,30 @@ class C {
   inherit Zoinker;
   int sum() { return Zoinker::value(); }
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    // Cursor on the name in `inherit Zoinker;`.
-    expect(prepareRename(table, 4, 10)).toBeNull();
-
-    // …and on the qualifier in `Zoinker::value()`, which resolves to the same
-    // inherit declaration. This is the path the scope-qualifier fix opened.
-    expect(prepareRename(table, 5, 21)).toBeNull();
+    expect(await prepareRename(src, 4, 10)).toMatchObject({ name: "Zoinker", line: 4, character: 10 });
+    expect(await prepareRename(src, 5, 21)).toMatchObject({ name: "Zoinker", line: 5, character: 21 });
+    const { index } = await indexOf(src);
+    const result = await getRenameLocations(index, TEST_URI, 4, 10);
+    expect(result!.locations.map(({ line }) => line)).toEqual([0, 5, 4]);
   });
 
-  test("returns null for position with no symbol", () => {
+  test("returns null for position with no symbol", async () => {
     const src = `class Animal { }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
     // Position on whitespace
-    const result = prepareRename(table, 0, 0);
+    const result = await prepareRename(src, 0, 0);
     expect(result).toBeNull();
   });
 
-  test("returns range when cursor is on a reference", () => {
+  test("returns range when cursor is on a reference", async () => {
     const src = `int x = 1;
 x + 1;`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { table } = await indexOf(src);
 
     // Position on "x" reference in "x + 1"
     const xRef = table.references.find(r => r.name === "x" && r.loc.line === 1);
     expect(xRef).toBeDefined();
 
-    const result = prepareRename(table, 1, xRef!.loc.character);
+    const result = await prepareRename(src, 1, xRef!.loc.character);
     expect(result).not.toBeNull();
     expect(result!.name).toBe("x");
   });
@@ -251,14 +245,13 @@ describe("getRenameLocations — same-file", () => {
     const src = `int counter = 0;
 counter = counter + 1;
 write((string)counter);`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
 
     // Find position of "counter" declaration
     const decl = findDecl(table, "counter", "variable");
     expect(decl).toBeDefined();
 
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("counter");
 
@@ -275,13 +268,12 @@ write((string)counter);`;
 }
 Greeter g = Greeter("World");
 g->name;`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
 
     const decl = findDecl(table, "Greeter", "class");
     expect(decl).toBeDefined();
 
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("Greeter");
     // Declaration + 2 constructor calls (Greeter g = Greeter(...))
@@ -294,11 +286,10 @@ g->name;`;
     const src = `class Dog {
 }
 Dog getDog();`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
     const decl = findDecl(table, "Dog", "class");
     expect(decl).toBeDefined();
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("Dog");
     // Declaration (line 0) + return type annotation on getDog() (line 1)
@@ -315,11 +306,10 @@ Dog getDog();`;
     const src = `class Dog {
 }
 array(Dog) dogs = ({});`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
     const decl = findDecl(table, "Dog", "class");
     expect(decl).toBeDefined();
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("Dog");
     // Declaration (line 0) + type_ref inside array(Dog) on line 2 = 2 locations
@@ -332,11 +322,10 @@ array(Dog) dogs = ({});`;
     const src = `class Dog {
 }
 mapping(Dog : int) dogMap = ([]);`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
     const decl = findDecl(table, "Dog", "class");
     expect(decl).toBeDefined();
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("Dog");
     expect(result!.locations).toHaveLength(2);
@@ -346,11 +335,10 @@ mapping(Dog : int) dogMap = ([]);`;
     const src = `class Dog {
 }
 void feed(Dog d) {}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
     const decl = findDecl(table, "Dog", "class");
     expect(decl).toBeDefined();
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("Dog");
     // Declaration (line 0) + parameter type ref (line 2) = 2 locations
@@ -361,13 +349,12 @@ void feed(Dog d) {}`;
     const src = `int add(int a, int b) {
   return a + b;
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
 
     const decl = findDecl(table, "a", "parameter");
     expect(decl).toBeDefined();
 
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("a");
     // Declaration + reference in "a + b"
@@ -376,10 +363,9 @@ void feed(Dog d) {}`;
 
   test("returns null for position with no symbol", async () => {
     const src = `void test() { }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index } = await indexOf(src);
 
-    const result = await getRenameLocations(table, "file:///test.pike", 0, 0, null);
+    const result = await getRenameLocations(index, "file:///test.pike", 0, 0);
     expect(result).toBeNull();
   });
 
@@ -389,13 +375,12 @@ void feed(Dog d) {}`;
   void reset() { value = 0; }
   int add(int x) { value += x; return value; }
 }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
 
     const decl = findDecl(table, "reset", "function");
     expect(decl).toBeDefined();
 
-    const result = await getRenameLocations(table, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character, null);
+    const result = await getRenameLocations(index, "file:///test.pike", decl!.nameRange.start.line, decl!.nameRange.start.character);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("reset");
     // Declaration only — reset() is not called within this fixture
@@ -411,12 +396,11 @@ void feed(Dog d) {}`;
       '}',
       'int z = x + 2;',           // line 5: reference to outer x
     ].join('\n');
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index } = await indexOf(src);
 
     // Rename the inner x. In '  string x = "a";' the identifier is at column 9;
     // column 10 is the space after it, where there is no declaration to rename.
-    const result = await getRenameLocations(table, "file:///test.pike", 2, 9, null);
+    const result = await getRenameLocations(index, "file:///test.pike", 2, 9);
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("x");
 
@@ -444,18 +428,16 @@ void feed(Dog d) {}`;
       '  d->fetch("stick");',
       '}',
     ].join('\n');
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
+    const { index, table } = await indexOf(src);
 
     // Rename bark method
     const barkDecl = table.declarations.find(d => d.name === "bark" && d.kind === "function");
     expect(barkDecl).toBeDefined();
 
     const result = await getRenameLocations(
-      table, "file:///test.pike",
+      index, "file:///test.pike",
       barkDecl!.nameRange.start.line,
       barkDecl!.nameRange.start.character,
-      null,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("bark");
@@ -514,10 +496,9 @@ describe("getRenameLocations — cross-file", () => {
     expect(speciesDecl).toBeDefined();
 
     const result = await getRenameLocations(
-      tableA, uriA,
+      index, uriA,
       speciesDecl!.nameRange.start.line,
       speciesDecl!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("SPECIES");
@@ -570,7 +551,7 @@ describe("buildWorkspaceEdit", () => {
     expect(te.range.end).toEqual({ line: 3, character: 12 });
   });
 
-  test("handles empty locations", () => {
+  test("handles empty locations", async () => {
     const edit = buildWorkspaceEdit([], "newName");
     expect(Object.keys(edit.changes)).toHaveLength(0);
   });
@@ -769,46 +750,23 @@ describe("prepareRename — stdlib/predef rejection", () => {
     await initParser();
   });
 
-  const protectedNames = new Set(["write", "search", "sizeof", "strlen", "getcwd"]);
+  /** The reason a rename is refused for, or the name it would rename. */
+  async function answerAt(src: string, line: number, character: number): Promise<string> {
+    const plan = await planRename((await indexOf(src)).index, TEST_URI, line, character, derivedProtectedNames);
+    return plan.kind === "refused" ? plan.reason : plan.kind === "edits" ? `renames ${plan.locations.length}` : plan.kind;
+  }
 
-  test("rejects predef builtin names", () => {
-    // Parse a file that declares a function named 'write' (shadows predef)
-    const src = `void write(string msg) {}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 0, 5, protectedNames);
-    expect(result).toBeNull();
+  test("a builtin is not renamed, and the refusal says that it is one", async () => {
+    expect(await answerAt(`int main() { write("x"); }`, 0, 13)).toBe('"write" is a builtin of Pike.');
+    expect(await answerAt(`int main() { return Stdio.count; }`, 0, 20)).toMatch(/builtin|outside the workspace|name of a file/);
   });
 
-  test("rejects stdlib short names", () => {
-    const src = `int strlen(string s) { return 0; }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 0, 4, protectedNames);
-    expect(result).toBeNull();
-  });
-
-  test("allows non-protected names", () => {
-    const src = `int myFunc(int x) { return x; }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 0, 4, protectedNames);
-    expect(result).not.toBeNull();
-    expect(result!.name).toBe("myFunc");
-  });
-
-  test("allows all names when protectedNames is not provided", () => {
-    const src = `void write(string msg) {}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    // Without protectedNames, 'write' is renameable
-    const result = prepareRename(table, 0, 5);
-    expect(result).not.toBeNull();
-    expect(result!.name).toBe("write");
+  // Every use binds the way Pike binds it, so a file's own `write` is known
+  // from Pike's: with `string reverse(string s) { return predef::reverse(s) + "!"; }`
+  // 8.0.1116 prints "ba!" before and after a rename of the first two.
+  test("a file's own function with the name of a builtin is renamed", async () => {
+    expect(await answerAt(`string reverse(string s) { return predef::reverse(s) + reverse("a"); }`, 0, 7)).toBe("renames 2");
+    expect(await answerAt(`int Stdio;`, 0, 4)).toBe("renames 1");
   });
 
   // The server's real derived guard set must contain only names reachable
@@ -817,110 +775,43 @@ describe("prepareRename — stdlib/predef rejection", () => {
   // predef.Array.diff → `diff`) shadows nothing at file scope; deriving the
   // set from every member tail once made those ordinary names refuse rename.
   describe("derived protected-name set", () => {
-    test("file-scope names colliding only with member tails stay renameable", () => {
+    test("file-scope names colliding only with member tails stay renameable", async () => {
       const src = `int e = 2;\nint cache;\nint diff;`;
-      const tree = parse(src);
-      const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
       for (const [line, name] of [[0, "e"], [1, "cache"], [2, "diff"]] as const) {
-        const result = prepareRename(table, line, 4, derivedProtectedNames);
+        const result = await prepareRename(src, line, 4, derivedProtectedNames);
         expect(result).not.toBeNull();
         expect(result!.name).toBe(name);
       }
     });
 
-    test("a genuine bare global is still guarded", () => {
-      const src = `void write(string msg) {}`;
-      const tree = parse(src);
-      const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-      expect(prepareRename(table, 0, 5, derivedProtectedNames)).toBeNull();
-    });
-
-    test("a top-level module name is still guarded", () => {
-      const src = `int Stdio;`;
-      const tree = parse(src);
-      const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-      expect(prepareRename(table, 0, 4, derivedProtectedNames)).toBeNull();
+    test("a genuine bare global and a top-level module name are in it", () => {
+      expect(derivedProtectedNames.has("write")).toBe(true);
+      expect(derivedProtectedNames.has("Stdio")).toBe(true);
     });
   });
 
-  // Protection applies to file-scope declarations only. These names collide
-  // with the ~3,700-name stdlib/predef set, but a local, parameter, or class
-  // member cannot shadow a predef across files, so it must stay renameable.
+  // These names collide with the ~3,700-name stdlib/predef set.
   const collidingNames = new Set(["write", "search", "sizeof", "strlen", "getcwd", "count", "name"]);
 
-  test("allows renaming a local variable whose name collides with stdlib", () => {
+  test("allows renaming a local variable whose name collides with stdlib", async () => {
     const src = `void f() {\n  int count = 0;\n  count = count + 1;\n}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 1, 6, collidingNames); // `count` declaration
+    const result = await prepareRename(src, 1, 6, collidingNames); // `count` declaration
     expect(result).not.toBeNull();
     expect(result!.name).toBe("count");
   });
 
-  test("allows renaming a parameter whose name collides with stdlib", () => {
+  test("allows renaming a parameter whose name collides with stdlib", async () => {
     const src = `void f(string name) {\n  name = "x";\n}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 0, 14, collidingNames); // `name` parameter
+    const result = await prepareRename(src, 0, 14, collidingNames); // `name` parameter
     expect(result).not.toBeNull();
     expect(result!.name).toBe("name");
   });
 
-  test("allows renaming a class member whose name collides with stdlib", () => {
+  test("allows renaming a class member whose name collides with stdlib", async () => {
     const src = `class C {\n  string name;\n}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 1, 9, collidingNames); // `name` member
+    const result = await prepareRename(src, 1, 9, collidingNames); // `name` member
     expect(result).not.toBeNull();
     expect(result!.name).toBe("name");
-  });
-
-  test("still rejects a file-scope variable that shadows a stdlib name", () => {
-    const src = `int count = 0;`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = prepareRename(table, 0, 4, collidingNames);
-    expect(result).toBeNull();
-  });
-});
-
-describe("getRenameLocations — stdlib/predef rejection", () => {
-  beforeAll(async () => {
-    await initParser();
-  });
-
-  const protectedNames = new Set(["write", "search", "sizeof"]);
-
-  test("returns null for predef builtin declaration", async () => {
-    const src = `void write(string msg) { write("hi"); }`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const result = await getRenameLocations(
-      table, "file:///test.pike", 0, 5, null, protectedNames,
-    );
-    expect(result).toBeNull();
-  });
-
-  test("returns null for reference to protected name", async () => {
-    const src = `void search(string s) {}`;
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-
-    const decl = findDecl(table, "search", "function");
-    expect(decl).toBeDefined();
-
-    const result = await getRenameLocations(
-      table, "file:///test.pike",
-      decl!.nameRange.start.line, decl!.nameRange.start.character,
-      null, protectedNames,
-    );
-    expect(result).toBeNull();
   });
 });
 
@@ -960,10 +851,9 @@ describe("rename across 3-file inheritance chain", () => {
     expect(describeDecl).toBeDefined();
 
     const result = await getRenameLocations(
-      tableBase, uriBase,
+      index, uriBase,
       describeDecl!.nameRange.start.line,
       describeDecl!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("describe");
@@ -1002,10 +892,9 @@ describe("rename across 3-file inheritance chain", () => {
     expect(constDecl).toBeDefined();
 
     const result = await getRenameLocations(
-      tableBase, uriBase,
+      index, uriBase,
       constDecl!.nameRange.start.line,
       constDecl!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("DEFAULT_COLOR");
@@ -1032,10 +921,9 @@ describe("rename across 3-file inheritance chain", () => {
     expect(areaDecl).toBeDefined();
 
     const result = await getRenameLocations(
-      tableBase, uriBase,
+      index, uriBase,
       areaDecl!.nameRange.start.line,
       areaDecl!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("area");
@@ -1076,9 +964,7 @@ describe("US-004: rename scope precision for same-name methods", () => {
       '  c->bark();',
       '}',
     ].join('\n');
-    const tree = parse(src);
-    const table = buildSymbolTable(tree, "file:///test.pike", 1, undefined, src);
-    wireInheritance(table);
+    const { index, table } = await indexOf(src);
 
     // Find Dog.bark declaration — it's on line 1 (void bark)
     const dogBark = table.declarations.find(
@@ -1087,10 +973,9 @@ describe("US-004: rename scope precision for same-name methods", () => {
     expect(dogBark).toBeDefined();
 
     const result = await getRenameLocations(
-      table, "file:///test.pike",
+      index, "file:///test.pike",
       dogBark!.nameRange.start.line,
       dogBark!.nameRange.start.character,
-      null,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("bark");
@@ -1148,10 +1033,9 @@ describe("US-004: rename cross-file refs with type filtering", () => {
     expect(dogBark).toBeDefined();
 
     const result = await getRenameLocations(
-      tableDog, uriDog,
+      index, uriDog,
       dogBark!.nameRange.start.line,
       dogBark!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
     expect(result!.oldName).toBe("bark");
@@ -1182,10 +1066,9 @@ describe("US-004: rename cross-file refs with type filtering", () => {
     expect(dogBark).toBeDefined();
 
     const result = await getRenameLocations(
-      tableDog, uriDog,
+      index, uriDog,
       dogBark!.nameRange.start.line,
       dogBark!.nameRange.start.character,
-      index,
     );
     expect(result).not.toBeNull();
 

@@ -211,18 +211,7 @@ describe("Large workspace profiling (1000 files)", () => {
 
     const start = process.hrtime.bigint();
     const refs = await getCrossFileReferences(
-      {
-        files: (index as any).files,
-        getGeneration: () => (index as any).generation,
-        getDependents: (u: string) => index.getDependents(u),
-        resolveInherit: (p: string, s: boolean, f: string) =>
-          index.resolveInherit(p, s, f),
-        resolveInclude: (p: string, s: boolean, f: string) =>
-          index.resolveInclude(p, s, f),
-        onDemandIndex: null, outline: null,
-        resolver: index.resolver,
-        roxenHome: null,
-      },
+      index,
       f.uri,
       fnDecl.nameRange.start.line,
       fnDecl.nameRange.start.character,
@@ -285,22 +274,9 @@ describe("Large workspace profiling (1000 files)", () => {
       return;
     }
 
-    const ctx = {
-      files: (index as any).files,
-      getGeneration: () => (index as any).generation,
-      getDependents: (u: string) => index.getDependents(u),
-      resolveInherit: (p: string, s: boolean, f: string) =>
-        index.resolveInherit(p, s, f),
-      resolveInclude: (p: string, s: boolean, f: string) =>
-        index.resolveInclude(p, s, f),
-      onDemandIndex: null, outline: null,
-      resolver: index.resolver,
-      roxenHome: null,
-    };
-
     const start = process.hrtime.bigint();
     for (let i = 0; i < 10; i++) {
-      await getCrossFileReferences(ctx, f.uri, fnDecl.nameRange.start.line, fnDecl.nameRange.start.character);
+      await getCrossFileReferences(index, f.uri, fnDecl.nameRange.start.line, fnDecl.nameRange.start.character);
     }
     const ms = hrMs(start);
 

@@ -109,6 +109,7 @@ export async function createWorkspaceIndex(ctx: ServerContext, rootPath: string)
   ctx.diagnosticManager.setIndex(newIndex);
   await logRoxenDetection(ctx, rootPath, roxenMode, roxenPath);
 
+  newIndex.documents = ctx.documents;
   newIndex.setOnDemandIndexFn(
     (targetUri) => onDemandIndex(ctx, targetUri),
     // Of an open document the buffer counts, not the file.

@@ -7,8 +7,9 @@
  * a time: `mapping m; m->foo` is `m["foo"]` and prints `0`; `multiset ms;
  * ms->a` is a membership test and prints `1`; `string s; s->size` and `float f;
  * f->foo` do not compile (`Indexing on illegal type.`); `int i; i->foo` fails
- * at run time. The cross-file fallback searches the inherit chain by bare NAME
- * with no knowledge of the receiver, so `pkt->ip` on a mapping came back
+ * at run time. A union of them, as in `void|mapping args`, has no more. The
+ * cross-file fallback searched the inherit chain by bare NAME with no knowledge
+ * of the receiver, so `pkt->ip` on a mapping came back
  * pointing at an `ip` in `Stdio.pmod` — 1,747 such answers across Roxen 6.1.
  *
  * **`array` is the exception and must keep answering.** `array(Obj) as;
@@ -19,6 +20,8 @@
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { createTestServer, waitForIndexed, type TestServer } from "./helpers";
+import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -35,11 +38,13 @@ const MAIN_SRC = `inherit "abase";
 class Obj { int shared() { return 9; } }
 
 int probe(mapping m, multiset ms, string s, int i, float f,
-          array(Obj) as, Obj o)
+          array(Obj) as, Obj o, void|mapping vm, int|string is, object ob)
 {
   return m->shared + ms->shared + s->shared + i->shared + f->shared
-       + sizeof(as->shared()) + o->shared();
+       + sizeof(as->shared()) + o->shared() + vm->shared + is->shared + ob->shared();
 }
+object any;
+#define SHARED any->shared()
 `;
 
 interface DefinitionResult { uri: string; range: { start: { line: number } } }
@@ -79,29 +84,39 @@ afterAll(async () => {
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
-// `  return m->shared + ms->shared + s->shared + i->shared + f->shared`
-const LINE = 7;
-// `       + sizeof(as->shared()) + o->shared();`
+// `       + sizeof(as->shared()) + o->shared() + vm->shared + is->shared + ob->shared();`
 const AUTOMAP_LINE = 8;
-const MEMBERLESS: Array<[string, number]> = [
-  ["mapping", MAIN_SRC.split("\n")[LINE].indexOf("m->shared") + 3],
-  ["multiset", MAIN_SRC.split("\n")[LINE].indexOf("ms->shared") + 4],
-  ["string", MAIN_SRC.split("\n")[LINE].indexOf("s->shared +") + 3],
-  ["int", MAIN_SRC.split("\n")[LINE].indexOf("i->shared") + 3],
-  ["float", MAIN_SRC.split("\n")[LINE].indexOf("f->shared") + 3],
+/** Pike knows that indexing a multiset gives 0 or 1; hover shows that and no declaration. */
+const MEMBERLESS: Array<[label: string, receiver: string, type?: string]> = [
+  ["mapping", "m"], ["multiset", "ms", "int"], ["string", "s"], ["int", "i"], ["float", "f"],
+  ["void|mapping", "vm"], ["int|string", "is"],
 ];
 
 describe("a container or primitive receiver names no declaration", () => {
-  for (const [label, column] of MEMBERLESS) {
+  for (const [label, receiver, type] of MEMBERLESS) {
     test(`${label} receiver answers nothing`, async () => {
-      expect(await definitionAt(LINE, column)).toBeNull();
+      const lines = MAIN_SRC.split("\n");
+      const line = lines.findIndex(text => text.includes(` ${receiver}->shared`));
+      const character = lines[line].indexOf(` ${receiver}->shared`) + receiver.length + 3;
+      expect(await definitionAt(line, character)).toBeNull();
+      const hover = await server.client.sendRequest("textDocument/hover", {
+        textDocument: { uri: mainUri }, position: { line, character },
+      }) as { contents: { value: string } } | null;
+      expect(hover?.contents.value ?? null)
+        .toBe(type ? `\`\`\`pike\n${type}\n\`\`\`\n\nThe compiler's type of \`${receiver}->shared\`` : null);
     });
   }
 });
 
+test("a receiver of unknown type gets no answer from another object's member", async () => {
+  // `ob` can be anything. That this file inherits a `shared` says nothing of it.
+  expect(await definitionAt(AUTOMAP_LINE, MAIN_SRC.split("\n")[AUTOMAP_LINE].indexOf("ob->shared") + 4)).toBeNull();
+  const macroLine = MAIN_SRC.split("\n").findIndex(line => line.startsWith("#define"));
+  expect(await definitionAt(macroLine, "#define SHARED any->".length)).toBeNull();
+});
+
 describe("receivers that do have members still answer", () => {
   test("an array of a class automaps to the element's member", async () => {
-    // `       + sizeof(as->shared()) + o->shared();`
     const line = AUTOMAP_LINE;
     const column = MAIN_SRC.split("\n")[line].indexOf("as->shared") + 4;
     const def = await definitionAt(line, column);
@@ -118,6 +133,40 @@ describe("receivers that do have members still answer", () => {
     // `Obj::shared`, not the inherited `abase::shared` of the same name.
     expect(def!.range.start.line).toBe(2);
   });
+});
+
+/**
+ * A variable declared `object x` is what it was last given, as far as the text
+ * of the function says. That is a good place to jump to and no reason to edit
+ * a program: rename still refuses.
+ */
+test.skipIf(!pikeAvailable)("an undeclared receiver leads to the member of the last value assigned above", async () => {
+  const lines = [
+    "class A { int v() { return 5; } }", "class B { int v() { return 6; } }", "object x;",
+    "int main() {", "  x = A();", "  write(\"%d\", x->v());", "  x = B();", "  write(\"%d\", x->v());",
+    "  other();", "  return 0;", "}", "void other() { write(\"%d\", x->v()); }",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "pike-assigned-"));
+  const file = join(dir, "main.pike");
+  writeFileSync(file, lines.join("\n"));
+  const session = await createTestServer({ rootUri: pathToFileURL(dir).href });
+  try {
+    expect(execFileSync(PIKE_BINARY, [file], { encoding: "utf8" })).toBe("566");
+    const uri = session.openDoc(pathToFileURL(file).href, lines.join("\n"));
+    const lineOfTarget = async (line: number): Promise<number | undefined> => {
+      const position = { line, character: lines[line].indexOf("->v") + 2 };
+      const target = await session.client.sendRequest("textDocument/definition", { textDocument: { uri }, position }) as DefinitionResult | null;
+      return target?.range.start.line;
+    };
+    // The last is in another function, where nothing says what `x` holds by then.
+    expect([await lineOfTarget(5), await lineOfTarget(7), await lineOfTarget(11)]).toEqual([0, 1, undefined]);
+    const renaming = session.client.sendRequest("textDocument/rename", {
+      textDocument: { uri }, position: { line: 0, character: 14 }, newName: "w" });
+    await expect(renaming).rejects.toThrow("Declaring the type of that variable makes the rename possible.");
+  } finally {
+    await session.teardown();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /**
@@ -155,5 +204,53 @@ describe("a dotted module path binds its member", () => {
       await s.teardown();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// #312, #317: `throttler.pike` and `shared.pike` are module files of the
+// workspace. Pike 8.0.1116 looks a member up in the value, never in them: with
+// `throttler = .other();` it calls the `throttle` of other.pike.
+describe("a module file with the name of the receiver or the member is no answer", () => {
+  const FILES = {
+    "vars.pike": "object throttler;\n",
+    "throttler.pike": "void throttle(int a) { }\n",
+    "shared.pike": "int shared() { return 1; }\n",
+    "Tool.pmod": "class Box { int size() { return 1; } }\nint shared() { return 2; }\n",
+    "user.pike": `inherit "vars.pike";
+void f(mapping args, object o) {
+  throttler->throttle(1); // inherited variable
+  args->shared; // mapping key
+  o->shared(); // object
+  args["x"].shared; // indexed
+  o->self().shared; // called
+  .Tool.shared(); // module
+  Tool.Box()->size(); // class
+}
+`,
+  };
+  let root: string;
+  let own: TestServer;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "pike-arrow-files-"));
+    for (const [name, text] of Object.entries(FILES)) writeFileSync(join(root, name), text);
+    own = await createTestServer({ rootUri: pathToFileURL(root).href });
+    own.openDoc(pathToFileURL(join(root, "user.pike")).href, FILES["user.pike"]);
+  });
+  afterAll(async () => {
+    await own.teardown();
+    rmSync(root, { recursive: true, force: true });
+  });
+  test.each([
+    ["inherited variable", "throttle(", null], ["mapping key", "shared", null], ["object", "shared", null],
+    ["indexed", "shared", null], ["called", "shared", null],
+    ["module", "shared", "Tool.pmod"], ["class", "size", "Tool.pmod"],
+  ])("%s", async (label, member, expected) => {
+    const lines = FILES["user.pike"].split("\n");
+    const line = lines.findIndex(text => text.endsWith(`// ${label}`));
+    const answer = await own.client.sendRequest("textDocument/definition", {
+      textDocument: { uri: pathToFileURL(join(root, "user.pike")).href },
+      position: { line, character: lines[line].indexOf(member) + 1 },
+    }) as DefinitionResult | null;
+    expect(answer?.uri.split("/").pop() ?? null).toBe(expected);
   });
 });
