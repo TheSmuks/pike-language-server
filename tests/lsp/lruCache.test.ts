@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { LRUCache } from './lruCache';
+import { LRUCache } from '../../server/src/util/lruCache';
 
 describe('LRUCache', () => {
   function makeCache(maxEntries: number) {

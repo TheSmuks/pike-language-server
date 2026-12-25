@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Completion after `->` and `.` asks the compiler when the source does not give a type** (ADR 0051). `map(rows, parse)[0]->`, `(a + b)[0]->`, `table->key->`, and a variable or `foreach` value that holds one, offer the members Pike knows. The list waits for the compiler for half a second at most.
 - **Hover shows the compiler's type where the source does not say one** (ADR 0051).
   - `mixed conf = make();` also says "Inferred from the initialiser: `Conf`". The same for a bare `object`, `array`, `mapping`, `multiset`, `function` or `program`. A declaration that says what the value is stays as it was.
   - An expression such as `map(rows, parse)[0]->name`, `(a + b)[0]` or `table["x"]` had no hover. Point at a member name, a bracket, an arrow or an operator to see the type up to there.
@@ -48,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`array values = values(m);` uses the function `values`, not the new variable.** Go to Definition went to the variable, and the hint that the variable is unused was missing. Pike declares a variable after its value.
 - **Headers count when they change on disk.** The server asked the editor to report changes to `.pike` and `.pmod` files only; now also `.h` and `.inc`.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
+- **What you ask for no longer waits behind queued compiles.** Requests to Pike were handed over all at once, in the order they came, so a hover waited for every compile before it and a cancelled request was compiled anyway.
+  - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.
+  - "Compilation timed out" now means that the file took 5 seconds to compile, not that it waited for others. Only that file is given up on.
+  - The Pike process is still replaced after 100 requests, but no request gets lost with it: a hover or a completion could be empty for that reason.
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).

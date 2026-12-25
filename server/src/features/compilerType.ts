@@ -3,10 +3,11 @@
  * (ADR 0051), for what the syntax tree cannot type.
  */
 
-import type { CancellationToken, Position } from "vscode-languageserver/node";
+import { CancellationTokenSource, type CancellationToken, type Position } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Node } from "web-tree-sitter";
+import { basename } from "node:path";
 import { uriToPath } from "../util/uri";
 import { collectDependencyOverlays } from "./diagnosticPropagation";
 import { outlineText } from "./outlineText";
@@ -33,17 +34,31 @@ export interface PlacedExpression {
 }
 
 /**
- * `node` in its file without the bodies of the other functions. An error in
- * one of those would keep the compiler from reaching the expression, and
+ * An expression in its file without the bodies of the other functions. An error
+ * in one of those would keep the compiler from reaching the expression, and
  * compiling them takes time.
  */
-export function placedExpression(source: string, node: Node): PlacedExpression {
-  const outline = outlineText(source, node.startIndex);
-  const position = { line: node.startPosition.row, character: node.startPosition.column };
-  const end = { line: node.endPosition.row, character: node.endPosition.column };
+export function placedExpression(source: string, expression: Node | { start: Position; text: string }): PlacedExpression {
+  const { text } = expression;
+  const position = "start" in expression ? expression.start
+    : { line: expression.startPosition.row, character: expression.startPosition.column };
+  const lines = text.split("\n");
+  const end = {
+    line: position.line + lines.length - 1,
+    character: lines[lines.length - 1].length + (lines.length === 1 ? position.character : 0),
+  };
+  const outline = outlineText(source, offsetAt(source, position));
   // The outline also emptied a function written inside the expression, whose body gives its type.
-  const whole = outline.slice(0, offsetAt(outline, position)) + node.text + outline.slice(offsetAt(outline, end));
-  return { source: whole, position, text: node.text };
+  const whole = outline.slice(0, offsetAt(outline, position)) + text + outline.slice(offsetAt(outline, end));
+  return { source: whole, position, text };
+}
+
+/** A type with the classes by name: `object(is Stdio.File)` → `Stdio.File`, and those of `uri` without its file. */
+export function readableType(type: string, uri: string): string {
+  return type
+    .replace(/\{ (\w+) = [^{}]* \}/g, "$1")
+    .replace(/object\((?:is|implements) ([^()]*(?:\(\)[^()]*)*)\)/g, "$1")
+    .replaceAll(`${basename(uriToPath(uri))}()->`, "");
 }
 
 /**
@@ -73,14 +88,17 @@ export async function compilerTypeAt(
   ctx: CompilerTypeContext, uri: string, expression: PlacedExpression, token: CancellationToken,
 ): Promise<TypeAtResult | null> {
   if (expression.source.length > COMPILED_LENGTH_MAX) return null;
+  const question = new CancellationTokenSource();
+  const cancelled = token.onCancellationRequested(() => question.cancel());
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<TypeAtResult>(resolve => {
-    timer = setTimeout(() => resolve({ status: "timedOut" }), COMPILE_WAIT_MS_MAX);
+    timer = setTimeout(() => { ctx.worker.keepLate(question); resolve({ status: "timedOut" }); }, COMPILE_WAIT_MS_MAX);
   });
   try {
-    return await Promise.race([askWorker(ctx, uri, expression, token), late]);
+    return await Promise.race([askWorker(ctx, uri, expression, question.token), late]);
   } finally {
     clearTimeout(timer);
+    cancelled.dispose();
   }
 }
 

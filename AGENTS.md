@@ -65,6 +65,8 @@ thing you trust before pushing.
   replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
   `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
   wall time follows machine load. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
+  `library-requests.mjs` counts the CPU of completion and hover with Pike included; `worker-wait.ts` measures who
+  waits for whom at the Pike worker (ADR 0051).
 
 ## Code Style
 
@@ -241,7 +243,7 @@ CI uses separate workflow files, one concern per file. See [docs/ci.md](./docs/c
 |----------|---------|
 | `ci.yml` | Lint, typecheck, test — project-specific jobs |
 | `commit-lint.yml` | Conventional commit enforcement |
-| `changelog-check.yml` | Changelog update enforcement (PRs only) |
+| `changelog-check.yml` | Changelog structure |
 | `blob-size-policy.yml` | Rejects oversized files (PRs only) |
 | `branch-cleanup.yml` | Deletes merged feature branches |
 | `limitations-pull-request.yml` | A PR that closes an issue of `docs/known-limitations.md` removes its line |

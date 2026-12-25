@@ -13,12 +13,6 @@ export interface ParsedResponse {
   error?: { code: number; message: string };
 }
 
-export interface PendingRequest {
-  resolve: (response: PikeResponse) => void;
-  reject: (error: Error) => void;
-  timeout: ReturnType<typeof setTimeout>;
-}
-
 // ---------------------------------------------------------------------------
 // Response parsing
 // ---------------------------------------------------------------------------
@@ -46,7 +40,6 @@ export function parseResponseLine(line: string): ParsedResponse {
  */
 export function processResponseBuffer(
   buffer: string,
-  pendingMap: Map<number, PendingRequest>,
   callbacks: {
     malformedRestartThreshold: number;
     onCriticalError: ((ctx: string, err: unknown) => void) | null;

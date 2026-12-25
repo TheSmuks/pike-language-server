@@ -9,7 +9,7 @@
  * program's.
  */
 
-import type { Reference } from "./symbolTable";
+import type { Declaration, Reference } from "./symbolTable";
 import type { Node } from "web-tree-sitter";
 import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
@@ -300,17 +300,12 @@ export class ExpressionTyper {
   private async initialized(entity: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
     if (entity.returns) return [{ kind: "entity", entity }];
     const tree = await this.sources.treeAround(entity);
-    const { line, character } = entity.decl.nameRange.start;
-    const name = tree?.rootNode.descendantForPosition({ row: line, column: character });
-    if (!name) return [];
-    const at = { line, character };
+    const source = tree && valueSource(tree.rootNode, entity.decl);
+    if (!source) return [];
+    const at = entity.decl.nameRange.start;
     const place: Place = { table: entity.table, uri: entity.uri, scopeId: scopeAt(entity.table, at), at };
-    if (name.nextSibling?.type === "=") {
-      const value = name.nextSibling.nextSibling;
-      return value ? await this.values(value, place, depth + 1) : [];
-    }
-    const iterated = iteratedExpression(name);
-    return iterated ? await this.indexed(await this.values(iterated, place, depth + 1)) : [];
+    const values = await this.values(source.expression, place, depth + 1);
+    return source.isIterated ? await this.indexed(values) : values;
   }
 
   /** The value of a macro without parameters: `#define roxen roxenp()`. */
@@ -466,6 +461,16 @@ function enclosingProgram(place: Place, kind: "object" | "entity"): Value[] {
 /** A module is an object without being called; `X.pike` is a program. */
 function isModule(entity: Entity): boolean {
   return entity.kind === "file" && !entity.uri.endsWith(".pike");
+}
+
+/** Where a variable or constant gets its first value: its initialiser, or what `foreach` takes it from. */
+export function valueSource(root: Node, decl: Declaration): { expression: Node; isIterated: boolean } | null {
+  const { line, character } = decl.nameRange.start;
+  const name = root.descendantForPosition({ row: line, column: character });
+  if (!name) return null;
+  const isInitialised = name.nextSibling?.type === "=";
+  const expression = isInitialised ? name.nextSibling?.nextSibling : iteratedExpression(name);
+  return expression ? { expression, isIterated: !isInitialised } : null;
 }
 
 /** The expression a foreach value variable takes its values from. */
