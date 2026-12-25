@@ -15,6 +15,7 @@ import { LogMessageNotification, MessageType, ShowMessageNotification, type Conn
 import type { PikeDiagnostic } from "./pikeWorkerTypes";
 import type { RoxenOrigin } from "./roxenActivation";
 import { EMPTY_ROXEN_INDEX, lookupRoxenIdentifier, roxenMembersOf, type RoxenIndexData } from "./roxenIndex";
+import type { ServerCode } from "./diagnosticCodes";
 import { logInfo, logError, ErrorCategory } from "../util/errorLog.js";
 import { isConnectionClosed } from "../util/connectionClosed";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
@@ -96,7 +97,7 @@ function roxenNameNote({ line, file }: PikeDiagnostic, name: string): PikeDiagno
   return {
     line,
     severity: "information",
-    code: "roxen-name",
+    code: "roxen-name" satisfies ServerCode,
     message: `${name} is provided by Roxen when the module runs. This line is not checked, and Pike may leave other lines unchecked.`,
     ...(file === undefined ? {} : { file }),
   };

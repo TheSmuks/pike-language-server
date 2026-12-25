@@ -24,10 +24,9 @@ export { detectUnusedSymbols } from "./unusedSymbols";
 export { detectUnreachableCode } from "./unreachableCode";
 export { detectMissingReturn } from "./missingReturn";
 export { detectUnusedImports } from "./unusedImports";
-export { CODE_UNUSED_VARIABLE, CODE_UNUSED_PARAMETER } from "./unusedSymbols";
+export { CODE_UNUSED_VARIABLE, CODE_UNUSED_PRIVATE, CODE_UNUSED_PARAMETER } from "./unusedSymbols";
 export { CODE_UNREACHABLE } from "./unreachableCode";
 export { CODE_MISSING_RETURN } from "./missingReturn";
-export { CODE_UNUSED_IMPORT } from "./unusedImports";
 
 // ---------------------------------------------------------------------------
 // Public API

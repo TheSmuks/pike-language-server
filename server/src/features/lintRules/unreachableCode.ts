@@ -12,13 +12,14 @@
  */
 
 import { Tree } from "web-tree-sitter";
+import type { ServerCode } from "../diagnosticCodes";
 import { Diagnostic, DiagnosticSeverity, DiagnosticTag, Range } from "../diagnostics";
 
 // ---------------------------------------------------------------------------
-// Lint rule code (P3xxx range, per decision 0028)
+// Lint rule code (ADR 0052)
 // ---------------------------------------------------------------------------
 
-export const CODE_UNREACHABLE = "P3003";
+export const CODE_UNREACHABLE = "unreachable-code" satisfies ServerCode;
 
 // ---------------------------------------------------------------------------
 // Statement types that terminate control flow

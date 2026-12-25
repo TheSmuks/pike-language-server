@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 's1' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 's2' is unused"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 's3' is unused"
     },
@@ -63,7 +63,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 's4' is unused"
     },
@@ -79,7 +79,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'len' is unused"
     },
@@ -95,7 +95,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'upper' is unused"
     },
@@ -111,7 +111,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'joined' is unused"
     },
@@ -127,7 +127,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'result' is unused"
     },
@@ -143,7 +143,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'trimmed' is unused"
     },
@@ -159,7 +159,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'upper' is unused"
     },
@@ -175,7 +175,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'lower' is unused"
     },
@@ -191,7 +191,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'chars' is unused"
     },
@@ -207,7 +207,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'substring' is unused"
     },
@@ -223,7 +223,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'tail' is unused"
     },
@@ -239,7 +239,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'middle' is unused"
     },
@@ -255,7 +255,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'first_char' is unused"
     },
@@ -271,7 +271,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'slice' is unused"
     }

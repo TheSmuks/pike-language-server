@@ -1,9 +1,9 @@
 // Test file for unused variable/parameter lint detection
 //
 // Expected lint diagnostics:
-// - P3001: 'unused_local' is unused
-// - P3002: 'unused_param' is unused
-// - P3002: '_intentionally_unused' is unused? No — _ prefix excludes it
+// - unused-local: 'unused_local' is unused
+// - unused-parameter: 'unused_param' is unused
+// - unused-parameter: '_intentionally_unused' is unused? No — _ prefix excludes it
 // - No warning for 'used_var' (it IS used)
 // - No warning for 'msg' parameter (it IS used)
 

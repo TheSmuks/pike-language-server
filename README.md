@@ -65,7 +65,7 @@ int main() {
 
 | | |
 |---|---|
-| **Diagnostics** | Compiler errors and warnings while you type, on save, or off. Unused names fade out, and unreachable code and missing returns are flagged. |
+| **Diagnostics** | Compiler errors and warnings while you type, on save, or off. Unused names fade out, and unreachable code and missing returns are flagged. Each has a code that links to [its explanation](docs/diagnostics/README.md). |
 | **Navigation** | Go to definition, type definition and implementations. Find references, call hierarchy, type hierarchy, file outline and workspace symbol search. |
 | **Completion** | Locals, class members, chained calls such as `getContainer()->getItem()->`, modules and built-ins, with auto-import suggestions. Typing `//!` above a function offers a documentation skeleton. |
 | **Reading code** | Hover with types and AutoDoc, signature help, parameter-name hints, reference counts above functions, and clickable `inherit`, `import` and `#include` lines. |

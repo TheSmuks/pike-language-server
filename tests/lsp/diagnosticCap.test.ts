@@ -37,7 +37,7 @@ describe("capDiagnostics", () => {
 
     expect(published.filter((d) => d.severity === DiagnosticSeverity.Warning)).toHaveLength(CAP);
     expect(published.filter((d) => d.severity === DiagnosticSeverity.Hint)).toHaveLength(300);
-    expect(published.some((d) => d.code === "P0001")).toBe(false);
+    expect(published.some((d) => d.code === "too-many-problems")).toBe(false);
   });
 
   test("hints are bounded too", () => {

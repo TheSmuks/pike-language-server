@@ -22,9 +22,6 @@ import type { Tree } from "web-tree-sitter";
 import type { Diagnostic } from "vscode-languageserver-types";
 import type { SymbolTable } from "../symbolTable";
 
-/** Diagnostic code for unused import. */
-export const CODE_UNUSED_IMPORT = "P3005";
-
 /**
  * Detect import declarations that are never referenced in the file.
  *

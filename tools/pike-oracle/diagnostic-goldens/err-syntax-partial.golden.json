@@ -15,7 +15,7 @@
         }
       },
       "severity": 1,
-      "code": "P1000",
+      "code": "syntax-error",
       "source": "pike-lsp",
       "message": "Parse error: unexpected 'int'"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 1,
-      "code": "P1001",
+      "code": "syntax-error",
       "source": "pike-lsp",
       "message": "Parse error: unexpected 'int'"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'x' is unused"
     }
