@@ -261,6 +261,33 @@ What fails today is listed in `tools/lsp-audit/known-failures/`. The lists may o
 get shorter: a new failure fails the test, and so does a listed one that passes.
 Delete the entry in the change that fixes it.
 
+## Editing files at random
+
+`tools/edit-fuzz/cli.ts` starts a server, edits a file the way people do (typing,
+cutting blocks, renaming, unbalanced brackets, several edits in one change), asks
+for something after each edit, and gives the original text back. A run fails when
+the server exits, logs an error, answers a request with an internal error or not
+within 10 seconds, or when its answers for the original text still differ from
+those of a server that never saw an edit.
+
+```bash
+bun run audit:edit-fuzz                                  # 50 seeds on corpus/files
+bun run audit:edit-fuzz --seed 1000 --minutes 20         # as many as fit
+bun run audit:edit-fuzz --root /path/to/roxen/server --server server/dist/server.mjs --minutes 20
+bun run audit:edit-fuzz --seed 1236 --runs 1             # see one failure again
+bun run audit:edit-fuzz --replay case.json               # the JSON after "replay:"
+```
+
+A seed fixes the file, the edits and the questions, not the timing: a failure that
+needs a race may take a few tries. The report ends with the shortest script that
+still fails. The files are read once and never written.
+
+The test suite runs 24 fixed seeds (`tests/tooling/editFuzz.test.ts`) and checks
+that a server that breaks a rule is found out. Fix what a run finds, or file an issue and
+add it to `tools/edit-fuzz/known-failures.json`; it is then printed as `KNOWN` and
+does not fail the run. `harmless` marks a log entry after which the run goes on.
+Delete the entry in the change that fixes it.
+
 ## Measuring what completion lacks
 
 `tools/lsp-audit/completion-parity-sweep.ts` visits `expr->name` and `expr.name`.
