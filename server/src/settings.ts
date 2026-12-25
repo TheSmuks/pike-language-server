@@ -11,6 +11,7 @@
 import type { DiagnosticMode } from "./features/diagnosticManager";
 import type { IndexingMode } from "./features/resourceTypes";
 import type { RoxenMode } from "./features/roxenActivation";
+import type { StrictTypesPreview } from "./features/strictTypesPreview";
 
 // ---------------------------------------------------------------------------
 // The list
@@ -27,6 +28,7 @@ export interface Settings {
   maxNumberOfProblems: number;
   /** Codes and their severities, or "off". DiagnosticRules checks each of them. */
   diagnosticSeverity: Readonly<Record<string, unknown>>;
+  strictTypesPreview: StrictTypesPreview;
   logPathRedactionEnabled: boolean;
   debugTelemetry: boolean;
   backgroundIndexEnabled: boolean;
@@ -80,6 +82,7 @@ export const SETTING_RULES: { readonly [K in keyof Settings]: SettingRule<Settin
   diagnosticDebounceMs: { setting: "languageServer.diagnosticDebounceMs", type: "number", default: 500, min: 1, max: 5_000 },
   maxNumberOfProblems: { setting: "languageServer.maxNumberOfProblems", type: "number", default: 100, min: 1, max: 1_000 },
   diagnosticSeverity: { setting: "languageServer.diagnosticSeverity", type: "object", default: {}, accepted: "codes with \"off\", \"hint\", \"information\", \"warning\" or \"error\"" },
+  strictTypesPreview: { setting: "languageServer.strictTypesPreview", type: "string", default: "off", accepted: ["off", "hint", "warning"] },
   logPathRedactionEnabled: { setting: "languageServer.log.redactPaths", type: "boolean", default: true },
   debugTelemetry: { setting: "languageServer.debug.telemetry", type: "boolean", default: false },
   backgroundIndexEnabled: { setting: "languageServer.backgroundIndex.enabled", type: "boolean", default: true },

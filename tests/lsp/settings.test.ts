@@ -71,6 +71,7 @@ const ROWS: { [K in keyof Settings]: Row<Settings[K]> } = {
   diagnosticSeverity: [
     { "unused-local": "off" }, (server) => [...Reflect.get(publishing("rules")(server) as object, "severities")], [["unused-local", null]],
   ],
+  strictTypesPreview: ["hint", diagnostics("strictTypesPreview")],
   logPathRedactionEnabled: [false, () => loggedAs("/secret/place"), "/secret/place"],
   debugTelemetry: [true, diagnostics("debugTelemetry")],
   backgroundIndexEnabled: [false, ({ context }) => context.backgroundIndexEnabled],
