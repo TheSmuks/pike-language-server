@@ -1,219 +1,212 @@
-# Using Pike LSP with Other Editors
+# Using the Pike language server in other editors
 
-The Pike Language Server communicates over stdio using the standard LSP protocol. It works with any LSP-capable editor.
+The server speaks LSP over stdin and stdout, so any editor with an LSP client
+can run it. For VS Code, use the
+[extension](https://marketplace.visualstudio.com/items?itemName=thesmuks.pike-language-server).
 
-## Prerequisites
+[Install](#install) · [Neovim](#neovim) · [Helix](#helix) · [Emacs](#emacs-eglot) · [Kate](#kate) · [Sublime Text](#sublime-text) · [Any other client](#any-other-client) · [Options](#options) · [Trust](#trust) · [Features](#features) · [Troubleshooting](#troubleshooting)
 
-1. [Bun](https://bun.sh/) runtime installed and on PATH
-2. [Pike](https://pike.lysator.liu.se/) 8.0+ installed and on PATH
-3. Clone and build the server:
+## Install
 
-```bash
-git clone https://github.com/TheSmuks/pike-language-server.git
-cd pike-language-server
-bun install
-bun run build:standalone
-```
-
-The server binary is at `standalone/server.js`. Run it with:
+With Node.js 18 or newer:
 
 ```bash
-bun /path/to/pike-language-server/standalone/server.js --stdio
+npm install -g pike-language-server
 ```
 
-## Neovim (verified)
+Without Node.js, download the program for your system from the
+[latest release](https://github.com/TheSmuks/pike-language-server/releases/latest)
+(`linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64` or `windows-x64.exe`)
+and put it on `PATH` as `pike-language-server`:
 
-Tested with Neovim 0.10.4 and [nvim-lspconfig](https://github.com/neovim/nvim-lspconfig).
-
-### Setup with nvim-lspconfig
-
-Install nvim-lspconfig, then add to your `init.lua`:
-
-```lua
-local configs = require("lspconfig.configs")
-local lspconfig = require("lspconfig")
-
--- Register the pike-lsp config (if not already registered)
-if not configs.pike_lsp then
-  configs.pike_lsp = {
-    default_config = {
-      cmd = { "bun", "/path/to/pike-language-server/standalone/server.js", "--stdio" },
-      filetypes = { "pike", "pmod" },
-      root_dir = function(fname)
-        return vim.fs.dirname(vim.fs.find(".git", { path = fname, upward = true })[1])
-          or vim.fn.getcwd()
-      end,
-      single_file_support = true,
-    },
-  }
-end
-
-lspconfig.pike_lsp.setup({})
+```bash
+curl -fL -o pike-language-server \
+  https://github.com/TheSmuks/pike-language-server/releases/latest/download/pike-language-server-linux-x64
+chmod +x pike-language-server
 ```
 
-Replace `/path/to/pike-language-server` with the actual clone path.
+Check it:
 
-### Features verified on Neovim
+```bash
+pike-language-server --version
+```
 
-- LSP client attaches on `.pike` and `.pmod` files
-- Document symbols (classes, functions, variables, enums)
-- Hover (type info, AutoDoc documentation)
-- Completion with trigger characters `.`, `>`, `:`
-- Go-to-definition (same-file and cross-file)
-- Find references (workspace-wide)
-- Rename (with prepareRename support)
+Compiler errors and compiler-inferred types also need
+[Pike](https://pike.lysator.liu.se/) 8.0 or newer on `PATH`.
 
-### Configuration
+## Neovim
 
-The server reads its configuration from `initializationOptions` only — it never
-issues a `workspace/configuration` request. Use `init_options`; a `settings`
-block is silently ignored.
+Run with Neovim 0.10.4: the 0.10 block, the highlighting steps with the extra
+command for 0.10, and the [reference count command](#reference-counts-code-lens).
+The 0.11 block follows Neovim's manual (`:help lsp-quickstart`) and was not run.
+
+**Neovim 0.11 or newer**, in `init.lua`:
 
 ```lua
-lspconfig.pike_lsp.setup({
-  init_options = {
-    diagnosticMode = "realtime",  -- "realtime" | "saveOnly" | "off"
-    -- trust = "syntaxOnly",      -- never start Pike: for code you do not trust
-  },
+vim.lsp.config("pike", {
+  cmd = { "pike-language-server", "--stdio" },
+  filetypes = { "pike" },
+  root_markers = { "pike.json", ".git" },
+  -- init_options = { diagnosticMode = "saveOnly" },
+})
+vim.lsp.enable("pike")
+```
+
+`:checkhealth vim.lsp` shows whether the server is attached.
+
+**Neovim 0.10**, in `init.lua`:
+
+```lua
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "pike",
+  callback = function(args)
+    vim.lsp.start({
+      name = "pike",
+      cmd = { "pike-language-server", "--stdio" },
+      root_dir = vim.fs.root(args.buf, { "pike.json", ".git" }) or vim.fn.getcwd(),
+      -- init_options = { diagnosticMode = "saveOnly" },
+    })
+  end,
 })
 ```
 
-## Helix (verified)
+Options go in `init_options`, not in `settings`.
 
-> **Setting up Helix from scratch?** Follow the step-by-step
-> [Helix installation guide](helix-installation.md) instead — it covers
-> installing Helix, syntax highlighting, and troubleshooting. The summary below
-> assumes you already know your way around `languages.toml`.
+### Highlighting with tree-sitter (optional)
 
-Tested with Helix 25.01.1. Helix has no built-in Pike language, so you must
-define it yourself — `scope` and `file-types` are both required, and Helix
-rejects the *entire* user language config if `scope` is missing.
+Neovim highlights Pike without it: it ships a syntax file, and the server adds
+semantic highlighting. nvim-treesitter has no Pike parser, so
+`ensure_installed` cannot install one. To use tree-sitter, build the parser and
+copy its queries. This needs `git` and a C compiler. The parser is in format 15,
+which Neovim 0.11 and newer load:
 
-Add to `~/.config/helix/languages.toml`:
+```bash
+git clone --depth 1 --branch v1.5.1 https://github.com/TheSmuks/tree-sitter-pike
+cd tree-sitter-pike
+# Neovim 0.10 only: rebuild the parser in the older format (needs the tree-sitter CLI)
+# tree-sitter generate --abi 14 src/grammar.json
+site="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site"
+mkdir -p "$site/parser" "$site/queries/pike"
+cc -shared -fPIC -O2 -I src src/parser.c src/scanner.c -o "$site/parser/pike.so"
+cp queries/highlights.scm "$site/queries/pike/"
+```
+
+Then start it for Pike files:
+
+```lua
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "pike",
+  callback = function() vim.treesitter.start() end,
+})
+```
+
+## Helix
+
+The [Helix guide](helix-installation.md) has every step, including syntax
+highlighting and troubleshooting. In short, in `~/.config/helix/languages.toml`:
 
 ```toml
 [language-server.pike-lsp]
-command = "bun"
-args = ["/path/to/pike-language-server/standalone/server.js", "--stdio"]
-# Optional — see "Helix configuration" below:
-# config = { diagnosticMode = "realtime", trust = "syntaxOnly" }
-# trust = "syntaxOnly" never starts Pike, for code you do not trust — see "Trust".
+command = "pike-language-server"
+args = ["--stdio"]
+# config = { diagnosticMode = "saveOnly" }
 
 [[language]]
 name = "pike"
 scope = "source.pike"
-file-types = ["pike", "pmod", "mmod"]
+file-types = ["pike", "pmod"]
 comment-token = "//"
 indent = { tab-width = 2, unit = "  " }
 roots = ["pike.json", ".git"]
 language-servers = ["pike-lsp"]
 ```
 
-Verify the language server is wired up:
+`hx --health pike` shows whether Helix finds the server. The guide's server
+steps were verified with Helix 25.01.1. This block was checked against the Helix
+manual and not run again.
 
-```bash
-hx --health pike
+## Emacs (eglot)
+
+Emacs 29 and newer include eglot, and `pike-mode` is part of Emacs. Written
+from the eglot manual, not run:
+
+```elisp
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '(pike-mode . ("pike-language-server" "--stdio"))))
+(add-hook 'pike-mode-hook #'eglot-ensure)
 ```
 
-### Helix configuration
+Options go after the command:
+`("pike-language-server" "--stdio" :initializationOptions (:diagnosticMode "saveOnly"))`.
 
-Helix passes a `config` block to the server as `initializationOptions`, which is
-exactly where this server reads its settings from. Add the `config` key to the
-`[language-server.pike-lsp]` block you already defined above — do not repeat the
-block, or Helix will reject the file as a duplicate TOML table:
+## Kate
 
-```toml
-config = { diagnosticMode = "realtime" }  # "realtime" | "saveOnly" | "off"
-```
+Switch on the *LSP Client* plugin, then paste this into its *User Server
+Settings*. Written from the Kate handbook, not run:
 
-### Features verified on Helix
-
-Exercised against the standalone bundle using Helix 25.01.1's own client
-capabilities, and confirmed to return real results:
-
-- Document symbols, hover, goto-definition, find references
-- Completion (trigger characters `.`, `>`, `:`, `!`) and signature help
-- Rename and prepareRename — see the limitation below
-- Document highlight, selection range, workspace symbols
-- Formatting, inlay hints, code actions
-- Diagnostics (pushed by the server)
-
-Helix 25.01 has no semantic-token support, so the server's semantic tokens go
-unused there; highlighting comes from the tree-sitter grammar instead.
-
-**Rename limitation:** a *file-scope* declaration whose name collides with a
-Pike stdlib or predef name (`write`, `count`, `size`, …) cannot be renamed — it
-shadows the predef and propagates to dependent files by name, which the rename
-engine cannot disambiguate. Locals, parameters, and class members are always
-renameable, whatever they are called. This is not Helix-specific; it applies to
-every client, VSCode included.
-
-### Helix syntax highlighting with tree-sitter
-
-Highlight queries alone are **not** enough — Helix also needs a compiled Pike
-grammar, or it loads no parser and nothing is highlighted. You need both.
-
-Add the grammar to the same `languages.toml`:
-
-```toml
-[[grammar]]
-name = "pike"
-source = { git = "https://github.com/TheSmuks/tree-sitter-pike", rev = "main" }
-```
-
-Then fetch and build it, and install the highlight queries:
-
-```bash
-hx --grammar fetch
-hx --grammar build
-mkdir -p ~/.config/helix/runtime/queries/pike/
-cp queries/highlights.scm ~/.config/helix/runtime/queries/pike/highlights.scm
-```
-
-Confirm both parts are present — `hx --health pike` should report
-`Tree-sitter parser: ✓` and `Highlight queries: ✓`. This repository ships no
-textobject or indent queries, so those stay `✘`.
-
-### Neovim with nvim-treesitter
-
-nvim-treesitter uses tree-sitter queries for syntax highlighting. Copy
-`queries/highlights.scm` from this repository to your nvim-treesitter queries
-directory:
-
-```bash
-mkdir -p ~/.local/share/nvim/site/queries/pike/
-cp queries/highlights.scm ~/.local/share/nvim/site/queries/pike/
-```
-
-```lua
--- In your init.lua or treesitter config:
-require('nvim-treesitter.configs').setup {
-  ensure_installed = { 'pike' }, -- requires tree-sitter-pike parser
-  highlight = {
-    enable = true,
-    custom_captures = {
-      -- Map @keyword.import to @include for consistent styling
-      ['keyword.import'] = 'include',
-      ['function.method'] = 'function',
-      ['variable.parameter'] = 'variable',
-    },
-  },
+```json
+{
+  "servers": {
+    "pike": {
+      "command": ["pike-language-server", "--stdio"],
+      "highlightingModeRegex": "^Pike$",
+      "rootIndicationFileNames": ["pike.json", ".git"],
+      "initializationOptions": { "diagnosticMode": "realtime" }
+    }
+  }
 }
 ```
 
-The `custom_captures` map the audit-required captures to standard nvim-treesitter
-highlight groups. The tree-sitter-pike parser must be installed separately
-(via `:TSInstall pike` or your plugin manager).
+Kate's Pike mode covers `*.pike` only. Add `*.pmod` to it under
+*Open/Save > Modes & Filetypes*. Keep `rootIndicationFileNames`: without a
+project or a root file, Kate names your home directory as the workspace.
 
-## Generic LSP client configuration
+## Sublime Text
 
-The server requires:
-- **Transport:** stdio
-- **Command:** `bun /path/to/pike-language-server/standalone/server.js --stdio`
-- **File types:** `.pike`, `.pmod`, `.mmod`
-- **Trigger characters:** `.`, `>`, `:`
+Install the [LSP](https://packagecontrol.io/packages/LSP) package and a Pike
+syntax that uses the scope `source.pike`, such as
+[pike-for-sublime](https://github.com/poppa/pike-for-sublime). Then run
+*Preferences: LSP Server Configurations* from the command palette and add this.
+Written from the LSP package's manual, not run:
 
-### Trust
+```json
+{
+  "pike": {
+    "enabled": true,
+    "command": ["pike-language-server", "--stdio"],
+    "selector": "source.pike",
+    "initialization_options": { "diagnosticMode": "realtime" }
+  }
+}
+```
+
+## Any other client
+
+- **Command:** `pike-language-server --stdio`
+- **Files:** `.pike` and `.pmod`
+- **Workspace root:** the folder with `pike.json` or `.git`, sent as `rootUri`
+- **Options:** `initializationOptions`, below
+
+## Options
+
+The server reads its options from `initializationOptions` when it starts. The
+ones most often needed:
+
+| Option | Values | Default |
+|---|---|---|
+| `diagnosticMode` | `"realtime"`, `"saveOnly"` or `"off"` | `"realtime"` |
+| `diagnosticDebounceMs` | wait after a keystroke before compiling | `500` |
+| `maxNumberOfProblems` | per file | `100` |
+| `trust` | `"full"`, or `"syntaxOnly"` to [never start Pike](#trust) | `"full"` |
+| `pikeBinaryPath` | the Pike to use | `pike` on `PATH` |
+| `modulePaths`, `includePaths` | lists of folders to search | what Pike reports |
+| `indexingMode` | `"openFiles"`, `"full"` or `"auto"` | `"openFiles"` |
+| `roxenMode` | `"auto"`, `"on"` or `"off"` | `"auto"` |
+| `showReferencesCommand` | `true` if the client can [list references](#reference-counts-code-lens) | `false` |
+| `compilerChecksNotification` | `true` if the client shows [files that are not compiled](#files-that-are-not-compiled) itself | `false` |
+
+## Trust
 
 Compiling a Pike file can run code from the workspace. With the initialization
 option `trust` set to `"syntaxOnly"` the server never starts Pike: outline,
@@ -225,7 +218,7 @@ In this mode Pike's own modules are found only in the usual install directories.
 If yours is elsewhere, name its folders in the `modulePaths` and `includePaths`
 options, for example `["/my/pike/lib/modules"]` and `["/my/pike/lib/include"]`.
 
-### Reference counts (code lens)
+## Reference counts (code lens)
 
 Above each function the server shows a lens such as "2 references". LSP has no
 command that opens a list of references, so by default the lens is a title
@@ -251,7 +244,7 @@ vim.lsp.commands["pike.showReferences"] = function(command, ctx)
 end
 ```
 
-### Files that are not compiled
+## Files that are not compiled
 
 Pike cannot compile Roxen code outside a running Roxen. A file that includes a
 Roxen header, inherits Roxen's `"module"`, sets `module_type` to a `MODULE_*`
@@ -269,34 +262,53 @@ when it compiles it again or the document is closed.
 In any other file, a line that uses a name only Roxen provides gets one
 Information diagnostic (source `pike-lsp`, code `roxen-name`) instead of errors.
 
-### Server capabilities
+## Features
 
-| Capability | Supported |
-|------------|-----------|
-| documentSymbol | Yes |
-| definition | Yes |
-| references | Yes |
-| hover | Yes |
-| completion | Yes |
-| rename | Yes (with prepareRename) |
-| diagnostics | Yes (pushed by server) |
+What the server announces. An editor shows the ones it supports.
+
+<!-- capabilities:begin (generated by scripts/capability-table.ts) -->
+| Feature | LSP method | Details |
+|---|---|---|
+| Document updates | `textDocument/didChange` | changed parts only |
+| Hover: type and documentation | `textDocument/hover` |  |
+| Completion | `textDocument/completion` | after `.` `>` `:` `!` |
+| Parameter hints | `textDocument/signatureHelp` | after `(` `,` |
+| Go to Definition | `textDocument/definition` |  |
+| Go to Declaration | `textDocument/declaration` |  |
+| Go to Type Definition | `textDocument/typeDefinition` |  |
+| Go to Implementation | `textDocument/implementation` |  |
+| Find References | `textDocument/references` |  |
+| Rename | `textDocument/rename` | with `prepareRename` |
+| Highlight other uses in the file | `textDocument/documentHighlight` |  |
+| Outline | `textDocument/documentSymbol` |  |
+| Workspace symbol search | `workspace/symbol` |  |
+| Call hierarchy | `textDocument/prepareCallHierarchy` |  |
+| Type hierarchy | `textDocument/prepareTypeHierarchy` |  |
+| Quick fixes and refactorings | `textDocument/codeAction` | `quickfix`, `source.fixAll`, `source.organizeImports`, `refactor.extract.variable`, `refactor.rewrite` |
+| [Reference counts](#reference-counts-code-lens) | `textDocument/codeLens` |  |
+| Inlay hints: parameter names in calls | `textDocument/inlayHint` |  |
+| Semantic highlighting | `textDocument/semanticTokens` | whole file or changes only, or a range |
+| Folding | `textDocument/foldingRange` |  |
+| Expand selection | `textDocument/selectionRange` |  |
+| Links in `#include`, `inherit` and `import` | `textDocument/documentLink` |  |
+| Format the file | `textDocument/formatting` |  |
+| Format the selection | `textDocument/rangeFormatting` |  |
+| Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
+| Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
+| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested |
+<!-- capabilities:end -->
 
 ## Troubleshooting
 
-### "Parser not initialized" errors
+**The server does not start.** Run `pike-language-server --version` in the
+environment the editor starts from. An editor started from the desktop may have
+a shorter `PATH` than your shell. If so, use the full path of the program.
 
-The server initializes the tree-sitter parser on the `initialized` notification. If your client doesn't send this notification, parsing won't work. This is a bug in the client, not the server.
+**No compiler errors.** They need Pike 8.0 or newer on `PATH`: check
+`pike --version`. They are also off with [`trust: "syntaxOnly"`](#trust) and
+with `diagnosticMode: "off"`. Roxen code is not compiled, because Pike cannot
+compile it outside a running Roxen: set `roxenMode` to `"off"` to compile it
+anyway.
 
-### No diagnostics
-
-Diagnostics require Pike 8.0+ on PATH. Verify with:
-
-```bash
-pike --version
-```
-
-They are also off when the client sets [`trust`](#trust) to `"syntaxOnly"`.
-
-### No completion for stdlib symbols
-
-The server includes a pre-built stdlib index (9,016 symbols, runtime-reconciled). This should work without any configuration. If completions are missing, check that `stdlib-autodoc.json` exists in the same directory as `server.js`.
+**An option has no effect.** Check that it is in `initializationOptions`, and
+restart the server after a change.

@@ -32,7 +32,7 @@ fi
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/bin" "$OUT_DIR/standalone" "$OUT_DIR/docs"
 
-cp "$ROOT/bin/pike-language-server" "$OUT_DIR/bin/"
+cp "$ROOT/bin/pike-language-server" "$ROOT/bin/commandLine.mjs" "$OUT_DIR/bin/"
 chmod +x "$OUT_DIR/bin/pike-language-server"
 # Stamp the version so --version works without a repo checkout on disk — see
 # the VERSION_TOKEN comment in bin/pike-language-server.
@@ -91,8 +91,8 @@ Full guide, including syntax highlighting:
 
 ## Diagnostics
 
-Install [Pike](https://pike.lysator.liu.se/) 8.0+ and keep \`pike\` on PATH.
-Every other feature works without it.
+Install [Pike](https://pike.lysator.liu.se/) 8.0+ and keep \`pike\` on PATH
+for compiler errors and compiler-inferred types. The rest works without it.
 
 ## VS Code
 

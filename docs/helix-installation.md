@@ -3,8 +3,10 @@
 A complete, step-by-step setup for Helix — from nothing to a working Pike LSP
 with syntax highlighting.
 
-Verified against **Helix 25.01.1** on Linux. Every command and config block
-below was run end-to-end against a real Helix install.
+The language server steps were verified with **Helix 25.01.1** on Linux.
+Highlighting (step 5) needs **Helix 25.07 or newer**: the Pike grammar uses
+tree-sitter format 15, and Helix 25.01 reads formats up to 14. That is read from
+Helix's source; the highlighting steps were not run on 25.07.
 
 Helix needs two independent things, and they are configured separately:
 
@@ -14,7 +16,7 @@ Helix needs two independent things, and they are configured separately:
 | **Tree-sitter grammar** | syntax highlighting | `[[grammar]]` + `hx --grammar build` + highlight queries |
 
 Setting up only the first leaves you with a working LSP and **no highlighting**.
-Steps 1–5 cover the LSP; step 6 covers highlighting.
+Steps 1–4 cover the LSP; step 5 covers highlighting.
 
 ---
 
@@ -32,9 +34,9 @@ hx --version
 
 Pick **one**. Nothing here requires cloning or building.
 
-[Pike](https://pike.lysator.liu.se/) 8.0+ on `PATH` is optional: it powers
-diagnostics only. Hover, completion, goto, references, and rename all work
-without it.
+[Pike](https://pike.lysator.liu.se/) 8.0+ on `PATH` is optional: compiler
+errors and compiler-inferred types need it. Hover, completion, goto, references
+and rename work without it.
 
 ### a. Native binary — no runtime at all (simplest)
 
@@ -59,9 +61,11 @@ npm install -g pike-language-server
 
 ### c. Tarball — needs Node 18+ or Bun
 
+Download `pike-language-server-standalone-<version>.tar.gz` from the
+[latest release](https://github.com/TheSmuks/pike-language-server/releases/latest), then:
+
 ```bash
-curl -L https://github.com/TheSmuks/pike-language-server/releases/latest/download/pike-language-server-standalone.tar.gz \
-  | tar xz -C ~/.local/share
+tar xzf pike-language-server-standalone-*.tar.gz -C ~/.local/share
 ```
 
 Extracts to `~/.local/share/pike-language-server/`. Keep the `.wasm` and `.json`
@@ -70,11 +74,9 @@ files next to `server.js` — they are resolved relative to it.
 ### Verify
 
 ```bash
-pike-language-server --stdio    # binary or npm
+pike-language-server --version    # binary or npm
+node ~/.local/share/pike-language-server/server.js --version    # tarball
 ```
-
-It waits silently for LSP traffic on stdin; `Ctrl-D` exits. (It will also exit
-immediately on end-of-input, which is normal — a client keeps the stream open.)
 
 ### d. From source
 
@@ -88,7 +90,7 @@ bun run build:standalone
 bun run check:standalone   # asserts it really answers LSP
 ```
 
-## 4. Configure Helix
+## 3. Configure Helix
 
 Add to `~/.config/helix/languages.toml` (create the file if it does not exist).
 
@@ -99,7 +101,7 @@ executable name:
 [language-server.pike-lsp]
 command = "pike-language-server"
 args = ["--stdio"]
-# Optional — see "Helix configuration" below:
+# Optional — see step 6:
 # config = { diagnosticMode = "realtime" }
 
 [[language]]
@@ -129,17 +131,18 @@ easy to omit and both are fatal:
 - **`file-types` is what attaches Pike to your files.** Without it, Helix never
   recognises a `.pike` file and the server never starts.
 
-## 5. Verify the language server
+## 4. Verify the language server
 
 ```bash
 hx --health pike
 ```
 
-You want a green check next to `bun`:
+You want a green check next to the command you configured, here
+`pike-language-server`:
 
 ```
 Configured language servers:
-  ✓ bun: /home/you/.bun/bin/bun
+  ✓ pike-language-server: /home/you/.local/bin/pike-language-server
 ```
 
 Then open a Pike file and confirm the server actually attached:
@@ -159,7 +162,7 @@ A non-zero count means Helix and the server are talking. Inside the editor,
 
 At this point the LSP is fully working, but the file is **not highlighted**.
 
-## 6. Syntax highlighting
+## 5. Syntax highlighting
 
 Highlighting is tree-sitter, entirely separate from the LSP. It needs a
 compiled grammar **and** highlight queries — one without the other gives you
@@ -170,16 +173,17 @@ Add the grammar to the same `~/.config/helix/languages.toml`:
 ```toml
 [[grammar]]
 name = "pike"
-source = { git = "https://github.com/TheSmuks/tree-sitter-pike", rev = "main" }
+source = { git = "https://github.com/TheSmuks/tree-sitter-pike", rev = "v1.5.1" }
 ```
 
-Fetch and compile it, then install the queries from this repository:
+Fetch and compile it, then install the queries of the same version:
 
 ```bash
 hx --grammar fetch
 hx --grammar build
 mkdir -p ~/.config/helix/runtime/queries/pike/
-cp queries/highlights.scm ~/.config/helix/runtime/queries/pike/highlights.scm
+curl -fL -o ~/.config/helix/runtime/queries/pike/highlights.scm \
+  https://raw.githubusercontent.com/TheSmuks/tree-sitter-pike/v1.5.1/queries/highlights.scm
 ```
 
 `hx --grammar fetch` and `build` operate on *every* grammar Helix knows about,
@@ -197,13 +201,13 @@ Textobject queries: ✘
 Indent queries: ✘
 ```
 
-`Textobject` and `Indent` stay `✘` — this repository ships no such queries.
+`Textobject` and `Indent` stay `✘`: these steps install the highlight queries only.
 
-## 7. Optional configuration
+## 6. Optional configuration
 
 Server settings go in a `config` key on the language-server block you already
-created. Helix delivers it as `initializationOptions`, which is the only place
-this server reads settings from:
+created. Helix delivers it as `initializationOptions`, where the server reads
+its options:
 
 ```toml
 config = { diagnosticMode = "realtime" }  # "realtime" | "saveOnly" | "off"
@@ -231,26 +235,18 @@ read the first line of output.
 **`Error parsing user language config: TOML parse error`** — you almost
 certainly declared `[language-server.pike-lsp]` twice. Merge the blocks.
 
-**`hx --health pike` shows `✘ bun`** — Bun is not on the `PATH` Helix sees. Use
-an absolute path in `command`, e.g. `command = "/home/you/.bun/bin/bun"`.
+**`hx --health pike` shows `✘ pike-language-server`** — the program is not on
+the `PATH` Helix sees. Use an absolute path in `command`.
 
-**Server never attaches** — check the path in `args` resolves, then re-test the
-build from the repository clone:
-
-```bash
-bun run check:standalone
-```
-
-This spawns the server exactly as Helix does and asserts it answers an LSP
-`initialize`. If it fails, re-run `bun run build:standalone`. (Running
-`bun standalone/server.js --stdio` by hand proves little: with no LSP client on
-the other end it reads end-of-input and exits 0 straight away.)
+**Server never attaches** — run the configured command with `--version` in the
+same shell. If that prints a version, `~/.cache/helix/helix.log` has the reason.
 
 **No highlighting, LSP works** — `hx --health pike` reports
-`Tree-sitter parser: None`. Finish step 6; queries alone are not enough.
+`Tree-sitter parser: None`. Finish step 5; queries alone are not enough. With
+Helix 25.01 the grammar cannot be loaded at all: use 25.07 or newer.
 
 **No diagnostics, everything else works** — Pike is not on `PATH`. Check
-`pike --version`. Diagnostics are the only feature that needs the Pike binary.
+`pike --version`.
 
 **Nothing works after an upgrade** — Helix config errors are printed at startup
 and scroll past instantly. `hx --health pike` reprints them.

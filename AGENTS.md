@@ -244,6 +244,8 @@ CI uses separate workflow files, one concern per file. See [docs/ci.md](./docs/c
 | `changelog-check.yml` | Changelog update enforcement (PRs only) |
 | `blob-size-policy.yml` | Rejects oversized files (PRs only) |
 | `branch-cleanup.yml` | Deletes merged feature branches |
+| `limitations-pull-request.yml` | A PR that closes an issue of `docs/known-limitations.md` removes its line |
+| `limitations-live.yml` | Daily and on `main`: the listed issues are still open |
 
 ## Agent Behavior
 

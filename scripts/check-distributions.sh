@@ -31,7 +31,35 @@ FAILED=0
 
 banner() { printf '\n=== %s ===\n' "$1"; }
 
+# --help and --version must answer while stdin stays open: an editor or a
+# terminal never closes it, so a server that ignores the flag looks hung (#294).
+check_flags() { # $1 = JSON argv array of the server
+  local expected
+  expected="pike-language-server $(tr -d '[:space:]' < "$ROOT/.template-version")"
+  if node --input-type=module - "$1" "$expected" <<'FLAGS'
+import { spawn } from "node:child_process";
+const [bin, ...args] = JSON.parse(process.argv[2]);
+const answer = (flag) => new Promise((done) => {
+  const child = spawn(bin, [...args, flag], { stdio: ["pipe", "pipe", "inherit"] });
+  const timer = setTimeout(() => child.kill(), 15000);
+  let out = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.on("close", (code) => { clearTimeout(timer); done(`${code} ${out}`); });
+});
+const [version, help] = await Promise.all([answer("--version"), answer("--help")]);
+const good = version === `0 ${process.argv[3]}\n` && help.startsWith("0 ") && help.includes("Usage:");
+console.log(`  ${good ? "PASS" : "FAIL"}  --version and --help answer with stdin open`);
+if (!good) console.error(JSON.stringify({ version, help }));
+process.exit(good ? 0 : 1);
+FLAGS
+  then
+    return 0
+  fi
+  FAILED=1
+}
+
 sweep() { # $1 = JSON argv array
+  check_flags "$1"
   if PIKE_LSP_SERVER_CMD="$1" node "$SCRIPT_DIR/check-helix-lsp.mjs"; then
     return 0
   fi

@@ -1,0 +1,31 @@
+name: Limitations (live)
+
+# Asks GitHub whether every issue of docs/known-limitations.md is still open.
+# Issues are also closed by hand, so this runs daily. It never runs for a pull
+# request, which could not help it.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: limitations-live-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  limitations-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/check-known-limitations.ts --live

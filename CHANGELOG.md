@@ -51,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - In any other file, a line that uses a name only Roxen provides gets a note ("status is provided by Roxen when the module runs") instead of errors. All other compiler errors are shown.
   - When a file is not compiled, the VS Code status bar says "Roxen file: compiler checks off". Other editors get a message once per session and a log line per file.
   - `pike.roxen.mode: "off"` now compiles every file.
+- **`--help` and `--version` work however the server is started** (#294): `node server.mjs`, the tarball and the standalone programs print the text and exit. They started a server, or exited without a word.
+- **Pike 9 is no longer reported as older than 8.0** in the server's log (#289).
+- **The editor instructions match the server** (#295).
+  - [Other editors](./docs/other-editors.md) starts from `npm install -g pike-language-server` and the release programs, instead of a clone and Bun. It covers Neovim 0.10 and 0.11, Helix, Emacs, Kate and Sublime Text, says which of them were run, and lists every feature the server announces.
+  - The [Helix guide](./docs/helix-installation.md) no longer links a download that does not exist, and says that highlighting needs Helix 25.07 or newer (read from its source, not run).
+  - The settings `indexing.mode` `full` and `auto` say what they do: `full` stops at 500 files, and `auto` indexes only a workspace of at most 500 files.
+  - [Known limitations](./docs/known-limitations.md) lists open issues only. CI checks that a pull request which closes one removes its line, and asks GitHub daily about the rest.
 
 ## [0.10.2] — 2026-12-23
 
