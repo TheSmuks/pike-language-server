@@ -24,6 +24,7 @@
  */
 
 import { describe, test, expect, afterAll, beforeAll } from "bun:test";
+import type { PikeWorkerQueue } from "../../server/src/features/pikeWorkerQueue";
 import { PikeWorker } from "../../server/src/features/pikeWorker";
 import { createTestServer, createSilentStream, waitForIndexed, type TestServer } from "./helpers";
 import { pikeAvailable } from "../helpers/pikeAvailable";
@@ -153,26 +154,16 @@ describe("PikeWorker stop: unit-level (no Pike required)", () => {
     expect((worker as any).proc).toBeNull();
   });
 
-  test("stop() clears the sending flag", () => {
+  // With requests that Pike has is in workerQueue.test.ts.
+  test("stop() rejects what is queued", () => {
     const worker = new PikeWorker();
-    (worker as any).sending = true;
-    worker.stop();
-    expect((worker as any).sending).toBe(false);
-  });
-
-  test("stop() empties the queue", () => {
-    const worker = new PikeWorker();
-    (worker as any).queues[0].push({
-      payload: "test",
-      resolve: () => {},
-      reject: () => {},
-      timeout: setTimeout(() => {}, 10000),
-      priority: 0,
+    const rejected: string[] = [];
+    (worker as unknown as { queue: PikeWorkerQueue }).queue.add({
+      id: 1, payload: "test", priority: 0, queuedAtMs: 0,
+      resolve: () => {}, reject: (error) => { rejected.push(error.message); },
     });
-    expect((worker as any).queues[0].length).toBe(1);
-
     worker.stop();
-    expect((worker as any).queues[0].length).toBe(0);
+    expect(rejected).toEqual(["Pike worker stopped"]);
   });
 
   test("isAvailable returns true when Pike was never attempted", () => {
@@ -196,7 +187,7 @@ describe("Shutdown deadline: worker termination guarantee (Phase 3, T029)", () =
 
   test("T029: forceKillForTimeout is safe on unstarted worker (no-op)", () => {
     const worker = new PikeWorker();
-    // No proc → early return. Must not throw.
+    // There is no process to kill. Must not throw.
     expect(() => worker.forceKillForTimeout(42)).not.toThrow();
   });
 

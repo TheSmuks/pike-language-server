@@ -12,7 +12,9 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { readDocument } from "./accessResolver";
+import { canAskCompiler, compilerTypeAt } from "./compilerType";
 import { getCompletions } from "./completion";
+import type { AskCompiler } from "./completion-compiler";
 import { findIdentifierPrefixRange } from "./completion-items";
 import { parse, withBorrowedTree } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
@@ -95,6 +97,14 @@ function buildMemberResolver(
   };
 }
 
+function compilerFor(ctx: NavigationContext, uri: string, token: CancellationToken): AskCompiler {
+  return async (place) => {
+    if (!(await canAskCompiler(ctx, uri))) return null;
+    const expression = await place();
+    return expression && compilerTypeAt(ctx, uri, expression, token);
+  };
+}
+
 /** Handle textDocument/completion requests. */
 async function handleCompletion(
   connection: Connection,
@@ -133,6 +143,7 @@ async function handleCompletion(
           // changed, so completion never touches the filesystem.
           roxenActive: ctx.roxenActive.get(params.textDocument.uri) === true,
           readText: uri => readDocument(ctx, uri),
+          askCompiler: compilerFor(ctx, params.textDocument.uri, token),
         },
       );
 

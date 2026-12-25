@@ -15,8 +15,15 @@ export interface PikeWorkerConfig {
   maxRequestsBeforeRestart: number;
   /** Max active minutes before forced restart. Default: 30. */
   maxActiveMinutes: number;
-  /** Per-request timeout in milliseconds. Default: 5000 (5s). */
+  /** How long the worker may take for one request, in milliseconds. Waiting for its turn does not count. Default: 5000 (5s). */
   requestTimeoutMs: number;
+  /**
+   * For how many milliseconds more urgent requests may hold a background one
+   * back; what it waits for others like it does not count. Longer than two
+   * quick requests take, shorter than a compile that is felt (ADR 0051).
+   * Default: 50.
+   */
+  backgroundWaitMsMax: number;
   /** Process nice value (Linux). Default: 5. Set to 0 to disable. */
   niceValue: number;
   /** Path to the Pike binary. Default: "pike". */
@@ -41,6 +48,7 @@ export const DEFAULT_CONFIG: PikeWorkerConfig = {
   maxRequestsBeforeRestart: 100,
   maxActiveMinutes: 30,
   requestTimeoutMs: 5_000,
+  backgroundWaitMsMax: 50,
   niceValue: 5,
   pikeBinaryPath: process.env.PIKE_BINARY ?? "pike",
 };
@@ -167,11 +175,13 @@ export class PikeUnavailableError extends Error {
 import type { CancellationToken } from "vscode-languageserver/node";
 
 export interface QueueItem {
+  id: number;
   payload: string;
   resolve: (response: PikeResponse) => void;
   reject: (error: Error) => void;
-  timeout: ReturnType<typeof setTimeout>;
-  token?: CancellationToken;
+  queuedAtMs: number;
+  /** Read when its turn comes: then a request that nobody needs any more is not sent. */
+  token?: Pick<CancellationToken, "isCancellationRequested">;
   /** Priority: lower number = higher priority. Default 0 (highest). */
   priority: number;
 }

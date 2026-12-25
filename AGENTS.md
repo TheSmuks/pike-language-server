@@ -65,6 +65,8 @@ thing you trust before pushing.
   replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
   `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
   wall time follows machine load. Server logs arrive as `pike/log` notifications, not `window/logMessage`.
+  `library-requests.mjs` counts the CPU of completion and hover with Pike included; `worker-wait.ts` measures who
+  waits for whom at the Pike worker (ADR 0051).
 
 ## Code Style
 

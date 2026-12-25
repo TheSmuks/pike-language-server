@@ -8,6 +8,9 @@
  * the file as it is while the name is being typed, with the rest of the line
  * not there yet.
  *
+ * Where definition has no answer there is nothing to compare with. Completion is
+ * asked once, and the report counts how often it has no member to offer either.
+ *
  * A protected or private member is reported apart (`hidden`): definition goes
  * to it because it is what the code means, but indexing never reaches it.
  *
@@ -161,7 +164,8 @@ export async function sweepFile(client: Client, root: string, accesses: Access[]
       source: lines[access.line].trim(),
       target: target && `${target.uri}:${target.range.start.line + 1}`,
       isHidden: target !== null && isHiddenAt(target),
-      probes: target ? await probeWritten(editor, uri, access) : [],
+      probes: target ? await probeWritten(editor, uri, access)
+        : [await editor.complete("no definition", uri, access.line, access.character)],
     };
     found.push({ access, row });
   }
@@ -227,7 +231,10 @@ function report(rows: Row[]): void {
     console.log(`  misses ${at}: ${misses.filter(miss => miss.endsWith(`| ${at}`)).length}`);
   }
   console.log(`  accesses with a miss: ${new Set(misses.map(miss => miss.split(" | ")[0])).size}`);
-  const ms = rows.flatMap(row => row.probes.map(probe => probe.ms)).sort((a, b) => a - b);
+  const unresolved = rows.filter(row => row.target === null);
+  const memberless = unresolved.filter(row => row.probes[0].labels.length === 0);
+  console.log(`  no definition: ${unresolved.length}, completion offers nothing either: ${memberless.length}`);
+  const ms = resolved.flatMap(row => row.probes.map(probe => probe.ms)).sort((a, b) => a - b);
   console.log(`  completion ms: p50 ${percentile(ms, 0.5)}, p95 ${percentile(ms, 0.95)}, max ${percentile(ms, 1)}`);
 }
 
