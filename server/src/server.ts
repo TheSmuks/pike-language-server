@@ -39,6 +39,7 @@ import { registerInitHandler } from "./serverInitHandler";
 import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
+import { fitAnswers } from "./features/fitAnswers";
 
 // ---------------------------------------------------------------------------
 // Server factory — reusable for production and tests
@@ -100,8 +101,7 @@ function registerPostInitHandler(
       formattingConfig: ctx.formattingConfig,
       backgroundIndexEnabled: ctx.backgroundIndexEnabled,
       backgroundIndexBatchSize: ctx.backgroundIndexBatchSize,
-      clientSupportsWatchedFiles: ctx.clientSupportsWatchedFiles,
-      clientSupportsSemanticTokensRefresh: ctx.clientSupportsSemanticTokensRefresh,
+      clientFeatures: ctx.clientFeatures,
       resourceConfig: ctx.resourceConfig,
       resourceState: ctx.resourceState,
     });
@@ -164,13 +164,13 @@ function registerFeatureHandlers(
     diagnosticManager: ctx.diagnosticManager,
     upsertInFlight: ctx.upsertInFlight,
     get debugTelemetry() { return ctx.debugTelemetry; },
-    get clientSupportsSnippetEdits() { return ctx.clientSupportsSnippetEdits; },
+    get clientFeatures() { return ctx.clientFeatures; },
     get clientOpensReferences() { return ctx.clientOpensReferences; },
     connection: ctx.connection,
     beforeRequest,
   };
 
-  const tracked = trackRequests(connection, ctx);
+  const tracked = fitAnswers(trackRequests(connection, ctx), () => ctx.clientFeatures);
   registerHoverHandler(tracked, handlerContext);
   registerNavigationHandlers(tracked, handlerContext);
   registerFormattingHandler(tracked, {

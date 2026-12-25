@@ -29,6 +29,7 @@ import type { ResourceConfiguration } from "./features/resourceTypes";
 import type { ResourceStateTracker } from "./features/resourceState";
 import { createHeapPressureGovernor } from "./features/memoryGovernor";
 import type { HibernationManager } from "./features/hibernation";
+import type { ClientFeatures } from "./clientFeatures";
 
 // ---------------------------------------------------------------------------
 // Fail-fast error handlers (T040)
@@ -155,8 +156,7 @@ export interface InitializedContext {
   formattingConfig: { insertFinalNewline: boolean; operatorSpacing: boolean };
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
-  clientSupportsWatchedFiles: boolean;
-  clientSupportsSemanticTokensRefresh: boolean;
+  clientFeatures: ClientFeatures;
   backgroundIndexCts?: import("vscode-languageserver-protocol").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   /** Phase 3: resource config for memory-budget checks. */
@@ -225,8 +225,8 @@ function probePikeBinaryStep(connection: Connection, worker: PikeWorker): void {
   });
 }
 
-function registerFileWatchersStep(connection: Connection, clientSupportsWatchedFiles: boolean): void {
-  if (clientSupportsWatchedFiles) {
+function registerFileWatchersStep(connection: Connection, client: ClientFeatures): void {
+  if (client.fileWatcherRegistration) {
     logInfo(connection, "[init] step 7d: registering file watchers");
     connection.client.register(
       DidChangeWatchedFilesNotification.type,
@@ -285,7 +285,7 @@ function startBackgroundIndexing(
     connection,
     documents: ctx.documents,
     index,
-    clientSupportsSemanticTokensRefresh: ctx.clientSupportsSemanticTokensRefresh,
+    clientFeatures: ctx.clientFeatures,
     diagnosticManager: ctx.diagnosticManager,
   });
 
@@ -375,7 +375,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     documents,
     index,
     worker,
-    clientSupportsWatchedFiles,
+    clientFeatures,
     backgroundIndexEnabled,
     backgroundIndexBatchSize,
   } = ctx;
@@ -390,7 +390,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     // Not in `initialize`: vscode-languageclient drops notifications until then.
     logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");
   }
-  registerFileWatchersStep(connection, clientSupportsWatchedFiles);
+  registerFileWatchersStep(connection, clientFeatures);
 
   const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), 'tree-sitter-pike.wasm');
   const currentWasmHash = computeWasmHash(wasmPath);

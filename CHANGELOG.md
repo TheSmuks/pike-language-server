@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Editors get only what they said they support** (#287, ADR 0056). In Neovim without a snippet plugin, completion inserted text such as `write(${1:fmt}, ${2:args})`. It inserts the name now. An editor that shows no markdown gets plain text, one without a symbol tree gets a flat outline, and progress, refreshes, commit characters, preselection and newer symbol kinds go only to those that announced them. An editor that relied on more than it announces has to announce it.
 - **A client that sends only `workspaceFolders` has a workspace.** The server read `rootUri` and `rootPath`, which LSP has deprecated, so such a client got no workspace symbols and no references outside its open files. The first folder is used now; more than one folder is still to come (#291).
 - **What you ask for no longer waits behind queued compiles.** Requests to Pike were handed over all at once, in the order they came, so a hover waited for every compile before it and a cancelled request was compiled anyway.
   - Errors still appear while the pointer moves: what you point at holds diagnostics back for 50 ms at most, plus the compile that runs then. With compiles of 150 ms an error shows about 0.6 s after the edit, half a second of which is the pause after typing.

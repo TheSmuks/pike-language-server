@@ -9,6 +9,7 @@ import type { Connection } from "vscode-languageserver/node";
 import type { InitializeParams } from "vscode-languageserver/node";
 import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
+import { readClientFeatures } from "./clientFeatures";
 import { workspaceRootPath } from "./workspaceRoot";
 import { uriToPath } from "./util/uri";
 import type { Tree } from "web-tree-sitter";
@@ -117,14 +118,7 @@ async function handleInitialize(
   logInfo(ctx.connection, "[init] step 6: onInitialize — client connected");
 
   const rootPath = workspaceRootPath(params);
-  ctx.clientSupportsWatchedFiles =
-    params.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
-  ctx.clientSupportsSemanticTokensRefresh =
-    params.capabilities?.workspace?.semanticTokens?.refreshSupport === true;
-  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
-  const editSupport = params.capabilities?.workspace?.workspaceEdit;
-  ctx.clientSupportsSnippetEdits =
-    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
+  ctx.clientFeatures = readClientFeatures(params.capabilities);
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;
@@ -147,7 +141,7 @@ async function handleInitialize(
   ctx.lifecycleState = "running";
 
   return {
-    ...buildServerCapabilities(),
+    ...buildServerCapabilities(ctx.clientFeatures),
     serverInfo: { name: "pike-language-server", version: SERVER_VERSION },
   };
 }

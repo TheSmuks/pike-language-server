@@ -12,6 +12,7 @@ import {
 } from "vscode-languageserver/node";
 import type { InitializeResult } from "vscode-languageserver/node";
 import { SEMANTIC_TOKENS_LEGEND } from "./features/semanticTokens";
+import type { ClientFeatures } from "./clientFeatures";
 
 // ---------------------------------------------------------------------------
 // Sub-helpers
@@ -94,9 +95,12 @@ function buildWorkspaceFileOperations(): object {
 
 /**
  * Build the InitializeResult (including the capabilities object) returned
- * to the client during the `initialize` handshake.
+ * to the client during the `initialize` handshake. Without a client, what the
+ * server offers to one that can do everything.
  */
-export function buildServerCapabilities(): InitializeResult {
+export function buildServerCapabilities(
+  client: Pick<ClientFeatures, "codeActionLiterals" | "renamePrepare"> = { codeActionLiterals: true, renamePrepare: true },
+): InitializeResult {
   return {
     capabilities: {
       textDocumentSync: buildTextDocumentSync(),
@@ -105,7 +109,8 @@ export function buildServerCapabilities(): InitializeResult {
       declarationProvider: true,
       typeDefinitionProvider: true,
       referencesProvider: true,
-      renameProvider: { prepareProvider: true },
+      // The options may be sent only to a client that prepares renames.
+      renameProvider: client.renamePrepare ? { prepareProvider: true } : true,
       hoverProvider: true,
       completionProvider: buildCompletionProvider(),
       semanticTokensProvider: buildSemanticTokensProvider(),
@@ -118,7 +123,8 @@ export function buildServerCapabilities(): InitializeResult {
         retriggerCharacters: [','],
       },
       inlayHintProvider: { resolveProvider: false },
-      codeActionProvider: buildCodeActionProvider(),
+      // Every code action here is an edit, and such a client takes only commands.
+      ...(client.codeActionLiterals && { codeActionProvider: buildCodeActionProvider() }),
       workspaceSymbolProvider: true,
       documentLinkProvider: { resolveProvider: false },
       documentFormattingProvider: true,

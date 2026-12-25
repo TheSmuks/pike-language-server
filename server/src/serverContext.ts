@@ -5,6 +5,7 @@
  * TigerStyle function limit.
  */
 
+import { readClientFeatures, type ClientFeatures } from "./clientFeatures";
 import { FileOutlines } from "./features/fileOutline";
 import type { FoundFile } from "./features/dependencyClosure";
 import type { Connection } from "vscode-languageserver/node";
@@ -88,10 +89,8 @@ export interface ServerContext {
   formattingConfig: FormattingConfig;
   backgroundIndexEnabled: boolean;
   backgroundIndexBatchSize: number;
-  clientSupportsWatchedFiles: boolean;
-  clientSupportsSemanticTokensRefresh: boolean;
-  /** The client applies snippets in workspace edits (LSP 3.18). */
-  clientSupportsSnippetEdits: boolean;
+  /** What the client announced. Set by `initialize`. */
+  clientFeatures: ClientFeatures;
   /** The client has the command `pike.showReferences` (its option says so). */
   clientOpensReferences: boolean;
   /** The client handles `pike/compilerChecks` (its option says so). */
@@ -409,9 +408,7 @@ function mutableContextDefaults() {
     formattingConfig: { insertFinalNewline: true, operatorSpacing: false },
     backgroundIndexEnabled: true,
     backgroundIndexBatchSize: 8,
-    clientSupportsWatchedFiles: false,
-    clientSupportsSemanticTokensRefresh: false,
-    clientSupportsSnippetEdits: false,
+    clientFeatures: readClientFeatures(),
     clientOpensReferences: false,
     clientShowsCompilerChecks: false,
     debugTelemetry: false,

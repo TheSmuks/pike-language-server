@@ -25,12 +25,13 @@ import type { TextDocuments } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { logError, ErrorCategory } from "../util/errorLog";
 import type { WorkspaceIndex } from "./workspaceIndex";
+import type { ClientFeatures } from "../clientFeatures";
 
 export interface IndexWarmRefreshContext {
   connection: Connection;
   documents: TextDocuments<TextDocument>;
   index: WorkspaceIndex;
-  clientSupportsSemanticTokensRefresh: boolean;
+  clientFeatures: Pick<ClientFeatures, "codeLensRefresh" | "semanticTokensRefresh">;
   diagnosticManager: { onDidChange(uri: string): void };
 }
 
@@ -86,6 +87,7 @@ export function createIndexWarmRefresh(
 }
 
 function requestCodeLensRefresh(ctx: IndexWarmRefreshContext): void {
+  if (!ctx.clientFeatures.codeLensRefresh) return;
   try {
     const result = ctx.connection.sendRequest(
       "workspace/codeLens/refresh",
@@ -111,7 +113,7 @@ function requestCodeLensRefresh(ctx: IndexWarmRefreshContext): void {
 }
 
 function requestSemanticTokensRefresh(ctx: IndexWarmRefreshContext): void {
-  if (!ctx.clientSupportsSemanticTokensRefresh) return;
+  if (!ctx.clientFeatures.semanticTokensRefresh) return;
   try {
     const result = ctx.connection.languages.semanticTokens.refresh() as unknown;
     if (result && typeof (result as Promise<void>).catch === "function") {

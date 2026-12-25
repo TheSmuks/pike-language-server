@@ -165,7 +165,7 @@ function propagateDependentInvalidation(
     }
   }
 
-  if (ctx.clientSupportsSemanticTokensRefresh) {
+  if (ctx.clientFeatures.semanticTokensRefresh) {
     try {
       ctx.connection.languages.semanticTokens.refresh();
     } catch {

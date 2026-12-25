@@ -22,7 +22,9 @@ import {
   createConnection,
   ProposedFeatures,
 } from "vscode-languageserver/node";
+import type { ClientCapabilities } from "vscode-languageserver/node";
 import { createPikeServer, PikeServer } from "../../server/src/server";
+import { everyCapability } from "../helpers/clientCapabilities";
 
 // ---------------------------------------------------------------------------
 // Silent stream — suppresses writes after destroy to avoid unhandled errors
@@ -102,6 +104,18 @@ export interface TestServer {
   teardown(): Promise<void>;
 }
 
+/** Everything a client can show. What it can be asked is what the options say. */
+function testClientCapabilities(options: TestServerOptions = {}): ClientCapabilities {
+  return {
+    textDocument: everyCapability().textDocument,
+    window: { workDoneProgress: options.workDoneProgress === true },
+    workspace: {
+      symbol: everyCapability().workspace?.symbol,
+      workspaceEdit: options.snippetEdits ? everyCapability().workspace?.workspaceEdit : undefined,
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
@@ -166,12 +180,7 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
   await client.sendRequest("initialize", {
     processId: null,
     rootUri: options?.rootUri ?? null,
-    capabilities: {
-      window: options?.workDoneProgress ? { workDoneProgress: {} } : undefined,
-      workspace: options?.snippetEdits
-        ? { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }
-        : undefined,
-    },
+    capabilities: testClientCapabilities(options),
     initializationOptions: options?.initializationOptions,
   });
   // The initialized notification triggers parser init
