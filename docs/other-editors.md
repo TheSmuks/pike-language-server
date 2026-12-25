@@ -371,6 +371,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | Format the file | `textDocument/formatting` |  |
 | Format the selection | `textDocument/rangeFormatting` |  |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
+| Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->

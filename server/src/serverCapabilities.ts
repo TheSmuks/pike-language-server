@@ -67,8 +67,9 @@ function buildCodeActionProvider(): object {
   };
 }
 
-function buildWorkspaceFileOperations(): object {
+function buildWorkspaceCapabilities(): object {
   return {
+    workspaceFolders: { supported: true, changeNotifications: true },
     fileOperations: {
       didRename: {
         filters: [
@@ -132,7 +133,7 @@ export function buildServerCapabilities(
       typeHierarchyProvider: true,
       codeLensProvider: { resolveProvider: true },
       implementationProvider: true,
-      workspace: buildWorkspaceFileOperations(),
+      workspace: buildWorkspaceCapabilities(),
     },
   } satisfies InitializeResult;
 }

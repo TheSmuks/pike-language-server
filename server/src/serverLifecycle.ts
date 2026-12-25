@@ -7,7 +7,7 @@
 
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Connection, TextDocuments, DidChangeWatchedFilesNotification, CancellationTokenSource } from "vscode-languageserver/node";
+import { Connection, type Disposable, TextDocuments, DidChangeWatchedFilesNotification, CancellationTokenSource } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { isParserReady, parse, initParser } from "./parser";
 import type { WorkspaceIndex } from "./features/workspaceIndex";
@@ -159,6 +159,8 @@ export interface InitializedContext {
   clientFeatures: ClientFeatures;
   backgroundIndexCts?: import("vscode-languageserver-protocol").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
+  /** What the client watches for the server, to end it. */
+  fileWatchers?: Disposable;
   /** Phase 3: resource config for memory-budget checks. */
   resourceConfig: ResourceConfiguration;
   /** Phase 3: resource state tracker for degraded-mode transitions. */
@@ -225,15 +227,21 @@ function probePikeBinaryStep(connection: Connection, worker: PikeWorker): void {
   });
 }
 
-function registerFileWatchersStep(connection: Connection, index: WorkspaceIndex, client: ClientFeatures): void {
-  if (client.fileWatcherRegistration) {
+/** Ask the client to watch the workspace's files. Asked again, it stops what it was asked before. */
+export function registerFileWatchers(ctx: InitializedContext): void {
+  const { connection, index } = ctx;
+  if (ctx.clientFeatures.fileWatcherRegistration) {
     logInfo(connection, "[init] step 7d: registering file watchers");
     connection.client.register(
       DidChangeWatchedFilesNotification.type,
       {
         watchers: PIKE_FILE_GLOBS.map((globPattern) => ({ globPattern })),
       },
-    ).then(() => { index.filesOnDisk.isWatched = true; }, () => {
+    ).then((watchers) => {
+      index.filesOnDisk.isWatched = true;
+      ctx.fileWatchers?.dispose();
+      ctx.fileWatchers = watchers;
+    }, () => {
       // Registration may still fail (e.g., client rejects it)
     });
   } else {
@@ -368,7 +376,6 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     documents,
     index,
     worker,
-    clientFeatures,
     backgroundIndexEnabled,
   } = ctx;
 
@@ -382,7 +389,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     // Not in `initialize`: vscode-languageclient drops notifications until then.
     logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");
   }
-  registerFileWatchersStep(connection, index, clientFeatures);
+  registerFileWatchers(ctx);
 
   const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), 'tree-sitter-pike.wasm');
   const currentWasmHash = computeWasmHash(wasmPath);

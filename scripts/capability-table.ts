@@ -45,6 +45,7 @@ const FEATURES: Record<string, [feature: string, method: string]> = {
   documentFormattingProvider: ["Format the file", "`textDocument/formatting`"],
   documentRangeFormattingProvider: ["Format the selection", "`textDocument/rangeFormatting`"],
   documentOnTypeFormattingProvider: ["Format while typing", "`textDocument/onTypeFormatting`"],
+  "workspace.workspaceFolders": ["Search every folder of the workspace, and the ones added later", "`workspace/didChangeWorkspaceFolders`"],
   "workspace.fileOperations.didRename": ["Keep the index current when a file is renamed", "`workspace/didRenameFiles`"],
 };
 
