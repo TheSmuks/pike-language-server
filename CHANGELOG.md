@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A workspace can have several folders** (#291, ADR 0062). Definition, hover, completion and diagnostics find modules, inherited programs and headers of every folder, and workspace symbols, references, rename, call hierarchy and the reference lens search all of them. A folder that is added or removed counts at once, without a restart. When two folders have a module of the same name, a file means the one in its own folder, and a rename is refused where a program of the other folder would mean the other one. Up to 32 folders are searched. A relative path in `modulePaths`, `includePaths` or `programPaths` is looked for in each folder; before, the compiler never found it, and Go to Definition did only when the server was started in the folder.
+- **Six commands in VS Code** (ADR 0063).
+  - "Run File in Terminal" and "Send Selection to Hilfe" run Pike on your code. File names and code reach Pike as they are, never through a shell. They need a trusted workspace.
+  - "Show Server Status" says which Pike is used and where it looks. "Copy Report for an Issue" copies the same without your name and paths.
+  - "Restart Server" and "Clear Cache and Restart Server" also work when the server hangs. Only the cache of the open workspace is deleted.
+- **Errors of a Pike task can be clicked**: the problem matcher `$pike` puts them into the Problems panel, and the task type `pike` runs a file with arguments.
+- **A walkthrough in VS Code**: find or install Pike, open a sample, run it. The message that Pike is missing has the buttons "Set path" and "How to install".
+- **Other editors can ask for the status and clear the cache**: `pike.serverStatus` and `pike.clearCache` with `workspace/executeCommand`. The message that Pike is missing opens [the guide](client/walkthrough/install-pike.md), or names its address. A client that shows the message itself sets `pikeNotFoundNotification`. See [Commands](docs/other-editors.md#commands).
 - **`pike-language-server check`: the editor's diagnostics for a whole project, on the command line** (ADR 0060). As text, JSON or SARIF, with exit status 0, 1 or 2. What was not checked is listed with the reason, and a file on which Pike failed is never a success. Compiling runs code, so it needs `--trust`. [The guide](docs/check.md) has a pre-commit hook and a GitHub Actions workflow.
 - **See what `#pragma strict_types` would report before adding it** (#292, ADR 0061). Set `pike.languageServer.strictTypesPreview` to `hint` or `warning`. What Pike would report more is shown on the right lines, each message beginning with "With strict_types:", beside the file's own problems, which do not change. When there is nothing more to report, the Source Action "Insert #pragma strict_types" adds the pragma. Off by default. When it is on, a file without the pragma is compiled twice.
 - **The outline shows types.** Each symbol says its type, a function its return type and parameters, a class its constructor's, a constant its value.
@@ -52,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A changed setting takes effect also when the server hangs.** The extension waited for the old server and never started a new one. It also took its own restart for a crash, and logged one.
 - **A class that inherits itself no longer stops the server.** With `class Simple { inherit Lib.Simple; }` in `Lib.pmod`, or `class Item { inherit Item; }` over three files, the server could stop answering, take a whole core and ignore every signal but SIGKILL; `check` over Pike's `lib` never ended. Two classes of one file that inherit each other could leave the file without completion and navigation.
 - **A mistake in your program no longer appears in the log as an error of the server** (#348). For an `inherit` of a program that does not exist, or a constant that cannot be computed, Pike printed a backtrace each time the file was compiled.
 - **Roxen detection follows the folder on disk** (#321). A plain file beside a Roxen module gets the hover, completion and diagnostics of Roxen names when the module is added, and loses them when it is deleted, without a restart.

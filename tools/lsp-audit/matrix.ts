@@ -229,6 +229,14 @@ export const MATRIX: CapabilitySpec[] = [
     params: () => ({ query: "create" }),
     validate: nonEmpty,
   },
+  {
+    // Not pike.clearCache: the server would write no cache for the rest of the sweep.
+    method: "workspace/executeCommand",
+    driver: "workspace",
+    declaredBy: "executeCommandProvider",
+    params: () => ({ command: "pike.serverStatus" }),
+    validate: nonEmpty,
+  },
   // Lifecycle. These are NOTIFICATIONS, not requests — the server implements
   // onDidRenameFiles and onDidChange, neither of which returns a response.
   // Firing them with sendRequest would hang until the timeout and report a

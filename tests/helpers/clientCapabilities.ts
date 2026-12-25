@@ -8,7 +8,7 @@ export function everyCapability(): ClientCapabilities {
   const markup: ["markdown", "plaintext"] = ["markdown", "plaintext"];
   return {
     general: { positionEncodings: ["utf-16"] },
-    window: { workDoneProgress: true },
+    window: { workDoneProgress: true, showMessage: { messageActionItem: {} }, showDocument: { support: true } },
     workspace: {
       codeLens: { refreshSupport: true },
       configuration: true,

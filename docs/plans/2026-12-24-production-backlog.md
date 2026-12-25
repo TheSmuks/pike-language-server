@@ -236,6 +236,13 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Sweeps with a two-folder fixture that also runs: 0 renames that change a program. In a VS Code 1.151.1 window with two folders, definition across them: no → yes.
   - With one folder, against `main`: CPU 0.906 (five pairs, 0.91 to 1.03 each, on a busy machine: no slowdown, not a gain), heap after a collection 1.004, peak RSS 1.007.
   - After the review ([#399](https://github.com/TheSmuks/pike-language-server/pull/399)), for folders with files of the same name, a folder in another one and a folder that is a link: 18 of the 23 cases in `tests/lsp/sameNamesInFolders.test.ts` failed → 0, and two new fixtures for the sweeps had 12 renames that change a program → 0 (some are refused). A folder without a path no longer ends the start. With one folder, all 8,918 answers of a session on the corpus and on Roxen 6.1 are those of `main` (50fa52a); CPU 0.910, heap after a collection 1.004, peak RSS 1.000.
+- [x] 2026-12-25 **G5** ([ADR 0063](../decisions/0063-commands-ask-the-server-and-start-pike-without-a-shell.md)).
+  - Commands in the palette: 3 → 9. Each new one is run in a real VS Code, which then looks at what it left: a new process, an empty directory, a file the program wrote (`tests/integration/suite/commands.ts`). The integration suite: 14 → 30 tests, 30 s.
+  - Error of a `pike` task clickable: no → yes. The matcher finds file, line and severity in 6 of 6 messages of Pike 8.0.1116 and of 8.0.1956, and takes none of the 5 other lines (`tests/tooling/problemMatcher.test.ts`).
+  - `workspace/executeCommand`: 0 → 2, status and clear cache, against a real server (`tests/lsp/serverCommands.test.ts`). Run in Neovim 0.10.4 as the page about other editors says.
+  - Restart when the server hangs (SIGSTOP): never → 4 s. The extension also took its own restarts for crashes; that is gone.
+  - Selections over 1 kB, sent to Hilfe in one write: stopped in all → pass in all 32 combinations tried of length, chunk and start, on both versions.
+  - Cost against `main`: CPU 1.016, heap after a collection 1.008, peak RSS 0.993.
 
 ## Surprises & Discoveries
 
@@ -422,6 +429,18 @@ From the wiring loop fix (`fix/inheritance-wiring-loop`):
 - What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
 - The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
 - The rename sweeps count a `pike` process that their own time limit kills as a program that changed ("exit null: other output"). `tests/tooling/rename-reference-sweeps.test.ts` failed so once in a full run at load 30 to 40, and passed alone.
+
+From G5 (`feat/editor-commands`):
+
+- **Worth an issue in Pike.** `Stdio.FILE.read(1024, 1)` waits for more input while its buffer holds fewer than 1024 bytes, although the second argument says not to. Hilfe therefore stops in the middle of pasted text over 1 kB until the next key.
+- A paste into Hilfe by hand has that problem too; only what the command sends gets the padding.
+- The matcher `$pike` does not find errors in scripts without an extension in their name: `12:30:45 started` has the same form.
+- With `diagnosticMode: "off"`, or in a Roxen file, the errors of an open file that a task compiles are only in the terminal: `$pike` leaves open files to the server.
+- `hilfeInput` turns a tab inside a `#"..."` string over several lines into spaces.
+- `deactivate()` stops the client without telling the restart policy, which logs a crash while the window closes.
+- The integration suite writes to `corpus/files/.integration-fixtures/runtime-e2e.pike`, which is in git, and leaves it changed.
+- **Worth an issue.** The edit fuzzer fails now and then in CI on seed 24 (`cross-inherit-chain-b.pike`), without any edit left in the script: a fresh server misses what `cross-inherit-chain-c.pike` inherits, here one semantic token (run 51789410193), and on `fix/rename-name-in-use` references (run 51738542708). 12 of 12 replays pass on a fast machine. An answer about the end of the chain seems to be given before the chain is wired.
+- A run in a window without a folder was tried by hand, not in the integration suite: that needs a second start of VS Code.
 
 ## Outcomes & Retrospective
 

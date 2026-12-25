@@ -2,7 +2,8 @@
   "name": "pike-language-server",
   "version": "0.8.37",
   "activationEvents": [
-    "onLanguage:pike"
+    "onLanguage:pike",
+    "onCommand:pike.openSample"
   ],
   "main": "./client/dist/extension.cjs",
   "description": "IDE-grade Pike tooling — real compiler diagnostics, cross-file navigation, type-aware completion, and Roxen WebServer support out of the box.",
@@ -222,6 +223,121 @@
       {
         "command": "pike.showErrorLog",
         "title": "Pike: Show Error Log"
+      },
+      {
+        "command": "pike.restartServer",
+        "title": "Pike: Restart Server"
+      },
+      {
+        "command": "pike.clearCacheAndRestart",
+        "title": "Pike: Clear Cache and Restart Server"
+      },
+      {
+        "command": "pike.showServerStatus",
+        "title": "Pike: Show Server Status"
+      },
+      {
+        "command": "pike.copyIssueReport",
+        "title": "Pike: Copy Report for an Issue"
+      },
+      {
+        "command": "pike.runFile",
+        "title": "Pike: Run File in Terminal"
+      },
+      {
+        "command": "pike.sendSelectionToHilfe",
+        "title": "Pike: Send Selection to Hilfe"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "pike",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The Pike file to run. May be a variable, such as ${file}."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments for the program."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "pike",
+        "label": "Pike",
+        "owner": "pike",
+        "source": "pike",
+        "severity": "error",
+        "applyTo": "closedDocuments",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+?\\.[A-Za-z]\\w*):(\\d+):(?: (Warning): |(?! ))(.*)$",
+          "file": 1,
+          "line": 2,
+          "severity": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "pike-absolute",
+        "label": "Pike (whole paths)",
+        "base": "$pike",
+        "fileLocation": "absolute"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "pike.gettingStarted",
+        "title": "Get started with Pike",
+        "description": "Find or install Pike, open a sample and run it.",
+        "steps": [
+          {
+            "id": "pike.install",
+            "title": "Find or install Pike",
+            "description": "The editor uses the Pike on your PATH. The status says which one that is.\n[Show Server Status](command:pike.showServerStatus)\nInstalled somewhere else?\n[Set the Path](command:workbench.action.openSettings?%5B%22%40id%3Apike.languageServer.path%22%5D)",
+            "media": {
+              "markdown": "client/walkthrough/install-pike.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.showServerStatus",
+              "onSettingChanged:pike.languageServer.path"
+            ]
+          },
+          {
+            "id": "pike.sample",
+            "title": "Open a sample",
+            "description": "A small program with a class. Hover over a name to see its type, and Ctrl+click it to see where it is declared.\n[Open the Sample](command:pike.openSample)",
+            "media": {
+              "markdown": "client/walkthrough/sample.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.openSample"
+            ]
+          },
+          {
+            "id": "pike.run",
+            "title": "Run it",
+            "description": "Runs the file of the active editor. A new file asks for a name first.\n[Run File in Terminal](command:pike.runFile)",
+            "media": {
+              "markdown": "client/walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:pike.runFile"
+            ]
+          }
+        ]
       }
     ],
     "keybindings": [
@@ -636,7 +752,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Compiling Pike code can run code from the workspace. Until you trust the workspace, Pike is not started: outline, navigation and completion work, compiler errors and compiler-inferred types are off.",
+      "description": "Compiling Pike code can run code from the workspace. Until you trust the workspace, Pike is not started: outline, navigation and completion work, compiler errors and compiler-inferred types are off, and files and selections are not run.",
       "restrictedConfigurations": [
         "pike.languageServer.path",
         "pike.languageServer.pikeHome",

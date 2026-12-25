@@ -1,0 +1,15 @@
+$ pike syntax_error.pike
+syntax_error.pike:3:syntax error
+Pike: Failed to compile script.
+$ pike type_error.pike
+type_error.pike:3:Undefined identifier undefined_name.
+type_error.pike:2:Bad type in assignment.
+type_error.pike:2:Expected: int.
+type_error.pike:2:Got     : string(101..120).
+Pike: Failed to compile script.
+$ pike warning.pike
+warning.pike:3: Warning: Unused local variable unused.
+$ pike runtime_error.pike
+Attempt to index the empty array with 1.
+runtime_error.pike:2: /main()->fail(({}))
+runtime_error.pike:5: /main()->main()

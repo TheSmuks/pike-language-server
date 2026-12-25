@@ -73,6 +73,8 @@ async function run() {
   }
 
   const workspace = writeWorkspace();
+  // The tests clear the server's cache: it must not be the one of the person who runs them.
+  const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "pike-integration-cache-"));
   try {
     const { runTests } = await import("@vscode/test-electron");
 
@@ -82,6 +84,7 @@ async function run() {
     await runTests({
       extensionDevelopmentPath: EXTENSION_ROOT,
       extensionTestsPath: testsPath,
+      extensionTestsEnv: { XDG_CACHE_HOME: cacheHome },
       launchArgs: [
         "--disable-extensions",
         workspace,
@@ -93,6 +96,7 @@ async function run() {
     process.exitCode = 1;
   } finally {
     fs.rmSync(path.dirname(workspace), { recursive: true, force: true });
+    fs.rmSync(cacheHome, { recursive: true, force: true });
   }
 }
 
