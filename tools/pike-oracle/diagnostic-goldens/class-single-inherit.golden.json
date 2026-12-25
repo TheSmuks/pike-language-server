@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'desc' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'name' is unused"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'gd_desc' is unused"
     }

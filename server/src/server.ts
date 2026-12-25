@@ -114,18 +114,12 @@ function initializedContext(connection: Connection, ctx: ServerContext): Initial
   };
 }
 
-function registerFeatureHandlers(
-  connection: Connection,
-  ctx: ServerContext,
-): void {
-  // Use getters for fields that are replaced during initialization.
-  // ctx.index is a placeholder at registration time; handleInitialize
-  // replaces it with the real index. A direct value capture would hold
-  // the stale placeholder forever.
-  // Activity-tracking wrapper: records activity and gates on wake before
-  // every LSP request handler runs. The wake gate is a no-op when not
-  // hibernated, so the overhead is negligible in normal operation.
-  const beforeRequest = async (): Promise<void> => {
+/**
+ * What runs before each request: it records activity and waits for a
+ * hibernated server to wake up, which costs nothing when it is awake.
+ */
+function requestGate(ctx: ServerContext): () => Promise<void> {
+  return async () => {
     // LSP lifecycle, enforced before anything else touches server state: a
     // request after `shutdown` used to be served normally, and serving it
     // respawned the Pike worker that shutdown had just killed.
@@ -138,7 +132,17 @@ function registerFeatureHandlers(
     ctx.hibernationManager.recordActivity();
     await ctx.hibernationManager.wakeGate();
   };
+}
 
+function registerFeatureHandlers(
+  connection: Connection,
+  ctx: ServerContext,
+): void {
+  // Use getters for fields that are replaced during initialization.
+  // ctx.index is a placeholder at registration time; handleInitialize
+  // replaces it with the real index. A direct value capture would hold
+  // the stale placeholder forever.
+  const beforeRequest = requestGate(ctx);
   const handlerContext = {
     documents: ctx.documents,
     get index() { return ctx.index; },

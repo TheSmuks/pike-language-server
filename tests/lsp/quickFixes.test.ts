@@ -16,7 +16,7 @@ import type { CodeAction, Diagnostic } from "vscode-languageserver/node";
 import { createTestServer, type TestServer } from "./helpers";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import {
-  applyAction, codeActionsFor, compileAll, LiveDiagnostics, type PikeMessage,
+  applyAction, codeActionsFor, compileAll, fixes, LiveDiagnostics, type PikeMessage,
 } from "../helpers/liveQuickFixes";
 
 interface Case {
@@ -193,7 +193,7 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
       const all = await live.open(uri, c.source);
       const diagnostic = all.find(d => d.range.start.line === c.line);
       if (!diagnostic) throw new Error(`${c.name}: pike says nothing about line ${c.line}: ${JSON.stringify(all)}`);
-      const actions = await codeActionsFor(server, uri, [diagnostic], ["quickfix"]);
+      const actions = fixes(await codeActionsFor(server, uri, [diagnostic], ["quickfix"]));
       return { c, uri, all, diagnostic, actions, texts: actions.map(a => applyAction(uri, c.source, a)) };
     }));
     // One process compiles everything: sources and results.
@@ -250,7 +250,7 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
 
     const source = CASES.find(c => c.name === "one missing argument")!.source;
     const uri = plainServer.openDoc("file:///test/quickfix-plain.pike", source);
-    expect(await codeActionsFor(plainServer, uri, [diagnostic], ["quickfix"])).toEqual([]);
+    expect(fixes(await codeActionsFor(plainServer, uri, [diagnostic], ["quickfix"]))).toEqual([]);
   });
 
   test("source.fixAll applies every fix with one right answer, and no guess", async () => {
@@ -274,7 +274,7 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
     const uri = `file:///test/quickfix-${keyword}.pike`;
     const diagnostics = await live.open(uri, source);
     expect(diagnostics.length).toBeGreaterThan(0);
-    const actions = await codeActionsFor(server, uri, diagnostics, ["quickfix"]);
+    const actions = fixes(await codeActionsFor(server, uri, diagnostics, ["quickfix"]));
     expect(existsSync(marker), "the server ran write_file").toBe(false);
     expect(actions).toEqual([]);
     // The danger is real: with the import, compiling writes the file.
@@ -283,10 +283,10 @@ describe.skipIf(!pikeAvailable)("quick fixes on what pike prints", () => {
     rmSync(dirname(marker), { recursive: true });
   });
 
-  test("a diagnostic of an older text offers nothing", async () => {
+  test("a diagnostic of an older text offers no fix", async () => {
     const { diagnostic } = seen.get("a misspelt local")!;
     const uri = "file:///test/quickfix-stale.pike";
     await live.open(uri, lines("int main() {", "  int count = 1;", "  return count;", "}"));
-    expect(await codeActionsFor(server, uri, [diagnostic], ["quickfix"])).toEqual([]);
+    expect(fixes(await codeActionsFor(server, uri, [diagnostic], ["quickfix"]))).toEqual([]);
   });
 });

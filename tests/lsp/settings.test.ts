@@ -49,6 +49,7 @@ type Row<T> = [value: T, used: (server: PikeServer) => unknown, expected?: unkno
 
 const worker = (key: string) => (server: PikeServer): unknown => Reflect.get(Reflect.get(server.worker, "config"), key);
 const diagnostics = (key: string) => (server: PikeServer): unknown => Reflect.get(server.diagnosticManager, key);
+const publishing = (key: string) => (server: PikeServer): unknown => Reflect.get(diagnostics("publishing")(server) as object, key);
 const indexing = (key: string) => (server: PikeServer): unknown => Reflect.get(server.context.resourceConfig.indexing, key);
 
 function loggedAs(text: string): string {
@@ -66,7 +67,10 @@ const ROWS: { [K in keyof Settings]: Row<Settings[K]> } = {
   programPaths: [["/nowhere/programs"], ({ index }) => index.pikePaths.programPaths.includes("/nowhere/programs"), true],
   diagnosticMode: ["off", diagnostics("mode")],
   diagnosticDebounceMs: [321, diagnostics("debounceMs")],
-  maxNumberOfProblems: [7, diagnostics("maxProblems")],
+  maxNumberOfProblems: [7, publishing("maxProblems")],
+  diagnosticSeverity: [
+    { "unused-local": "off" }, (server) => [...Reflect.get(publishing("rules")(server) as object, "severities")], [["unused-local", null]],
+  ],
   logPathRedactionEnabled: [false, () => loggedAs("/secret/place"), "/secret/place"],
   debugTelemetry: [true, diagnostics("debugTelemetry")],
   backgroundIndexEnabled: [false, ({ context }) => context.backgroundIndexEnabled],
@@ -175,7 +179,7 @@ describe("every setting is used", () => {
   test("a setting taken back returns to the start option, then to the default", async () => {
     let said: unknown = { languageServer: { maxNumberOfProblems: 9, diagnosticDebounceMs: 900 } };
     await withServer({ initializationOptions: { maxNumberOfProblems: 5 }, section: () => said }, async ({ client, server }) => {
-      const now = (): unknown[] => [diagnostics("maxProblems")(server), diagnostics("debounceMs")(server)];
+      const now = (): unknown[] => [publishing("maxProblems")(server), diagnostics("debounceMs")(server)];
       await poll(() => now()[0] === 9 || null);
       said = null;
       await client.sendNotification("workspace/didChangeConfiguration", { settings: null });

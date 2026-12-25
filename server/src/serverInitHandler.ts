@@ -65,6 +65,7 @@ async function handleInitialize(
 
   const rootPath = workspaceRootPath(params);
   ctx.clientFeatures = readClientFeatures(params.capabilities);
+  ctx.diagnosticManager.setPublishing({ client: ctx.clientFeatures });
 
   const read = readSettings(params.initializationOptions, "initializationOptions");
   const start = { ...DEFAULT_START_OPTIONS, ...read.startOptions };

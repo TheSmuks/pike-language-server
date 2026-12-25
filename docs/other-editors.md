@@ -242,6 +242,7 @@ becomes the nearest one in range.
 | `diagnosticMode` | `languageServer.diagnosticMode` | "realtime", "saveOnly", "off" | `"realtime"` | Controls when diagnostics are reported. |
 | `diagnosticDebounceMs` | `languageServer.diagnosticDebounceMs` | a number from 1 to 5000 | `500` | Debounce interval (ms) for realtime diagnostics. |
 | `maxNumberOfProblems` | `languageServer.maxNumberOfProblems` | a number from 1 to 1000 | `100` | Maximum number of errors, warnings and infos reported per file, most severe first. Hints are not counted. |
+| `diagnosticSeverity` | `languageServer.diagnosticSeverity` | codes with "off", "hint", "information", "warning" or "error" | `{}` | Severity of single kinds of problem, by [code](https://github.com/TheSmuks/pike-language-server/blob/main/docs/diagnostics/README.md): `off`, `hint`, `information`, `warning` or `error`. Example: `{ "unused-parameter": "off" }`. The code stands beside each message in the Problems panel. |
 | `logPathRedactionEnabled` | `languageServer.log.redactPaths` | true or false | `true` | Redact absolute file paths and file:// URIs in Pike language server log output. |
 | `debugTelemetry` | `languageServer.debug.telemetry` | true or false | `false` | Log extra diagnostic-lifecycle detail (e.g. why a diagnostic publish was dropped) to the Pike Language Server output channel. Local logging only — this sends nothing over the network and reports nothing to anyone. |
 | `backgroundIndexEnabled` | `languageServer.backgroundIndex.enabled` | true or false | `true` | Enable background workspace indexing on startup. Disabling speeds up startup but cross-file features (go-to-definition, hover on inherited symbols) won't work until you open the files manually. |
@@ -370,7 +371,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | Format the selection | `textDocument/rangeFormatting` |  |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
-| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested |
+| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
 
 ## Troubleshooting

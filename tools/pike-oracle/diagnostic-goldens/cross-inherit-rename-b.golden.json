@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3002",
+      "code": "unused-parameter",
       "source": "pike-lsp-lint",
       "message": "Parameter 'hp' is unused"
     }

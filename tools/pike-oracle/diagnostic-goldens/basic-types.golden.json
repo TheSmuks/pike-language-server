@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'count' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'negative' is unused"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'hex' is unused"
     },
@@ -63,7 +63,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'octal' is unused"
     },
@@ -79,7 +79,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'binary' is unused"
     },
@@ -95,7 +95,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'pi' is unused"
     },
@@ -111,7 +111,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'sci' is unused"
     },
@@ -127,7 +127,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'name' is unused"
     },
@@ -143,7 +143,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'empty' is unused"
     },
@@ -159,7 +159,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'multi' is unused"
     },
@@ -175,7 +175,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'z' is unused"
     },
@@ -191,7 +191,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'flag' is unused"
     }

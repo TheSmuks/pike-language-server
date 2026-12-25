@@ -7,7 +7,7 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import type { CodeAction, Diagnostic } from "vscode-languageserver/node";
 import { createTestServer, type TestServer } from "./helpers";
-import { codeActionsFor, LiveDiagnostics } from "../helpers/liveQuickFixes";
+import { codeActionsFor, fixes, LiveDiagnostics } from "../helpers/liveQuickFixes";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 
 let server: TestServer;
@@ -38,16 +38,18 @@ describe.skipIf(!pikeAvailable)("US-018: textDocument/codeAction", () => {
     const wholeLine = [{
       range: { start: { line: 1, character: 0 }, end: { line: 2, character: 0 } }, newText: "",
     }];
-    expect(actions).toEqual([
+    expect(fixes(actions)).toEqual([
       { title: "Remove unused variable", kind: "quickfix", diagnostics, edit: { changes: { [uri]: wholeLine } } },
       { title: "Fix all auto-fixable issues", kind: "source.fixAll", edit: { changes: { [uri]: wholeLine } } },
     ]);
   });
 
-  test("a message without a fix offers nothing", async () => {
+  test("a message without a fix can only be suppressed", async () => {
     const { diagnostics, actions } = await actionsOn("nofix", 'int main() {\n  return "a";\n}');
     expect(diagnostics.length).toBeGreaterThan(0);
-    expect(actions).toEqual([]);
+    // The message stands on the returned value, which "Extract to variable" takes.
+    expect(actions.filter(({ kind }) => !kind?.startsWith("refactor")).map(({ title }) => title))
+      .toEqual(["Suppress wrong-return-type for this line", "Suppress wrong-return-type in this file"]);
   });
 
   test("a clean file offers nothing", async () => {

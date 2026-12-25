@@ -111,8 +111,8 @@ function fitSymbolTree(symbols: DocumentSymbol[], known: ReadonlySet<number>): D
 
 /** The tree as the list that clients had before it, each name with its container's. */
 function flatSymbols(symbols: DocumentSymbol[], uri: string, containerName?: string): SymbolInformation[] {
-  return symbols.flatMap(({ name, kind, range, tags, children }) => [
-    { name, kind, ...(tags && { tags }), location: { uri, range }, ...(containerName && { containerName }) },
+  return symbols.flatMap(({ name, kind, range, tags, deprecated, children }) => [
+    { name, kind, ...(tags && { tags }), ...(deprecated && { deprecated }), location: { uri, range }, ...(containerName && { containerName }) },
     ...flatSymbols(children ?? [], uri, name),
   ]);
 }

@@ -65,7 +65,7 @@ int main() {
 
 | | |
 |---|---|
-| **Diagnostics** | Compiler errors and warnings while you type, on save, or off. Unused names fade out, and unreachable code and missing returns are flagged. |
+| **Diagnostics** | Compiler errors and warnings while you type, on save, or off. Unused names fade out, and unreachable code and missing returns are flagged. Each has a code that links to [its explanation](docs/diagnostics/README.md); switch a code off in the settings or with a comment. |
 | **Navigation** | Go to definition, type definition and implementations. Find references, call hierarchy, type hierarchy, file outline and workspace symbol search. |
 | **Completion** | Locals, class members, chained calls such as `getContainer()->getItem()->`, modules and built-ins, with auto-import suggestions. Typing `//!` above a function offers a documentation skeleton. |
 | **Reading code** | Hover with types and AutoDoc, signature help, parameter-name hints, reference counts above functions, and clickable `inherit`, `import` and `#include` lines. |
@@ -123,6 +123,7 @@ All names below start with `pike.languageServer.` The server says in its log whe
 | `programPaths` | `[]` | Extra folders for resolving `inherit "file"` |
 | `diagnosticDebounceMs` | `500` | Wait this long after a keystroke before checking (ms) |
 | `maxNumberOfProblems` | `100` | Most problems shown per file, worst first; hints are not counted |
+| `diagnosticSeverity` | `{}` | Severity of single [kinds of problem](docs/diagnostics/README.md), such as `{ "unused-parameter": "off" }`: `off`, `hint`, `information`, `warning` or `error` |
 | `format.insertFinalNewline` | `true` | End formatted files with a newline |
 | `format.operatorSpacing` | `false` | Add spaces around operators; [can damage `#define` lines](https://github.com/TheSmuks/pike-fmt/issues/30) |
 | `indexing.ignoreGlobs` | `[]` | Files to leave out of the index |

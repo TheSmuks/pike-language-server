@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'strs' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'mixed_arr' is unused"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'empty_ints' is unused"
     },
@@ -63,7 +63,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'zero_arr' is unused"
     },
@@ -79,7 +79,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'lookup' is unused"
     },
@@ -95,7 +95,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'empty_map' is unused"
     },
@@ -111,7 +111,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'tags' is unused"
     },
@@ -127,7 +127,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'ids' is unused"
     },
@@ -143,7 +143,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'empty_ms' is unused"
     },
@@ -159,7 +159,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'matrix' is unused"
     },
@@ -175,7 +175,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'data' is unused"
     },
@@ -191,7 +191,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'sz' is unused"
     },
@@ -207,7 +207,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'appended' is unused"
     },
@@ -223,7 +223,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'merged' is unused"
     }

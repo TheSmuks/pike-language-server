@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'x' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 2,
-      "code": "P3003",
+      "code": "unreachable-code",
       "source": "pike-lsp-lint",
       "message": "Unreachable code"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 2,
-      "code": "P3003",
+      "code": "unreachable-code",
       "source": "pike-lsp-lint",
       "message": "Unreachable code"
     },
@@ -63,7 +63,7 @@
         }
       },
       "severity": 2,
-      "code": "P3003",
+      "code": "unreachable-code",
       "source": "pike-lsp-lint",
       "message": "Unreachable code"
     }

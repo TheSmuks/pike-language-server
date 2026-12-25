@@ -73,7 +73,7 @@ Pike source files exercising the language features the LSP must handle: cross-mo
 
 ### Fast Lint Layer (`server/src/features/lintRules/`)
 
-Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables/parameters (P3001/P3002), unreachable code (P3003), missing return statements (P3004), unused imports (P3005). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). Lint diagnostics are suppressed on lines where the Pike compiler provides diagnostics — Pike is always authoritative.
+Tree-sitter-based lint rules running on every keystroke (<5ms). Detects structural issues: unused variables and parameters (`unused-local`, `unused-private`, `unused-parameter`), unreachable code (`unreachable-code`), missing return statements (`missing-return`), and uses of deprecated names (`deprecated`). Every diagnostic of the server and the compiler has such a code, from the table in `diagnosticCodes.ts`, and links to its page in `docs/diagnostics/` ([0052](decisions/0052-diagnostic-codes-name-the-rule.md)). An unused symbol is a Warning only where `pike -w` warns about it; every other one, and every unused parameter, is a Hint that fades the name ([0043](decisions/0043-lint-severity-follows-the-compiler.md)). A lint finding is left out where the Pike compiler reports the same thing, and on lines with a compiler error — Pike is always authoritative.
 
 ### Completion Engine (`completion*.ts`)
 
@@ -189,7 +189,11 @@ The LSP uses a two-speed diagnostic architecture:
 | Fast | tree-sitter lint | <5ms | Every keystroke | Structural issues |
 | Slow | Pike compiler | ~500ms | Debounced | Semantic issues |
 
-Lint diagnostics are suppressed on lines where Pike provides diagnostics, preventing duplicate/conflicting messages.
+A lint finding is left out where Pike reports the same thing in the same place, and on lines with a compiler error, preventing duplicate or conflicting messages. Pike reports a line only; `diagnosticRanges.ts` finds the place on it, with a rule per code in `diagnosticPlaces.ts`. `diagnosticFolding.ts` finds the messages that provably follow from another one, `diagnosticFindings.ts` joins them ([0053](decisions/0053-one-mistake-is-one-diagnostic.md)).
+
+`deprecation.ts` decides what is deprecated and marks the declarations of a symbol table; the outline, workspace symbols, completion and semantic tokens read that mark. The lint rule finds the uses a table resolves itself, `deprecatedElsewhere.ts` those of names from other files, and `mergeDiagnostics` turns each into a warning where Pike warns about the line.
+
+Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch off and `diagnosticRules.ts` applies the severities of the user, before the cap ([0054](decisions/0054-settings-and-comments-switch-codes-off.md)).
 
 ## External Integrations
 
@@ -200,7 +204,7 @@ Lint diagnostics are suppressed on lines where Pike provides diagnostics, preven
 | [pike-fmt](https://github.com/TheSmuks/pike-fmt) | Formatter, imported in-process | 0.1.10 |
 | `pike` binary | Ground truth for diagnostics, types, symbols | 8.0+ |
 | `vscode-languageserver-node` | LSP protocol implementation | latest |
-| `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | bundled |
+| `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | beside the bundle, read once by `server/src/bundledData.ts` (ADR 0059) |
 
 ## Development Environment
 

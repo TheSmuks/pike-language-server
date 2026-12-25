@@ -23,11 +23,12 @@ import type { Tree, Node } from "web-tree-sitter";
 import type { Diagnostic } from "vscode-languageserver-types";
 import { DiagnosticSeverity } from "vscode-languageserver-types";
 import type { SymbolTable, Declaration } from "../symbolTable";
+import type { ServerCode } from "../diagnosticCodes";
 import { isWrittenInFile } from "../query";
 import { firstIndexAtOrAfter } from "../../util/sortedSearch";
 
 /** Diagnostic code for missing return. */
-export const CODE_MISSING_RETURN = "P3004";
+export const CODE_MISSING_RETURN = "missing-return" satisfies ServerCode;
 
 /** `return` as a statement, or as a macro argument the expansion completes. */
 const RETURN_TYPES = ["return_statement", "macro_argument_tail_stmt"];

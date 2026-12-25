@@ -8,6 +8,7 @@ import type { Connection, TextDocuments } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { PikeWorker } from "./pikeWorker";
 import type { WorkspaceIndex } from "./workspaceIndex";
+import type { SymbolTable } from "./symbolTable";
 import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
 import type { CompilerChecksOptions } from "./compilerChecks";
 
@@ -34,6 +35,8 @@ export interface DiagnosticManagerOptions {
   debugTelemetry?: boolean;
   /** What to do with Roxen code. Without it, every file is compiled and every message shown. */
   compilerChecks?: CompilerChecksOptions;
+  /** The table of an open document as it is now. Without it, names of other files are not looked up. */
+  getSymbolTable?: (uri: string) => Promise<SymbolTable | null>;
 }
 
 export interface PikeCacheEntry {

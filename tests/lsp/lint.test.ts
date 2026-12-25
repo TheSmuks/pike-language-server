@@ -6,18 +6,18 @@
  * AST and symbol table alone.
  *
  * Per decision 0028:
- * - P3001: Unused local variable
- * - P3002: Unused parameter
- * - P3003: Unreachable code
+ * - unused-local: Unused local variable
+ * - unused-parameter: Unused parameter
+ * - unreachable-code: Unreachable code
  */
 
 import { describe, test, expect, beforeAll } from "bun:test";
 import { initParser, parse } from "../../server/src/parser";
 import { buildSymbolTable } from "../../server/src/features/symbolTable";
-import { detectUnusedSymbols, CODE_UNUSED_VARIABLE, CODE_UNUSED_PARAMETER } from "../../server/src/features/lintRules/unusedSymbols";
+import { detectUnusedSymbols, CODE_UNUSED_VARIABLE, CODE_UNUSED_PRIVATE, CODE_UNUSED_PARAMETER } from "../../server/src/features/lintRules/unusedSymbols";
 import { detectUnreachableCode, CODE_UNREACHABLE } from "../../server/src/features/lintRules/unreachableCode";
 import { detectMissingReturn, CODE_MISSING_RETURN } from "../../server/src/features/lintRules/missingReturn";
-import { detectUnusedImports, CODE_UNUSED_IMPORT } from "../../server/src/features/lintRules/unusedImports";
+import { detectUnusedImports } from "../../server/src/features/lintRules/unusedImports";
 import { runLintRules } from "../../server/src/features/lintRules";
 import { DiagnosticSeverity, DiagnosticTag } from "../../server/src/features/diagnostics";
 import { readFileSync } from "node:fs";
@@ -53,7 +53,7 @@ beforeAll(async () => {
 // E1: Unused variable detection
 // ===========================================================================
 
-describe("unused variable lint (P3001)", () => {
+describe("unused variable lint", () => {
   test("detects unused local variable", () => {
     const src = `
 void foo() {
@@ -176,7 +176,7 @@ void foo() {
 /** Names of the unused variables reported at Warning. */
 function warnedVariables(src: string): string[] {
   return buildAndLint(src).unused
-    .filter((d) => d.code === CODE_UNUSED_VARIABLE && d.severity === DiagnosticSeverity.Warning)
+    .filter((d) => [CODE_UNUSED_VARIABLE, CODE_UNUSED_PRIVATE].includes(String(d.code)) && d.severity === DiagnosticSeverity.Warning)
     .map((d) => /'(\w+)'/.exec(d.message as string)![1])
     .sort();
 }
@@ -260,7 +260,7 @@ void f() { Thread.MutexKey key; int other; LOCK(); }
   });
 });
 
-describe("unused parameter lint (P3002)", () => {
+describe("unused parameter lint", () => {
   test("detects unused parameter", () => {
     const src = `
 void foo(string used, int unused_param) {
@@ -319,7 +319,7 @@ void foo(string used, int unused_param) {
 // E2: Unreachable code detection
 // ===========================================================================
 
-describe("unreachable code lint (P3003)", () => {
+describe("unreachable code lint", () => {
   test("detects code after return", () => {
     const src = `
 int foo() {

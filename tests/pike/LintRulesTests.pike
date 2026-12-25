@@ -1,11 +1,11 @@
 //! LintRulesTests.pike — Tests for static lint rules via Pike compiler
 //!
 //! Uses Pike's own compile_string to detect:
-//! - P3001: Unused local variables
-//! - P3002: Unused function parameters
-//! - P3003: Unreachable code (dead code after return/break/continue)
-//! - P3004: Non-void functions missing return
-//! - P3005: Unused import (inherit excluded — members used through implicit scope)
+//! - unused-local: Unused local variables
+//! - unused-parameter: Unused function parameters
+//! - unreachable-code: Unreachable code (dead code after return/break/continue)
+//! - missing-return: Non-void functions missing return
+//! - Unused import (inherit excluded — members used through implicit scope)
 //!
 //! Each test compiles a fixture and asserts the expected diagnostic
 //! category appears (or does not appear).
@@ -39,7 +39,7 @@ void assert_diagnostics(program p, object h, int n) {
 }
 
 // ---------------------------------------------------------------------------
-// P3001 — Unused local variable
+// unused-local — Unused local variable
 // ---------------------------------------------------------------------------
 
 // SKIP: Pike 8.0 does not emit unused-variable warnings through compile_string
@@ -88,7 +88,7 @@ void test_used_parameter_no_warning() {
 }
 
 // ---------------------------------------------------------------------------
-// P3003 — Unreachable code (dead code after return/break/continue)
+// unreachable-code — Unreachable code (dead code after return/break/continue)
 // ---------------------------------------------------------------------------
 
 // SKIP: Pike 8.0 does not emit unreachable-code warnings through compile_string
@@ -128,7 +128,7 @@ void test_no_dead_code_warning_when_code_is_reachable() {
 }
 
 // ---------------------------------------------------------------------------
-// P3004 — Non-void function missing return
+// missing-return — Non-void function missing return
 // ---------------------------------------------------------------------------
 
 // SKIP: Pike 8.0 does not emit missing-return warnings through compile_string
@@ -178,7 +178,7 @@ void test_conditional_return_still_requires_else() {
 }
 
 // ---------------------------------------------------------------------------
-// P3005 — Unused import / inherit
+// Unused import / inherit
 // ---------------------------------------------------------------------------
 
 void test_unused_inherit_produces_warning() {

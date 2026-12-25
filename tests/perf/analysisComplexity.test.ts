@@ -12,6 +12,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Node, TreeCursor } from "web-tree-sitter";
 import { getParseDiagnostics } from "../../server/src/features/diagnostics";
+import { CandidateFinder, COMPILE_NODES_MAX } from "../../server/src/features/diagnosticCandidates";
+import { mergeDiagnostics } from "../../server/src/features/diagnosticUtils";
+import type { PikeDiagnostic } from "../../server/src/features/pikeWorkerTypes";
 import { runLintRules } from "../../server/src/features/lintRules";
 import { findScopeForNode } from "../../server/src/features/scope-helpers-lookup";
 import { buildSymbolTable, type BuildState, type SymbolTable } from "../../server/src/features/symbolTable";
@@ -109,6 +112,95 @@ describe("node visits from JS", () => {
     const steps = nodeStepsOf(() => { runLintRules(tree, table, source); });
     expect(steps).toBeLessThan(tree.rootNode.descendantCount * 0.25);
     tree.delete();
+  });
+});
+
+/** The nodes that `children` hands to JS, summed over all calls in `run`. */
+function childrenRead(run: () => void): number {
+  const original = Object.getOwnPropertyDescriptor(Node.prototype, "children")!;
+  let read = 0;
+  Object.defineProperty(Node.prototype, "children", {
+    ...original,
+    get(this: Node) {
+      const children = original.get!.call(this) as Node["children"];
+      read += children.length;
+      return children;
+    },
+  });
+  try {
+    run();
+  } finally {
+    Object.defineProperty(Node.prototype, "children", original);
+  }
+  return read;
+}
+
+test("placing a compiler message reads the nodes of its line, not the declarations of the file", () => {
+  // Pike stops after some errors, but its warnings have no limit.
+  const messages = (count: number): PikeDiagnostic[] => Array.from({ length: count }, (_, i) =>
+    ({ line: 6 * i + 2, severity: "warning", message: "Bad type in assignment." }));
+  const perMessage = (count: number): number => {
+    const source = manyFunctions(count).replaceAll("}\nint f", "}\n\nint f");
+    const tree = parse(source);
+    const read = childrenRead(() => { mergeDiagnostics([], messages(count), tree, [], source.split("\n")); });
+    tree.delete();
+    return read / count;
+  };
+  expect(perMessage(1)).toBeGreaterThan(5);
+  expect(perMessage(FUNCTIONS)).toBeLessThan(perMessage(1) * 2);
+});
+
+describe("placing the messages of a compile", () => {
+  /** The nodes that tree-sitter hands to JS for each message. */
+  const readPerMessage = (source: string, messages: PikeDiagnostic[]): number => {
+    const tree = parse(source);
+    let found = 0;
+    const original = Node.prototype.descendantsOfType;
+    Node.prototype.descendantsOfType = function (this: Node, ...args) {
+      const nodes = original.apply(this, args);
+      found += nodes.length;
+      return nodes;
+    };
+    try {
+      return (childrenRead(() => { mergeDiagnostics([], messages, tree, [], source.split("\n")); }) + found) / messages.length;
+    } finally {
+      Node.prototype.descendantsOfType = original;
+      tree.delete();
+    }
+  };
+  const warning = (line: number, message: string, types: object = {}): PikeDiagnostic => ({ line, severity: "warning", message, ...types });
+  const MIXED = { expected_type: "int", actual_type: "mixed" };
+
+  // Each shape blocked the server for seconds: the place of each message was searched for in all declarations, or in the whole line again.
+  test.each<[string, (count: number) => [string, PikeDiagnostic[]]]>([
+    ["two calls with two bad arguments in each function", count => [
+      `int two(int a, int b) { return a + b; }\n${Array.from({ length: count }, (_, i) => `int f${i}(mixed a, mixed b) {\n  return two(a, b) + two(b, a);\n}\n`).join("")}`,
+      Array.from({ length: count }, (_, i) => [1, 2, 1, 2].map(at => warning(3 * i + 3, `Type mismatch in argument ${at} to two.`, MIXED))).flat(),
+    ]],
+    ["one assignment many times on a line", count => [
+      `mixed gx;\nint main() {\n  int x;\n  ${"x = gx; ".repeat(count)}\n  return x;\n}\n`,
+      Array.from({ length: count }, () => warning(4, "An expression of type mixed cannot be assigned to a variable of type int.")),
+    ]],
+    ["many calls of a deprecated function in one array", count => [
+      `__deprecated__ int old() { return 1; }\nint main() {\n  array a = ({ ${"old(), ".repeat(count)}});\n  return sizeof(a);\n}\n`,
+      Array.from({ length: count }, () => [warning(3, "Calling a deprecated value."), warning(3, "Using deprecated int value.")]).flat(),
+    ]],
+  ])("%s: a message needs no more nodes when there are more messages", (_name, programOf) => {
+    const few = readPerMessage(...programOf(10));
+    expect(few).toBeGreaterThan(1);
+    expect(readPerMessage(...programOf(100))).toBeLessThan(few * 2);
+  });
+
+  test("a compile has a limit, whatever the messages are", () => {
+    const names = Array.from({ length: 300 }, (_, i) => `f${i}`);
+    const source = `int n = ${names.map(name => `${name}("x")`).join(" + ")};\n`;
+    const tree = parse(source);
+    const finder = new CandidateFinder(tree, source.split("\n"));
+    const placed = names.filter(name => finder.candidates(0, "bad-argument-type", warning(1, `Bad argument 1 to ${name}.`)).length > 0);
+    tree.delete();
+    // A rule looks at each call, so at more nodes than calls. The first messages have their place, the last do not.
+    expect(placed.length).toBeGreaterThan(5);
+    expect(placed.length * names.length).toBeLessThan(COMPILE_NODES_MAX);
   });
 });
 

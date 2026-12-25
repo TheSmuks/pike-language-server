@@ -43,7 +43,7 @@ describe("reading settings", () => {
   test("a wrong type or word is refused, for every setting", () => {
     for (const [option, rule] of Object.entries(SETTING_RULES)) {
       const wrong = rule.type === "string" ? [1, {}, ...(rule.accepted ? ["other", ""] : [])]
-        : rule.type === "array" ? ["a", 1, {}] : ["1", [], {}, ...(rule.type === "number" ? [true, NaN, Infinity] : [1])];
+        : rule.type === "array" ? ["a", 1, {}] : rule.type === "object" ? ["a", 1, []] : ["1", [], {}, ...(rule.type === "number" ? [true, NaN, Infinity] : [1])];
       for (const value of wrong) {
         expect(valuesOf({ [option]: value })).toEqual({});
         expect(problemsOf({ [option]: value })).toEqual([expect.stringContaining(`"${option}"`)]);

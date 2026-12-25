@@ -1,18 +1,19 @@
 //! Compiles, and on request runs, the programs given as JSON on standard input:
-//! an array of { source, file, run, secondsMax }. Prints for each the compiler's messages in
+//! an array of { source, file, modules, run, secondsMax }. Prints for each the compiler's messages in
 //! the order Pike raises them, and what running it wrote.
 //!
 //! `file` is where the source would stand, so that relative names resolve.
+//! `modules` is a folder of modules, as with `pike -M`; it stays for the next program.
 
 constant RUN_SECONDS_MAX = 5; // Unless the program says `secondsMax`.
 
 class Collector {
   array(mapping) messages = ({});
   void compile_error(string file, int line, string message) {
-    messages += ({ ([ "severity": "error", "line": line, "message": message ]) });
+    messages += ({ ([ "severity": "error", "file": file, "line": line, "message": message ]) });
   }
   void compile_warning(string file, int line, string message) {
-    messages += ({ ([ "severity": "warning", "line": line, "message": message ]) });
+    messages += ({ ([ "severity": "warning", "file": file, "line": line, "message": message ]) });
   }
 }
 
@@ -45,6 +46,7 @@ int main() {
   foreach (Standards.JSON.decode(Stdio.stdin.read()); int i; mapping item) {
     Collector collector = Collector();
     program compiled;
+    if (item->modules) add_module_path(item->modules);
     mixed failure = catch {
       compiled = compile_string(item->source, item->file || sprintf("probe%d.pike", i), collector);
     };
@@ -54,6 +56,6 @@ int main() {
     if (item->run && compiled) result->output = run(compiled, item->secondsMax || RUN_SECONDS_MAX);
     results += ({ result });
   }
-  write("%s\n", Standards.JSON.encode(results));
+  write("%s\n", string_to_utf8(Standards.JSON.encode(results)));
   return 0;
 }

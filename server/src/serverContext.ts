@@ -24,10 +24,7 @@ import {
   loadPredefBuiltinIndex,
   loadPredefAutodocIndex,
 } from "./util/staticDataValidation.js";
-import stdlibAutodocIndexRaw from "./data/stdlib-autodoc.json";
-import predefBuiltinIndexRaw from "./data/predef-builtin-index.json";
-import roxenIndexRaw from "./data/roxen-index.json";
-import predefAutodocIndexRaw from "./data/predef-autodoc.json";
+import * as bundledData from "./bundledData";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
@@ -39,7 +36,6 @@ import { ResourceStateTracker, createResourceStateSender } from "./features/reso
 import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation";
 import { CancellationTokenSource } from "vscode-languageserver/node";
 import { roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
-import type { DiagnosticManagerOptions } from "./features/diagnosticManagerTypes";
 import { fileURLToPath } from "node:url";
 import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
 
@@ -207,26 +203,29 @@ function setupWorker(connection: Connection): PikeWorker {
 // Diagnostic manager factory
 // ---------------------------------------------------------------------------
 
+/** `context` is called once documents are open, long after it is set. */
 function createDiagnosticManager(
   worker: PikeWorker,
   documents: TextDocuments<TextDocument>,
   connection: Connection,
   index: WorkspaceIndex,
   pikeCache: LRUCache<PikeCacheEntry>,
-  compilerChecks: DiagnosticManagerOptions["compilerChecks"],
+  context: () => ServerContext,
 ): DiagnosticManager {
-  const cacheSet = (uri: string, entry: PikeCacheEntry): void => {
-    pikeCache.set(uri, entry);
-  };
   return new DiagnosticManager({
     worker,
     documents,
     connection,
     index,
     pikeCache,
-    cacheSet,
+    cacheSet: (uri, entry) => { pikeCache.set(uri, entry); },
     debugTelemetry: DEFAULT_SETTINGS.debugTelemetry,
-    compilerChecks,
+    compilerChecks: {
+      origin: (uri, source) => documentRoxenOrigin(context(), uri, source),
+      roxenIndex: () => context().roxenIndex,
+      clientHandlesNotification: () => context().clientShowsCompilerChecks,
+    },
+    getSymbolTable: uri => getSymbolTable(context(), uri),
   });
 }
 
@@ -236,9 +235,9 @@ function createDiagnosticManager(
 
 function loadStaticIndices(connection: Connection) {
   return {
-    stdlibIndex: loadStdlibAutodocIndex(stdlibAutodocIndexRaw, connection),
-    predefBuiltins: loadPredefBuiltinIndex(predefBuiltinIndexRaw, connection),
-    predefAutodoc: loadPredefAutodocIndex(predefAutodocIndexRaw, connection),
+    stdlibIndex: loadStdlibAutodocIndex(bundledData.stdlibAutodoc, connection),
+    predefBuiltins: loadPredefBuiltinIndex(bundledData.predefBuiltins, connection),
+    predefAutodoc: loadPredefAutodocIndex(bundledData.predefAutodoc, connection),
     roxenIndex: loadRoxenIndex(connection),
   };
 }
@@ -253,7 +252,7 @@ function loadStaticIndices(connection: Connection) {
  * does too.
  */
 function loadRoxenIndex(connection: Connection): RoxenIndexData {
-  const index = asRoxenIndex(roxenIndexRaw);
+  const index = asRoxenIndex(bundledData.roxenIndex);
   if (Object.keys(index.symbols).length > 0) return index;
 
   logWarn(
@@ -340,12 +339,7 @@ export function createServerContext(
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
   const diagnosticManager = createDiagnosticManager(
     worker, documents, withDocumentVersions(connection, documents, () => context.clientFeatures), indexRef.current, pikeCache,
-    // Called once documents are open, long after `context` below is set.
-    {
-      origin: (uri, source) => documentRoxenOrigin(context, uri, source),
-      roxenIndex: () => context.roxenIndex,
-      clientHandlesNotification: () => context.clientShowsCompilerChecks,
-    },
+    () => context,
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 

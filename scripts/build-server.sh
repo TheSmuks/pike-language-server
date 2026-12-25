@@ -17,9 +17,12 @@ esbuild "$ROOT/server/src/main.ts" \
   --format=esm \
   --sourcemap \
   --loader:.wasm=file \
+  --loader:.json=file \
+  --asset-names=[name] \
   --define:__PIKE_LSP_VERSION__="\"$VERSION\"" \
   --banner:js="import{createRequire}from'module';const require=createRequire(import.meta.url)"
 
+# The indexes of server/src/data are beside the bundle too (server/src/bundledData.ts).
 # The bundled parser resolves WASM assets relative to server.mjs at runtime.
 # esbuild does not copy these assets unless they are imported directly, so keep
 # the runtime contract explicit for VSIX and headless integration tests.

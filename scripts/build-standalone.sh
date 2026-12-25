@@ -43,6 +43,7 @@ mkdir -p "$OUT_DIR"
 # performs, so under plain Node the bundle died with "Dynamic require of 'fs'
 # is not supported". With the shim it runs on Node and Bun alike, which is what
 # lets the npm package work without Bun.
+# The indexes of server/src/data are written beside the bundle (server/src/bundledData.ts).
 "$ESBUILD" "$ROOT/server/src/main.ts" \
   --bundle \
   --outfile="$OUT_DIR/server.js" \
@@ -51,6 +52,8 @@ mkdir -p "$OUT_DIR"
   --format=esm \
   --sourcemap \
   --external:vscode \
+  --loader:.json=file \
+  --asset-names=[name] \
   --define:__PIKE_LSP_VERSION__="\"$VERSION\"" \
   --banner:js="// Pike Language Server — standalone build
 import{createRequire as __pikeCreateRequire}from'node:module';const require=__pikeCreateRequire(import.meta.url);"
@@ -60,9 +63,6 @@ cp "$ROOT/server/tree-sitter-pike.wasm" "$OUT_DIR/"
 
 # Copy web-tree-sitter runtime WASM
 cp "$ROOT/node_modules/web-tree-sitter/web-tree-sitter.wasm" "$OUT_DIR/"
-
-# Copy data files
-cp "$ROOT/server/src/data/"*.json "$OUT_DIR/"
 
 # Copy the Pike runtime the worker is spawned with. Without it the server
 # silently degrades to tree-sitter only — no compiler diagnostics, no typeof,

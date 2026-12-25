@@ -249,9 +249,10 @@ describe("DiagnosticManager unit", () => {
         expected_type: "string",
         actual_type: "int",
       }];
-      const result = mergeDiagnostics([], pikeDiags, tree);
-      expect(result).toHaveLength(1);
-      expect(result[0].range.start.character).toBeGreaterThan(0);
+      const result = mergeDiagnostics([], pikeDiags, tree, [], source.split("\n"));
+      expect(result.map(({ range }) => range)).toEqual([
+        { start: { line: 3, character: 9 }, end: { line: 3, character: 14 } }, // y = x
+      ]);
     });
 
     test("mergeDiagnostics falls back to character 0 when no tree is provided", async () => {

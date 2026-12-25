@@ -9,6 +9,8 @@ import { createHash } from "node:crypto";
 import {
   Diagnostic,
   DiagnosticSeverity,
+  DiagnosticTag,
+  type Range,
 } from "vscode-languageserver/node";
 
 /**
@@ -23,7 +25,7 @@ export function buildTruncationNotice(total: number, maxProblems: number): Diagn
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Information,
     source: "pike",
-    code: "P0001",
+    code: "too-many-problems" satisfies ServerCode,
     message: `Showing first ${shown} of ${total} problems (${hidden} more hidden). Raise "pike.languageServer.maxNumberOfProblems" to see them all.`,
   };
 }
@@ -53,12 +55,36 @@ export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): 
   return [...problems, ...hints];
 }
 
+/** What decides how diagnostics reach the client. */
+export interface PublishOptions {
+  maxProblems: number;
+  /** What the client said it can do with diagnostics. */
+  client: Pick<ClientFeatures, "diagnosticRelatedInformation" | "diagnosticCodeDescription" | "diagnosticTags">;
+  /** The severities the user has set. */
+  rules: DiagnosticRules;
+}
+
+/** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
+export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules }: PublishOptions): Diagnostic[] {
+  // Again after the cap, which adds a notice with a code of its own.
+  return rules.apply(capDiagnostics(rules.apply(findings), maxProblems)).map(finding => {
+    const whole = withFollowUps(finding, uri);
+    const { tags, ...diagnostic } = client.diagnosticRelatedInformation ? whole : relatedAsText(whole, uri);
+    const shown = tags?.filter(tag => client.diagnosticTags.has(tag)) ?? [];
+    return {
+      ...(client.diagnosticCodeDescription ? withPage(diagnostic) : diagnostic),
+      ...(shown.length > 0 ? { tags: shown } : {}),
+    };
+  });
+}
+
 /** Placeholder shown while a slow diagnose is still running. */
 export function buildStaleDiagnostic(): Diagnostic {
   return {
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Information,
     source: "pike-lsp",
+    code: "diagnostics-pending" satisfies ServerCode,
     message: "Diagnostics are being updated…",
   };
 }
@@ -69,11 +95,22 @@ export function buildTimeoutDiagnostic(): Diagnostic {
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Warning,
     source: "pike-lsp",
+    code: "compile-timeout" satisfies ServerCode,
     message: "Compilation timed out, will retry on next save.",
   };
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
+import type { ClientFeatures } from "../clientFeatures";
+import { CandidateFinder } from "./diagnosticCandidates";
+import { foldMessages } from "./diagnosticFolding";
+import { MessagePlaces } from "./diagnosticPlacing";
+import { MacroUses } from "./macroUses";
+import { foldDeprecated, nameDeprecated } from "./deprecatedMessages";
+import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
+import { joinFollowUps, messageElsewhere, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
+import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
+import type { DiagnosticRules } from "./diagnosticRules";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
@@ -90,19 +127,19 @@ import type { Tree } from "../parser";
  * Deduplication: Parse diagnostics on lines that have Pike diagnostics are
  * suppressed. Pike diagnostics are more semantically accurate.
  *
- * Both diagnostic types receive codes: parse errors get P1xxx, Pike errors
- * get P2xxxx (or the Pike compiler's own code if available).
+ * Every diagnostic has the code of its message family (diagnosticCodes.ts).
  */
 export function mergeDiagnostics(
   parseDiags: Diagnostic[],
   pikeDiags: PikeDiagnostic[],
   tree?: Tree,
-  lintDiags?: Diagnostic[],
+  lintDiags?: Finding[],
   lines?: string[],
   /** Path of the document being compiled — lets a diagnostic raised inside an
    *  #include'd file be told apart from one raised here. */
   documentPath?: string,
-): Diagnostic[] {
+  documentUri = "",
+): Finding[] {
   // Build set of line numbers that have Pike diagnostics.
   // Parse diagnostics on these lines will be suppressed (Pike is more precise).
   const pikeLines = new Set<number>();
@@ -117,14 +154,43 @@ export function mergeDiagnostics(
     return !pikeLines.has(diag.range.start.line);
   });
 
-  // Filter lint diagnostics: suppress if the same line has a Pike diagnostic.
-  const suppressedLintDiags = (lintDiags ?? []).filter((diag) => {
-    return !pikeLines.has(diag.range.start.line);
+  const relatedLines = new RelatedLines(documentUri, lines);
+  const macros = new MacroUses(lines ?? []);
+  const folding = foldMessages(pikeDiags, tree, macros);
+  const finder = tree && lines ? new CandidateFinder(tree, lines) : null;
+  if (tree && finder) foldDeprecated(pikeDiags, folding, tree, finder, macros, lintDiags ?? []);
+  const ranges = tree && lines && finder
+    ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros, finder).ranges()
+    : pikeDiags.map(({ line }) => startOfLine(line - 1, lines));
+  const compilerDiags = pikeDiags.map((pd, i) => {
+    const diagnostic = buildPikeDiagnostic(pd, ranges[i], lines, documentPath);
+    if (diagnostic.code === CODE_DEPRECATED && folding.names.has(i)) return nameDeprecated(diagnostic, lintDiags ?? [], documentUri);
+    return relatedLines.addTo(diagnostic, pd);
   });
+  return [
+    ...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags),
+    ...joinFollowUps(compilerDiags, folding.heads),
+  ];
+}
 
-  const result: Diagnostic[] = [...suppressedParseDiags, ...suppressedLintDiags];
-  for (const pd of pikeDiags) result.push(buildPikeDiagnostic(pd, tree, lines, documentPath));
-  return result;
+/** In the document: a line past the end gives a range that no client can show. */
+function startOfLine(line: number, lines?: string[]): Range {
+  const start = { line: Math.min(Math.max(0, line), lines?.length ? lines.length - 1 : Infinity), character: 0 };
+  return { start, end: start };
+}
+
+/**
+ * The lint findings the compiler does not make itself. A finding goes when
+ * Pike reports the same thing in the same place, or an error on its line: the
+ * line may then mean something else than the lint rule read.
+ */
+function withoutCompilerFindings(lintDiags: Diagnostic[], compilerDiags: Diagnostic[]): Diagnostic[] {
+  const place = ({ code, range: { start } }: Diagnostic): string => `${code}:${start.line}:${start.character}`;
+  const found = new Set(compilerDiags.map(place));
+  const errorLines = new Set(compilerDiags
+    .filter(({ severity }) => severity === DiagnosticSeverity.Error)
+    .map(({ range }) => range.start.line));
+  return lintDiags.filter(diag => !found.has(place(diag)) && !errorLines.has(diag.range.start.line));
 }
 
 /**
@@ -152,8 +218,8 @@ function foreignDiagnostic(pd: PikeDiagnostic, lines: string[]): Diagnostic {
       end: { line, character: text.length },
     },
     ...severityAndSource(pd),
-    message: `${baseName(pd.file!)}:${pd.line}: ${pd.message}`,
-    code: pd.code ?? `P2${String(pd.line).padStart(4, "0")}`,
+    message: messageElsewhere({ ...pd, file: baseName(pd.file!) }),
+    code: codeOf(pd),
   };
 }
 
@@ -182,11 +248,9 @@ function includeDirectiveLine(lines: string[], file: string): number {
   return 0;
 }
 
-/** A compiler message as published: Pike's text, then the types it names. */
-export function pikeMessageText(pd: PikeDiagnostic): string {
-  const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
-  const actual = pd.actual_type ? `\nGot: ${pd.actual_type}` : "";
-  return pd.message + expected + actual;
+/** The server gives its own notes a code; Pike gives its messages none. */
+function codeOf(pd: PikeDiagnostic): string {
+  return pd.code ?? compilerCode(pd.message, pd.severity);
 }
 
 /** A note comes from the server, everything else from Pike. */
@@ -195,37 +259,25 @@ function severityAndSource(pd: PikeDiagnostic): Pick<Diagnostic, "severity" | "s
   return { severity: pd.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, source: "pike" };
 }
 
+/** "Compilation failed." does not say of what. The errors that Pike printed with it do. */
+function nameFailedFile({ related }: PikeDiagnostic, text: string): string {
+  const file = related?.find(({ path }) => path !== undefined)?.file;
+  return file === undefined ? text : `${text} (${file})`;
+}
+
+const UNUSED_CODES = new Set(["unused-local", "unused-private"]);
+
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
-function buildPikeDiagnostic(
-  pd: PikeDiagnostic,
-  tree?: Tree,
-  lines?: string[],
-  documentPath?: string,
-): Diagnostic {
-  const foreign = isForeignDiagnostic(pd, documentPath);
-  if (foreign && lines) return foreignDiagnostic(pd, lines);
-
-  // Pike: 1-based → LSP: 0-based, clamped into the document. A line past the
-  // end produces a range no client can render.
-  const lastLine = lines && lines.length > 0 ? lines.length - 1 : Number.MAX_SAFE_INTEGER;
-  const line = Math.min(Math.max(0, pd.line - 1), lastLine);
-  // NOTE: messageAwareRange/lineToColumn expect an already-0-based line.
-  // Passing the raw (1-based) pd.line here would look up the wrong source
-  // line entirely — a real off-by-one that was masked in earlier tests
-  // because the wrong line often happened to share the same indentation
-  // (and thus the same fallback column) as the right one.
-  const { start, end } = tree
-    ? messageAwareRange(tree, line, pd.message, lines)
-    : { start: 0, end: 0 };
-
+function buildPikeDiagnostic(pd: PikeDiagnostic, range: Range, lines?: string[], documentPath?: string): Diagnostic {
+  if (isForeignDiagnostic(pd, documentPath) && lines) return foreignDiagnostic(pd, lines);
+  const code = codeOf(pd);
   return {
-    range: {
-      start: { line, character: start },
-      end: { line, character: end },
-    },
+    range,
     ...severityAndSource(pd),
-    message: pikeMessageText(pd),
-    code: pd.code ?? `P2${String(pd.line).padStart(4, '0')}`,
+    message: nameFailedFile(pd, pikeMessageText(pd)),
+    code,
+    // Editors fade the name.
+    ...(UNUSED_CODES.has(code) ? { tags: [DiagnosticTag.Unnecessary] } : {}),
   };
 }
 
@@ -238,217 +290,4 @@ export function computeContentHash(source: string): string {
   // Native on purpose: hashing in BigInt arithmetic took ~50 ms per keystroke
   // on a 500 KB file.
   return createHash("sha1").update(source).digest("base64url");
-}
-
-// ---------------------------------------------------------------------------
-// messageAwareRange
-// ---------------------------------------------------------------------------
-
-/**
- * Common Pike error message patterns that embed identifier names.
- * Each pattern captures a specific identifier that the diagnostic refers to.
- * Ordered from most specific to least specific.
- *
- * These are verified against a live Pike 8.0 compiler (per the
- * pike-is-the-oracle rule) rather than guessed from documentation — several
- * previously-guessed shapes here ("Class not found: 'X'.", "Cannot call
- * non-function in X.", "No such index: 'X'.") never match real Pike output
- * and have been replaced with the actual wording.
- */
-const PIKE_MSG_PATTERNS: Array<{ re: RegExp; group: number }> = [
-  // "Undefined identifier compute_greeting." — the common case.
-  { re: /Undefined identifier (\w+)/, group: 1 },
-  // "Index 'NoSuchThing' not present in module Stdio."
-  { re: /Index '(\w+)' not present/, group: 1 },
-  // "No such variable (nosuchmember) in object."
-  { re: /No such variable \((\w+)\)/, group: 1 },
-  // "Attempt to call a non function value gvar." (no identifier is present
-  // when the callee is a bare local, e.g. "...value local variable." — the
-  // trailing `\.` anchor rejects that two-word case since "local" isn't
-  // immediately followed by a period).
-  { re: /Attempt to call a non function value (\w+)\./, group: 1 },
-  // "Too few arguments to bark (got 1)." / "Too many arguments to bark."
-  { re: /Too (?:few|many) arguments to (\w+)/, group: 1 },
-  // "Bad argument 1 to bark."
-  { re: /Bad argument \d+ to (\w+)/, group: 1 },
-  // The server's own note, see compilerChecks.ts.
-  { re: /^(\w+) is provided by Roxen/, group: 1 },
-  // Generic fallback: capture the last quoted or backtick'd word.
-  { re: /'(\w+)'/, group: 1 },
-];
-
-/** A half-open [start, end) column range on a single diagnostic line. */
-export interface ColumnRange {
-  start: number;
-  end: number;
-}
-
-/**
- * Find the range of the specific token referenced in a Pike error message.
- *
- * Pike diagnostics only report line numbers. When a parse tree is available,
- * this function extracts the identifier from the message text and locates it
- * on the diagnostic line, spanning the full identifier (not a zero-width
- * point) so the client can underline the actual symbol Pike is complaining
- * about.
- *
- * The tree-sitter whole-node match is tried first: it compares a node's
- * *entire* text against the identifier, so "foo" can never match inside
- * "foobar" the way a plain substring search could. The text search is only
- * a fallback for tokens that don't correspond to a single tree-sitter leaf
- * (e.g. inside an ERROR recovery region) — and even then it is identifier
- * -boundary-aware for the same reason.
- *
- * Falls back to a zero-width range at `lineToColumn` (first meaningful token
- * on the line) when the message doesn't contain an identifiable token or the
- * token isn't found on the line at all.
- */
-export function messageAwareRange(
-  tree: Tree,
-  line: number,
-  message: string,
-  lines?: string[],
-): ColumnRange {
-  const lspLine = Math.max(0, line);
-  const identifier = extractIdentifier(message);
-  if (!identifier) {
-    const col = lineToColumn(tree, line, lines);
-    return { start: col, end: col };
-  }
-
-  const found = findIdentifierColumn(tree, lspLine, identifier);
-  if (found >= 0) {
-    return { start: found, end: found + identifier.length };
-  }
-
-  const idx = lines?.[lspLine] !== undefined ? indexOfWholeIdentifier(lines[lspLine], identifier) : -1;
-  if (idx >= 0) {
-    return { start: idx, end: idx + identifier.length };
-  }
-
-  const col = lineToColumn(tree, line, lines);
-  return { start: col, end: col };
-}
-
-function extractIdentifier(message: string): string | null {
-  for (const { re, group } of PIKE_MSG_PATTERNS) {
-    const match = message.match(re);
-    if (match && match[group]) return match[group];
-  }
-  return null;
-}
-
-/**
- * Find `identifier` in `text` at an identifier boundary — not preceded or
- * followed by another Pike identifier character ([A-Za-z0-9_]). Without
- * this, searching for "foo" on a line containing "foobar" before the real
- * "foo" would highlight the wrong (inner) substring.
- */
-function indexOfWholeIdentifier(text: string, identifier: string): number {
-  const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`\\b${escaped}\\b`).exec(text);
-  return match ? match.index : -1;
-}
-
-function findIdentifierColumn(tree: Tree, lspLine: number, identifier: string): number {
-  const root = tree.rootNode;
-  const stack: number[] = [0];
-  const nodeStack: any[] = [root];
-
-  while (nodeStack.length > 0) {
-    const node = nodeStack[nodeStack.length - 1];
-    const childIdx = stack[stack.length - 1] ?? 0;
-
-    if (childIdx < node.childCount) {
-      stack[stack.length - 1] = childIdx + 1;
-      const child = node.child(childIdx);
-
-      if (child.startPosition.row > lspLine) continue;
-      if (child.endPosition.row < lspLine) continue;
-
-      if (child.startPosition.row === lspLine && child.text === identifier) {
-        return child.startPosition.column;
-      }
-
-      nodeStack.push(child);
-      stack.push(0);
-    } else {
-      nodeStack.pop();
-      stack.pop();
-    }
-  }
-
-  return -1;
-}
-
-// ---------------------------------------------------------------------------
-// lineToColumn
-// ---------------------------------------------------------------------------
-
-/**
- * Find the column of the first non-whitespace meaningful token on a given line
- * using tree-sitter. Returns 0 if the line is empty or cannot be determined.
- *
- * Used to provide column-level precision for Pike diagnostics, which only
- * report line numbers (Pike compile_error provides no column data).
- */
-export function lineToColumn(tree: Tree, line: number, lines?: string[]): number {
-  const lspLine = Math.max(0, line);
-  const first = firstMeaningfulChild(tree.rootNode, lspLine);
-  if (first >= 0) return first;
-
-  const fallback = walkToMeaningfulNode(tree, lspLine);
-  if (fallback >= 0) return fallback;
-
-  return lastResortColumn(lines, lspLine);
-}
-
-function firstMeaningfulChild(root: any, lspLine: number): number {
-  for (const child of root.children) {
-    if (child.startPosition.row !== lspLine) continue;
-    if (child.type === "comment" || child.type === "preprocessor") continue;
-    if (!child.isError && !child.isMissing) return child.startPosition.column;
-  }
-  return -1;
-}
-
-function walkToMeaningfulNode(tree: Tree, lspLine: number): number {
-  const node = tree.rootNode.descendantForPosition({ row: lspLine, column: 0 });
-  if (!node) return -1;
-
-  let candidate: typeof node | null = node;
-  while (candidate) {
-    let found = false;
-    for (const child of candidate.children) {
-      if (child.startPosition.row === lspLine) {
-        if (
-          child.type !== "comment" &&
-          child.type !== "preprocessor" &&
-          !child.isError &&
-          !child.isMissing
-        ) {
-          return child.startPosition.column;
-        }
-        candidate = child;
-        found = true;
-        break;
-      }
-      if (child.startPosition.row < lspLine && child.endPosition.row >= lspLine) {
-        candidate = child;
-        found = true;
-        break;
-      }
-    }
-    if (!found) break;
-  }
-  return -1;
-}
-
-function lastResortColumn(lines: string[] | undefined, lspLine: number): number {
-  const lineText = lines?.[lspLine];
-  if (lineText !== undefined) {
-    const match = lineText.match(/\S/);
-    if (match) return match.index ?? 0;
-  }
-  return 0;
 }

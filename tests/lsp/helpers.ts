@@ -17,12 +17,12 @@ import {
   createMessageConnection,
   MessageConnection,
 } from "vscode-jsonrpc/node";
+import type { ClientCapabilities, PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
 import {
   Connection,
   createConnection,
   ProposedFeatures,
 } from "vscode-languageserver/node";
-import type { ClientCapabilities } from "vscode-languageserver/node";
 import { createPikeServer, PikeServer } from "../../server/src/server";
 import { everyCapability } from "../helpers/clientCapabilities";
 
@@ -75,6 +75,10 @@ export interface TestServerOptions {
   workDoneProgress?: boolean;
   /** Advertise snippets in workspace edits (LSP 3.18 `snippetEditSupport`). */
   snippetEdits?: boolean;
+  /** What the client says it can do with published diagnostics; everything, unless a test says less. */
+  publishDiagnostics?: PublishDiagnosticsClientCapabilities;
+  /** What else the client says it can do. */
+  capabilities?: ClientCapabilities;
   /** Advertise that the client watches files, and record what the server asks it to watch. */
   watchedFiles?: boolean;
   /** Initialization options passed to the server during initialize. */
@@ -111,12 +115,17 @@ export interface TestServer {
 /** Everything a client can show. What it can be asked is what the options say. */
 function testClientCapabilities(options: TestServerOptions = {}): ClientCapabilities {
   return {
-    textDocument: everyCapability().textDocument,
+    textDocument: {
+      ...everyCapability().textDocument,
+      ...(options.publishDiagnostics && { publishDiagnostics: options.publishDiagnostics }),
+      ...options.capabilities?.textDocument,
+    },
     window: { workDoneProgress: options.workDoneProgress === true },
     workspace: {
       symbol: everyCapability().workspace?.symbol,
       didChangeWatchedFiles: { dynamicRegistration: options.watchedFiles === true },
       workspaceEdit: options.snippetEdits ? everyCapability().workspace?.workspaceEdit : undefined,
+      ...options.capabilities?.workspace,
     },
   };
 }

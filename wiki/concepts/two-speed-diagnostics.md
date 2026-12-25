@@ -30,13 +30,12 @@ The fast layer detects structural problems without invoking the Pike compiler:
 
 - Syntax errors (parse failures)
 - Unmatched braces and delimiters
-- Unused variables (P3001) and parameters (P3002)
-- Unreachable code (P3003)
-- Missing return statements (P3004)
-- Unused imports (P3005)
+- Unused variables (`unused-local`, `unused-private`) and parameters (`unused-parameter`)
+- Unreachable code (`unreachable-code`)
+- Missing return statements (`missing-return`)
 
-Lint diagnostics are **suppressed on lines where the Pike compiler provides
-diagnostics** — Pike is always authoritative. This prevents duplicate or
+A lint finding is **left out where the Pike compiler reports the same thing,
+and on lines with a compiler error** — Pike is always authoritative. This prevents duplicate or
 conflicting messages from the two layers.
 
 ## Slow Layer: Pike Compilation

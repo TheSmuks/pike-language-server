@@ -17,6 +17,8 @@ import type {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { parse } from "../parser";
+import { COMPILER_CODES, compilerCode } from "./diagnosticCodes";
+import { isSuppressible, suppressForLine, suppressInFile } from "./diagnosticSuppressions";
 import { organizeImports, withoutOverlaps } from "./codeActionSourceActions";
 import { messageText, removeUnusedVariableEdits } from "./codeActionUnusedVariable";
 import { kindRequested } from "../util/codeActionKinds.js";
@@ -97,6 +99,9 @@ export async function produceCodeActions(
   // --- Quick fixes (individual) ---
   if (kindRequested(only, "quickfix")) {
     await collectQuickFixActions(diagnostics, ctx, actions);
+    // The compiler's, the lint's and the server's own; not another program's.
+    const own = params.context.diagnostics.filter(({ source }) => source?.startsWith("pike"));
+    collectSuppressActions(own, ctx.document, actions);
   }
 
   // --- source.fixAll: apply every fix with one right answer at once ---
@@ -158,6 +163,45 @@ async function collectQuickFixActions(
     offered.set(key, action);
     actions.push(action);
   }
+}
+
+/**
+ * The codes of a diagnostic and of what it holds from the same line or from another file. Without
+ * those of its follow-ups, these would come up once the first is suppressed.
+ */
+function codesIn({ code, message, range, relatedInformation = [] }: Diagnostic, uri: string): string[] {
+  const text = typeof message === "string" ? message : message.value;
+  // A client that shows no related information has them as lines of the message.
+  const messages = [...text.split("\n").slice(1), ...relatedInformation
+    .filter(({ location }) => location.uri !== uri || location.range.start.line === range.start.line).map(related => related.message)];
+  const others = messages.map(line => compilerCode(line.split(/\n(?:Expected|Got): /)[0], "warning")).filter(other => COMPILER_CODES[other] !== undefined);
+  return [...new Set([String(code), ...others])].filter(isSuppressible);
+}
+
+/** After the fixes: every diagnostic can be switched off, on its line or in the file (ADR 0054). */
+function collectSuppressActions(diagnostics: Diagnostic[], document: TextDocument, actions: CodeAction[]): void {
+  if (diagnostics.length === 0) return;
+  const text = document.getText();
+  const tree = parse(text, document.uri);
+  const offered = new Map<string, CodeAction>();
+  for (const diagnostic of diagnostics) {
+    if (!isSuppressible(String(diagnostic.code))) continue;
+    const codes = codesIn(diagnostic, document.uri);
+    const { line } = diagnostic.range.start;
+    const edits = {
+      [`Suppress ${codes.join(", ")} for this line`]: suppressForLine(text, tree, line, codes),
+      [`Suppress ${codes.join(", ")} in this file`]: suppressInFile(text, tree, codes),
+    };
+    for (const [title, edit] of Object.entries(edits)) {
+      if (!edit) continue;
+      // Two on one line are one action.
+      const key = `${title} ${edit.range.start.line}`;
+      const action = offered.get(key) ?? { title, kind: "quickfix", diagnostics: [], edit: { changes: { [document.uri]: [edit] } } };
+      action.diagnostics?.push(diagnostic);
+      offered.set(key, action);
+    }
+  }
+  actions.push(...offered.values());
 }
 
 function workspaceEdit(candidate: QuickFixCandidate, document: TextDocument): WorkspaceEdit {

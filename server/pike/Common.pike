@@ -45,107 +45,104 @@ protected string foreign_origin(mixed raw, string compiled_file) {
   return origin == base_name(compiled_file) ? 0 : origin;
 }
 
-//! Normalize raw diagnostics with category classification
-array normalize_diagnostics(array raw_errors, array raw_warnings,
-                            string|void compiled_file) {
-  array all = ({});
+protected constant CATEGORIES = ({
+  ({ "Bad type in assignment", "type_mismatch" }),
+  ({ "Wrong return type", "wrong_return_type" }),
+  ({ "Undefined identifier", "undefined_identifier" }),
+  ({ "Too few arguments", "wrong_arity" }),
+  ({ "Too many arguments", "wrong_arity" }),
+  ({ "syntax error", "syntax_error" }),
+  ({ "Bad argument", "bad_argument" }),
+  ({ "Unused local variable", "unused_variable" }),
+});
 
-  foreach (raw_errors, mapping e) {
-    mapping d = ([
-      "line": e["line"],
-      "severity": "error",
-      "message": e["message"]
-    ]);
-    string origin = foreign_origin(e, compiled_file);
-    if (origin) d["file"] = origin;
-    all += ({ d });
-  }
+//! Lines the compiler prints as messages of their own, below the one they belong to.
+protected constant CONTINUATIONS = ({
+  "Index   : ", "Indexed module was: ", "Opening '", "(You probably have a cyclic",
+  // Printed only when nothing was wrong before the constant was computed.
+  "Error in constant definition.", "Error in enum definition.",
+});
 
-  foreach (raw_warnings, mapping w) {
-    mapping d = ([
-      "line": w["line"],
-      "severity": "warning",
-      "message": w["message"]
-    ]);
-    string origin = foreign_origin(w, compiled_file);
-    if (origin) d["file"] = origin;
-    all += ({ d });
-  }
+protected string without_period(string type) {
+  return has_suffix(type, ".") ? type[..<1] : type;
+}
 
-  sort(all->line, all);
+//! What the compiler prints when a file that this one uses does not compile.
+//! The last comes with the call stack of this process, which says nothing.
+protected constant LOADING_FAILED = ({ "Compilation failed.", "Cpp() failed", "Cast \"" });
 
-  array result = ({});
-  int j = 0;
+//! Take the errors of the file that did not compile off the end of `heads`:
+//! the compiler prints them right before it says why it stopped. They become
+//! lines of that message, each with the path of its file.
+protected array(array(mapping)) take_foreign_errors(array(mapping) heads, string|void own_file) {
+  int end = sizeof(heads) && heads[-1]["file"] == own_file ? sizeof(heads) - 1 : sizeof(heads);
+  int start = end;
+  while (start > 0 && heads[start - 1]["file"] && heads[start - 1]["file"] != own_file) start--;
+  array(mapping) errors = ({});
+  foreach (heads[start..end - 1], mapping head)
+    errors += ({ head - ({ "related" }) }) + (head["related"] || ({}));
+  return ({ heads[..start - 1] + heads[end..], errors });
+}
 
-  while (j < sizeof(all)) {
-    mapping d = all[j];
-    string msg = d["message"];
+//! One mapping per message, in the order the compiler printed them, each with
+//! the lines that continue it: the types in "expected_type" and "actual_type",
+//! the rest in "related".
+//!
+//! Only this order tells what a continuation belongs to. "Opening '{' was
+//! here." has an earlier line than the "Missing '}'." it explains.
+protected array(mapping) fold_continuations(array(mapping) raw, string severity,
+                                            string|void compiled_file) {
+  array(mapping) heads = ({});
+  foreach (raw, mapping message) {
+    string text = message["message"];
+    mapping entry = ([ "line": message["line"], "message": text ]);
+    string origin = foreign_origin(message, compiled_file);
+    if (origin) entry["file"] = origin;
+    mapping elsewhere = origin ? ([ "path": message["file"] ]) : ([]);
 
-    if (has_prefix(msg, "Expected: ") && sizeof(result) > 0) {
-      string expected = msg[10..];
-      if (sizeof(expected) > 0 && expected[-1] == '.')
-        expected = expected[..sizeof(expected)-2];
-      result[-1]["expected_type"] = expected;
-      j++;
-      continue;
-    }
-
-    if (has_prefix(msg, "Got     : ") && sizeof(result) > 0) {
-      string actual = msg[10..];
-      if (sizeof(actual) > 0 && actual[-1] == '.')
-        actual = actual[..sizeof(actual)-2];
-      result[-1]["actual_type"] = actual;
-      j++;
-      continue;
-    }
-
-    string category = "unknown";
-    if (has_value(msg, "Bad type in assignment"))
-      category = "type_mismatch";
-    else if (has_value(msg, "Wrong return type"))
-      category = "wrong_return_type";
-    else if (has_value(msg, "Undefined identifier"))
-      category = "undefined_identifier";
-    else if (has_value(msg, "Too few arguments"))
-      category = "wrong_arity";
-    else if (has_value(msg, "Too many arguments"))
-      category = "wrong_arity";
-    else if (has_value(msg, "syntax error"))
-      category = "syntax_error";
-    else if (has_value(msg, "Bad argument"))
-      category = "bad_argument";
-    else if (has_value(msg, "Unused local variable"))
-      category = "unused_variable";
-
-    d["category"] = category;
-
-    int k = j + 1;
-    while (k < sizeof(all) && all[k]["line"] == d["line"]) {
-      string next_msg = all[k]["message"];
-      if (has_prefix(next_msg, "Expected: ")) {
-        string expected = next_msg[10..];
-        if (sizeof(expected) > 0 && expected[-1] == '.')
-          expected = expected[..sizeof(expected)-2];
-        d["expected_type"] = expected;
-        k++;
-      } else if (has_prefix(next_msg, "Got     : ")) {
-        string actual = next_msg[10..];
-        if (sizeof(actual) > 0 && actual[-1] == '.')
-          actual = actual[..sizeof(actual)-2];
-        d["actual_type"] = actual;
-        k++;
-      } else if (has_value(next_msg, "Function type:")) {
-        k++;
-      } else {
-        break;
+    if (Array.any(LOADING_FAILED, lambda(string start) { return has_prefix(text, start); })) {
+      entry["message"] = (text / "\n")[0];
+      [heads, array(mapping) errors] = take_foreign_errors(heads, origin);
+      if (sizeof(errors)) entry["related"] = errors;
+    } else if (sizeof(heads)) {
+      mapping head = heads[-1];
+      if (has_prefix(text, "Expected: ")) {
+        head["expected_type"] = without_period(text[10..]);
+        continue;
+      }
+      if (has_prefix(text, "Got     : ")) {
+        head["actual_type"] = without_period(text[10..]);
+        continue;
+      }
+      // Its "Got" follows. The text of a #warning may contain the words, but starts with a quote.
+      if (text == "Function type:") continue;
+      if (Array.any(CONTINUATIONS, lambda(string start) { return has_prefix(text, start); })) {
+        head["related"] = (head["related"] || ({})) + ({ entry + elsewhere });
+        continue;
       }
     }
-
-    result += ({ d });
-    j = k;
+    heads += ({ entry + ([ "severity": severity, "category": category_of(text) ]) + elsewhere });
   }
+  return heads;
+}
 
-  return result;
+protected string category_of(string msg) {
+  foreach (CATEGORIES, [string part, string category])
+    if (has_value(msg, part)) return category;
+  return "unknown";
+}
+
+//! The compiler's messages by line, errors first, otherwise in its own order.
+array(mapping) normalize_diagnostics(array raw_errors, array raw_warnings,
+                                     string|void compiled_file) {
+  array(mapping) all = fold_continuations(raw_errors, "error", compiled_file)
+    + fold_continuations(raw_warnings, "warning", compiled_file);
+  // sort() may swap equals, so the place in the list is part of the key.
+  // Only the lines of a failed compilation need more than the file's name.
+  foreach (all, mapping d) m_delete(d, "path");
+  array(int) keys = map(indices(all), lambda(int i) { return all[i]["line"] * sizeof(all) + i; });
+  sort(keys, all);
+  return all;
 }
 
 //! Must be what typeProbe.ts writes, before and after the expression.

@@ -51,7 +51,8 @@ const context = await esbuild.context({
   target: "node22",
   format: "esm",
   sourcemap: true,
-  loader: { ".wasm": "file" },
+  loader: { ".wasm": "file", ".json": "file" },
+  assetNames: "[name]",
   banner: {
     js: "import{createRequire}from'module';const require=createRequire(import.meta.url)",
   },

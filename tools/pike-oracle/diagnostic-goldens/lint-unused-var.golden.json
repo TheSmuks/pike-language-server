@@ -15,7 +15,7 @@
         }
       },
       "severity": 4,
-      "code": "P3002",
+      "code": "unused-parameter",
       "source": "pike-lsp-lint",
       "message": "Parameter 'unused_param' is unused"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'unused_local' is unused"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3001",
+      "code": "unused-local",
       "source": "pike-lsp-lint",
       "message": "Variable 'inner_unused' is unused"
     }

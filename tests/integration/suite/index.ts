@@ -177,6 +177,31 @@ describe("Pike Language Server — Runtime E2E Features", function () {
     assert.ok(typeOrArityError.range.start.line >= 4, diagnosticsToString(diagnostics));
   });
 
+  it("switches a diagnostic off by its code, in the settings and with the quick fix", async function () {
+    this.timeout(60_000);
+    const settings = vscode.workspace.getConfiguration("pike.languageServer");
+    const doc = await openScratchDocument("severity-e2e.pike", "int main() {\n  int spare;\n  return 0;\n}\n");
+    const isUnused = (item: vscode.Diagnostic): boolean =>
+      typeof item.code === "object" && item.code.value === "unused-local";
+    const [found] = await waitForDiagnostics(doc.uri, (items) => items.some(isUnused));
+    try {
+      await settings.update("diagnosticSeverity", { "unused-local": "error" }, vscode.ConfigurationTarget.Workspace);
+      await waitForDiagnostics(doc.uri, (items) => items.some((item) => isUnused(item) && item.severity === vscode.DiagnosticSeverity.Error));
+      await settings.update("diagnosticSeverity", { "unused-local": "off" }, vscode.ConfigurationTarget.Workspace);
+      await waitForDiagnostics(doc.uri, (items) => items.length === 0);
+    } finally {
+      await settings.update("diagnosticSeverity", undefined, vscode.ConfigurationTarget.Workspace);
+    }
+    await waitForDiagnostics(doc.uri, (items) => items.some(isUnused));
+
+    const actions = await execute<vscode.CodeAction[]>("vscode.executeCodeActionProvider", doc.uri, found.range);
+    const suppress = actions.find(({ title }) => title === "Suppress unused-local for this line");
+    assert.ok(suppress?.edit, actions.map(({ title }) => title).join(", "));
+    await vscode.workspace.applyEdit(suppress.edit);
+    assert.equal(doc.lineAt(1).text, "  // pike-lsp: ignore-next-line unused-local");
+    await waitForDiagnostics(doc.uri, (items) => items.length === 0);
+  });
+
   it("returns hover/type information for declared symbols and falls back for undocumented members", async function () {
     const hoverOnFoo = await execute<vscode.Hover[]>(
       "vscode.executeHoverProvider",

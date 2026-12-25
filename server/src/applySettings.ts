@@ -82,7 +82,8 @@ export async function applySettings(ctx: ServerContext, rootPath: string, settin
 function applyDiagnosticSettings({ diagnosticManager }: ServerContext, settings: Settings): void {
   diagnosticManager.setDiagnosticMode(settings.diagnosticMode);
   diagnosticManager.setDebounceMs(settings.diagnosticDebounceMs);
-  diagnosticManager.setMaxNumberOfProblems(settings.maxNumberOfProblems);
+  diagnosticManager.setPublishing({ maxProblems: settings.maxNumberOfProblems });
+  diagnosticManager.configureRules(settings.diagnosticSeverity);
   diagnosticManager.setDebugTelemetry(settings.debugTelemetry);
 }
 

@@ -25,6 +25,8 @@ export interface Settings {
   diagnosticMode: DiagnosticMode;
   diagnosticDebounceMs: number;
   maxNumberOfProblems: number;
+  /** Codes and their severities, or "off". DiagnosticRules checks each of them. */
+  diagnosticSeverity: Readonly<Record<string, unknown>>;
   logPathRedactionEnabled: boolean;
   debugTelemetry: boolean;
   backgroundIndexEnabled: boolean;
@@ -63,6 +65,7 @@ export type SettingRule<T> = { default: T } & (
   | { type: "string"; accepted?: readonly string[]; /** Taken for a wrong value, when the default would allow too much. */ ifWrong?: T }
   | { type: "number"; min: number; max: number }
   | { type: "array" }
+  | { type: "object"; /** What the object holds, in words. */ accepted: string }
 );
 
 type Rules<T> = { readonly [K in keyof T]: SettingRule<T[K]> };
@@ -76,6 +79,7 @@ export const SETTING_RULES: { readonly [K in keyof Settings]: SettingRule<Settin
   diagnosticMode: { setting: "languageServer.diagnosticMode", type: "string", default: "realtime", accepted: ["realtime", "saveOnly", "off"] },
   diagnosticDebounceMs: { setting: "languageServer.diagnosticDebounceMs", type: "number", default: 500, min: 1, max: 5_000 },
   maxNumberOfProblems: { setting: "languageServer.maxNumberOfProblems", type: "number", default: 100, min: 1, max: 1_000 },
+  diagnosticSeverity: { setting: "languageServer.diagnosticSeverity", type: "object", default: {}, accepted: "codes with \"off\", \"hint\", \"information\", \"warning\" or \"error\"" },
   logPathRedactionEnabled: { setting: "languageServer.log.redactPaths", type: "boolean", default: true },
   debugTelemetry: { setting: "languageServer.debug.telemetry", type: "boolean", default: false },
   backgroundIndexEnabled: { setting: "languageServer.backgroundIndex.enabled", type: "boolean", default: true },
@@ -225,6 +229,8 @@ function checkValue(rule: SettingRule<unknown>, value: unknown): { used?: unknow
       const used = value.filter((item) => typeof item === "string");
       return { used, wrong: used.length !== value.length };
     }
+    case "object":
+      return isObject(value) ? { used: value, wrong: false } : { wrong: true };
     case "string": {
       const isAccepted = typeof value === "string" && (rule.accepted?.includes(value) ?? true);
       return isAccepted ? { used: value, wrong: false } : { used: rule.ifWrong, wrong: true };
@@ -238,6 +244,7 @@ export function acceptedValues(rule: SettingRule<unknown>): string {
     case "boolean": return "true or false";
     case "number": return `a number from ${rule.min} to ${rule.max}`;
     case "array": return "a list of strings";
+    case "object": return rule.accepted;
     case "string": return rule.accepted?.map((value) => JSON.stringify(value)).join(", ") ?? "a string";
   }
 }

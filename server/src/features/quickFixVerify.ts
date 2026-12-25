@@ -15,7 +15,7 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { TextEdit } from "vscode-languageserver/node";
 import type { DiagnoseResult, PikeDiagnostic } from "./pikeWorkerTypes";
-import { pikeMessageText } from "./diagnosticUtils";
+import { pikeMessageText } from "./diagnosticFindings";
 
 /** Compile a text as if it were the document. */
 export type Compile = (source: string) => Promise<DiagnoseResult>;
@@ -34,7 +34,9 @@ export async function removesDiagnostic(
 
   const countBefore = countMessages(before.diagnostics);
   const countAfter = countMessages(after.diagnostics);
-  const removed = messages.some(m => (countAfter.get(m) ?? 0) < (countBefore.get(m) ?? 0));
+  // The published message may go on with what followed from it (relatedAsText).
+  const said = [...countBefore.keys()].filter(text => messages.some(m => m === text || m.startsWith(`${text}\n`)));
+  const removed = said.some(m => (countAfter.get(m) ?? 0) < (countBefore.get(m) ?? 0));
   if (!removed) return false;
 
   const linesAdded = fixedText.split("\n").length - document.lineCount;

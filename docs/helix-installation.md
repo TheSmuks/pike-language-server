@@ -222,6 +222,7 @@ file — duplicate TOML tables make Helix reject the whole config.
 | `trust` | `"full"`, or `"syntaxOnly"` to never start Pike ([why](other-editors.md#trust)) | `"full"` |
 | `diagnosticDebounceMs` | positive integer | `500` |
 | `maxNumberOfProblems` | positive integer | `100` |
+| `diagnosticSeverity` | [codes](diagnostics/README.md) and their severity, or `"off"`: `{ unused-parameter = "off" }` | `{}` |
 
 ## Troubleshooting
 

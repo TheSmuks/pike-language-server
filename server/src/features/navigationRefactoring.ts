@@ -20,6 +20,7 @@ import {
   type RenamePlan,
 } from "./rename";
 import { readDocument } from "./accessResolver";
+import { deprecatedFieldsRead } from "./deprecation";
 import { produceCodeActions } from "./codeAction";
 import { QuickFixCompiler } from "./quickFixCompile";
 import { logError, ErrorCategory } from "../util/errorLog.js";
@@ -27,8 +28,7 @@ import { produceAutodocTemplateActions } from "./autodocTemplate";
 import { produceGetterSetterActions } from "./getterSetter";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
 import { prepareNameQuery } from "./globalQueryPrep";
-import stdlibAutodocIndexRaw from "../data/stdlib-autodoc.json";
-import predefBuiltinIndexRaw from "../data/predef-builtin-index.json";
+import * as bundledData from "../bundledData";
 import {
   validateStdlibAutodocIndexOrEmpty,
   validatePredefBuiltinIndexOrEmpty,
@@ -38,7 +38,7 @@ import {
 // Protected names (rename guard)
 // ---------------------------------------------------------------------------
 
-const predefBuiltins = validatePredefBuiltinIndexOrEmpty(predefBuiltinIndexRaw);
+const predefBuiltins = validatePredefBuiltinIndexOrEmpty(bundledData.predefBuiltins);
 
 /**
  * Build the set of protected symbol names that cannot be renamed.
@@ -70,7 +70,7 @@ function buildProtectedNames(
   return names;
 }
 
-const stdlibAutodocValidated = validateStdlibAutodocIndexOrEmpty(stdlibAutodocIndexRaw);
+const stdlibAutodocValidated = validateStdlibAutodocIndexOrEmpty(bundledData.stdlibAutodoc);
 
 export const protectedNames: Set<string> = buildProtectedNames(
   stdlibAutodocValidated,
@@ -144,7 +144,7 @@ function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationC
     if (token.isCancellationRequested) return [];
     // Sweeps the index: hold demotion, see withSweepableIndex (#205).
     return withSweepableIndex(ctx, () => searchWorkspaceSymbolsLazy(
-      params.query ?? "", ctx.index, ctx.connection, token, params.workDoneToken,
+      params.query ?? "", ctx.index, ctx.connection, deprecatedFieldsRead(ctx.clientFeatures).workspaceSymbol, token, params.workDoneToken,
     ));
   });
 }
