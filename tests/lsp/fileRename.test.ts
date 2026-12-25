@@ -76,6 +76,9 @@ describe("what names the file gets the new name", () => {
 
 describe("a rename that cannot be followed", () => {
   const MAIN = { "Dog.pike": DOG, "main.pike": "inherit Dog;\n" };
+  const HEADER = { "defs.h": "#define A 1\n", "main.pike": '#include "defs.h"\nint a = A;\n' };
+  /** `pike` finds none of these files by such a line, on 8.0.1116 and 8.0.1956, or only with the right `#charset`. */
+  const NO_PATH = (name: string): string => `Pike cannot read "${name}" in every line that names the file.`;
   const cases: Array<[what: string, files: Record<string, string>, from: string, to: string, reason: string | RegExp]> = [
     ["another folder", MAIN, "Dog.pike", "pets/Dog.pike", "The server does not update them for a file that moves to another folder."],
     ["another folder, with only its own lines", { "Cat.pike": 'inherit "Dog.pike";\n', "Dog.pike": DOG }, "Cat.pike", "pets/Cat.pike",
@@ -88,6 +91,12 @@ describe("a rename that cannot be followed", () => {
     ["no name of Pike", MAIN, "Dog.pike", "big-dog.pike", 'Code names the file, and "big-dog" is not a valid Pike identifier.'],
     ["a reserved word", MAIN, "Dog.pike", "class.pike", 'Code names the file, and "class" is a Pike reserved word.'],
     ["a builtin", MAIN, "Dog.pike", "write.pike", 'Code names the file, and "write" is a builtin of Pike.'],
+    ["a quote in a path", HEADER, "defs.h", 'de"fs.h', NO_PATH('de"fs')],
+    ["a backslash in a path", HEADER, "defs.h", "de\\fs.h", NO_PATH("de\\fs")],
+    ["a line break in a path", HEADER, "defs.h", "de\nfs.h", NO_PATH("de\nfs")],
+    ["what ends a path in <>", HEADER, "defs.h", "de>fs.h", NO_PATH("de>fs")],
+    ["letters that need a #charset, in a path", HEADER, "defs.h", "größe.h", NO_PATH("größe")],
+    ["letters that need a #charset, in code", MAIN, "Dog.pike", "Größe.pike", NO_PATH("Größe")],
     ["a file beside it", { ...MAIN, "Lynx.pmod": "" }, "Dog.pike", "Lynx.pike", "There is Lynx.pmod already."],
     ["a module of Pike", MAIN, "Dog.pike", "Stdio.pike", '"Stdio" is a module of Pike.'],
     ["something nearer", { "Dog.pike": DOG, "main.pike": "int f(int Lynx) { return Dog()->age; }\n" }, "Dog.pike", "Lynx.pike",

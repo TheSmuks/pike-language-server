@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
-import { fileAt, filesOf, hasModuleName, usesInCode, type FileMentions, type PathMention } from "./fileMentions";
+import { fileAt, filesOf, hasModuleName, namesFile, usesInCode, type FileMentions, type PathMention } from "./fileMentions";
 import { bindName, placeOfReference } from "./nameBinding";
 import { newNameRefusal } from "./newNameRefusal";
 import { protectedNames, stdlibModules } from "./navigationRefactoring";
@@ -35,6 +35,7 @@ const stemOf = (path: string): string => basename(path, extname(path));
 export async function newFileNameRefusal(check: Check, token?: CancellationToken): Promise<string | null> {
   const { index, from, to, mentions: { found, paths } } = check;
   return takenBeside(check) ?? await takenOnPath(check) ??
+    (namesFile(check.mentions) ? unreadable(stemOf(to)) : null) ??
     (found && found.uses.length > 0 ? await notInCode(check, found) : null) ??
     (found && hasModuleName(to) && (found.uses.length > 0 || isMember(from)) ? await newNameRefusal(index, found, stemOf(to), token) : null) ??
     await usedInCode(check, token) ??
@@ -48,6 +49,15 @@ function takenBeside({ index, from, to }: Check): string | null {
   const besides = /\.(?:pike|pmod)$/.test(to) ? [".pike", ".pmod", ".so"].map(extension => join(dirname(to), stemOf(to) + extension)) : [to];
   const taken = besides.find(path => existsSync(path) && !(isRespelled && path === to));
   return taken === undefined ? null : `There is ${shownPath(index.workspaceRoot, taken)} already.`;
+}
+
+/**
+ * Pike ends a path at a quote or, in `<>`, at `>`, and reads `\` as an escape.
+ * Letters outside ASCII reach the file only after the right `#charset`, and in
+ * a cast only without it.
+ */
+function unreadable(name: string): string | null {
+  return /^[ !#-;=?-[\]-~]*$/.test(name) ? null : `Pike cannot read "${name}" in every line that names the file.`;
 }
 
 /** A module that programs find by the name now. */
