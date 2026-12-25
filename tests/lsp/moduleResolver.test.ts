@@ -229,7 +229,7 @@ describe("ModuleResolver — file outside workspace root", () => {
     expect(result).toBeNull();
   });
 
-  // The folder is `…/corp`, the file lies in `…/corpus`: the same letters, another directory.
+  // The folder is `…/fil`, the file lies in `…/files`: the same letters, another directory.
   test("a folder does not reach into one whose name only begins like it", async () => {
     const folder = CORPUS_DIR.slice(0, -2);
     const beside = new ModuleResolver({
@@ -241,6 +241,11 @@ describe("ModuleResolver — file outside workspace root", () => {
     expect(await makeResolver().resolveInherit(`"${target}"`, true, "/elsewhere/a.pike")).not.toBeNull();
     expect(await beside.resolveInherit(`"${target}"`, true, "/elsewhere/a.pike")).toBeNull();
     expect(await beside.resolveImport(`"${CORPUS_DIR}"`, "/elsewhere/a.pike")).toBeNull();
+    // Nor does the directory of the importing file, `…/fil`, reach into `…/files`.
+    const elsewhere = new ModuleResolver({ workspaceRoot: "file:///elsewhere", pikePaths: makePikePaths("/elsewhere"), pikeVersion: null });
+    const importing = join(CORPUS_DIR.slice(0, -2), "a.pike");
+    expect(await elsewhere.resolveImport('"../files"', importing)).toBeNull();
+    expect(await makeResolver().resolveImport('"../files"', importing)).not.toBeNull();
   });
 });
 
