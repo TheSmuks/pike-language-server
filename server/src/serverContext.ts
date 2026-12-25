@@ -90,6 +90,8 @@ export interface ServerContext {
   clientSupportsSemanticTokensRefresh: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
   clientSupportsSnippetEdits: boolean;
+  /** The client has the command `pike.showReferences` (its option says so). */
+  clientOpensReferences: boolean;
   backgroundIndexCts?: import("vscode-languageserver/node").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
@@ -392,6 +394,7 @@ function mutableContextDefaults(roxenActive: Map<string, boolean>) {
     clientSupportsWatchedFiles: false,
     clientSupportsSemanticTokensRefresh: false,
     clientSupportsSnippetEdits: false,
+    clientOpensReferences: false,
     debugTelemetry: false,
     roxenMode: DEFAULT_ROXEN_MODE,
     roxenActive,
