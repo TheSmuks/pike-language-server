@@ -166,6 +166,14 @@ Asked once, when the rest is done. A recommendation is given for each.
 - [x] 2026-12-25 Tooling fixes found on the way (#330, #331, #334, #335, #376): `bun test` runs only `tests/`; the Helix check and the health check end and say why; the CI guide describes the workflows that exist; CI runs on a pull request into any branch.
 - [x] 2026-12-25 **Process changed** (see the Decision Log): 27 open pull requests and 76 open issues at the change. Landings from here on are one pull request per group.
 - [x] 2026-12-25 Landing E: a client that sends only `workspaceFolders` has a workspace (G7, first of seven; `tests/lsp/workspaceRoot.test.ts`, seven sets of initialize parameters), and a checkout without `modules/Introspect.pmod` stops the test run with the command to run instead of five unexplained failures. Replaces #387 and #383.
+- [x] 2026-12-25 G7 protocol hygiene, the other six of seven, each no → yes with a test over stdio that failed first ([ADR 0056](../decisions/0056-answers-fit-the-client.md), [0057](../decisions/0057-positions-are-utf-16.md), [0058](../decisions/0058-one-list-of-settings.md); #287, #288, #285, #251, #248, #247):
+  - Client features: over 27 capabilities switched off one at a time (`tests/lsp/clientFeatures.test.ts`), answers that held something not announced 29 → 0. In Neovim 0.10.4, completions with a raw `${`: 247 of 406 → 0.
+  - `positionEncoding`: absent → `utf-16` for four kinds of client.
+  - `documentSymbol.detail`: absent → type, signature or value. The flat list for older clients has no such field in LSP.
+  - Diagnostics: the version of the text is sent when the client asks for it. An answer about an older text shown on the newer one, `tests/lsp/diagnosticVersion.test.ts`: yes → no.
+  - Headers on disk: 7 of 11 cases of `tests/lsp/filesChangedOnDisk.test.ts` failed → 0. Gap: Neovim on Linux watches files only when told to.
+  - Settings that work, of 29 (`tests/lsp/settings.test.ts`): pushed 3 → 29, asked for 0 → 29, at the start 28 → 29. Three settings in the VS Code manifest that nothing used: 3 → 0. A wrong name or value is said once: no → yes.
+  - Left for G13: a second workspace folder (#291).
 - [x] 2026-12-25 G15 quality gates. Seven gates absent → present, and each was seen failing on a planted or real defect:
   - Downloads in CI without a bounded retry, read by `scripts/check-fetch-retries.ts`: 28 → 0 (#332).
   - Edit fuzzer (`tools/edit-fuzz/`, #366): none → 24 fixed seeds in the test gate (23 s in CI, 0 false failures in 10 runs) and a long mode. Six long runs of 21 minutes, three on `corpus/files` (9,060 seeds) and three on 59 Roxen 6.1 files (1,636 seeds): 9 distinct defects; a short run on a busy machine found a tenth. Eight are fixed (#353, #354, #355, #360, #368, #371, #379, #382). Two come from Pike's compiler and stay listed with their issues (#348, #349). In the last run of each, with the fixes known then, no answer was wrong or late and the server never stopped.

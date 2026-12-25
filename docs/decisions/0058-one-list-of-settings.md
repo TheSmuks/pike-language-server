@@ -9,9 +9,9 @@
 
 A client can give a server its settings in `initializationOptions`, in `workspace/didChangeConfiguration`, and by answering `workspace/configuration`. LSP 3.17 recommends the last: the server registers for the change notification, which then says only that something changed, and asks.
 
-The server had five lists: the options it read at start (39 names), the ones it read after a change (11 of them, under names no editor's settings have), the table in `resourceConfiguration.ts`, the VS Code manifest, and the mapping between the two in the extension. It never asked. What followed (#288):
+The server had five lists: the options it read at start (39 names), the ones it read after a change (11 of them, 3 under the names an editor's settings have), the table in `resourceConfiguration.ts`, the VS Code manifest, and the mapping between the two in the extension. It never asked. What followed (#288):
 
-- `settings` in Neovim did nothing, and nothing said so. The same for a misspelt name or a wrong value.
+- 3 of the 29 settings worked when pushed, as Neovim does with `settings`, and nothing said that the other 26 did not. The same for a misspelt name or a wrong value.
 - `indexFullScanFileLimit` was checked and could not be set.
 - `indexing.ignoreGlobs` did nothing for a search in the default indexing mode.
 - Eight options were read, checked and used by nothing. Three of them were in VS Code's settings page: `worker.heartbeatIntervalMs`, `worker.watchdogTimeoutMs`, `hibernation.idleThresholdMs`.

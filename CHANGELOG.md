@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Settings work however your editor sends them** (#288, ADR 0058): in `initializationOptions`, pushed after a change, or when the server asks for them, which it now does. In Neovim, `settings = { pike = … }` did nothing.
+- **Settings work however your editor sends them** (#288, ADR 0058): in `initializationOptions`, pushed after a change, or when the server asks for them, which it now does. Of the 29 settings, 3 worked from `settings` in Neovim.
   - A misspelt name or a wrong value is written to the editor's log once, with what is accepted.
   - A change takes effect without a restart, also for `modulePaths` and the other paths.
   - `indexing.ignoreGlobs` also counts for the search that Find References and workspace symbols do in the default indexing mode.
