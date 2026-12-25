@@ -13,6 +13,7 @@
  */
 
 import {
+  type CodeAction,
   Connection,
   Diagnostic,
   TextDocuments,
@@ -23,7 +24,6 @@ import { CompilerChecks } from "./compilerChecks";
 
 import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
-import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
 import { getParseDiagnostics } from "./diagnostics";
 import { safeLintDiagnostics, safeParse } from "./sourceFindings";
 import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
@@ -36,9 +36,10 @@ import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
 import { uriToPath } from "../util/uri";
 import { isConnectionClosed } from "../util/connectionClosed";
 import {
-  computeContentHash, mergeDiagnostics, publishable,
+  computeContentHash, publishable,
   buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
+import { insertPragmaAction, mergeWithPreview, type CompilerAnswer, type StrictTypesPreview } from "./strictTypesPreview";
 import type { DiagnosticRun, FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
@@ -48,10 +49,6 @@ export { lineToColumn } from "./diagnosticRanges";
 
 export type { DiagnosticMode, DiagnosticManagerOptions, PikeCacheEntry } from "./diagnosticManagerTypes";
 import type { DiagnosticMode, DiagnosticManagerOptions, PikeCacheEntry } from "./diagnosticManagerTypes";
-
-// --------------------------------------------------------------------------
-// DiagnosticManager
-// --------------------------------------------------------------------------
 
 export class DiagnosticManager {
   private readonly worker: PikeWorker;
@@ -63,6 +60,7 @@ export class DiagnosticManager {
   private debounceMs: number;
   private readonly staleMs: number;
   private mode: DiagnosticMode;
+  private strictTypesPreview: StrictTypesPreview = "off";
   private readonly publishing: PublishOptions;
   private debugTelemetry: boolean;
   private readonly compilerChecks: CompilerChecks;
@@ -128,6 +126,15 @@ export class DiagnosticManager {
     for (const { uri } of this.documents.all()) void this.republish(uri);
   }
 
+  /** Show what `#pragma strict_types` would add. Open files follow at once; one is compiled again only when nobody asked before. */
+  setStrictTypesPreview(level: StrictTypesPreview): void {
+    if (level === this.strictTypesPreview) return;
+    this.strictTypesPreview = level;
+    if (this.mode === "off") return;
+    // Also behind a compile that runs, which was not asked for the preview.
+    for (const { uri } of this.documents.all()) if (!this.fileStates.get(uri)?.timer) void this.runDiagnose(uri, "publish");
+  }
+
   /**
    * Called on didChange. In realtime mode, resets debounce timer.
    * Parse diagnostics are published immediately (they're cheap — tree-sitter ERROR scan).
@@ -149,9 +156,7 @@ export class DiagnosticManager {
       if (!this.disposed) {
         const lines = source.split('\n');
         const parseDiags = getParseDiagnostics(tree);
-        const cached = this.pikeCache.get(uri);
-        const pikeDiags = cached ? cached.diagnostics : [];
-        const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri), uri);
+        const merged = mergeWithPreview(this.strictTypesPreview, this.pikeCache.get(uri), parseDiags, tree, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
           diagnostics: publishable(uri, suppress(merged, uri, source, "nobody"), this.publishing),
@@ -262,16 +267,16 @@ export class DiagnosticManager {
     void this.runDiagnose(uri, "compile");
   }
 
-  private async publishParseAndLintDiagnostics(run: DiagnosticRun, pikeDiagnostics?: PikeDiagnostic[]): Promise<void> {
-    this.publishFindings(run, await this.findDeprecatedElsewhere(run.uri), pikeDiagnostics);
+  private async publishParseAndLintDiagnostics(run: DiagnosticRun, answer?: CompilerAnswer): Promise<void> {
+    this.publishFindings(run, await this.findDeprecatedElsewhere(run.uri), answer);
   }
 
-  private publishFindings(run: DiagnosticRun, elsewhere: Diagnostic[], pikeDiagnostics?: PikeDiagnostic[]): void {
+  private publishFindings(run: DiagnosticRun, elsewhere: Diagnostic[], answer?: CompilerAnswer): void {
     const { uri, source, version } = run;
     const { tree: parseTree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
     const lintDiags = [...safeLintDiagnostics(this.connection, this.index, parseTree, uri, version, source), ...elsewhere];
-    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics ?? [], parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
-    this.publishDiagnostics(run, suppress(lspDiagnostics, uri, source, pikeDiagnostics ? "compiler" : "lint"));
+    const lspDiagnostics = mergeWithPreview(this.strictTypesPreview, answer, parseDiags, parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
+    this.publishDiagnostics(run, suppress(lspDiagnostics, uri, source, answer ? "compiler" : "lint"));
   }
 
   private async findDeprecatedElsewhere(uri: string): Promise<Diagnostic[]> {
@@ -296,8 +301,13 @@ export class DiagnosticManager {
     return this.pikeCache.get(uri)?.timestamp ?? 0;
   }
 
+  /** The action that inserts `#pragma strict_types`, if the preview shows that it adds nothing. */
+  insertPragmaAction(document: TextDocument): CodeAction | null {
+    return this.strictTypesPreview === "off" ? null : insertPragmaAction(document, this.pikeCache.get(document.uri));
+  }
+
   /** Compile a text as the document at `uri`, with its paths and unsaved dependencies. */
-  compile(uri: string, source: string) {
+  compile(uri: string, source: string, strictTypes = false) {
     return this.worker.diagnose(source, uriToPath(uri), {
       modulePaths: this.index.pikePaths.modulePaths,
       includePaths: this.index.pikePaths.includePaths,
@@ -305,6 +315,7 @@ export class DiagnosticManager {
       dependencies: collectDependencyOverlays(uri, this.index, this.documents, {
         connection: this.connection,
       }),
+      strictTypes,
     });
   }
 
@@ -346,8 +357,9 @@ export class DiagnosticManager {
     const run: DiagnosticRun = { uri, source, version: live.version, contentHash: computeContentHash(source), state };
 
     const cached = this.pikeCache.get(uri);
-    if (!compilesAnyway && cached?.contentHash === run.contentHash) {
-      await this.publishParseAndLintDiagnostics(run, cached.diagnostics);
+    const isAnswered = cached?.contentHash === run.contentHash && (this.strictTypesPreview === "off" || cached.strictTypes !== undefined);
+    if (!compilesAnyway && isAnswered) {
+      await this.publishParseAndLintDiagnostics(run, cached);
       this.compilerChecks.report(uri, false);
       return;
     }
@@ -378,7 +390,7 @@ export class DiagnosticManager {
   /** Ask the worker, then publish — the body of a non-Roxen diagnose. */
   private async diagnoseWithPike(run: DiagnosticRun, origin: RoxenOrigin): Promise<void> {
     const { uri, source, contentHash } = run;
-    const result = await this.compile(uri, source);
+    const result = await this.compile(uri, source, this.strictTypesPreview !== "off");
     this.clearStaleTimer(run.state);
 
     if (result.timedOut) {
@@ -387,11 +399,13 @@ export class DiagnosticManager {
       return;
     }
 
-    const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
+    const { strictTypes } = result;
+    if (strictTypes?.state === "skipped") logInfo(this.connection, `strict_types preview: ${uri} takes too long to compile twice, so nothing is shown for it`);
+    const answer = { diagnostics: this.compilerChecks.relevant(result.diagnostics, source, origin), strictTypes };
     const elsewhere = await this.findDeprecatedElsewhere(uri);
     // Together: what publishes from the cache in between would leave the lint out.
-    this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now() });
-    this.publishFindings(run, elsewhere, diagnostics);
+    this.cacheSet(uri, { contentHash, ...answer, timestamp: Date.now() });
+    this.publishFindings(run, elsewhere, answer);
     this.propagateToDependents(uri);
   }
 

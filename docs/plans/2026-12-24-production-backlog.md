@@ -215,6 +215,12 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Memory of a session on the corpus, `main` → branch: peak RSS 148 → 145 MB, heap after a collection 29.6 → 24.4 MB ([ADR 0059](../decisions/0059-indexes-beside-the-bundle.md)). It was 1.084 of `main` in CI before that.
   - The hover part of the item is not in here: hover still shows the neighbouring function (#293, tried).
 - [x] 2026-12-25 Eight small defects, seven issues closed (#381, #341, #340, #352, #369, #321, #348), each reproduced on `main` with Pike 8.0.1116 and 8.0.1956 and pinned by a test that failed first. The server no longer exits when the worker dies with a request in the pipe. An unused local under `#pragma strict_types` has Pike's severity on all 64 corpus files that compile (164 variables, none too many, none missing). Of eight texts with a mistake, those that log an error of the server: 8 → 2, both about modules that the master loads (see "Noticed, not done"). #323 is done for hover; Go to Definition on operators is G16.
+- [x] 2026-12-25 G6 strict types preview (#292, [ADR 0061](../decisions/0061-strict-types-preview.md)). The instrument is `bun run audit:diagnostics --strict-types-preview warning` (`tools/lsp-audit/strict-types-against-pike.ts`), with a `pike` process as the oracle that compiles the file with the pragma as its first line.
+  - Line shift with strict on: 1 → 0, on the corpus and on 21 programs with `#charset`, `#pike`, `#!`, CRLF, headers and inherited files. With the pragma in front of the source, as before, 228 messages of the corpus stood in another place.
+  - What only the pragma brings on the corpus: 208 of 208 lines shown, 0 invented, in 35 of 87 files, with Pike 8.0.1116 and 8.0.1956. Lines of the plain compile lost with the preview on: 0 of 288. Files whose other diagnostics change: 0 of 87.
+  - Setting: 0 → 1 (`off`, `hint`, `warning`), applied without a restart. "Insert #pragma strict_types" is offered on the corpus exactly for the files that compile the same with it.
+  - Cost with the preview off, against `main`: CPU 0.994, heap after a collection 1.004, peak RSS 0.986. With it on, the CPU Pike takes for compiling: 1.07 on the corpus, 1.86 without its pragmas, 2.02 on 48 library files; the server's own CPU 1.02.
+  - On samples of Pike's library, 4,114 of 4,188 and 1,919 of 1,982 lines are the same as in a process of its own. In the lines looked at, Pike writes the same type in another way, depending on what it loaded before.
 
 ## Surprises & Discoveries
 
@@ -249,6 +255,8 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 G15: a server request may carry the same id as a request of the client. `tools/lsp-audit/lsp-stdio.mjs` took one for the other, which looked like a server that does not answer.
 - 2026-12-25 G2: Pike's AutoDoc extractor joins `//!` documentation to its declaration also when a `// pike-lsp:` comment stands between them, so a suppression above a documented declaration is safe.
 - 2026-12-25 G2: `w++` and `if (w)` on a deprecated variable draw no warning from Pike, and `@deprecated` in the documentation alone draws none at all. The server marks these uses itself, as hints.
+- 2026-12-25 G6: one compile cannot answer for both modes. Under `#pike 7.8` the pragma turns warnings into errors, and after an error Pike drops the warnings that follow, so what it says without the pragma is not a part of what it says with it (ADR 0061).
+- 2026-12-25 G6: the worker's answer has a limit of 1 MB, and one library file has 11,000 messages more under the pragma. The first version lost the real messages of that file with the preview.
 
 ## Decision Log
 
@@ -342,6 +350,14 @@ From the eight small fixes (`fix/small-fixes`):
 - Hover on an operator behind `->` (``a->`+(1)``) answers nothing, also when the class of `a` declares it: the operator is not a member that an access resolves to.
 - `#pragma strict_types` in an included header, or in an `#if` arm that is not compiled, does not count, or counts, against what Pike does (`strictTypesPragmaLine` in `unusedSymbols.ts`). Only the severity of an unused variable is wrong then.
 - Bun does not emit the `error` of a pipe whose reader died, so a test of that kind has to run under Node (`tests/lsp/pikeWorkerDiesWithRequest.test.ts`).
+
+From G6 (`feat/strict-types-preview`):
+
+- A file that really has the pragma and thousands of messages overflows the worker's answer of 1 MB: all of the compiler's messages are lost and the worker restarts (`Tools.pmod/Standalone.pmod/autodoc_to_html.pike` of Pike's library with the pragma inserted; the preview has a limit, the plain compile has none).
+- Pike sometimes calls the file it compiles `-` in a message at the end of a class. The server takes that for another file, so the message stands on the first line as `-:207: Missing identifier get_n.` (`Standards.pmod/X509.pmod`).
+- 1,298 of 2,883 preview messages on every eighth library file have the generic code `pike-warning`: "Missing identifier _.", "Type of identifier _ is not strictly compatible." and "Ranging mixed." have no code of their own.
+- In a Roxen file, a line with a name that only Roxen provides has the note "This line is not checked", and the compiler's other messages there are taken out. The preview's are not (`diagnoseWithPike` in `diagnosticManager.ts`). Read in the code, not seen.
+- "Remove unused variable" is not offered on a preview message, although the variable is as unused with the pragma as without.
 
 ## Outcomes & Retrospective
 

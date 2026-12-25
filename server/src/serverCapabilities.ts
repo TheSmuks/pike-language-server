@@ -13,6 +13,7 @@ import {
 import type { InitializeResult } from "vscode-languageserver/node";
 import { SEMANTIC_TOKENS_LEGEND } from "./features/semanticTokens";
 import type { ClientFeatures } from "./clientFeatures";
+import { INSERT_PRAGMA_KIND } from "./features/strictTypesPreview";
 import { PIKE_FILE_GLOBS } from "./features/pikeFiles";
 
 // ---------------------------------------------------------------------------
@@ -59,6 +60,7 @@ function buildCodeActionProvider(): object {
       "quickfix",
       "source.fixAll",
       "source.organizeImports",
+      INSERT_PRAGMA_KIND,
       "refactor.extract.variable",
       "refactor.rewrite",
     ],

@@ -9,7 +9,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { PikeWorker } from "./pikeWorker";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { SymbolTable } from "./symbolTable";
-import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
+import type { PikeDiagnostic, StrictTypesAnswer } from "./pikeWorkerTypes.js";
 import type { CompilerChecksOptions } from "./compilerChecks";
 
 export type DiagnosticMode = "realtime" | "saveOnly" | "off";
@@ -43,6 +43,8 @@ export interface PikeCacheEntry {
   contentHash: string;
   /** What to show of Pike's messages (see compilerChecks.ts). */
   diagnostics: PikeDiagnostic[];
+  /** Absent when the preview was off. */
+  strictTypes?: StrictTypesAnswer;
   timestamp: number;
 }
 

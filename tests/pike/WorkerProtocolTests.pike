@@ -206,29 +206,29 @@ void test_worker_response_null_message_fails_validation() {
 
 void test_diagnose_request_minimal_params() {
   // Diagnose requires at minimum source and file.  Additional flags like
-  // strict, module_paths, include_paths, program_paths are optional.
+  // strict_types_start_ms_max, module_paths, include_paths, program_paths are optional.
   mapping msg = build_worker_request(1, "diagnose",
     (["source": "int main() { return 0; }", "file": "/tmp/test.pike"]));
   assert_equal("diagnose", msg["method"]);
   assert_equal("int main() { return 0; }", msg["params"]["source"]);
   assert_equal("/tmp/test.pike", msg["params"]["file"]);
   // Optional params should not be present when not supplied.
-  assert_true(!has_index(msg["params"], "strict"));
+  assert_true(!has_index(msg["params"], "strict_types_start_ms_max"));
 }
 
 void test_diagnose_request_all_params() {
-  // Diagnose with all optional parameters: strict mode, module paths,
+  // Diagnose with all optional parameters: strict types preview, module paths,
   // include paths, and program paths.  The worker uses these to configure
   // the Pike compiler environment.
   mapping msg = build_worker_request(2, "diagnose", ([
     "source": "int main() { return 0; }",
     "file": "/tmp/test.pike",
-    "strict": 1,
+    "strict_types_start_ms_max": 2000,
     "module_paths": ({"/usr/lib/pike/modules"}),
     "include_paths": ({"/usr/include/pike"}),
     "program_paths": ({"/usr/lib/pike/programs"}),
   ]));
-  assert_equal(1, msg["params"]["strict"]);
+  assert_equal(2000, msg["params"]["strict_types_start_ms_max"]);
   assert_equal(1, sizeof(msg["params"]["module_paths"]));
   assert_equal(1, sizeof(msg["params"]["include_paths"]));
   assert_equal(1, sizeof(msg["params"]["program_paths"]));
@@ -475,7 +475,7 @@ void test_worker_serialization_diagnose_roundtrip() {
   mapping original = build_worker_request(1, "diagnose", ([
     "source": "int main() { return 1; }",
     "file": "/tmp/roundtrip.pike",
-    "strict": 1,
+    "strict_types_start_ms_max": 2000,
   ]));
   string json = encode_message(original);
   mapping decoded = decode_message(json);
@@ -483,7 +483,7 @@ void test_worker_serialization_diagnose_roundtrip() {
   assert_equal(1, decoded["id"]);
   assert_equal("diagnose", decoded["method"]);
   assert_equal("/tmp/roundtrip.pike", decoded["params"]["file"]);
-  assert_equal(1, decoded["params"]["strict"]);
+  assert_equal(2000, decoded["params"]["strict_types_start_ms_max"]);
 }
 
 void test_worker_serialization_ping_roundtrip() {

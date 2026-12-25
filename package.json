@@ -426,6 +426,22 @@
           },
           "scope": "resource"
         },
+        "pike.languageServer.strictTypesPreview": {
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "hint",
+            "warning"
+          ],
+          "enumDescriptions": [
+            "Do not show them",
+            "Show them as hints",
+            "Show them as warnings"
+          ],
+          "markdownDescription": "Show what Pike would report more if the file had `#pragma strict_types`, without adding the pragma. Each message begins with `With strict_types:`. When there is nothing more to report, the Source Action \"Insert #pragma strict_types\" adds the pragma. A file without the pragma is then compiled twice.",
+          "scope": "window"
+        },
         "pike.languageServer.log.redactPaths": {
           "type": "boolean",
           "default": true,
