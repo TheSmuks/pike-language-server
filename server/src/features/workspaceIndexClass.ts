@@ -3,10 +3,13 @@
  * See architecture decision 0010 for design rationale.
  */
 
+import { memoize } from "../util/memoize";
+import { FilesOnDisk } from "./filesOnDisk";
 import type { ModuleResolver, PikePaths, PikePathOverrides, ResolveResult } from "./moduleResolver";
 import { rewireDependents as rewireDependentsFn } from "./dependentsInvalidator";
 import type { SymbolTable, Declaration, Reference } from "./symbolTable";
 import { listSymbolTableNodes } from "./symbolTableNodes";
+import type { CancellationToken } from "vscode-jsonrpc";
 import type { Tree } from "web-tree-sitter";
 import { withBorrowedTree } from "../parser";
 import { forgetRealUris, uriToPath } from "../util/uri";
@@ -60,6 +63,7 @@ export class WorkspaceIndex {
   documents: OpenDocuments = { get: () => undefined };
   /** True after a global scan has completed (full mode or on-demand prep). */
   private globalPrepDone = false;
+  readonly filesOnDisk = new FilesOnDisk();
   /** Taken by queries that sweep the index; demotion waits while held (#205). */
   readonly demotionHold = new DemotionHold();
   private readonly includes = new IncludePreparation((uri) => this.getOrIndexSymbolTable(uri));
@@ -91,13 +95,12 @@ export class WorkspaceIndex {
 
   // -- Context helpers for delegating to sub-modules --
 
+  /** For one request: a path it asked for once leads to the same file until its end. */
   resolutionCtx(): ResolutionContext {
     return {
-      files: this.files,
-      getGeneration: () => this.generation,
-      getDependents: (u) => this.getDependents(u),
-      resolveInherit: (p, s, f) => this.resolveInherit(p, s, f),
-      resolveInclude: (p, s, f) => this.resolveInclude(p, s, f),
+      files: this.files, getGeneration: () => this.generation, getDependents: (u) => this.getDependents(u),
+      resolveInherit: memoize((p: string, s: boolean, f: string) => this.resolveInherit(p, s, f)),
+      resolveInclude: memoize((p: string, s: boolean, f: string) => this.resolveInclude(p, s, f)),
       onDemandIndex: this.onDemandIndex, outline: this.outline,
       resolver: this.resolver, roxenHome: this.roxenPaths?.roxenHome ?? null,
     };
@@ -368,7 +371,7 @@ export class WorkspaceIndex {
    * index is no longer guaranteed complete, so lazy global preparation must
    * re-run to pick up the new or changed file.
    */
-  invalidateGlobalPrep(): void { this.globalPrepDone = false; }
+  invalidateGlobalPrep(): void { this.globalPrepDone = false; this.filesOnDisk.forget(); }
 
   getAllUris(): string[] { return [...this.files.keys()]; }
 
@@ -419,7 +422,7 @@ export class WorkspaceIndex {
     this.dependents.clear();
     this.moduleMap.clear();
     this.scopedResolvers.clear();
-    this.globalPrepDone = false;
+    this.invalidateGlobalPrep();
     this.generation++;
     this.resolver.clearCache();
     forgetRealUris();
@@ -485,10 +488,8 @@ export class WorkspaceIndex {
   }
 
   /** Get all references to a declaration across the indexed files. */
-  getCrossFileReferences(uri: string, line: number, character: number): Promise<Array<{
-    uri: string; ref: Reference;
-  }>> {
-    return getCrossFileReferencesFn(this, normUri(uri), line, character);
+  getCrossFileReferences(uri: string, line: number, character: number, token?: CancellationToken): Promise<Array<{ uri: string; ref: Reference }>> {
+    return getCrossFileReferencesFn(this, normUri(uri), line, character, token);
   }
 
   /** Create a resolver scoped to the file's #pike version, or the default resolver. */

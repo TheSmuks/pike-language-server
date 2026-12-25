@@ -163,6 +163,7 @@ function registerFeatureHandlers(
     upsertInFlight: ctx.upsertInFlight,
     get debugTelemetry() { return ctx.debugTelemetry; },
     get clientSupportsSnippetEdits() { return ctx.clientSupportsSnippetEdits; },
+    get clientOpensReferences() { return ctx.clientOpensReferences; },
     connection: ctx.connection,
     beforeRequest,
   };

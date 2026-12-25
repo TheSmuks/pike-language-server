@@ -33,6 +33,7 @@ import {
   recoverAbsorbedStatements,
   setAbsorbedStatementCollector,
 } from './absorbedStatements';
+import { propertyNameOf } from './identifierText';
 import { firstIndexAtOrAfter } from '../util/sortedSearch';
 import { typedDescendants, type TypedNode } from './typedDescendants';
 
@@ -323,18 +324,6 @@ function collectClassDecl(node: Node, state: BuildState): void {
   }
 
   popScope(state);
-}
-
-/**
- * The property name a `\`name` / `\`name=` declaration contributes.
- *
- * Only a backtick followed by an identifier is a property. An operator
- * overload — `\`+`, `\`[]`, `\`()`, `\`->` — keeps its declared spelling,
- * because it is not a member anyone reads by name.
- */
-function propertyNameOf(declared: string): string | null {
-  const match = /^`([A-Za-z_][A-Za-z0-9_]*)=?$/.exec(declared);
-  return match ? match[1] : null;
 }
 
 /** The declared type of a function's first parameter, for a setter. */

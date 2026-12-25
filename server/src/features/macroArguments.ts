@@ -15,7 +15,7 @@ const ARGUMENT_CHARACTERS_MAX = 2_000;
 
 /** The argument for `parameter` at each call of its macro in this file. */
 export function macroArguments(
-  table: SymbolTable, text: string, parameter: Declaration,
+  table: SymbolTable, lines: readonly string[], parameter: Declaration,
 ): { text: string; at: Location }[] {
   const macro = table.declarations.find(d =>
     d.kind === "macro" && d.sourceUri === undefined && contains(d, parameter.nameRange.start));
@@ -23,7 +23,6 @@ export function macroArguments(
   const index = table.declarations
     .filter(d => d.kind === "macro_parameter" && d.scopeId === parameter.scopeId)
     .findIndex(d => d.id === parameter.id);
-  const lines = text.split("\n");
   return table.references
     .filter(ref => ref.name === macro.name)
     .slice(0, CALLS_MAX)
@@ -58,7 +57,7 @@ function splitArguments(text: string): string[] {
 }
 
 /** The rest of a `#define` from a position on, its continued lines joined. */
-export function definitionText(lines: string[], line: number, character: number): string {
+export function definitionText(lines: readonly string[], line: number, character: number): string {
   let text = lines[line]?.slice(character) ?? "";
   for (let next = line + 1; /\\\r?$/.test(text) && next < lines.length; next++) {
     text = `${text.replace(/\\\r?$/, "")} ${lines[next]}`;

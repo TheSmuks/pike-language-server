@@ -85,7 +85,7 @@ async function handleIncomingCalls(
 ): Promise<CallHierarchyIncomingCall[]> {
   if (token.isCancellationRequested) return [];
   if (!await prepareNameQuery(ctx, params.item.name, token)) return [];
-  return getIncomingCalls(params.item, ctx.index);
+  return getIncomingCalls(params.item, ctx.index, token);
 }
 
 async function handleOutgoingCalls(
@@ -215,7 +215,7 @@ function registerCodeLensHandler(
     return produceCodeLenses(table, params.textDocument.uri);
   });
 
-  connection.onCodeLensResolve((lens) => resolveCodeLens(lens, ctx.index));
+  connection.onCodeLensResolve((lens, token) => resolveCodeLens(lens, ctx.index, ctx.clientOpensReferences, token));
 }
 
 /** Extract AutoDoc XML if the content hash has changed. */

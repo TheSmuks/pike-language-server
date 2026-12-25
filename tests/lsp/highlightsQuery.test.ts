@@ -2,8 +2,8 @@
  * Guard: the shipped tree-sitter highlight query must compile against the
  * bundled grammar.
  *
- * `queries/highlights.scm` is copied verbatim by Helix / Neovim users (see
- * docs/other-editors.md). It is NOT loaded by the LSP itself, so nothing else
+ * `queries/highlights.scm` is the file of the vendored tree-sitter-pike release,
+ * which Helix / Neovim users install (see docs/other-editors.md). It is NOT loaded by the LSP itself, so nothing else
  * catches it drifting out of sync with the grammar. It once did: after the
  * grammar was overhauled, the shipped query still referenced removed node types
  * (`call_expression`, `function_definition`, `prepreprocessor_directive`, …),

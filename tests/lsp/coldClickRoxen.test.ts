@@ -9,7 +9,7 @@
  */
 
 import { describe, test, expect, beforeAll } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createTestServer } from "./helpers";
@@ -20,7 +20,7 @@ import { ModificationSource } from "../../server/src/features/workspaceTypes";
 import { initParser, parse } from "../../server/src/parser";
 import { resolveGlobalName } from "../../server/src/features/globalNames";
 import { liveSymbolTable } from "../../server/src/features/liveSymbolTable";
-import { LOADER_GLOBAL_NAMES } from "../../server/src/features/roxenLoaderGlobals";
+import { LOADER_GLOBAL_NAMES, LOADER_LEFT_OUT } from "../../server/src/features/roxenLoaderGlobals";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { uriToPath } from "../../server/src/util/uri";
 
@@ -184,6 +184,24 @@ describe.skipIf(roxenHome === null)("the loader's names in a real Roxen tree", (
     expect(LOADER_GLOBAL_NAMES.length).toBeGreaterThan(80);
     expect(lost).toEqual([]);
   }, 60_000);
+
+  test("each name Roxen registers is in the table, or left out for a reason", () => {
+    const registered = new Set<string>();
+    // The Windows starter and the modules that compile a user's code register for themselves.
+    for (const directory of ["base_server", "etc"]) {
+      for (const file of readdirSync(join(server, directory), { recursive: true, encoding: "utf8" })) {
+        if (!/\.(pike|pmod)$/.test(file) || statSync(join(server, directory, file)).isDirectory()) continue;
+        const { text } = decodeSource(readFileSync(join(server, directory, file)));
+        for (const [, name] of text.matchAll(/^(?!\s*\/\/).*\badd_constant\s*\(\s*"([^"]+)"\s*,/gm)) registered.add(name);
+      }
+    }
+    // `Roxen.set_locale` is a path, which Pike asks its master for.
+    const names = [...registered].filter(name => !name.includes("."));
+    const known = new Set([...LOADER_GLOBAL_NAMES, ...Object.keys(LOADER_LEFT_OUT)]);
+    expect(names.length).toBeGreaterThan(100);
+    expect(names.filter(name => !known.has(name))).toEqual([]);
+    expect(Object.keys(LOADER_LEFT_OUT).filter(name => !registered.has(name))).toEqual([]);
+  });
 
   test.each([
     ["modules/filesystems/filesystem.pike", "RequestID id", "RequestID", "base_server/prototypes.pike: class RequestID"],

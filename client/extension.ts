@@ -32,9 +32,10 @@ import {
   setResourceState,
   onResourceStateChange,
   resetResourceListeners,
-  resourceMetricsLabel,
-  resourceStateLabel,
 } from "./resourceNotificationState";
+
+import { setCompilerChecks, onCompilerChecksChange, onServerState } from "./compilerChecksState";
+import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
 let client: LanguageClient | undefined;
 
@@ -68,6 +69,23 @@ async function moveLinesThenFormat(editor: vscode.TextEditor, command: string): 
   await vscode.commands.executeCommand("editor.action.formatDocument");
 }
 
+/**
+ * Open the references peek for the declaration at `position`.
+ *
+ * `vscode.executeReferenceProvider` only answers with locations; the peek is a
+ * second command. The provider lists the declaration too. The lens does not
+ * count it and the peek opens on it, so it is left out here.
+ */
+async function showReferences(uri: string, position: { line: number; character: number }): Promise<vscode.Location[]> {
+  const target = vscode.Uri.parse(uri);
+  const start = new vscode.Position(position.line, position.character);
+  const found = await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeReferenceProvider", target, start);
+  const uses = found.filter((location) =>
+    location.uri.toString() !== target.toString() || !location.range.start.isEqual(start));
+  await vscode.commands.executeCommand("editor.action.showReferences", target, start, uses);
+  return uses;
+}
+
 // ─── Observability ──────────────────────────────────────────────────────────
 
 /**
@@ -77,11 +95,6 @@ async function moveLinesThenFormat(editor: vscode.TextEditor, command: string): 
  * VSCode adds its own timestamp, so we only provide the label + message.
  */
 const outputChannel = vscode.window.createOutputChannel("Pike Language Server", { log: true });
-/** Status bar item reflecting server state. */
-const statusBarItem = vscode.window.createStatusBarItem(
-  vscode.StatusBarAlignment.Right,
-  /* priority */ 99,
-);
 
 /** Log level matching VSCode LogOutputChannel methods. */
 type LogLevel = "info" | "warn" | "error" | "debug";
@@ -101,48 +114,6 @@ function log(level: LogLevel, label: string, message: string): void {
   }
 }
 
-/** Say in the status bar why there are no compiler errors (ADR 0046). */
-function showTrustInStatusBar(): void {
-  if (vscode.workspace.isTrusted) return;
-  statusBarItem.text += " (compiler checks off: workspace not trusted)";
-}
-
-/** Update the status bar to reflect server state and optional error count. */
-function updateStatusBar(state: State, errorCount = 0): void {
-  const errorSuffix = errorCount > 0 ? ` (${errorCount} error${errorCount === 1 ? "" : "s"})` : "";
-  switch (state) {
-    case State.Starting: {
-      statusBarItem.text = `$(sync~spin) Pike LSP${errorSuffix}`;
-      statusBarItem.backgroundColor = undefined;
-      statusBarItem.color = undefined;
-      break;
-    }
-    case State.Running: {
-      if (errorCount > 0) {
-        statusBarItem.text = `$(error) Pike LSP${errorSuffix}`;
-        statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-        statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
-      } else {
-        statusBarItem.text = `$(zap) Pike LSP`;
-        statusBarItem.backgroundColor = undefined;
-        statusBarItem.color = undefined;
-      }
-      break;
-    }
-    case State.Stopped: {
-      statusBarItem.text = `$(warning) Pike LSP${errorSuffix}`;
-      statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-      statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
-      break;
-    }
-    default: {
-      statusBarItem.text = `$(question) Pike LSP${errorSuffix}`;
-      break;
-    }
-  }
-  showTrustInStatusBar();
-}
-
 /** Map the `pike.languageServer.trace.server` value to a vscode-languageclient Trace. */
 function applyTraceSetting(langClient: LanguageClient): void {
   const raw = vscode.workspace.getConfiguration("pike.languageServer").get<string>("trace.server", "off");
@@ -150,11 +121,6 @@ function applyTraceSetting(langClient: LanguageClient): void {
     : raw === "messages" ? Trace.Messages
     : Trace.Off;
   langClient.setTrace(trace);
-}
-
-/** Convenience wrapper for updating status bar with error count. */
-function updateStatusBarWithErrors(state: State, errorCount: number): void {
-  updateStatusBar(state, errorCount);
 }
 
 /**
@@ -210,6 +176,10 @@ function getSettings(): Record<string, unknown> {
     // Compiling runs workspace code, so the server starts Pike only in a
     // trusted workspace. Granting trust restarts it.
     trust: vscode.workspace.isTrusted ? "full" : "syntaxOnly",
+    // This extension registers pike.showReferences, so the lens may run it.
+    showReferencesCommand: true,
+    // It also shows pike/compilerChecks in the status bar.
+    compilerChecksNotification: true,
     pikeBinaryPath: config.get<string>("path", "pike"),
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
@@ -264,6 +234,7 @@ function handleClientStateChange(label: string): (event: StateChangeEvent) => vo
   const toPolicyState = (s: State): ServerState =>
     s === State.Running ? "running" : s === State.Starting ? "starting" : "stopped";
   return (event: StateChangeEvent) => {
+    onServerState(event.newState === State.Running);
     updateStatusBar(event.newState);
     const stateLabel = event.newState === State.Starting ? "Starting"
       : event.newState === State.Running ? "Running"
@@ -461,6 +432,8 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  client.onNotification("pike/compilerChecks", setCompilerChecks);
+
   // Server log lines — written to the same output channel with [SERVER] tag
   // so the format is consistent with client-side logs.
   client.onNotification(
@@ -485,17 +458,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // CodeLens "N references" command: trigger VSCode's built-in references
-  // peek UI at the clicked lens position.
+  // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(
-    vscode.commands.registerCommand("pike.showReferences", (uri, position) => {
-      // VSCode's executeReferenceProvider triggers the same UI as Shift+F12.
-      vscode.commands.executeCommand(
-        "vscode.executeReferenceProvider",
-        vscode.Uri.parse(uri),
-        new vscode.Position(position.line, position.character),
-      );
-    }),
+    vscode.commands.registerCommand("pike.showReferences", showReferences),
   );
 
   // ALT+UP/DOWN line-move wrappers: move the line, then format the document.
@@ -515,21 +480,19 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Keep status bar updated when error count changes.
   const unsubscribeErrors = onErrorCountChange((count) => {
-    updateStatusBarWithErrors(State.Running, count);
+    updateStatusBar(State.Running, count);
   });
   context.subscriptions.push({ dispose: unsubscribeErrors });
 
   // Update status bar with resource state (non-modal indicator).
-  const unsubscribeResource = onResourceStateChange((state, detail, metrics) => {
-    const label = resourceStateLabel(state);
-    if (label) {
-      const metricLabel = resourceMetricsLabel(metrics);
-      statusBarItem.text = `$(server) Pike LSP (${label})`;
-      showTrustInStatusBar();
-      statusBarItem.tooltip = [detail, metricLabel].filter(Boolean).join("\n");
-    }
-  });
+  const unsubscribeResource = onResourceStateChange(showResourceState);
   context.subscriptions.push({ dispose: unsubscribeResource });
+
+  // The note belongs to the file in view.
+  context.subscriptions.push(
+    { dispose: onCompilerChecksChange(drawStatusBar) },
+    vscode.window.onDidChangeActiveTextEditor(drawStatusBar),
+  );
 
   // Restart the server when settings change or the workspace becomes trusted.
   // Guard against rapid-fire changes creating duplicate clients. None is lost:
@@ -575,6 +538,7 @@ export function activate(context: vscode.ExtensionContext): void {
           },
         ),
       );
+      context.subscriptions.push(client.onNotification("pike/compilerChecks", setCompilerChecks));
       context.subscriptions.push(
         client.onNotification(
           "pike/log",

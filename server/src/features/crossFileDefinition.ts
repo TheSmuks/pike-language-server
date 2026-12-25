@@ -60,7 +60,7 @@ export async function targetInTable(
   const inheritDecl = inheritOrImportAt(table, line, character);
   if (inheritDecl) {
     const programs: ResolvedPrograms = new Map();
-    const path = await programPathOf(ctx, { table, uri }, inheritDecl, programs);
+    const path = await programPathOf(ctx, { table, uri }, inheritDecl);
     const decl = pathUpTo(inheritDecl, { line, character }, source);
     return await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
   }
@@ -164,7 +164,7 @@ export async function qualifiedProgram(
   const programs: ResolvedPrograms = new Map();
   const file = { table, uri };
   const access: Reference = { ...ref, kind: "scope_access", scopeQualifier: ref.name };
-  const paths = pathsReachableBy(access, table, scopeAt(table, ref.loc), await programPaths(ctx, file, programs));
+  const paths = pathsReachableBy(access, table, scopeAt(table, ref.loc), await programPaths(ctx, file));
   const [path] = paths;
   if (!path) return null;
   return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, file, path, programs);

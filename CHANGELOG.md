@@ -32,7 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The class name in `inherit X;`, `inherit M.X;` and `X::f()` is renamed with the class, and a rename can start there.
   - `Module.name` and `.Module.name` in other files are renamed with the function. A function of your own called `capitalize` no longer takes `String.capitalize` with it.
   - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
-  - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, `x["name"]`, code that could not be read), the rename is refused and the message names the place. Headers are searched too, also when no file that includes them uses the name. Names that Pike calls itself, such as `create` and `main`, are refused too, and so are the names Roxen's loader registers with `add_constant()`, such as `report_debug`.
+  - A member of a nested class is renamed together with that of a class that replaces it in a subclass.
+  - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, code that could not be read), the rename is refused. The message lists the places, up to ten, and says when declaring a variable's type makes the rename possible.
+  - A name in a string is such a place when it can be the member: `x["name"]`, `map(items, "name")`, `compile_string("… name() …")`, a path given to `master()->resolv()`, or the name alone in a string of a file that uses the program. A string that reaches the member through other code is not seen (#377).
+  - Headers are searched: those a file includes, and the files that include a header. Names used in a header's macro are renamed too.
+  - Names that Pike calls itself, such as `create`, `main` and `_iterator_next`, are refused, and so are members of a class that finds its own members by name (`indices(this)`), as Roxen modules do for `tag_…` and `simpletag_…`, and the names Roxen's loader registers with `add_constant()`, such as `report_debug`.
+  - The answer is the same in a later session. With an index cache from an earlier session, a rename skipped files that were not open: 52 renames of a set of 61 test programs broke one only then.
+  - Names with letters beyond ASCII, such as `länge`, can be renamed, and used as a new name. A rename also starts with the caret right after the name, and at a getter (`` `size ``) or setter.
+- **A long Find References or rename no longer holds up the server.** Other requests are answered while it runs, and a cancelled one stops. With all 463 files of Roxen 6.1 open the median answer takes 5 ms instead of 17 ms.
+- **A file you opened while the workspace was being scanned keeps your unsaved text.** The scan put the text from disk in its place.
+- **`array values = values(m);` uses the function `values`, not the new variable.** Go to Definition went to the variable, and the hint that the variable is unused was missing. Pike declares a variable after its value.
+- **Headers count when they change on disk.** The server asked the editor to report changes to `.pike` and `.pmod` files only; now also `.h` and `.inc`.
 - **Find References lists what Go to Definition resolves, from wherever it is asked** (#272, #252, #250). Uses of a class in files that import and inherit it, uses of an inherited function, and members used through a variable of another file's class were left out. A function of an included header was listed at a line of the including file. References and rename now give the same places.
 - **Go to Definition no longer guesses the member of an unknown receiver** (#283, #312). On `x->name`, where the type of `x` says nothing, it opened a `name` that the file happens to inherit, or a module file called `name`. For `misc->host` on a mapping that was the `host` of an unrelated class.
 - **Find References works on the names Roxen's loader gives a value in place** (#283), such as `add_constant("roxenp", lambda() …)`: the same list from a use and from the registration.
@@ -51,6 +61,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
   - It is not offered where the expression would run at another time or another number of times: a loop condition or increment, the right side of `&&`, `||` or `?:`, inside `catch(…)` or a macro's argument, or behind a call that could change its value.
   - The variable gets the expression's declared type when it is known, else `mixed`, and a name that the file does not use yet.
+- **Clicking "2 references" above a function opens the references** (#279). In VS Code the click did nothing: it asked for the list and dropped it.
+  - Other editors do not have the command behind the lens, so there it is now plain text instead of a button that fails. An editor that has the command says so with the initialization option `showReferencesCommand`; see [Other editors](./docs/other-editors.md#reference-counts-code-lens).
+  - A lens that says "0 references" is plain text: there is nothing to open.
+- **A Roxen module no longer hides the compiler errors of the plain Pike files around it** (#281, ADR 0050). One Roxen file switched the compiler off for its folder and every folder below it, and nothing said so.
+  - Only a file that is Roxen code itself, or lies in a Roxen installation, is not compiled. A comment that mentions Roxen, or `inherit "module"` of your own `module.pike`, no longer counts.
+  - In any other file, a line that uses a name only Roxen provides gets a note ("status is provided by Roxen when the module runs") instead of errors. All other compiler errors are shown.
+  - When a file is not compiled, the VS Code status bar says "Roxen file: compiler checks off". Other editors get a message once per session and a log line per file.
+  - `pike.roxen.mode: "off"` now compiles every file.
+- **`--help` and `--version` work however the server is started** (#294): `node server.mjs`, the tarball and the standalone programs print the text and exit. They started a server, or exited without a word.
+- **Pike 9 is no longer reported as older than 8.0** in the server's log (#289).
+- **The editor instructions match the server** (#295).
+  - [Other editors](./docs/other-editors.md) starts from `npm install -g pike-language-server` and the release programs, instead of a clone and Bun. It covers Neovim 0.10 and 0.11, Helix, Emacs, Kate and Sublime Text, says which of them were run, and lists every feature the server announces.
+  - The [Helix guide](./docs/helix-installation.md) no longer links a download that does not exist, and says that highlighting needs Helix 25.07 or newer (read from its source, not run).
+  - The settings `indexing.mode` `full` and `auto` say what they do: `full` stops at 500 files, and `auto` indexes only a workspace of at most 500 files.
+  - [Known limitations](./docs/known-limitations.md) lists open issues only. CI checks that a pull request which closes one removes its line, and asks GitHub daily about the rest.
 
 ## [0.10.2] — 2026-12-23
 

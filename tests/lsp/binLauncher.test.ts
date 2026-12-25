@@ -11,7 +11,7 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -43,10 +43,47 @@ describe("bin/pike-language-server: --version and --help", () => {
     // build scripts that write there concurrently; a source-order check is
     // just as conclusive since main() never returns.
     const source = readFileSync(BIN, "utf8");
-    const versionCheckIndex = source.indexOf('"--version"');
+    const versionCheckIndex = source.indexOf("commandLineAnswer(");
     const bundleCheckIndex = source.indexOf("existsSync(serverPath)");
     expect(versionCheckIndex).toBeGreaterThan(-1);
     expect(bundleCheckIndex).toBeGreaterThan(-1);
     expect(versionCheckIndex).toBeLessThan(bundleCheckIndex);
   });
+});
+
+/**
+ * Run a command while its stdin stays open, as in a terminal or under an editor.
+ * With stdin closed a server that ignores the flag also exits 0, which hid #294.
+ */
+function runWithOpenStdin(args: string[], env: Record<string, string | undefined> = {}) {
+  return new Promise<{ code: number | null; stdout: string }>((done) => {
+    const child = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...env } });
+    const timer = setTimeout(() => child.kill(), 10_000);
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      done({ code, stdout });
+    });
+  });
+}
+
+describe("the server entry point: --version and --help", () => {
+  const MAIN = resolve(ROOT, "server", "src", "main.ts");
+
+  test("--help prints what the launcher prints and exits 0", async () => {
+    const result = await runWithOpenStdin([MAIN, "--help"]);
+    expect(result).toEqual({ code: 0, stdout: runBin(["--help"]).stdout });
+  }, 15_000);
+
+  test("the flags win over --stdio and PIKE_LSP_STDIO", async () => {
+    const [help, version] = await Promise.all([
+      runWithOpenStdin([MAIN, "--stdio", "--help"]),
+      runWithOpenStdin([MAIN, "--version"], { PIKE_LSP_STDIO: "1" }),
+    ]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("Usage:");
+    // An unbundled server has no stamped version; check-distributions.sh checks the built ones.
+    expect(version).toEqual({ code: 0, stdout: "pike-language-server dev\n" });
+  }, 15_000);
 });

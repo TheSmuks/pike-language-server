@@ -60,7 +60,7 @@ async function bindHead(
   ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
   qualifier: string | undefined, head: string,
 ): Promise<Target | null> {
-  const above = (await programPaths(ctx, file, programs)).filter(other => other.order < path.order);
+  const above = (await programPaths(ctx, file)).filter(other => other.order < path.order);
   const ref: Reference = {
     name: head, loc: path.decl.nameRange.start, kind: "identifier", resolvesTo: null, confidence: "low",
   };

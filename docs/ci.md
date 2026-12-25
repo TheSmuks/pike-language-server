@@ -11,6 +11,8 @@ This project uses separate GitHub Actions workflow files, one concern per file. 
 | `changelog-check.yml` | Require changelog entries on pull requests |
 | `blob-size-policy.yml` | Reject large files in pull requests |
 | `branch-cleanup.yml` | Delete merged feature branches |
+| `limitations-pull-request.yml` | Fail a pull request that closes an issue of `docs/known-limitations.md` and keeps its line. Reads the pull request only, never the network |
+| `limitations-live.yml` | Ask GitHub whether the listed issues are still open: daily and on `main`, never for a pull request |
 
 
 ### Pike build from source

@@ -750,34 +750,23 @@ describe("prepareRename — stdlib/predef rejection", () => {
     await initParser();
   });
 
-  const protectedNames = new Set(["write", "search", "sizeof", "strlen", "getcwd"]);
+  /** The reason a rename is refused for, or the name it would rename. */
+  async function answerAt(src: string, line: number, character: number): Promise<string> {
+    const plan = await planRename((await indexOf(src)).index, TEST_URI, line, character, derivedProtectedNames);
+    return plan.kind === "refused" ? plan.reason : plan.kind === "edits" ? `renames ${plan.locations.length}` : plan.kind;
+  }
 
-  test("rejects predef builtin names", async () => {
-    // Parse a file that declares a function named 'write' (shadows predef)
-    const src = `void write(string msg) {}`;
-    const result = await prepareRename(src, 0, 5, protectedNames);
-    expect(result).toBeNull();
+  test("a builtin is not renamed, and the refusal says that it is one", async () => {
+    expect(await answerAt(`int main() { write("x"); }`, 0, 13)).toBe('"write" is a builtin of Pike.');
+    expect(await answerAt(`int main() { return Stdio.count; }`, 0, 20)).toMatch(/builtin|outside the workspace|name of a file/);
   });
 
-  test("rejects stdlib short names", async () => {
-    const src = `int strlen(string s) { return 0; }`;
-    const result = await prepareRename(src, 0, 4, protectedNames);
-    expect(result).toBeNull();
-  });
-
-  test("allows non-protected names", async () => {
-    const src = `int myFunc(int x) { return x; }`;
-    const result = await prepareRename(src, 0, 4, protectedNames);
-    expect(result).not.toBeNull();
-    expect(result!.name).toBe("myFunc");
-  });
-
-  test("allows all names when protectedNames is not provided", async () => {
-    const src = `void write(string msg) {}`;
-    // Without protectedNames, 'write' is renameable
-    const result = await prepareRename(src, 0, 5);
-    expect(result).not.toBeNull();
-    expect(result!.name).toBe("write");
+  // Every use binds the way Pike binds it, so a file's own `write` is known
+  // from Pike's: with `string reverse(string s) { return predef::reverse(s) + "!"; }`
+  // 8.0.1116 prints "ba!" before and after a rename of the first two.
+  test("a file's own function with the name of a builtin is renamed", async () => {
+    expect(await answerAt(`string reverse(string s) { return predef::reverse(s) + reverse("a"); }`, 0, 7)).toBe("renames 2");
+    expect(await answerAt(`int Stdio;`, 0, 4)).toBe("renames 1");
   });
 
   // The server's real derived guard set must contain only names reachable
@@ -795,20 +784,13 @@ describe("prepareRename — stdlib/predef rejection", () => {
       }
     });
 
-    test("a genuine bare global is still guarded", async () => {
-      const src = `void write(string msg) {}`;
-      expect(await prepareRename(src, 0, 5, derivedProtectedNames)).toBeNull();
-    });
-
-    test("a top-level module name is still guarded", async () => {
-      const src = `int Stdio;`;
-      expect(await prepareRename(src, 0, 4, derivedProtectedNames)).toBeNull();
+    test("a genuine bare global and a top-level module name are in it", () => {
+      expect(derivedProtectedNames.has("write")).toBe(true);
+      expect(derivedProtectedNames.has("Stdio")).toBe(true);
     });
   });
 
-  // Protection applies to file-scope declarations only. These names collide
-  // with the ~3,700-name stdlib/predef set, but a local, parameter, or class
-  // member cannot shadow a predef across files, so it must stay renameable.
+  // These names collide with the ~3,700-name stdlib/predef set.
   const collidingNames = new Set(["write", "search", "sizeof", "strlen", "getcwd", "count", "name"]);
 
   test("allows renaming a local variable whose name collides with stdlib", async () => {
@@ -830,45 +812,6 @@ describe("prepareRename — stdlib/predef rejection", () => {
     const result = await prepareRename(src, 1, 9, collidingNames); // `name` member
     expect(result).not.toBeNull();
     expect(result!.name).toBe("name");
-  });
-
-  test("still rejects a file-scope variable that shadows a stdlib name", async () => {
-    const src = `int count = 0;`;
-    const result = await prepareRename(src, 0, 4, collidingNames);
-    expect(result).toBeNull();
-  });
-});
-
-describe("getRenameLocations — stdlib/predef rejection", () => {
-  beforeAll(async () => {
-    await initParser();
-  });
-
-  const protectedNames = new Set(["write", "search", "sizeof"]);
-
-  test("returns null for predef builtin declaration", async () => {
-    const src = `void write(string msg) { write("hi"); }`;
-    const { index } = await indexOf(src);
-
-    const result = await getRenameLocations(
-      index, "file:///test.pike", 0, 5, protectedNames,
-    );
-    expect(result).toBeNull();
-  });
-
-  test("returns null for reference to protected name", async () => {
-    const src = `void search(string s) {}`;
-    const { index, table } = await indexOf(src);
-
-    const decl = findDecl(table, "search", "function");
-    expect(decl).toBeDefined();
-
-    const result = await getRenameLocations(
-      index, "file:///test.pike",
-      decl!.nameRange.start.line, decl!.nameRange.start.character,
-      protectedNames,
-    );
-    expect(result).toBeNull();
   });
 });
 

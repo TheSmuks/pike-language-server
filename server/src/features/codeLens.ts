@@ -12,6 +12,7 @@
  */
 
 import type {
+  CancellationToken,
   CodeLens,
 } from "vscode-languageserver/node";
 import type { SymbolTable } from "./symbolTable";
@@ -83,21 +84,27 @@ export function produceCodeLenses(
  * Resolve a single code lens: count references to its declaration across the
  * workspace and attach the "N references" command. Returns the lens unchanged
  * if it carries no recognizable data payload.
+ *
+ * Opening the list is the client's part, and no LSP command does it. A client
+ * without `pike.showReferences` gets the empty command, which editors show as
+ * plain text (VS Code's own TypeScript lens does the same). So does every lens
+ * with a count of 0: there is nothing to open.
  */
 export async function resolveCodeLens(
   lens: CodeLens,
   workspaceIndex: WorkspaceIndex,
+  clientOpensReferences: boolean,
+  token?: CancellationToken,
 ): Promise<CodeLens> {
   if (!isCodeLensData(lens.data)) return lens;
   const { uri, line, character } = lens.data;
 
-  const count = await countReferences(uri, line, character, workspaceIndex);
+  const count = await countReferences(uri, line, character, workspaceIndex, token);
 
-  lens.command = {
-    title: `${count} reference${count !== 1 ? "s" : ""}`,
-    command: "pike.showReferences",
-    arguments: [uri, { line, character }, []],
-  };
+  const title = `${count} reference${count !== 1 ? "s" : ""}`;
+  lens.command = clientOpensReferences && count > 0
+    ? { title, command: "pike.showReferences", arguments: [uri, { line, character }] }
+    : { title, command: "" };
   return lens;
 }
 
@@ -114,10 +121,11 @@ async function countReferences(
   line: number,
   character: number,
   workspaceIndex: WorkspaceIndex,
+  token: CancellationToken | undefined,
 ): Promise<number> {
   let count = 0;
 
-  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character);
+  const refs = await workspaceIndex.getCrossFileReferences(uri, line, character, token);
   for (const { uri: refUri, ref } of refs) {
     // Skip only the declaration's OWN occurrence, which by definition lives in
     // the lens's file. Without the URI test, a reference that happens to sit at

@@ -5,6 +5,8 @@
  * pure functions over that text; names in it are bound by `nameBinding.ts`.
  */
 
+import { NAME_CHARACTER } from "./identifierText";
+
 /** Split at a separator that is not inside parentheses. */
 function splitTopLevel(text: string, separator: string): string[] {
   const parts: string[] = [];
@@ -58,10 +60,12 @@ function argumentOf(text: string, constructor: string): string | null {
   return match && isWrapped(match[1]) ? match[1].slice(1, -1).trim() : null;
 }
 
+const PROGRAM_NAME = new RegExp(String.raw`^\.?(?!\d)${NAME_CHARACTER}+(?:\s*\.\s*${NAME_CHARACTER}+)*$`, "u");
+
 /** The dotted program name a single alternative names, or null. */
 export function programName(alternative: string): string | null {
   const inner = argumentOf(alternative, "object") ?? alternative;
-  return /^\.?[A-Za-z_]\w*(\s*\.\s*[A-Za-z_]\w*)*$/.test(inner) ? inner.replace(/\s+/g, "") : null;
+  return PROGRAM_NAME.test(inner) ? inner.replace(/\s+/g, "") : null;
 }
 
 /** What `array(T)` holds; `->` on an array maps over it. */
@@ -71,8 +75,11 @@ export function arrayElement(alternative: string): string | null {
 
 /** The type of `value[key]` for one alternative of the value's type. */
 export function indexedType(alternative: string): string | null {
-  const element = arrayElement(alternative);
-  if (element !== null) return element;
+  return arrayElement(alternative) ?? mappedType(alternative);
+}
+
+/** What `mapping(K:V)` holds, also under `value->key`. */
+export function mappedType(alternative: string): string | null {
   const mapping = argumentOf(alternative, "mapping");
   if (mapping === null) return null;
   const parts = splitTopLevel(mapping, ":");

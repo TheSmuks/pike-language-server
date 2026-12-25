@@ -7,15 +7,21 @@
  * `RXML.Type`, `list[0]`.
  */
 
-import type { Location } from "./symbolTable";
+import type { Location, Range } from "./symbolTable";
+import { isNameCharacter } from "./identifierText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
+import { LRUCache } from "../util/lruCache";
 
 /** Strings, characters and comments: where a bracket or an arrow means nothing. */
 const OPAQUE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
 /** The text with a filler for what is opaque, every offset and line kept. */
 export function codeOf(text: string): string {
-  return text.replace(OPAQUE, match => match.replace(/[^\n]/g, match.startsWith("/") ? " " : "0"));
+  return text.replace(OPAQUE, (match) => {
+    const filler = match.startsWith("/") ? " " : "0";
+    // Most are on one line, and this runs over whole files.
+    return match.includes("\n") ? match.replace(/[^\n]/g, filler) : filler.repeat(match.length);
+  });
 }
 
 /** Keywords whose parentheses hold a condition, not an operand. */
@@ -34,32 +40,59 @@ const CALL_CHARS_MAX = 2000;
 /** How far the end of `[a, b, c] = x` is looked for. */
 const LIST_CHARS_MAX = 300;
 
-export class ReceiverSource {
-  private readonly code: string;
-  private readonly lineStarts = [0];
+export interface NameInString {
+  at: Location;
+  /** The string is the name and nothing else. */
+  isWhole: boolean;
+  /** Alone in brackets: `x["name"]`. */
+  isIndex: boolean;
+}
 
-  constructor(private readonly text: string) {
+export class ReceiverSource {
+  readonly code: string;
+  private readonly lineStarts = [0];
+  private readonly patterns = new Map<RegExp, boolean>();
+
+  constructor(readonly text: string) {
     this.code = codeOf(text);
     for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) this.lineStarts.push(at + 1);
   }
 
-  /** Where `[…]` holds only the string `name`: `x["name"]` reads the member `name` of an object. */
-  indexesOf(name: string): Location[] {
-    const places: Location[] = [];
-    for (const [line, start] of this.lineStarts.entries()) {
-      const text = this.text.slice(start, this.lineStarts[line + 1] ?? this.text.length);
-      if (!text.includes(`"${name}"`)) continue;
-      for (const match of text.matchAll(new RegExp(`\\[\\s*(?="${name}"\\s*\\])`, "g"))) {
-        const character = match.index + match[0].length;
-        if (this.code[start + match.index] === "[") places.push({ line, character });
-      }
+  /** The strings that hold `name` as a word. In `x["name"]` it is an index, and may read the member `name`. */
+  stringsWith(name: string): NameInString[] {
+    const found: NameInString[] = [];
+    const { text, code } = this;
+    // A name in code is itself in the code, and one in a comment is blank.
+    for (let start = text.indexOf(name); start >= 0; start = text.indexOf(name, start + 1)) {
+      const end = start + name.length;
+      if (code[start] !== "0" || isNameCharacter(text[start - 1] ?? " ") || isNameCharacter(text[end] ?? " ")) continue;
+      const isWhole = text[start - 1] === '"' && text[start - 2] !== "\\" && text[end] === '"';
+      const isIndex = isWhole && code[this.skipBack(start - 1) - 1] === "[" && /^\s*\]/.test(code.slice(end + 1));
+      found.push({ at: this.locationOf(start), isWhole, isIndex });
     }
-    return places;
+    return found;
   }
 
-  /** What the member written at `member` is asked of, or null when it is more than a chain. */
+  hasCode(pattern: RegExp): boolean {
+    const known = this.patterns.get(pattern) ?? pattern.test(this.code);
+    this.patterns.set(pattern, known);
+    return known;
+  }
+
+  /** Where the pattern, which is global, matches in the code. */
+  placesOf(pattern: RegExp): Location[] {
+    return [...this.code.matchAll(pattern)].map(({ index }) => this.locationOf(index));
+  }
+
+  /** The text of a range, or all of it. */
+  textIn(range?: Range): string {
+    return range ? this.text.slice(this.offsetOf(range.start), this.offsetOf(range.end)) : this.text;
+  }
+
+  /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */
   before(member: Location): string | null {
-    const end = this.beforeOperator(this.offsetOf(member), /(?:->\??|\?->|\.|\[)$/);
+    const offset = this.offsetOf(member);
+    const end = this.beforeOperator(this.text[offset - 1] === '"' ? offset - 1 : offset, /(?:->\??|\?->|\.|\[)$/);
     if (end === null) return null;
     const start = this.chainStart(end);
     return start === null ? null : this.text.slice(start, end);
@@ -86,21 +119,38 @@ export class ReceiverSource {
     const offset = this.offsetOf(place);
     for (let at = offset - 1; at >= Math.max(0, offset - CALL_CHARS_MAX); at--) {
       const char = this.code[at];
-      if (/[)\]}]/.test(char)) depth++;
-      else if (/[([{]/.test(char) && depth > 0) depth--;
-      else if (depth === 0 && char === ",") argument++;
-      else if (/[([{]/.test(char)) {
-        const end = this.skipBack(at);
-        const name = this.code.slice(this.wordStart(end), end);
-        if (char === "(" && name !== "") calls.push({ name, argument });
+      const isOpening = char === "(" || char === "[" || char === "{";
+      if (char === ")" || char === "]" || char === "}") depth++;
+      else if (depth > 0) depth -= isOpening ? 1 : 0;
+      else if (char === ",") argument++;
+      else if (isOpening) {
+        const name = char === "(" ? this.calledBefore(at) : "";
+        if (name !== "") calls.push({ name, argument });
         argument = 0;
       }
     }
     return calls;
   }
 
+  /** The name, or the function form of `->` or `[]`, that stands before a parenthesis. */
+  private calledBefore(open: number): string {
+    const end = this.skipBack(open);
+    return /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
+  }
+
   private offsetOf({ line, character }: Location): number {
     return (this.lineStarts[line] ?? 0) + character;
+  }
+
+  private locationOf(offset: number): Location {
+    // The last line that starts at or before the offset.
+    let line = 0;
+    for (let high = this.lineStarts.length - 1; line < high;) {
+      const middle = Math.ceil((line + high) / 2);
+      if (this.lineStarts[middle] <= offset) line = middle;
+      else high = middle - 1;
+    }
+    return { line, character: offset - this.lineStarts[line] };
   }
 
   /** The offset an operator that ends at `offset`, space aside, starts at. */
@@ -120,7 +170,7 @@ export class ReceiverSource {
       // `.Module` and `::name` start the chain themselves. `..` is a range.
       const previous = this.code.slice(0, before).trimEnd().slice(-1);
       if (previous === ".") return start;
-      if (!/[\w)\]]/.test(previous) || this.endsInKeyword(before)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
+      if (!(/[)\]]/.test(previous) || isNameCharacter(previous)) || this.endsInKeyword(before)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
       at = before;
     }
     return null;
@@ -159,7 +209,7 @@ export class ReceiverSource {
 
   private wordStart(end: number): number {
     let start = end;
-    while (start > 0 && /\w/.test(this.code[start - 1])) start--;
+    while (start > 0 && isNameCharacter(this.code[start - 1])) start--;
     return start;
   }
 
@@ -174,4 +224,22 @@ export class ReceiverSource {
     }
     return null;
   }
+}
+
+/** Characters of source text that stay masked between queries: the files of a large workspace that spell one name. */
+const KEPT_CHARS_MAX = 8_000_000;
+const kept = new LRUCache<ReceiverSource>({
+  maxEntries: 500, maxBytes: KEPT_CHARS_MAX, estimateSize: ({ text }) => text.length,
+});
+
+/**
+ * The source of a file with this text, masked once as long as it is in use.
+ * The text decides, so an edited or saved file needs no invalidation.
+ */
+export function receiverSourceOf(uri: string, text: string): ReceiverSource {
+  const known = kept.get(uri);
+  if (known?.text === text) return known;
+  const source = new ReceiverSource(text);
+  kept.set(uri, source);
+  return source;
 }

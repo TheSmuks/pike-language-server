@@ -31,8 +31,10 @@ import { prepareNameQuery } from "./globalQueryPrep";
 import { declToLspLocation } from "./navigationLocation";
 import { resolveModulePathTarget } from "./navigationModuleTarget";
 import { occurrencesAt } from "./occurrences";
+import { writtenName } from "./renameText";
 import { listedUses } from "./crossFileReferences";
 import { inheritNameTarget, targetLocations } from "./navigationInheritTarget";
+import { nameAtCaret } from "./identifierText";
 import { referencesAt } from "./tableLookup";
 import { normalizeUri } from "../util/uri";
 import { logInfo } from "../util/errorLog.js";
@@ -193,17 +195,21 @@ async function handleDefinition(
   if (token.isCancellationRequested) return null;
   if (crossFile) return await targetLocations(crossFile);
 
-  const modulePathResult = await resolveModulePathTarget(ctx, table, includeDoc, params);
-  if (modulePathResult) return modulePathResult;
+  return await resolveModulePathTarget(ctx, table, includeDoc, params) ?? ownNameLocation(table, params.position);
+}
 
-  // Nothing above found a target, and the cursor is on a declaration's own
+/** The declaration whose own name is at the position, for when it leads nowhere. */
+function ownNameLocation(
+  table: import("./symbolTable").SymbolTable, { line, character }: { line: number; character: number },
+): LspLocation | null {
+  // Nothing else found a target, and the cursor is on a declaration's own
   // name. That happens on an inherit or import whose target does not resolve —
   // and the server hands out exactly this location as the definition when
   // asked from anywhere else in the file, so answering nothing here is only an
   // inconsistency with itself.
-  const local = getLocalDeclarationAt(table, params.position.line, params.position.character);
+  const local = getLocalDeclarationAt(table, line, character);
   if (!local) return null;
-  const occurrence = declOccurrenceRangeAt(local, params.position.line, params.position.character);
+  const occurrence = declOccurrenceRangeAt(local, line, character);
   return declToLspLocation(table.uri, occurrence ? { nameRange: occurrence } : local);
 }
 
@@ -273,15 +279,15 @@ async function handleReferences(
   if (token.isCancellationRequested) return [];
   const table = await ctx.getSymbolTable(params.textDocument.uri);
   if (!table) return [];
-  const name = referenceQueryName(ctx, table, params);
+  const { at, name } = nameQueryAt(ctx, table, params);
 
   // In openFiles mode this scans the workspace with progress and cancellation
   // support (contracts/lsp-resource-state.md).
   if (!await prepareNameQuery(ctx, name, token)) return [];
 
   const includeDeclaration = params.context?.includeDeclaration === true;
-  const found = await occurrencesAt(ctx.index, params.textDocument.uri, params.position);
-  if (!found) return buildSameFileRefResults(table, params, includeDeclaration);
+  const found = await occurrencesAt(ctx.index, params.textDocument.uri, at, { token });
+  if (!found) return buildSameFileRefResults(table, { position: at }, includeDeclaration);
   const uses = listedUses(ctx.index, found).map(({ uri, ref }) => ({
     uri,
     range: {
@@ -293,7 +299,7 @@ async function handleReferences(
   const isUse = (location: LspLocation): boolean => uses.some(use =>
     use.uri === location.uri && use.range.start.line === location.range.start.line &&
     use.range.start.character === location.range.start.character);
-  const declarations = found.declarations.map(({ uri, decl }) => declToLspLocation(uri, decl));
+  const declarations = found.declarations.map(({ uri, decl }) => declToLspLocation(uri, { nameRange: writtenName(decl) }));
   return [...declarations.filter(location => !isUse(location)), ...uses];
 }
 
@@ -341,33 +347,33 @@ function prependDeclIfNotDuplicate(
   return results;
 }
 
+interface NameQuery {
+  /** Where the name at the caret, or right before it, starts. */
+  at: { line: number; character: number };
+  /** The name whose files must be indexed. Undefined for no name in particular: then it is all of them. */
+  name: string | undefined;
+}
+
 /**
- * The name a references query at this position matches on, or undefined when
- * there is no plain identifier to match (the scan then covers every file).
- * It is what is written there: the `doc` of `inherit Doc : doc;` and the `Doc`
- * are two names. Only `this` stands for another one, that of its class.
+ * The name a query about a position is about. It is what is written there: the
+ * `doc` of `inherit Doc : doc;` and the `Doc` are two names. Only `this`
+ * stands for another one, that of its class.
  */
-export function referenceQueryName(
+export function nameQueryAt(
   ctx: NavigationContext,
   table: import("./symbolTable").SymbolTable,
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
-): string | undefined {
+): NameQuery {
   const { line, character } = params.position;
-  if (referencesAt(table, line, character).some(ref => ref.kind === "this_ref")) {
-    return getDefinitionAt(table, line, character)?.name;
-  }
   const lineText = ctx.documents.get(params.textDocument.uri)?.getText({
-    start: { line: params.position.line, character: 0 },
-    end: { line: params.position.line + 1, character: 0 },
+    start: { line, character: 0 }, end: { line: line + 1, character: 0 },
   });
-  if (lineText === undefined) return undefined;
-  for (const match of lineText.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-    const start = match.index;
-    if (start <= params.position.character && params.position.character < start + match[0].length) {
-      return match[0];
-    }
-  }
-  return undefined;
+  const written = nameAtCaret(lineText ?? "", character);
+  if (!written) return { at: params.position, name: undefined };
+  const at = { line, character: written.start };
+  const isThis = referencesAt(table, line, written.start).some(ref => ref.kind === "this_ref");
+  const name = isThis ? getDefinitionAt(table, line, written.start)?.name : written.name;
+  return { at, name };
 }
 
 /** Handle textDocument/implementation requests. */

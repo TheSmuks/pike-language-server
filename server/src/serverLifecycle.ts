@@ -19,6 +19,7 @@ import { SymbolIndex } from "./features/symbolIndex";
 import { PikeWorker, PikeUnavailableError } from "./features/pikeWorker";
 import { isPikeAllowed } from "./features/pikeTrust";
 import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from "./util/errorLog.js";
+import { isOlderThanPike8 } from "./version.js";
 import { readSource } from "./util/sourceDecoder.js";
 import type { DiagnosticManager } from "./features/diagnosticManager";
 import { hashContent } from "./features/cacheHash";
@@ -224,18 +225,17 @@ function probePikeBinaryStep(connection: Connection, worker: PikeWorker): void {
   });
 }
 
-function registerFileWatchersStep(connection: Connection, clientSupportsWatchedFiles: boolean): void {
+function registerFileWatchersStep(connection: Connection, index: WorkspaceIndex, clientSupportsWatchedFiles: boolean): void {
   if (clientSupportsWatchedFiles) {
     logInfo(connection, "[init] step 7d: registering file watchers");
     connection.client.register(
       DidChangeWatchedFilesNotification.type,
       {
         watchers: [
-          { globPattern: '**/*.pike' },
-          { globPattern: '**/*.pmod' },
+          { globPattern: '**/*.{pike,pmod,h,inc}' },
         ],
       },
-    ).catch(() => {
+    ).then(() => { index.filesOnDisk.isWatched = true; }, () => {
       // Registration may still fail (e.g., client rejects it)
     });
   } else {
@@ -247,9 +247,9 @@ function warmUpPikeWorker(connection: Connection, worker: PikeWorker, background
   if (!backgroundIndexEnabled) return;
   worker.warmUp().then((ready) => {
     if (ready) {
-      const version = worker.pikeVersion ?? "unknown";
+      const version = worker.pikeVersion || "unknown"; // Empty when Pike's text cannot be read.
       logInfo(connection, `[init] Pike worker pre-warmed successfully (Pike ${version})`);
-      if (version && !version.startsWith("8.")) {
+      if (isOlderThanPike8(version)) {
         logWarn(connection, `[init] Pike version ${version} predates 8.0 — some features may not work correctly`);
       }
     } else {
@@ -389,7 +389,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     // Not in `initialize`: vscode-languageclient drops notifications until then.
     logInfo(connection, "[init] step 7c: compiler-backed features are off, Pike is not started because trust is \"syntaxOnly\"");
   }
-  registerFileWatchersStep(connection, clientSupportsWatchedFiles);
+  registerFileWatchersStep(connection, index, clientSupportsWatchedFiles);
 
   const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), 'tree-sitter-pike.wasm');
   const currentWasmHash = computeWasmHash(wasmPath);

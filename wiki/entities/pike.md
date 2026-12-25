@@ -1,14 +1,13 @@
 ---
 title: Pike
 created: 2026-05-15
-updated: 2026-05-15
+updated: 2026-12-25
 type: entity
 tags:
   - pike
   - language
 sources:
   - raw/articles/pike-interface.md
-  - raw/articles/existing-tooling.md
 ---
 
 # Pike

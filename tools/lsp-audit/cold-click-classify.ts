@@ -46,7 +46,7 @@ async function memberReason(index: WorkspaceIndex, table: SymbolTable, uri: stri
   const place: Place = { table, uri, scopeId: scopeAt(table, ref.loc), at: ref.loc };
   const typer = new ExpressionTyper(index.resolutionCtx(), readText);
   try {
-    const tree = await typer.treeOf(uri);
+    const tree = await typer.sources.treeOf(uri);
     const node = tree?.rootNode.descendantForPosition({ row: ref.loc.line, column: ref.loc.character });
     const receiver = node?.previousSibling?.previousSibling;
     if (!receiver || node.parent?.type !== "postfix_expr") return "type path into C code or a directory";

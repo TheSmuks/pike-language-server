@@ -280,8 +280,11 @@ export interface ProgramSearch {
   depth?: number;
 }
 
-/** Inherits followed from one program. */
-export const INHERIT_DEPTH_MAX = 10;
+/**
+ * Inherits followed above each other. Pike has no limit, and a chain of 12 is
+ * valid: this one only bounds the recursion, and rename refuses at it.
+ */
+export const INHERIT_DEPTH_MAX = 64;
 
 /** A name through what the programs around it, or the one in `search`, inherit and import. */
 export async function resolveUnresolvedReference(
@@ -296,7 +299,7 @@ export async function resolveUnresolvedReference(
   seen.add(program);
 
   const file = { table, uri };
-  const all = await programPaths(ctx, file, programs);
+  const all = await programPaths(ctx, file);
   if (all.length === 0) return null;
   // No implicit directory module.pmod: a file inside Foo.pmod/ does not see
   // Foo.pmod/module.pmod's names by their bare name. With `string pub;` in

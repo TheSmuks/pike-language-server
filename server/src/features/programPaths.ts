@@ -13,11 +13,10 @@
  */
 
 import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
-import type { ResolutionContext, ResolvedPrograms } from "./workspaceResolution";
-import { isWrittenInFile } from "./query";
+import type { ResolutionContext } from "./workspaceResolution";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
-import { pathDeclarations } from "./tableLookup";
+import { writtenPaths } from "./tableLookup";
 
 /** A file, with the table its names are read from. */
 export interface SourceFile { table: SymbolTable; uri: string }
@@ -38,15 +37,13 @@ export interface ProgramPath {
 /** Nested `#include` depth followed when collecting paths. */
 const INCLUDE_DEPTH_MAX = 8;
 
-/** Collected once per query: every name of a query asks for the same few files. */
-const collected = new WeakMap<ResolvedPrograms, Map<SymbolTable, Promise<ProgramPath[]>>>();
+/** Collected once per request: every name of a query asks for the same few files. */
+const collected = new WeakMap<ResolutionContext, Map<SymbolTable, Promise<ProgramPath[]>>>();
 
 /** The inherits and imports of `file` and of the headers it includes, in textual order. */
-export function programPaths(
-  ctx: ResolutionContext, file: SourceFile, programs: ResolvedPrograms,
-): Promise<ProgramPath[]> {
-  let byTable = collected.get(programs);
-  if (!byTable) collected.set(programs, byTable = new Map());
+export function programPaths(ctx: ResolutionContext, file: SourceFile): Promise<ProgramPath[]> {
+  let byTable = collected.get(ctx);
+  if (!byTable) collected.set(ctx, byTable = new Map());
   let paths = byTable.get(file.table);
   if (!paths) byTable.set(file.table, paths = collectPaths(ctx, file));
   return paths;
@@ -64,8 +61,7 @@ async function collectInto(
   visited: Set<string>, out: ProgramPath[], depth: number,
 ): Promise<void> {
   const { table, uri } = file;
-  const written = pathDeclarations(table).filter(decl => isWrittenInFile(table, decl));
-  for (const decl of [...written].sort(byPosition)) {
+  for (const decl of writtenPaths(table)) {
     // A path inside a class of the header takes effect only in that class.
     const isTopLevel = table.scopeById.get(decl.scopeId)?.kind === "file";
     if (includedIn !== null && !isTopLevel) continue;
@@ -83,10 +79,9 @@ async function collectInto(
   }
 }
 
-function byPosition(a: Declaration, b: Declaration): number {
-  const from = a.range.start;
-  const to = b.range.start;
-  return from.line - to.line || from.character - to.character;
+/** Is it the scope of a program, whose names are members? */
+export function isProgram(scope: Scope | undefined): boolean {
+  return scope?.kind === "class" || scope?.kind === "file";
 }
 
 /** A scope and the ones around it, from the inside out. */
@@ -149,9 +144,9 @@ export function pathsReachableBy(
 
 /** An inherit or import written in `file` itself, with its place among the others. */
 export async function programPathOf(
-  ctx: ResolutionContext, file: SourceFile, decl: Declaration, programs: ResolvedPrograms,
+  ctx: ResolutionContext, file: SourceFile, decl: Declaration,
 ): Promise<ProgramPath> {
-  const paths = await programPaths(ctx, file, programs);
+  const paths = await programPaths(ctx, file);
   const known = paths.find(path => path.decl.id === decl.id && path.uri === file.uri);
   return known ?? { decl, uri: file.uri, scopeId: decl.scopeId, order: paths.length, at: decl.range.start };
 }

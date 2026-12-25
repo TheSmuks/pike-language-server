@@ -73,53 +73,36 @@ export interface GlobalQueryPrepOptions {
 export async function prepareGlobalQuery(
   options: GlobalQueryPrepOptions,
 ): Promise<number> {
-  const { connection, index, workspaceRoot } = options;
+  const { index, workspaceRoot, identifier } = options;
+  const isDone = !workspaceRoot || await indexMissingFiles(options);
+  // Per contract: cancelled preparation must NOT be cached as complete.
+  if (!isDone) return index.size;
+  // A name-filtered scan skipped every file without the name; marking it done
+  // would make the next query for another name skip them too.
+  if (identifier === undefined || !workspaceRoot) index.markGlobalPrepDone();
+  // A full scan leaves edges unresolved, so the name's users still need theirs.
+  if (identifier !== undefined) await resolveDependenciesOfUsers(index, identifier);
+  return index.size;
+}
 
-  // Idempotency: skip if a full scan has already completed.
+/** Index the files the query needs and nobody read yet. False when it was cancelled. */
+async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boolean> {
+  const { index, identifier, cancellationToken } = options;
   const isScanned = index.isGlobalPrepDone();
-  if (isScanned && options.identifier === undefined) return index.size;
-
-  if (!workspaceRoot) {
-    index.markGlobalPrepDone();
-    if (options.identifier !== undefined) await resolveDependenciesOfUsers(index, options.identifier);
-    return index.size;
-  }
-
+  if (isScanned && identifier === undefined) return true;
   // A header is indexed with the files that include it, and those need not
   // spell the name. A full scan reads none, so a name still needs them.
-  const extensions = options.identifier === undefined ? PROGRAM_EXTENSIONS
+  const extensions = identifier === undefined ? PROGRAM_EXTENSIONS
     : isScanned ? HEADER_EXTENSIONS : [...PROGRAM_EXTENSIONS, ...HEADER_EXTENSIONS];
-
   // Delegate to backgroundIndex — it handles discovery, filtering, batching,
   // yielding, progress, and cancellation between batches.
   await indexWorkspaceFiles({
-    connection,
-    index,
-    workspaceRoot,
+    ...options,
     indexingMode: "full",
-    cancellationToken: options.cancellationToken,
-    ignoreGlobs: options.ignoreGlobs,
-    maxFileSizeBytes: options.maxFileSizeBytes,
-    fullScanFileLimit: options.fullScanFileLimit,
-    contentMustInclude: options.identifier,
+    contentMustInclude: identifier,
     extensions,
   });
-
-  // Per contract: cancelled preparation must NOT be cached as complete.
-  // Leave globalPrepDone false so the next global query retries.
-  if (options.cancellationToken?.isCancellationRequested) {
-    return index.size;
-  }
-
-  // A full scan leaves edges unresolved, so the name's users still need theirs.
-  // A name-filtered scan skipped every file without the name; marking it done
-  // would make the next query for another name skip them too.
-  if (options.identifier === undefined) {
-    index.markGlobalPrepDone();
-  } else {
-    await resolveDependenciesOfUsers(index, options.identifier);
-  }
-  return index.size;
+  return !cancellationToken?.isCancellationRequested;
 }
 
 /**
@@ -157,7 +140,7 @@ export async function prepareNameQuery(
  * (getDependents), and a scanned file is inserted with them unresolved (ADR
  * 0023), so a reference in a file the user had not opened was never found,
  * however long the scan ran. Stubs restored from the persistent cache carry
- * their cached edges (depsResolved) and are hydrated by the sweep itself.
+ * their cached edges (depsResolved); restoreEmptyLiveEntries gives them tables.
  * Bounded by the number of index entries; each file resolves once.
  */
 async function resolveDependenciesOfUsers(index: WorkspaceIndex, name: string): Promise<void> {

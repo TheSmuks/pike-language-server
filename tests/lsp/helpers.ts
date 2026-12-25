@@ -73,6 +73,8 @@ export interface TestServerOptions {
   workDoneProgress?: boolean;
   /** Advertise snippets in workspace edits (LSP 3.18 `snippetEditSupport`). */
   snippetEdits?: boolean;
+  /** Advertise that the client watches files, and record what the server asks it to watch. */
+  watchedFiles?: boolean;
   /** Initialization options passed to the server during initialize. */
   initializationOptions?: Record<string, unknown>;
 }
@@ -96,6 +98,8 @@ export interface TestServer {
   s2c: PassThrough;
   /** Progress notifications received (only populated when workDoneProgress enabled). */
   progressEvents: ProgressEvent[];
+  /** The globs the server asked the client to watch (only when watchedFiles enabled). */
+  watchedGlobs: string[];
   /** Cancel a work-done-progress token by sending a cancel notification. */
   cancelProgress(token: string | number): void;
   /** Tear down both connections and streams. */
@@ -160,6 +164,13 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
     });
   }
 
+  const watchedGlobs: string[] = [];
+  client.onRequest("client/registerCapability", (params: { registrations: Array<{ registerOptions?: { watchers?: Array<{ globPattern: string }> } }> }) => {
+    watchedGlobs.push(...params.registrations.flatMap(({ registerOptions }) =>
+      registerOptions?.watchers?.map(({ globPattern }) => globPattern) ?? []));
+    return null;
+  });
+
   client.listen();
 
   // Perform LSP initialization handshake
@@ -168,9 +179,10 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
     rootUri: options?.rootUri ?? null,
     capabilities: {
       window: options?.workDoneProgress ? { workDoneProgress: {} } : undefined,
-      workspace: options?.snippetEdits
-        ? { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }
-        : undefined,
+      workspace: {
+        ...(options?.snippetEdits && { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }),
+        ...(options?.watchedFiles && { didChangeWatchedFiles: { dynamicRegistration: true } }),
+      },
     },
     initializationOptions: options?.initializationOptions,
   });
@@ -189,6 +201,7 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
     c2s,
     s2c,
     progressEvents,
+    watchedGlobs,
     cancelProgress(token: string | number): void {
       client.sendNotification("$/cancelProgress", { token });
     },

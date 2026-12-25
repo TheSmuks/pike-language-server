@@ -18,6 +18,7 @@
 import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
+import { commandLineAnswer } from "./commandLine.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serverPath = resolve(here, "..", "standalone", "server.js");
@@ -38,21 +39,9 @@ function resolveVersion() {
   return "dev";
 }
 
-const USAGE = `pike-language-server — Tier-3 LSP implementation for Pike
-
-Usage:
-  pike-language-server [--stdio]   Start the server (stdio transport; default)
-  pike-language-server --version   Print the version and exit
-  pike-language-server --help      Print this message and exit
-`;
-
-const preArgs = process.argv.slice(2);
-if (preArgs.includes("--version") || preArgs.includes("-v")) {
-  process.stdout.write(`pike-language-server ${resolveVersion()}\n`);
-  process.exit(0);
-}
-if (preArgs.includes("--help") || preArgs.includes("-h")) {
-  process.stdout.write(USAGE);
+const answer = commandLineAnswer(process.argv.slice(2), resolveVersion());
+if (answer !== null) {
+  process.stdout.write(answer);
   process.exit(0);
 }
 
