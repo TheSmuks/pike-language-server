@@ -14,7 +14,7 @@
  * Wrap a spawned process in a JSON-RPC client.
  *
  * @param {import("node:child_process").ChildProcess} proc
- * @param {{timeoutMs?: number}} [options]
+ * @param {{timeoutMs?: number, onNotification?: (message: {method: string, params: any}) => void}} [options]
  */
 export function createClient(proc, options = {}) {
   const timeoutMs = options.timeoutMs ?? 20000;
@@ -45,6 +45,8 @@ export function createClient(proc, options = {}) {
         // Server-to-client request: answer null so the server is not left
         // waiting. A non-VSCode client that never replies can deadlock it.
         send({ jsonrpc: "2.0", id: msg.id, result: null });
+      } else if (msg.method) {
+        options.onNotification?.(msg);
       }
     }
   });

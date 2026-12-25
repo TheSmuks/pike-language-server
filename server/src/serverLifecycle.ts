@@ -19,6 +19,7 @@ import { SymbolIndex } from "./features/symbolIndex";
 import { PikeWorker, PikeUnavailableError } from "./features/pikeWorker";
 import { isPikeAllowed } from "./features/pikeTrust";
 import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from "./util/errorLog.js";
+import { isOlderThanPike8 } from "./version.js";
 import { readSource } from "./util/sourceDecoder.js";
 import type { DiagnosticManager } from "./features/diagnosticManager";
 import { hashContent } from "./features/cacheHash";
@@ -247,9 +248,9 @@ function warmUpPikeWorker(connection: Connection, worker: PikeWorker, background
   if (!backgroundIndexEnabled) return;
   worker.warmUp().then((ready) => {
     if (ready) {
-      const version = worker.pikeVersion ?? "unknown";
+      const version = worker.pikeVersion || "unknown"; // Empty when Pike's text cannot be read.
       logInfo(connection, `[init] Pike worker pre-warmed successfully (Pike ${version})`);
-      if (version && !version.startsWith("8.")) {
+      if (isOlderThanPike8(version)) {
         logWarn(connection, `[init] Pike version ${version} predates 8.0 — some features may not work correctly`);
       }
     } else {

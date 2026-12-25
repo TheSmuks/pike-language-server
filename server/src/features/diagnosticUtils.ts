@@ -107,6 +107,8 @@ export function mergeDiagnostics(
   // Parse diagnostics on these lines will be suppressed (Pike is more precise).
   const pikeLines = new Set<number>();
   for (const pd of pikeDiags) {
+    // A note that the line is not checked says nothing about its syntax.
+    if (pd.severity === "information") continue;
     pikeLines.add(pd.line - 1); // Pike 1-based → LSP 0-based
   }
 
@@ -149,8 +151,7 @@ function foreignDiagnostic(pd: PikeDiagnostic, lines: string[]): Diagnostic {
       start: { line, character: 0 },
       end: { line, character: text.length },
     },
-    severity: pd.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
-    source: "pike",
+    ...severityAndSource(pd),
     message: `${baseName(pd.file!)}:${pd.line}: ${pd.message}`,
     code: pd.code ?? `P2${String(pd.line).padStart(4, "0")}`,
   };
@@ -188,6 +189,12 @@ export function pikeMessageText(pd: PikeDiagnostic): string {
   return pd.message + expected + actual;
 }
 
+/** A note comes from the server, everything else from Pike. */
+function severityAndSource(pd: PikeDiagnostic): Pick<Diagnostic, "severity" | "source"> {
+  if (pd.severity === "information") return { severity: DiagnosticSeverity.Information, source: "pike-lsp" };
+  return { severity: pd.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, source: "pike" };
+}
+
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
 function buildPikeDiagnostic(
   pd: PikeDiagnostic,
@@ -216,10 +223,7 @@ function buildPikeDiagnostic(
       start: { line, character: start },
       end: { line, character: end },
     },
-    severity: pd.severity === "error"
-      ? DiagnosticSeverity.Error
-      : DiagnosticSeverity.Warning,
-    source: "pike",
+    ...severityAndSource(pd),
     message: pikeMessageText(pd),
     code: pd.code ?? `P2${String(pd.line).padStart(4, '0')}`,
   };
@@ -267,6 +271,8 @@ const PIKE_MSG_PATTERNS: Array<{ re: RegExp; group: number }> = [
   { re: /Too (?:few|many) arguments to (\w+)/, group: 1 },
   // "Bad argument 1 to bark."
   { re: /Bad argument \d+ to (\w+)/, group: 1 },
+  // The server's own note, see compilerChecks.ts.
+  { re: /^(\w+) is provided by Roxen/, group: 1 },
   // Generic fallback: capture the last quoted or backtick'd word.
   { re: /'(\w+)'/, group: 1 },
 ];

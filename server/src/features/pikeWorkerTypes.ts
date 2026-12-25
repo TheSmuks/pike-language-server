@@ -51,7 +51,8 @@ export const DEFAULT_CONFIG: PikeWorkerConfig = {
 
 export interface PikeDiagnostic {
   line: number;
-  severity: "error" | "warning";
+  /** Pike says error or warning; "information" is the server's own (compilerChecks.ts). */
+  severity: "error" | "warning" | "information";
   message: string;
   /**
    * File the compiler raised this against. Differs from the document being

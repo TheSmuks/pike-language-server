@@ -309,8 +309,8 @@
           "enum": ["openFiles", "full", "auto"],
           "enumDescriptions": [
             "Index only open files and their dependency closure (fast startup)",
-            "Index the entire workspace on startup (immediate global features)",
-            "Index open files first, then background-scan the rest (balanced)"
+            "Index the workspace on startup, up to 500 files (immediate global features)",
+            "Index the whole workspace on startup if it has at most 500 files, otherwise as openFiles"
           ],
           "description": "Startup indexing strategy. 'openFiles' gives the fastest startup; 'full' provides immediate global features.",
           "scope": "window"
@@ -367,11 +367,11 @@
           "default": "auto",
           "enum": ["auto", "on", "off"],
           "enumDescriptions": [
-            "Treat a file as Roxen code when it carries a Roxen marker, sits beside one that does, or lives inside a detected Roxen installation",
-            "Treat every Pike file in the workspace as Roxen code",
-            "Never treat a file as Roxen code, even inside a Roxen installation"
+            "Treat a file as Roxen code when it carries a Roxen marker, lies beside or below one that does, or lives inside a detected Roxen installation. A file that only lies beside or below one is still compiled; a line that uses a name of Roxen gets a note instead of errors",
+            "Treat every Pike file in the workspace as Roxen code. None is compiled",
+            "Never treat a file as Roxen code, even inside a Roxen installation. Every file is compiled, and every message of the compiler is shown"
           ],
-          "description": "Controls which files get Roxen includes, symbols, and completions.",
+          "description": "Controls which files get Roxen includes, symbols, and completions, and which are not compiled because they are Roxen code.",
           "scope": "window"
         },
         "pike.roxen.path": {

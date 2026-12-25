@@ -37,6 +37,8 @@ interface InitOptions {
   trust?: string;
   /** The client has the command `pike.showReferences`, so the reference lens may run it. */
   showReferencesCommand?: boolean;
+  /** The client handles `pike/compilerChecks`; any other is told through `window/*`. */
+  compilerChecksNotification?: boolean;
   diagnosticMode?: string;
   pikeBinaryPath?: string;
   diagnosticDebounceMs?: number;
@@ -126,6 +128,7 @@ async function handleInitialize(
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;
+  ctx.clientShowsCompilerChecks = initOpts?.compilerChecksNotification === true;
   applyLogOptions(initOpts);
   // Before the workspace index, which runs `pike --show-paths`.
   applyTrustOption(ctx, initOpts);

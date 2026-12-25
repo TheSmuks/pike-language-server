@@ -8,7 +8,9 @@
  * and points them at the sync command.
  */
 import { describe, test, expect } from "bun:test";
-import { computeSyncedDevManifest, isManifestInSync } from "../../scripts/sync-manifest";
+import { readFileSync } from "node:fs";
+import { computeSyncedDevManifest, EXTENSION_MANIFEST_PATH, isManifestInSync } from "../../scripts/sync-manifest";
+import { DEFAULT_RESOURCE_CONFIG } from "../../server/src/features/resourceConfiguration";
 
 describe("extension manifest sync", () => {
   test("package.json contributes stays in sync with extension.package.json", () => {
@@ -20,6 +22,16 @@ describe("extension manifest sync", () => {
       );
     }
     expect(isManifestInSync()).toBe(true);
+  });
+
+  test("the indexing modes name the limit the server applies", () => {
+    const manifest = JSON.parse(readFileSync(EXTENSION_MANIFEST_PATH, "utf8"));
+    const mode = manifest.contributes.configuration
+      .properties["pike.languageServer.indexing.mode"];
+    const limit = `${DEFAULT_RESOURCE_CONFIG.indexing.fullScanFileLimit} files`;
+    for (const name of ["full", "auto"]) {
+      expect(mode.enumDescriptions[mode.enum.indexOf(name)]).toContain(limit);
+    }
   });
 
   test("dev manifest keeps client/ layout paths, not VSIX paths", () => {

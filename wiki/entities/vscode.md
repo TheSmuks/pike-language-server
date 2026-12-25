@@ -1,7 +1,7 @@
 ---
 title: VSCode
 created: 2026-05-15
-updated: 2026-05-15
+updated: 2026-12-25
 type: entity
 tags:
   - vscode
@@ -10,7 +10,6 @@ tags:
 sources:
   - raw/articles/architecture.md
   - raw/articles/deployment-context.md
-  - raw/articles/other-editors.md
 ---
 
 # VSCode
