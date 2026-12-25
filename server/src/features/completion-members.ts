@@ -101,7 +101,7 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   const flow: FlowOptions = isTyping ? { finished: () => repair.tree() } : {};
   let file: CompletedFile = { uri: ctx.uri, source: ctx.source, root: caret.root, table: caret.table };
   let { items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow);
-  if (items.length === 0 && valueType === null && isTyping) {
+  if (items.length === 0 && isTyping) {
     file = repair.file();
     ({ items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow));
   }

@@ -267,6 +267,30 @@ test("in the arm of a ?: whose other side is not typed yet", async () => {
   }
 });
 
+describe("while the rest is not typed yet, the names of this place are read", () => {
+  const labelsAt = async (text: string, place: string): Promise<string[]> => {
+    const { uri, positionOf } = open(text);
+    const { items } = await server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position: positionOf(place) }) as { items: { label: string }[] };
+    return items.map(({ label }) => label).sort();
+  };
+
+  test("this is the object of the class around, not of the file", async () => {
+    const inherited = `int top;\nclass Set { int size; void create() { } }\nclass Both { inherit Set; void create() { Set me = this; me->\n } }\nint later() { return 1; }\n`;
+    expect(await labelsAt(inherited, "me->")).toEqual(["create", "size"]);
+  });
+
+  test("the locals of the function are no members of this_object()", async () => {
+    const copy = `int top;\nobject copy() { object c, t;\n c = object_program(t = this_object())(0);\n if (t) {\n c->\n } else if (top) {\n c->top = 1; }\n return c; }\n`;
+    expect(await labelsAt(copy, "c->")).toEqual(["copy", "top"]);
+  });
+
+  test("a parameter hides the mapping of the same name that the file has", async () => {
+    // As in protocols/http.pike of Roxen 6.1: without what follows, the function ends too early and its parameters are lost.
+    const send = `${CLASSES}mapping o = ([]);\nvoid send(int z, Dog|void o) {\n#ifdef NEVER\n  z = 1;\n#else\n  z = 2;\n#endif\n  if (z) {\n    if (o) {\n      z = o->\n    }\n    z = 3;\n  } else {\n    z = 4;\n  }\n}\n`;
+    expect(await labelsAt(send, "o->")).toEqual(["bark"]);
+  });
+});
+
 test("where the code does not parse, only what is typed at the caret is made to", async () => {
   expect(await offered(`${CLASSES}void f() { object o = Cat(); o = Dog(); if ( { } o->bark(); }\n`)).toEqual(["bark", "meow"]);
 });

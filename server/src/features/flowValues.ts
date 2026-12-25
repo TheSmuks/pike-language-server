@@ -36,6 +36,8 @@ const LITERALS: ReadonlyMap<string, string> = new Map([
   ["string_concat", "string"], ["float_literal", "float"], ["lambda_expr", "function"],
 ]);
 
+const THIS = /\bthis(?:_object|_program)?\b/;
+
 /** More levels of precedence than the grammar has. */
 const WRAPPERS_MAX = 40;
 
@@ -47,7 +49,9 @@ export async function valuesAt(
   ctx: ResolutionContext, typer: ExpressionTyper, options: FlowOptions, entity: DeclarationEntity, use: Place, depth: number, known: Known,
 ): Promise<Value[]> {
   const flow = await flowOf(ctx, typer, options, entity, use);
-  const assigned = flow?.assigned ? await assignedValues(typer, flow.assigned, use, depth) : [];
+  // While something is typed, the table can have lost the class around, or have taken the names after it for members.
+  const isReadable = flow?.assigned && !(options.finished && THIS.test(flow.assigned.expression.text));
+  const assigned = flow?.assigned && isReadable ? await assignedValues(typer, flow.assigned, use, depth) : [];
   const said = await againstDeclared(ctx, typer, entity, assigned);
   let values = said === "more" ? assigned : await known();
   for (const check of flow?.checks ?? []) values = await passing(ctx, typer, values, check, use);
