@@ -8,7 +8,6 @@
 import { createHash } from "node:crypto";
 import {
   Diagnostic,
-  DiagnosticRelatedInformation,
   DiagnosticSeverity,
   DiagnosticTag,
   type PublishDiagnosticsClientCapabilities,
@@ -64,10 +63,11 @@ export interface PublishOptions {
 }
 
 /** What a client gets: at most `maxProblems`, each with the fields it said it knows. */
-export function publishable(diagnostics: Diagnostic[], { maxProblems, client }: PublishOptions): Diagnostic[] {
+export function publishable(uri: string, findings: Finding[], { maxProblems, client }: PublishOptions): Diagnostic[] {
   const knownTags: readonly DiagnosticTag[] = client.tagSupport?.valueSet ?? [];
-  const capped = capDiagnostics(diagnostics, maxProblems);
-  return (client.relatedInformation ? capped : capped.map(relatedAsText)).map(({ tags, ...diagnostic }) => {
+  return capDiagnostics(findings, maxProblems).map(finding => {
+    const whole = withFollowUps(finding, uri);
+    const { tags, ...diagnostic } = client.relatedInformation ? whole : relatedAsText(whole, uri);
     const shown = tags?.filter(tag => knownTags.includes(tag)) ?? [];
     return {
       ...(client.codeDescriptionSupport ? withPage(diagnostic) : diagnostic),
@@ -99,7 +99,8 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
-import { foldFollowUps, openingBrace, pikeMessageText, relatedAsText } from "./diagnosticFolding";
+import { headsOf } from "./diagnosticFolding";
+import { joinFollowUps, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import { messageAwareRange, unusedNameRange } from "./diagnosticRanges";
 import type { Tree } from "../parser";
@@ -130,7 +131,7 @@ export function mergeDiagnostics(
    *  #include'd file be told apart from one raised here. */
   documentPath?: string,
   documentUri = "",
-): Diagnostic[] {
+): Finding[] {
   // Build set of line numbers that have Pike diagnostics.
   // Parse diagnostics on these lines will be suppressed (Pike is more precise).
   const pikeLines = new Set<number>();
@@ -146,34 +147,16 @@ export function mergeDiagnostics(
   });
 
   const taken = new Set<number>();
-  const compilerDiags = withoutRepeats(foldFollowUps(pikeDiags).map(pd => {
+  const relatedLines = new RelatedLines(documentUri, lines);
+  const compilerDiags = pikeDiags.map(pd => {
     const diagnostic = buildPikeDiagnostic(pd, taken, tree, lines, documentPath);
-    return pd.related ? { ...diagnostic, relatedInformation: relatedTo(pd, diagnostic, lines, documentUri) } : diagnostic;
-  }));
-  return [...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags), ...compilerDiags];
-}
-
-/** Pike checks some expressions twice and says the same about the same place again. */
-function withoutRepeats(diagnostics: Diagnostic[]): Diagnostic[] {
-  const seen = new Set<string>();
-  return diagnostics.filter(({ message, range }) => {
-    const key = JSON.stringify([message, range]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+    return pd.related ? { ...diagnostic, relatedInformation: relatedLines.of(pd, diagnostic.range) } : diagnostic;
   });
+  return [
+    ...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags),
+    ...joinFollowUps(compilerDiags, headsOf(pikeDiags, tree)),
+  ];
 }
-
-/** The rest of what Pike said about a mistake. All of it is about the same place, except for the brace a block opens with. */
-function relatedTo(pd: PikeDiagnostic, { range }: Diagnostic, lines: string[] | undefined, uri: string): DiagnosticRelatedInformation[] {
-  let braces = 0;
-  return (pd.related ?? []).map(({ message, file }) => {
-    const brace = OPENING_BRACE.test(message) && file === undefined && lines ? openingBrace(lines, pd.line, braces++) : null;
-    return { location: { uri, range: brace ?? range }, message };
-  });
-}
-
-const OPENING_BRACE = /^Opening '\{' was here\.$/;
 
 /**
  * The lint findings the compiler does not make itself. A finding goes when
@@ -255,6 +238,12 @@ function severityAndSource(pd: PikeDiagnostic): Pick<Diagnostic, "severity" | "s
   return { severity: pd.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, source: "pike" };
 }
 
+/** "Compilation failed." does not say of what. The errors that Pike printed with it do. */
+function nameFailedFile({ related }: PikeDiagnostic, text: string): string {
+  const file = related?.find(({ path }) => path !== undefined)?.file;
+  return file === undefined ? text : `${text} (${file})`;
+}
+
 const UNUSED_CODES = new Set(["unused-local", "unused-private"]);
 
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
@@ -289,7 +278,7 @@ function buildPikeDiagnostic(
       end: { line, character: end },
     },
     ...severityAndSource(pd),
-    message: pikeMessageText(pd),
+    message: nameFailedFile(pd, pikeMessageText(pd)),
     code,
     // Editors fade the name.
     ...(UNUSED_CODES.has(code) ? { tags: [DiagnosticTag.Unnecessary] } : {}),

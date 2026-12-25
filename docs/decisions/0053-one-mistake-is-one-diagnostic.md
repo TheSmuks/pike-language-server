@@ -1,4 +1,4 @@
-# ADR 0053: One mistake is one diagnostic
+# ADR 0053: One mistake is one diagnostic, and no mistake is lost
 
 **Date**: 2026-12-25
 **Status**: Accepted
@@ -15,36 +15,53 @@ a.pike:2:Undefined identifier foo.
 a.pike:2:Calling a void expression.
 ```
 
-Some of the lines continue the one before (`Expected: int.`, `Opening '{' was here.`). Others are errors of their own that exist only because of the first: an unknown name has no type, and a parser that lost its place misses a `;`, a `)` and the end of the file. The server joined `Expected:` and `Got:` to their message and published the rest as separate problems. On the corpus, 10 lines carried 19 such extra messages; the user fixes one mistake and sees four entries go.
+Some lines continue the one before (`Expected: int.`, `Opening '{' was here.`). Others are errors of their own that exist only because of the first: an unknown name has no value, and Pike says so again where the value is used. The server joined `Expected:` and `Got:` to their message and published the rest as separate problems.
+
+The first version of this decision folded by a table of codes: a `Calling a void expression.` went to any undefined name on its line, and the parser's `Missing ...` to any syntax error up to a line above. That hid real mistakes. Three lines that each missed a `}` became one diagnostic, and `bar(); nothing()();` lost the second call. Hiding a mistake is worse than showing it twice.
 
 ## Decision
 
-**Lines that continue a message are joined to it in the order Pike prints them**, in `Common.pike`, before the messages are sorted by line. Only that order tells what such a line belongs to.
+**A message is folded into another only when it is proven to be about the same mistake.** Everything else is a diagnostic of its own, on its own line, with its own code. There are three proofs:
 
-**A message that follows from another becomes related information of it.** `diagnosticFolding.ts` has the table: which code follows after which, on the same line. Two messages of the parser, `Missing ...` and `Unexpected end of file.`, may stand on the next line, because the parser looks for a place to go on. A message folds only into one that `pike` printed earlier.
+1. **It continues the message.** `Expected:`, `Got:`, `Index:`, `Indexed module was:` and `Opening '{' was here.` are printed by the call that prints the message. `Error in constant definition.` and `Error in enum definition.` come only when nothing was wrong before the value was computed. `Common.pike` joins them in the order Pike prints them, before the messages are sorted by line.
+2. **One action of the compiler prints both, one after the other.** `SEQUENCES` in `diagnosticFolding.ts` has the pairs, each with the place in the sources of Pike 8.0.1116: `Missing '}'.` with its opening brace and then `Unexpected end of file.`; an illegal character and the `$undefined` the parser gets for it; the errors of one macro call; an exception and the message that reports it.
+3. **It is about the use of the missing value.** The syntax tree has the place of the unknown name, and going outwards from there gives its uses: called, indexed, assigned, looped over, a condition, an argument, a type. For each use Pike has one message, read from its output for every use. The name takes that one message on its line and no other. Two unknown names take two. When the number of messages about a name differs from its places on the line, as in the text of a macro, nothing is folded.
+
+**What was not provable stays separate.** `Missing ')'.` after a `syntax error` may be about the same place or about another: the grammar has an error rule and an empty rule for it that print the same. So a syntax error can still give two or three diagnostics.
+
+**A follow-up is a diagnostic until it is sent.** It has its own place and code, so that settings and comments treat it by its code (ADR 0054). `publishable()` then makes it related information of the first message. A line from another place keeps that place.
 
 **The types stay in the message.** `Expected: int` and `Got: string` are what the user needs to fix a type error, some clients never show related information, and the quick fixes read them.
 
-**A client that does not announce `publishDiagnostics.relatedInformation` gets the same lines at the end of the message**, with the line number when they are about another place. This is done in one place, `publishable()`, and covers the lint rule for unreachable code too, which used to send related information to everyone.
+**A client that does not announce `publishDiagnostics.relatedInformation` gets the same lines at the end of the message**, with the line, and the file if it is another, when they are about another place. No client gets an empty list.
 
-**"Opening '{' was here." points to the brace.** The line Pike gives with it is the one it had read by then, often the last of the file (seen with 8.0.1116). The server looks for the innermost brace that is still open.
+**"Opening '{' was here." points to the brace.** The line Pike gives with it is the one it had read by then, often the last of the file (seen with 8.0.1116). The server looks for the innermost brace that is still open, and one further out for each further block.
 
-**A repeated message about the same place is dropped.** Pike checks some expressions twice.
+**A file that does not compile is named.** `inherit "lib.pike";` with an error in `lib.pike` gives `Error finding program`, `Compilation failed.` and `Illegal program pointer.` The diagnostic is "Compilation failed. (lib.pike)", because that says why, and the errors Pike printed for that file are related information with a link to their lines. The worker forgets a program that failed before each compile; the master would answer the next one without the reason.
 
-## What stays separate
+**A message that is printed twice is published twice.** Whether it is a repeat or a second mistake of the same kind is a question of places on the line.
 
-- Two unknown names on one line. Each is a mistake.
-- Every unused name. Each has its own place.
-- A follow-up on another line, such as the uses of a variable whose declaration failed. Pike does not say what caused them, and a guess would hide real errors.
+## The check
+
+`tools/lsp-audit/diagnostics-against-pike.ts` compiles each file with a separate `pike` and looks for every line of the output in what the server published: in a message or in related information, at Pike's line, and each published line stands for one printed line. `bun run audit:diagnostics` ends with an error when a line is lost, and `tests/lsp/oneMistake.test.ts` runs it over `corpus/files`, the programs of `tests/fixtures/mistakes.ts`, the examples of the pages and Pike's own library.
+
+| Lines of Pike's output | printed | lost before | swallowed by an equal one before | lost and swallowed now |
+|---|---|---|---|---|
+| `corpus/files` | 288 | 0 | 4 | 0 |
+| small programs with mistakes | 372 | 6 | 45 | 0 |
+| Pike's `lib/` | 111 | 0 | 4 | 0 |
+
+Two kinds of line are published at another line than Pike's, on purpose: an unused name stands where it is declared, and an opening brace where it is. Lines the preprocessor counts past the end of the file stand on the last one. The heading `Function type:` and the call stack of the compiling process are not published; they say nothing about the program.
 
 ## Alternatives considered
 
-- **Drop the follow-ups.** Shorter, but a wrong entry in the table would then hide an error. As related information it is still there.
-- **Fold every message on a line into the first.** It needs no table, and it hides the second of two real mistakes on one line.
+- **Drop the follow-ups.** Shorter, but a wrong entry in the table would then hide an error.
+- **Fold by code on the same line.** The first version, see above.
+- **Fold nothing.** Nothing is lost, and every unknown name is two entries in the problem list.
 - **Put the types into related information too.** The VS Code problem list would be shorter, and Vim, Helix and Emacs users would lose the types.
 
 ## Consequences
 
-- `bun run audit:diagnostics`: lines with more than one compiler message about one mistake, corpus 10 → 0. Pike's `lib/` 19 → 0; one line there has two messages, about two names. The codes `void-call`, `void-assignment` and `unexpected-end-of-file` no longer occur on the corpus: each was a follow-up.
-- `tests/lsp/oneMistake.test.ts` compiles 13 programs with `pike` and checks that one diagnostic carries every line of its output, with and without related information.
-- A new follow-up of a later Pike release shows as a separate diagnostic until the table has it.
+- A follow-up of a later Pike release, or of a use that is not in the table, shows as a separate diagnostic. That is the safe side.
+- A syntax error can have more than one entry, as in `pike` itself.
+- The uses are read from the syntax tree. A file with a syntax error may have none for a name; its messages then stay separate.

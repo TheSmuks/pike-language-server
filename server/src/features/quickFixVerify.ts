@@ -15,7 +15,7 @@
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { TextEdit } from "vscode-languageserver/node";
 import type { DiagnoseResult, PikeDiagnostic } from "./pikeWorkerTypes";
-import { pikeMessageText } from "./diagnosticFolding";
+import { pikeMessageText } from "./diagnosticFindings";
 
 /** Compile a text as if it were the document. */
 export type Compile = (source: string) => Promise<DiagnoseResult>;

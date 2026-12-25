@@ -1,41 +1,74 @@
 /**
- * One mistake is one diagnostic (ADR 0053).
+ * One mistake is one diagnostic, and no mistake is lost (ADR 0053).
  *
- * `pike` prints several messages for one mistake. Each program below has one;
- * a separate `pike` process prints what it says, and the server must publish
- * one diagnostic that still holds every line of it: in the message, or in the
- * related information when the client shows that.
+ * `pike` prints several messages for one mistake. A separate `pike` process
+ * says what they are. The server must publish one diagnostic for a mistake,
+ * one for each of two mistakes, and every line that `pike` prints must be in
+ * one of them: in the message, or in the related information when the client
+ * shows that.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { Diagnostic } from "vscode-languageserver/node";
+import { readPages } from "../../scripts/diagnostics-index";
+import { compilerCode } from "../../server/src/features/diagnosticCodes";
+import { compareWithPike, pikeOutput, type PrintedLine } from "../../tools/lsp-audit/diagnostics-against-pike";
+import { sweepDiagnostics } from "../../tools/lsp-audit/diagnostics-sweep";
+import { MISTAKES } from "../fixtures/mistakes";
 import { compileAll, LiveDiagnostics, type PikeMessage } from "../helpers/liveQuickFixes";
-import { pikeAvailable } from "../helpers/pikeAvailable";
-import { sweepDiagnostics, type Row } from "../../tools/lsp-audit/diagnostics-sweep";
+import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
+import { inOwnFolder, programTree } from "../helpers/programFolders";
 import { createTestServer, type TestServer } from "./helpers";
+import { pathToFileURL } from "node:url";
 
 const main = (...body: string[]): string => ["int main() {", ...body, "  return 0;", "}", ""].join("\n");
 
-/** Name, program, the line pike reports first, how the published message begins. */
-const PROGRAMS: [string, string, string][] = [
+/** Programs with one mistake: name, program, how the published message begins. */
+const ONE: [string, string, string][] = [
   ["types that do not fit", main('  int n = "x";'), "Bad type in assignment."],
   ["a call of an unknown name", main("  foo();"), "Undefined identifier foo."],
   ["an assignment from an unknown name", main("  int n = foo();", "  n++;"), "Undefined identifier foo."],
+  ["a loop over an unknown name", main("  foreach (foo, int z) z++;"), "Undefined identifier foo."],
+  ["an unknown name as argument", main("  write(foo);"), "Undefined identifier foo."],
+  ["a method of an unknown name", main("  foo->bar(1);"), "Undefined identifier foo."],
   ["a name a module does not have", main("  Array.nope(1);"), "Index 'nope' not present in module Array."],
+  ["a name a module does not have, without arguments", main("  Stdio.nosuch();"), "Index 'nosuch' not present in module Stdio."],
   ["an unknown type in a declaration", main("  Stdio.Nope n;"), "Index 'Nope' not present in module Stdio."],
   ["a member of a float", "constant half = 0.5;\nconstant whole = half->x;\n", "Indexing on illegal type."],
   ["an unclosed block", "int main() {\n  return 0;\n", "Missing '}'."],
-  ["a missing semicolon", "int main() { array a = ({ 1 }; return sizeof(a); }\n", "syntax error, unexpected"],
-  ["a reserved word outside a function", "string s = \"a\" + (\n\nreturn 0;\n}\n", "return is a reserved word."],
+  ["an illegal character", main("  int a = 1 $ 2;"), "Illegal character '$'"],
+  ["an argument twice", "int f(int a, int a) { return a; }\n", "Variable a appears twice in argument list."],
   ["a macro with too few arguments", "#define ADD(A, B) A + B\nint n = ADD(1);\n", "Too few arguments to macro ADD"],
   ["replace() with lists of two lengths", 'string swap(string s) { return replace(s, ({ "a", "b" }), ({ "b" })); }\n', "Optimizer failure in replace()."],
   ["a program that does not exist", 'inherit "nope";\nint main() { return 0; }\n', "Error finding program"],
-  ["a deprecated function", "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n", "Calling a deprecated value."],
+];
+
+const nothing = "void nothing() { } ";
+/** Programs with several mistakes: name, program, the line and the code of each published diagnostic. */
+const MANY: [string, string, string[]][] = [
+  ["three lines that each miss a brace", main("  array a = ({ 1, 2 );", "  array b = ({ 3, 4 );", "  array c = ({ 5, 6 );"),
+    ["2 missing-token", "3 missing-token", "4 missing-token"]],
+  ["two lines that each miss a bracket", main('  mapping m = ([ "a": 1 );', '  mapping n = ([ "b": 2 );', "  return sizeof(m) + sizeof(n);"),
+    ["2 missing-token", "3 missing-token"]],
+  ["a reserved word, a missing brace on the next line", main("  int class = 1;", "  array b = ({ 3, 4 );", "  return sizeof(b);"),
+    ["2 reserved-word", "3 missing-token"]],
+  ["a void call beside an unknown name", nothing + main("  bar(); nothing()();"), ["2 undefined-identifier", "2 void-call"]],
+  ["a void condition beside an unknown name", nothing + main("  if (baz) { } if (nothing()) { }"), ["2 undefined-identifier", "2 void-condition"]],
+  ["a void assignment beside an unknown name", nothing + main("  foo(); int v = nothing();", "  v++;"), ["2 undefined-identifier", "2 void-assignment"]],
+  ["one unknown name twice", main("  nope(); nope();"), ["2 undefined-identifier", "2 undefined-identifier"]],
+  ["two unknown names", main("  foo(); bar();"), ["2 undefined-identifier", "2 undefined-identifier"]],
+  ["two members two modules do not have", main("  mixed v = Array.nosuch(1) + String.nosuch(2);", "  v++;"),
+    ["2 index-not-in-module", "2 index-not-in-module"]],
+  ["two equal assignments", main('  int c = "x"; int d = "x";', "  c + d;"), ["2 bad-assignment-type", "2 bad-assignment-type"]],
+  ["two blocks left open", "int main() {\n  {\n    return 0;\n", ["4 missing-token", "4 missing-token"]],
 ];
 
 const textOf = ({ message }: Diagnostic): string => String(message);
 /** Pike's words without its padding: `Got     : int.` is published as `Got: int`. */
 const words = (message: string): string => message.trim().replace(/^(Got) +: /, "$1: ").replace(/^((?:Expected|Got): .*)\.$/, "$1");
+const linesAndCodes = (published: Diagnostic[]): string[] => published.map(({ range, code }) => `${range.start.line + 1} ${code}`).sort();
 
 describe.skipIf(!pikeAvailable).each([true, false])("one mistake is one diagnostic, relatedInformation: %p", (relatedInformation) => {
   let server: TestServer;
@@ -44,11 +77,11 @@ describe.skipIf(!pikeAvailable).each([true, false])("one mistake is one diagnost
   beforeAll(async () => {
     server = await createTestServer({ publishDiagnostics: { relatedInformation }, initializationOptions: { diagnosticDebounceMs: 1 } });
     live = new LiveDiagnostics(server);
-    said = await compileAll(PROGRAMS.map(([, source]) => source));
+    said = await compileAll(ONE.map(([, source]) => source));
   });
   afterAll(async () => { await server.teardown(); });
 
-  test.each(PROGRAMS.map((program, i) => [...program, i] as const))("%s", async (_name, source, start, i) => {
+  test.each(ONE.map((program, i) => [...program, i] as const))("%s", async (_name, source, start, i) => {
     // The function type of "Too few arguments" stands on a line of its own.
     const lines = said[i].map(({ message }) => words(message)).filter(line => line !== "Function type:");
     expect(lines.length).toBeGreaterThan(1);
@@ -57,9 +90,13 @@ describe.skipIf(!pikeAvailable).each([true, false])("one mistake is one diagnost
     expect(published.map(textOf)).toHaveLength(1);
     const [diagnostic] = published;
     expect(textOf(diagnostic)).toStartWith(start);
-    if (!relatedInformation) expect(diagnostic.relatedInformation).toBeUndefined();
+    if (!relatedInformation) expect(diagnostic).not.toHaveProperty("relatedInformation");
     const text = [textOf(diagnostic), ...(diagnostic.relatedInformation ?? []).map(({ message }) => message)].join("\n");
     expect(lines.filter(line => !text.includes(line))).toEqual([]);
+  });
+
+  test.each(MANY.map((program, i) => [...program, i] as const))("each of %s", async (_name, source, expected, i) => {
+    expect(linesAndCodes(await live.open(`file:///many/mistakes${i}.pike`, source))).toEqual(expected);
   });
 
   test("a line about another place says which", async () => {
@@ -74,21 +111,60 @@ describe.skipIf(!pikeAvailable).each([true, false])("one mistake is one diagnost
     }
   });
 
-  test("two mistakes on one line stay two", async () => {
-    const published = await live.open("file:///one/two.pike", main("  foo(); bar();"));
-    expect(published.map(diagnostic => textOf(diagnostic).split("\n")[0]).sort())
-      .toEqual(["Undefined identifier bar.", "Undefined identifier foo."]);
+  test("a file that does not compile is named and linked, after an edit too", async () => {
+    const { source, file } = inOwnFolder('inherit "broken_lib.pike";\n', { "broken_lib.pike": "\nint f() { return nope; }\n" });
+    const uri = pathToFileURL(file).href;
+    for (const edit of ["", "\n"]) {
+      const [diagnostic] = await live.open(uri, source + edit);
+      expect(diagnostic.code).toBe("compilation-failed");
+      expect(textOf(diagnostic)).toStartWith("Compilation failed. (broken_lib.pike)");
+      if (relatedInformation) {
+        const start = { line: 1, character: 0 };
+        expect(diagnostic.relatedInformation?.[0]).toEqual({
+          location: { uri: pathToFileURL(join(dirname(file), "broken_lib.pike")).href, range: { start, end: start } },
+          message: "Undefined identifier nope.",
+        });
+      } else {
+        expect(textOf(diagnostic)).toContain("\nUndefined identifier nope. (broken_lib.pike:2)");
+      }
+      server.client.sendNotification("textDocument/didClose", { textDocument: { uri } });
+    }
   });
 });
 
-describe.skipIf(!pikeAvailable)("the corpus", () => {
-  test("no line has two compiler messages about one mistake", async () => {
-    const rows = await sweepDiagnostics("corpus/files", 2);
-    // Each unused name on a line is a finding of its own, and has a place of its own.
-    const compiler = rows.filter(({ source, code }) => source === "pike" && !String(code).startsWith("unused-"));
-    expect(compiler.length).toBeGreaterThan(40);
-    const lineOf = ({ file, range }: Row): string => `${file}:${range.start.line + 1}`;
-    const repeated = compiler.filter((row, i) => compiler.findIndex(other => lineOf(other) === lineOf(row)) !== i);
-    expect(repeated.map(row => [lineOf(row), textOf(row)])).toEqual([]);
+/** Why a line that Pike gives with one line is published at another. */
+function reasonToMove(root: string, { file, line, message }: PrintedLine): string | null {
+  // Pike gives the end of the lambda, class or file. The name is where it is declared.
+  if (compilerCode(message, "warning").startsWith("unused-")) return "unused";
+  // Pike gives the line it had read by then.
+  if (message === "Opening '{' was here.") return "brace";
+  // The preprocessor counts lines past the end of the file.
+  if (line > readFileSync(join(root, file), "utf8").split("\n").length) return "past the end";
+  return null;
+}
+
+describe.skipIf(!pikeAvailable)("every line that pike prints is published, at its line", () => {
+  const CORPUS = resolve(import.meta.dir, "../../corpus/files");
+  const EXAMPLES = readPages().flatMap(({ example, files }) => example ? [{ source: `${example}\n`, files }] : []);
+  const libraryOf = (): string => {
+    const { stdout } = Bun.spawnSync([PIKE_BINARY, "-e", 'write("%s", dirname(master()->_master_file_name))']);
+    return stdout.toString();
+  };
+
+  /** The number of lines is a floor: less means that a file was not read. */
+  test.each([
+    ["the corpus, which the goldens are made from", () => CORPUS, 250],
+    ["small programs with mistakes", () => programTree(MISTAKES), 300],
+    ["the examples of the pages", () => programTree(EXAMPLES), 100],
+    ["Pike's own library", libraryOf, 50],
+  ] as const)("%s", async (_name, rootOf, linesMin) => {
+    const root = rootOf();
+    const output = await pikeOutput(root, 8);
+    // A file about which Pike prints nothing can lose nothing.
+    const files = [...output].filter(([, messages]) => messages.length > 0).map(([path]) => path);
+    const { printed, lost, moved, repeated } = compareWithPike(root, await sweepDiagnostics(root, 2, files), output);
+    expect(printed).toBeGreaterThan(linesMin);
+    expect({ lost, repeated }).toEqual({ lost: [], repeated: [] });
+    expect(moved.filter(line => reasonToMove(root, line) === null)).toEqual([]);
   }, 60_000);
 });

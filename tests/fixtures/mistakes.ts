@@ -40,10 +40,18 @@ export const MISTAKES: readonly Mistake[] = [
   of("one unknown name twice", main("nope(); nope();")),
   of("one unknown name twice, called and not", main("nope(); int n = nope; n;")),
   of("two unknown names", main("foo(); bar();")),
+  // Pike stops after 21 errors.
+  of("an unknown name in every condition", main(
+    "if (nope) { }", "while (nope) { }", "do { } while (nope);", "for (; nope; ) { }", "switch (nope) { case 1: break; }",
+    "int a = nope ? 1 : 2;", "if (nope && 1) { }", "a;")),
   of("an unknown name in every role", main(
-    "nope(1);", "int a = nope;", "if (nope) { }", "while (nope) { }", "do { } while (nope);", "for (; nope; ) { }",
-    "switch (nope) { case 1: break; }", "foreach (nope, int z) { z; }", "mixed b = nope[1];", "mixed c = nope->x;",
+    "nope(1);", "int a = nope;", "foreach (nope, int z) { z; }", "mixed b = nope[1];", "mixed c = nope->x;",
     "nope->call(1);", "write(nope);", "nope d;", "a; b; c; d;")),
+  of("the result of an unknown name", main(
+    "foreach (nope(), int z) { z; }", "nope()();", "nope()->x(1);", "mixed a = (int)nope;", "mixed b = (1, nope);", "a; b;")),
+  of("an unknown name twice in one call", lines("int add(int a, int b) { return a + b; }", ...main("add(nope, nope);").split("\n").slice(0, -1))),
+  of("a member of an unknown module", main("a.b.c();", "Stdio.no.b();", "Stdio.File.nosuch();")),
+  of("a member of a missing module as argument", main("sizeof(@Stdio.nosuch);", "Stdio.nosuch[1..2];")),
   of("an unknown member in every role", main(
     "Stdio.nosuch();", "Stdio.nosuch(1);", "int a = Stdio.nosuch;", "foreach (Stdio.nosuch, int z) { z; }",
     "mixed b = Stdio.nosuch[1];", "Stdio.nosuch d;", "a; b; d;")),

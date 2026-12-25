@@ -7,9 +7,14 @@
  * server's table of codes, so that the two can be compared: a code with two
  * wordings, or a wording with two codes, is a mistake in the table.
  *
+ * It then asks a separate `pike` process about each file: every line of its
+ * output must be in a published diagnostic, at that line (ADR 0053). A line
+ * that is not ends the run with an error.
+ *
  *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl]
  *
- * tests/tooling/diagnosticCodes.test.ts runs it over corpus/files.
+ * tests/tooling/diagnosticCodes.test.ts and tests/lsp/oneMistake.test.ts run
+ * it over corpus/files and over small programs.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -20,6 +25,7 @@ import { LiveDiagnostics } from "../../tests/helpers/liveQuickFixes";
 import { createTestServer } from "../../tests/lsp/helpers";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
+import { compareWithPike, pikeOutput } from "./diagnostics-against-pike";
 import { GENERIC_CODES } from "../../server/src/features/diagnosticCodes";
 
 /** One published diagnostic. */
@@ -47,7 +53,6 @@ async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
   const rows: Row[] = [];
   const server = await createTestServer({
     rootUri: pathToFileURL(root).href,
-    publishDiagnostics: { relatedInformation: true },
     initializationOptions: { maxNumberOfProblems: PROBLEMS_MAX, roxenMode: "off", diagnosticDebounceMs: 1 },
   });
   const live = new LiveDiagnostics(server, () => true);
@@ -64,9 +69,9 @@ async function sweepOnServer(root: string, queue: string[]): Promise<Row[]> {
   return rows;
 }
 
-/** Everything published about the Pike files under `root`, in a fixed order. */
-export async function sweepDiagnostics(root: string, jobs: number): Promise<Row[]> {
-  const queue = pikeFiles(root);
+/** Everything published about the Pike files under `root`, or about `files` of them, in a fixed order. */
+export async function sweepDiagnostics(root: string, jobs: number, files: string[] = pikeFiles(root)): Promise<Row[]> {
+  const queue = [...files];
   const rows = (await Promise.all(Array.from({ length: jobs }, () => sweepOnServer(root, queue)))).flat();
   const place = (row: Row): string => `${row.file}:${String(row.range.start.line).padStart(6, "0")}`;
   return rows.sort((a, b) => place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0);
@@ -89,7 +94,9 @@ function flag(name: string, fallback: string): string {
 }
 
 if (import.meta.main) {
-  const rows = await sweepDiagnostics(resolve(flag("root", "corpus/files")), Number(flag("jobs", "4")));
+  const root = resolve(flag("root", "corpus/files"));
+  const jobs = Number(flag("jobs", "4"));
+  const [rows, output] = await Promise.all([sweepDiagnostics(root, jobs), pikeOutput(root, jobs)]);
   const out = flag("out", "");
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
   const table = families(rows);
@@ -99,5 +106,10 @@ if (import.meta.main) {
   const generic = rows.filter(row => (GENERIC_CODES as readonly unknown[]).includes(row.code)).length;
   const numbered = rows.filter(row => NUMBERED.test(String(row.code))).length;
   console.log(`${rows.length} diagnostics, ${Object.keys(table).length} codes, ${numbered} with a number as code, ${generic} with a generic code`);
-  process.exit(0);
+  const { printed, lost, moved, repeated } = compareWithPike(root, rows, output);
+  for (const [name, lines] of Object.entries({ lost, moved, repeated })) {
+    for (const { file, line, message } of lines) console.log(`${name}\t${file}:${line}\t${message.split("\n")[0]}`);
+  }
+  console.log(`${printed} lines from pike: ${lost.length} lost, ${moved.length} on another line, ${repeated.length} repeated and shown once`);
+  process.exit(lost.length === 0 ? 0 : 1);
 }

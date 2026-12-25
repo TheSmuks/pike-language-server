@@ -147,7 +147,7 @@ export class DiagnosticManager {
         const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
-          diagnostics: publishable(merged, this.publishing),
+          diagnostics: publishable(uri, merged, this.publishing),
         });
       }
     } catch (err) {
@@ -430,7 +430,7 @@ export class DiagnosticManager {
       }
     }
 
-    const truncated = publishable(diagnostics, this.publishing);
+    const truncated = publishable(uri, diagnostics, this.publishing);
     const state = this.fileStates.get(uri);
     if (state) {
       state.lastDiagnostics = truncated;

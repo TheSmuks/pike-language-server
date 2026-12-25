@@ -79,7 +79,11 @@ async function waitFor(done: () => boolean): Promise<void> {
   }
 }
 
-interface Diagnostic { source?: string; code?: string; codeDescription?: { href: string }; severity: number; message: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } }
+interface Range { start: { line: number; character: number }; end: { line: number; character: number } }
+interface Diagnostic {
+  source?: string; code?: string; codeDescription?: { href: string }; severity: number; message: string; range: Range;
+  relatedInformation?: { message: string; location: { range: Range } }[];
+}
 
 /** One server and what a client learns from it about one file. */
 async function openSession(name: FileName, options: Record<string, unknown> = {}) {
@@ -95,9 +99,10 @@ async function openSession(name: FileName, options: Record<string, unknown> = {}
     // The placeholder of a slow compile is not the last word.
     if (p.uri !== uri || p.diagnostics.some((d) => d.message.includes("being updated"))) return;
     published++;
-    // What follows from a message is in the lines below it (ADR 0053), as are the types.
-    seen.errors = p.diagnostics.filter((d) => d.source === "pike").flatMap((d) => d.message.split("\n")
-      .filter((line) => !/^(Expected|Got): /.test(line)).map((line) => `${d.range.start.line + 1}: ${line}`)).sort();
+    // What follows from a message is its related information (ADR 0053). The types are lines of it.
+    seen.errors = p.diagnostics.filter((d) => d.source === "pike")
+      .flatMap((d) => [d, ...(d.relatedInformation ?? []).map(({ message, location: { range } }) => ({ message, range }))])
+      .map((d) => `${d.range.start.line + 1}: ${d.message.split("\n")[0]}`).sort();
     seen.syntax = p.diagnostics.filter((d) => /parse error|missing/i.test(d.message)).length;
     seen.notes = p.diagnostics.filter((d) => d.code === "roxen-name");
   });

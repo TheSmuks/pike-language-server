@@ -47,12 +47,17 @@ export function unusedNameRange(
   return null;
 }
 
+/** In a file with `#charset`, Pike writes a letter beyond ASCII so that it cannot be read back. */
+const spellingSource = (name: string): string =>
+  name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\uFFFD", ".");
+
+/** Matches the name as the program spells it, and nothing around it. */
+export const spelling = (name: string): RegExp => new RegExp(`^${spellingSource(name)}$`, "u");
+
 /** The nodes on this row that declare `name`. */
 function declaredNames(tree: Tree, text: string, row: number, name: string): Node[] {
-  // In a file with `#charset`, Pike writes a letter beyond ASCII so that it cannot be read back.
-  const spelling = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\uFFFD", ".");
   const nodes: Node[] = [];
-  for (const { 0: spelled, index: column } of text.matchAll(new RegExp(spelling, "gu"))) {
+  for (const { 0: spelled, index: column } of text.matchAll(new RegExp(spellingSource(name), "gu"))) {
     const node = tree.rootNode.descendantForPosition({ row, column });
     if (node?.text !== spelled) continue;
     if (node.parent?.childrenForFieldName("name").some(child => child?.id === node.id)) nodes.push(node);

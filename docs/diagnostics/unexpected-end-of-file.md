@@ -4,18 +4,18 @@
 Unexpected end of file.
 ```
 
-The file ends inside a declaration or a block.
+The file ends where a statement or a declaration should still come. When a `}` is missing, the message is a line of [missing-token](./missing-token.md) instead.
 
 ## Example
 
 ```pike
-int main() { return 1;
+int main() { if (1)
 ```
 
 ## What to do
 
-Close what is open. Most often a `}` is missing.
+Finish the statement, and close the blocks around it.
 
 ```pike
-int main() { return 1; }
+int main() { if (1) return 1; return 0; }
 ```

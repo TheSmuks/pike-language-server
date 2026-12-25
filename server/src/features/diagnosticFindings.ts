@@ -1,0 +1,101 @@
+/**
+ * A mistake and everything Pike says about it, up to the moment it is sent.
+ *
+ * Each message that follows from another (diagnosticFolding.ts) is a diagnostic
+ * with a place and a code of its own until then, so that settings and comments
+ * can treat it by its code. The client gets it as related information, or as
+ * lines of the message when it does not show that.
+ */
+
+import { basename } from "node:path";
+import type { Diagnostic, DiagnosticRelatedInformation, Range } from "vscode-languageserver-types";
+import type { PikeDiagnostic, RelatedMessage } from "./pikeWorkerTypes";
+import { maskLiteralsAndComments } from "../util/maskLiterals";
+import { pathToUri, uriToPath } from "../util/uri";
+
+/** A diagnostic with the messages that follow from it. */
+export interface Finding extends Diagnostic { followUps?: Diagnostic[] }
+
+/** Join each message to the one it follows from. `heads` has the index of that one, or null. */
+export function joinFollowUps(diagnostics: Diagnostic[], heads: (number | null)[]): Finding[] {
+  const findings = diagnostics.map((diagnostic): Finding => ({ ...diagnostic }));
+  findings.forEach((finding, i) => {
+    let head = heads[i];
+    if (head === null) return;
+    // Bounded: a message never follows from one of its own follow-ups.
+    for (let above = heads[head]; above !== null; above = heads[head]) head = above;
+    (findings[head].followUps ??= []).push(finding);
+  });
+  return findings.filter((_, i) => heads[i] === null);
+}
+
+/** The finding as one diagnostic, with its follow-ups as related information. */
+export function withFollowUps({ followUps = [], relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
+  const related = [...relatedInformation, ...followUps.flatMap(({ message, range, relatedInformation: more = [] }) =>
+    [{ location: { uri, range }, message: textOf(message) }, ...more])];
+  return related.length > 0 ? { ...diagnostic, relatedInformation: related } : diagnostic;
+}
+
+const textOf = (message: Diagnostic["message"]): string => typeof message === "string" ? message : message.value;
+
+/** For a client that does not show related information: the same as lines of the message, with their place if it is another. */
+export function relatedAsText(diagnostic: Diagnostic, uri: string): Diagnostic {
+  const { relatedInformation, ...rest } = diagnostic;
+  if (!relatedInformation) return diagnostic;
+  const lines = relatedInformation.map(({ message, location }) => {
+    const line = location.range.start.line;
+    if (location.uri !== uri) return `${message} (${basename(uriToPath(location.uri))}:${line + 1})`;
+    return line === diagnostic.range.start.line ? message : `${message} (line ${line + 1})`;
+  });
+  return { ...rest, message: [textOf(rest.message), ...lines].join("\n") };
+}
+
+/** A compiler message as published: Pike's text, then the types it names. */
+export function pikeMessageText(pd: Pick<PikeDiagnostic, "message" | "expected_type" | "actual_type">): string {
+  const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
+  const actual = pd.actual_type ? `\nGot: ${pd.actual_type}` : "";
+  return pd.message.trimEnd() + expected + actual;
+}
+
+/**
+ * The lines Pike prints to continue its messages, as related information. A
+ * line from another file is linked to its place there. The others are about the
+ * place of their message, except for the brace a block opens with: the n-th
+ * unclosed block of a file is the n-th from the inside.
+ */
+export class RelatedLines {
+  private braces = 0;
+  constructor(private readonly uri: string, private readonly lines: string[] | undefined) {}
+
+  of({ line, related = [] }: PikeDiagnostic, range: Range): DiagnosticRelatedInformation[] {
+    return related.map(entry => ({ location: this.placeOf(entry, line, range), message: pikeMessageText(entry) }));
+  }
+
+  private placeOf({ message, path, line }: RelatedMessage, headLine: number, range: Range): { uri: string; range: Range } {
+    if (path !== undefined) {
+      const start = { line: Math.max(0, line - 1), character: 0 };
+      return { uri: pathToUri(path), range: { start, end: start } };
+    }
+    const isBrace = OPENING_BRACE.test(message) && this.lines !== undefined;
+    return { uri: this.uri, range: (isBrace ? openingBrace(this.lines!, headLine, this.braces++) : null) ?? range };
+  }
+}
+
+export const OPENING_BRACE = /^Opening '\{' was here\.$/;
+
+/**
+ * The brace that "Opening '{' was here." means: the innermost one still open
+ * at the end of `line`, or the `outer`-th around it. Pike's own line is that of
+ * the text it had read by then, often the last of the file.
+ */
+export function openingBrace(lines: string[], line: number, outer: number): Range | null {
+  const open: Range["start"][] = [];
+  maskLiteralsAndComments(lines.slice(0, line).join("\n")).split("\n").forEach((text, row) => {
+    for (const { 0: brace, index } of text.matchAll(/[{}]/g)) {
+      if (brace === "{") open.push({ line: row, character: index });
+      else open.pop();
+    }
+  });
+  const start = open.at(-1 - outer);
+  return start ? { start, end: { line: start.line, character: start.character + 1 } } : null;
+}

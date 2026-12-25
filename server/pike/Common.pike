@@ -59,11 +59,29 @@ protected constant CATEGORIES = ({
 //! Lines the compiler prints as messages of their own, below the one they belong to.
 protected constant CONTINUATIONS = ({
   "Index   : ", "Indexed module was: ", "Opening '", "(You probably have a cyclic",
-  "Pass2: Constant disappeared!", "Error in constant definition.",
+  // Printed only when nothing was wrong before the constant was computed.
+  "Error in constant definition.", "Error in enum definition.",
 });
 
 protected string without_period(string type) {
   return has_suffix(type, ".") ? type[..<1] : type;
+}
+
+//! What the compiler prints when a file that this one uses does not compile.
+//! The last comes with the call stack of this process, which says nothing.
+protected constant LOADING_FAILED = ({ "Compilation failed.", "Cpp() failed", "Cast \"" });
+
+//! Take the errors of the file that did not compile off the end of `heads`:
+//! the compiler prints them right before it says why it stopped. They become
+//! lines of that message, each with the path of its file.
+protected array(array(mapping)) take_foreign_errors(array(mapping) heads, string|void own_file) {
+  int end = sizeof(heads) && heads[-1]["file"] == own_file ? sizeof(heads) - 1 : sizeof(heads);
+  int start = end;
+  while (start > 0 && heads[start - 1]["file"] && heads[start - 1]["file"] != own_file) start--;
+  array(mapping) errors = ({});
+  foreach (heads[start..end - 1], mapping head)
+    errors += ({ head - ({ "related" }) }) + (head["related"] || ({}));
+  return ({ heads[..start - 1] + heads[end..], errors });
 }
 
 //! One mapping per message, in the order the compiler printed them, each with
@@ -81,7 +99,11 @@ protected array(mapping) fold_continuations(array(mapping) raw, string severity,
     string origin = foreign_origin(message, compiled_file);
     if (origin) entry["file"] = origin;
 
-    if (sizeof(heads)) {
+    if (Array.any(LOADING_FAILED, lambda(string start) { return has_prefix(text, start); })) {
+      entry["message"] = (text / "\n")[0];
+      [heads, array(mapping) errors] = take_foreign_errors(heads, origin);
+      if (sizeof(errors)) entry["related"] = errors;
+    } else if (sizeof(heads)) {
       mapping head = heads[-1];
       if (has_prefix(text, "Expected: ")) {
         head["expected_type"] = without_period(text[10..]);
@@ -97,7 +119,8 @@ protected array(mapping) fold_continuations(array(mapping) raw, string severity,
         continue;
       }
     }
-    heads += ({ entry + ([ "severity": severity, "category": category_of(text) ]) });
+    heads += ({ entry + ([ "severity": severity, "category": category_of(text) ])
+      + (origin ? ([ "path": message["file"] ]) : ([])) });
   }
   return heads;
 }
@@ -114,6 +137,8 @@ array(mapping) normalize_diagnostics(array raw_errors, array raw_warnings,
   array(mapping) all = fold_continuations(raw_errors, "error", compiled_file)
     + fold_continuations(raw_warnings, "warning", compiled_file);
   // sort() may swap equals, so the place in the list is part of the key.
+  // Only the lines of a failed compilation need more than the file's name.
+  foreach (all, mapping d) m_delete(d, "path");
   array(int) keys = map(indices(all), lambda(int i) { return all[i]["line"] * sizeof(all) + i; });
   sort(keys, all);
   return all;

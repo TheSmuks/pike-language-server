@@ -57,6 +57,12 @@ export const DEFAULT_CONFIG: PikeWorkerConfig = {
 // Result types
 // ---------------------------------------------------------------------------
 
+/** A line that continues a message, or an error of a file whose compilation failed. */
+export interface RelatedMessage extends Pick<PikeDiagnostic, "line" | "message" | "file" | "expected_type" | "actual_type"> {
+  /** Where the file is, when it is another one. */
+  path?: string;
+}
+
 export interface PikeDiagnostic {
   line: number;
   /** Pike says error or warning; "information" is the server's own (compilerChecks.ts). */
@@ -70,8 +76,8 @@ export interface PikeDiagnostic {
   file?: string;
   expected_type?: string;
   actual_type?: string;
-  /** What Pike printed about the same mistake, in its order. */
-  related?: Pick<PikeDiagnostic, "line" | "message" | "file">[];
+  /** The lines that continue the message, in Pike's order. */
+  related?: RelatedMessage[];
   /** The code of a note the server adds. Pike gives its messages none. */
   code?: string;
 }

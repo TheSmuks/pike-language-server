@@ -111,7 +111,7 @@ describe.skipIf(!pikeAvailable)("the examples on the pages", () => {
     const said = await runPike(MISTAKES.map(({ source, files }) => inOwnFolder(source, files)));
     const messages = said.flatMap(program => program.messages);
     expect(messages.length).toBeGreaterThan(200);
-    const joined = /^(?:Expected: |Got     : |Function type:)/;
+    const joined = /^(?:Expected: |Got     : |Index   : |Indexed module was: |Function type:|Opening '\{')/;
     expect(messages.filter(message => !joined.test(message.message) && codeOf(message).startsWith("pike-"))).toEqual([]);
   });
 

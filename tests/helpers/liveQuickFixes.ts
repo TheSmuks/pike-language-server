@@ -9,12 +9,14 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import type { TestServer } from "../lsp/helpers";
 import { PIKE_BINARY } from "./pikeAvailable";
 
-export interface PikeMessage { severity: "error" | "warning"; line: number; message: string }
+export interface PikeMessage { severity: "error" | "warning"; file: string; line: number; message: string }
 
 export interface Program {
   source: string;
   /** Where the source would stand, for its relative names. */
   file?: string;
+  /** A folder of modules, as with `pike -M`. It stays for the programs after it. */
+  modules?: string;
   /** Call `main()` and keep what it writes. */
   run?: boolean;
   /** When to stop a run that does not end by itself. */

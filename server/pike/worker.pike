@@ -169,12 +169,21 @@ void prepare_environment(mapping params) {
     refresh_changed_dependencies(params["dependencies"]);
 }
 
+//! Let the master load again what it could not load before. It remembers a
+//! program that did not compile as 0, and then no longer says why.
+void forget_failed_programs() {
+  mapping programs = master()->programs;
+  foreach (indices(programs), string path)
+    if (!programs[path]) m_delete(programs, path);
+}
+
 mapping handle_diagnose(mapping params) {
   string source = params["source"] || "";
   string filepath = params["file"] || "<buffer>";
   int strict = params["strict"] || 0;
 
   prepare_environment(params);
+  forget_failed_programs();
 
   // Prepend strict_types pragma if requested
   if (strict && !has_prefix(source, "#pragma strict_types")) {

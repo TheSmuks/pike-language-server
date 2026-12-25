@@ -86,7 +86,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 
   // Constants
   "not-constant": /^(?:Constant|Enum) definition is not constant\.$/,
-  "constant-evaluation-failed": /^(?:Error evaluating constant|Failed to evaluate constant expression|Expected constant expression|Error in enum definition)\.$/,
+  "constant-evaluation-failed": /^(?:Error evaluating constant|Failed to evaluate constant expression|Expected constant expression|Error in (?:constant|enum) definition)\.$|^Pass2: Constant disappeared!$/,
   "division-by-zero": /^Divide by constant 0$/,
 
   // Statements

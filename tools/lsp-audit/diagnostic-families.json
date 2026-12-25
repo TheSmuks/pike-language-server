@@ -40,6 +40,9 @@
   "undefined-identifier": [
     "pike: Undefined identifier _."
   ],
+  "unexpected-end-of-file": [
+    "pike: Unexpected end of file."
+  ],
   "unreachable-code": [
     "server: Unreachable code"
   ],

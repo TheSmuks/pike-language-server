@@ -83,7 +83,7 @@ the message, and link it to its page.
 | [unbalanced-conditional](./unbalanced-conditional.md) | `` End of file while searching for #endif. `` | An `#if` has no `#endif`, or an `#endif`, `#else` or `#elif` has no `#if`. |
 | [undefined-identifier](./undefined-identifier.md) | `` Undefined identifier coutner. `` | The name is not declared here, not inherited, and not known to Pike. |
 | [unequal-replace](./unequal-replace.md) | `` Optimizer failure in replace(). `` | `replace(text, from, to)` with two arrays replaces each string of the first by the one at the same place in the second, so both need the same size. |
-| [unexpected-end-of-file](./unexpected-end-of-file.md) | `` Unexpected end of file. `` | The file ends inside a declaration or a block. |
+| [unexpected-end-of-file](./unexpected-end-of-file.md) | `` Unexpected end of file. `` | The file ends where a statement or a declaration should still come. |
 | [unknown-charset](./unknown-charset.md) | `` Unknown character encoding utf-99 `` | `#charset` names an encoding Pike does not know. |
 | [unknown-directive](./unknown-directive.md) | `` Unknown preprocessor directive inculde. `` | Pike has no preprocessor directive with this name. |
 | [unknown-pragma](./unknown-pragma.md) | `` Unknown #pragma directive. `` | Pike has no `#pragma` with this name and ignores it. |
@@ -96,7 +96,7 @@ the message, and link it to its page.
 | [unused-private](./unused-private.md) | `` leftover is private but not used anywhere. `` | Nothing outside the class can use a `private` symbol, and nothing inside does. |
 | [variant-overridden](./variant-overridden.md) | `` Overriding variant function size() with non-variant in the same class. `` | A function marked `variant` and one that is not have the same name. |
 | [void-assignment](./void-assignment.md) | `` Assigning a void expression. `` | The expression on the right has no value, because the function returns `void`. |
-| [void-call](./void-call.md) | `` Calling a void expression. `` | What is called has no value. |
+| [void-call](./void-call.md) | `` Calling a void expression. `` | What is called has no value: here it is the result of a function that returns `void`. |
 | [void-cast](./void-cast.md) | `` Casting a void expression `` | There is no value to cast, or the cast is to `void`. |
 | [void-condition](./void-condition.md) | `` Conditional expression is void. `` | The condition has no value, because the function returns `void`. |
 | [void-index](./void-index.md) | `` Indexing a void expression. `` | The expression before `[`, `->` or `.` has no value, because the function returns `void`. |
