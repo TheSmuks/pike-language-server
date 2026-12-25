@@ -6,12 +6,13 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import { poll } from "../helpers/stdioClient";
-import { pikeRuns, textOf, uriOf } from "../helpers/twoFolders";
+import { pikeRuns, placeOf, textOf, uriOf } from "../helpers/twoFolders";
 import { createTestServer, type TestServer } from "./helpers";
 
 let root = "";
@@ -95,5 +96,55 @@ describe.skipIf(!pikeAvailable)("a folder in another one", () => {
         expect({ file, messages: await open(file) }).toEqual({ file, messages: [] });
       }
     }, 60_000);
+  }
+});
+
+/** The programs' output after the rename of `word` in a file, or the reason why there is none. */
+async function renamed(file: string, word: string, uri = uriOf(root, file)): Promise<string | null> {
+  const asked = server?.client.sendRequest("textDocument/rename", {
+    textDocument: { uri }, position: placeOf(textOf(root, file), word), newName: "zz_new",
+  }) as Promise<{ changes: Record<string, { range: { start: { line: number; character: number }; end: { character: number } } }[]> }>;
+  const answer = await asked.catch((error: Error) => error.message);
+  if (typeof answer === "string") return answer;
+  for (const [changed, edits] of Object.entries(answer.changes)) {
+    const path = fileURLToPath(changed);
+    const lines = readFileSync(path, "utf8").split("\n");
+    // From the end, so that the places before stay where they are.
+    for (const { range: { start: { line, character }, end } } of [...edits].sort((a, b) => b.range.start.character - a.range.start.character)) {
+      lines[line] = `${lines[line].slice(0, character)}zz_new${lines[line].slice(end.character)}`;
+    }
+    writeFileSync(path, lines.join("\n"));
+  }
+  return null;
+}
+
+describe.skipIf(!pikeAvailable)("a workspace folder that is a link", () => {
+  const PROGRAM = 'int main() {\n  write("%O %O\\n", Util.only(), Lib.lib_fn());\n  return 0;\n}\n';
+  const FILES = {
+    "real/Util.pmod": "int only() { return 7; }\nint again() { return only(); }\n",
+    "real/Lib.pmod": "int lib_fn() { return 3; }\n", "real/main.pike": PROGRAM,
+    "a/Lib.pmod": "int lib_fn() { return 3; }\n", "a/main.pike": PROGRAM,
+  };
+  for (const folders of [["a", "link"], ["link", "a"]]) {
+    test(`folders ${folders}: a file is compiled with the folder that the link leads to first`, async () => {
+      write({ "real/Util.pmod": "int only() { return 0; }\n", "a/Util.pmod": "string other() { return \"\"; }\n", "real/main.pike": "int main() { return Util.only(); }\n" });
+      symlinkSync(join(root, "real"), join(root, "link"));
+      expect(pikeRuns(paths("link", "a"), join(root, "link/main.pike")).status).toBe(0);
+      expect(pikeRuns(paths("a", "link"), join(root, "link/main.pike")).status).not.toBe(0);
+      const { open } = await start(folders);
+      expect(await open("link/main.pike")).toEqual([]);
+    }, 30_000);
+    for (const [file, word] of [["link/main.pike", "only"], ["link/Util.pmod", "only"], ["a/main.pike", "only"], ["link/Lib.pmod", "lib_fn"], ["a/Lib.pmod", "lib_fn"]]) {
+      test(`folders ${folders}: a rename of ${word} in ${file} edits every use`, async () => {
+        write(FILES);
+        symlinkSync(join(root, "real"), join(root, "link"));
+        const { open } = await start(folders);
+        await open(file);
+        const run = (): string[] => [["a", "link"], ["link", "a"]].map(([own, other]) => pikeRuns(paths(own, other), join(root, own, "main.pike")).output);
+        expect(run()).toEqual(["7 3\n", "7 3\n"]);
+        expect(await renamed(file, word)).toBeNull();
+        expect(run()).toEqual(["7 3\n", "7 3\n"]);
+      }, 30_000);
+    }
   }
 });

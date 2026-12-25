@@ -88,7 +88,12 @@ describe("the list", () => {
   test("a folder that is a link holds the files where they are", () => {
     const link = join(root, "link");
     symlinkSync(join(root, "third"), link);
-    expect(folderOf([join(root, "ws"), link], join(root, "third/Gamma.pmod"))).toBe(link);
+    const searched = searchedFolders([join(root, "ws"), link]);
+    expect(searched).toEqual(folders("ws", "third"));
+    for (const name of ["link", "third"]) expect(folderOf(searched, join(root, name, "Gamma.pmod"))).toBe(join(root, "third"));
+    // Of a folder and a link to it, both open, one is left. One folder alone is as the client has it.
+    expect(searchedFolders([join(root, "third"), link, join(root, "ws")])).toEqual(folders("third", "ws"));
+    expect(searchedFolders([link])).toEqual([link]);
     rmSync(link);
   });
 

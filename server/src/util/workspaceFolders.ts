@@ -30,15 +30,15 @@ export function isInside(folder: string, path: string): boolean {
   return below === "" || (!/^\.\.(?:[\\/]|$)/.test(below) && !isAbsolute(below));
 }
 
-/**
- * The folder a file belongs to: the innermost, where one lies in another. The
- * index names files by their real path, so a folder that is a link counts too.
- */
+/** Where a path leads when links are followed, as the index names files. */
+const realPath = (path: string): string => uriToPath(normalizeUri(pathToUri(path)));
+
+/** The folder a file belongs to: the innermost, where one lies in another. */
 export function folderOf(root: WorkspaceRoot, path: string): string | undefined {
   const folders = foldersOf(root);
-  const holds = (folder: string): boolean =>
-    isInside(folder, path) || (folders.length > 1 && isInside(uriToPath(normalizeUri(pathToUri(folder))), path));
-  return folders.filter(holds).sort((a, b) => b.length - a.length)[0];
+  // Several folders are real paths (`searchedFolders`), and the client may name a file through a link.
+  const real = folders.length > 1 ? realPath(path) : path;
+  return folders.filter((folder) => isInside(folder, real)).sort((a, b) => b.length - a.length)[0];
 }
 
 /**
@@ -59,9 +59,7 @@ export function ownFolderFirst(root: WorkspaceRoot, file: string, paths: string[
 export function shownPath(root: WorkspaceRoot, path: string): string {
   const folder = hasFolder(root) ? folderOf(root, path) : undefined;
   if (folder === undefined || path === folder) return path;
-  const real = isInside(folder, path) ? folder : uriToPath(normalizeUri(pathToUri(folder)));
-  const below = relative(real, path);
-  return foldersOf(root).length > 1 ? `${basename(folder)}/${below}` : below;
+  return foldersOf(root).length > 1 ? `${basename(folder)}/${relative(folder, realPath(path))}` : relative(folder, path);
 }
 
 /** Where a folder is on disk. One such as `vscode-vfs:` is nowhere, nor is `file://host/share` on Linux. */
@@ -101,10 +99,14 @@ export function changedFolders(before: readonly string[], { added, removed }: Wo
   return [...before.filter((folder) => !gone.has(resolve(folder))), ...pathsOf(added)];
 }
 
-/** The folders to search: each once, and no more than the limit. `[""]` when there is none. */
+/**
+ * The folders to search: each once, and no more than the limit. `[""]` when
+ * there is none. Of several, a link is the folder it leads to: the index names
+ * files by their real path, and a file with two names has its uses in two places.
+ */
 export function searchedFolders(ofClient: readonly string[]): string[] {
-  const once = new Map(ofClient.map((folder) => [resolve(folder), folder]));
+  const once = new Map(ofClient.map((folder) => [realPath(resolve(folder)), folder]));
   if (once.size === 0) return [""];
-  // Without the slash that a client may write at the end: they are compared. One is as the client has it.
+  // One is as the client has it.
   return [...once.size > 1 ? once.keys() : once.values()].slice(0, WORKSPACE_FOLDERS_MAX);
 }
