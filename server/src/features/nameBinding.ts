@@ -66,9 +66,14 @@ export function writtenAt(ref: Reference): Location {
   return ref.inMacro ? FILE_END : ref.loc;
 }
 
+/** Asked several times for each candidate of a query, against all scopes of a large file. */
+const scopeOfReference = new WeakMap<Reference, number | null>();
+
 /** The place a reference is written at. */
 export function placeOfReference(table: SymbolTable, uri: string, ref: Reference): Place {
-  return { table, uri, scopeId: scopeAt(table, ref.loc), at: writtenAt(ref) };
+  let scopeId = scopeOfReference.get(ref);
+  if (scopeId === undefined) scopeOfReference.set(ref, scopeId = scopeAt(table, ref.loc));
+  return { table, uri, scopeId, at: writtenAt(ref) };
 }
 
 /** The innermost scope of this file's own text around a position. */

@@ -8,15 +8,20 @@
  */
 
 import type { Location, Range } from "./symbolTable";
-import { NAME_CHARACTER, isNameCharacter } from "./identifierText";
+import { isNameCharacter } from "./identifierText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
+import { LRUCache } from "../util/lruCache";
 
 /** Strings, characters and comments: where a bracket or an arrow means nothing. */
 const OPAQUE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 
 /** The text with a filler for what is opaque, every offset and line kept. */
 export function codeOf(text: string): string {
-  return text.replace(OPAQUE, match => match.replace(/[^\n]/g, match.startsWith("/") ? " " : "0"));
+  return text.replace(OPAQUE, (match) => {
+    const filler = match.startsWith("/") ? " " : "0";
+    // Most are on one line, and this runs over whole files.
+    return match.includes("\n") ? match.replace(/[^\n]/g, filler) : filler.repeat(match.length);
+  });
 }
 
 /** Keywords whose parentheses hold a condition, not an operand. */
@@ -44,8 +49,9 @@ export interface NameInString {
 }
 
 export class ReceiverSource {
-  private readonly code: string;
+  readonly code: string;
   private readonly lineStarts = [0];
+  private readonly patterns = new Map<RegExp, boolean>();
 
   constructor(readonly text: string) {
     this.code = codeOf(text);
@@ -54,20 +60,23 @@ export class ReceiverSource {
 
   /** The strings that hold `name` as a word. In `x["name"]` it is an index, and may read the member `name`. */
   stringsWith(name: string): NameInString[] {
-    if (!this.text.includes(name)) return [];
-    const word = new RegExp(`(?<!${NAME_CHARACTER})${name}(?!${NAME_CHARACTER})`, "gu");
     const found: NameInString[] = [];
-    for (const { 0: text, index } of this.text.matchAll(OPAQUE)) {
-      if (!text.startsWith('"') || !text.includes(name)) continue;
-      const isWhole = text === `"${name}"`;
-      const isIndex = isWhole && this.code[this.skipBack(index) - 1] === "[" && /^\s*\]/.test(this.code.slice(index + text.length));
-      for (const match of text.matchAll(word)) found.push({ at: this.locationOf(index + match.index), isWhole, isIndex });
+    const { text, code } = this;
+    // A name in code is itself in the code, and one in a comment is blank.
+    for (let start = text.indexOf(name); start >= 0; start = text.indexOf(name, start + 1)) {
+      const end = start + name.length;
+      if (code[start] !== "0" || isNameCharacter(text[start - 1] ?? " ") || isNameCharacter(text[end] ?? " ")) continue;
+      const isWhole = text[start - 1] === '"' && text[start - 2] !== "\\" && text[end] === '"';
+      const isIndex = isWhole && code[this.skipBack(start - 1) - 1] === "[" && /^\s*\]/.test(code.slice(end + 1));
+      found.push({ at: this.locationOf(start), isWhole, isIndex });
     }
     return found;
   }
 
   hasCode(pattern: RegExp): boolean {
-    return pattern.test(this.code);
+    const known = this.patterns.get(pattern) ?? pattern.test(this.code);
+    this.patterns.set(pattern, known);
+    return known;
   }
 
   /** Where the pattern, which is global, matches in the code. */
@@ -110,17 +119,23 @@ export class ReceiverSource {
     const offset = this.offsetOf(place);
     for (let at = offset - 1; at >= Math.max(0, offset - CALL_CHARS_MAX); at--) {
       const char = this.code[at];
-      if (/[)\]}]/.test(char)) depth++;
-      else if (/[([{]/.test(char) && depth > 0) depth--;
-      else if (depth === 0 && char === ",") argument++;
-      else if (/[([{]/.test(char)) {
-        const end = this.skipBack(at);
-        const name = /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
-        if (char === "(" && name !== "") calls.push({ name, argument });
+      const isOpening = char === "(" || char === "[" || char === "{";
+      if (char === ")" || char === "]" || char === "}") depth++;
+      else if (depth > 0) depth -= isOpening ? 1 : 0;
+      else if (char === ",") argument++;
+      else if (isOpening) {
+        const name = char === "(" ? this.calledBefore(at) : "";
+        if (name !== "") calls.push({ name, argument });
         argument = 0;
       }
     }
     return calls;
+  }
+
+  /** The name, or the function form of `->` or `[]`, that stands before a parenthesis. */
+  private calledBefore(open: number): string {
+    const end = this.skipBack(open);
+    return /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
   }
 
   private offsetOf({ line, character }: Location): number {
@@ -209,4 +224,22 @@ export class ReceiverSource {
     }
     return null;
   }
+}
+
+/** Characters of source text that stay masked between queries: the files of a large workspace that spell one name. */
+const KEPT_CHARS_MAX = 8_000_000;
+const kept = new LRUCache<ReceiverSource>({
+  maxEntries: 500, maxBytes: KEPT_CHARS_MAX, estimateSize: ({ text }) => text.length,
+});
+
+/**
+ * The source of a file with this text, masked once as long as it is in use.
+ * The text decides, so an edited or saved file needs no invalidation.
+ */
+export function receiverSourceOf(uri: string, text: string): ReceiverSource {
+  const known = kept.get(uri);
+  if (known?.text === text) return known;
+  const source = new ReceiverSource(text);
+  kept.set(uri, source);
+  return source;
 }

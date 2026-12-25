@@ -19,6 +19,10 @@ interface TableIndex {
   declarationsByName: Map<string, Declaration[]>;
   /** Inherits, imports and includes: the declarations that name a file. */
   paths: Declaration[];
+  /** Those of them that this file holds the text of, in the order of the text. */
+  writtenPaths: Declaration[];
+  /** The classes written in this file, in any scope. */
+  classNames: string[];
 }
 
 const tableIndexes = new WeakMap<SymbolTable, TableIndex>();
@@ -36,7 +40,7 @@ function indexOf(table: SymbolTable): TableIndex {
   const known = tableIndexes.get(table);
   if (known) return known;
   const index: TableIndex = {
-    referencesByLine: new Map(), referencesByName: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [],
+    referencesByLine: new Map(), referencesByName: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [], writtenPaths: [], classNames: [],
   };
   for (const ref of table.references) {
     push(index.referencesByLine, ref.loc.line, ref);
@@ -46,12 +50,16 @@ function indexOf(table: SymbolTable): TableIndex {
     push(index.declarationsByName, decl.name, decl);
     if (decl.kind === "inherit" || decl.kind === "import" || decl.kind === "include") index.paths.push(decl);
     if (decl.sourceUri !== undefined && decl.sourceUri !== table.uri) continue;
+    if (decl.kind === "class") index.classNames.push(decl.name);
     const lines = new Set([decl.range.start.line, decl.nameRange.start.line]);
     // `inherit Some.\n  Klass;`: each line of the path has names of its own.
     for (let line = decl.nameRange.start.line + 1; line <= decl.nameRange.end.line; line++) lines.add(line);
     if (decl.aliasRange) lines.add(decl.aliasRange.start.line);
     for (const line of lines) push(index.declarationsByLine, line, decl);
   }
+  index.writtenPaths = index.paths
+    .filter(({ sourceUri }) => sourceUri === undefined || sourceUri === table.uri)
+    .sort(({ range: { start: a } }, { range: { start: b } }) => a.line - b.line || a.character - b.character);
   tableIndexes.set(table, index);
   return index;
 }
@@ -88,6 +96,16 @@ export function declarationsNamed(table: SymbolTable, name: string): readonly De
 /** The inherits, imports and includes, merged ones included, in table order. */
 export function pathDeclarations(table: SymbolTable): readonly Declaration[] {
   return indexOf(table).paths;
+}
+
+/** The inherits, imports and includes written in this file, from the top down. */
+export function writtenPaths(table: SymbolTable): readonly Declaration[] {
+  return indexOf(table).writtenPaths;
+}
+
+/** The name of each class written in this file, in table order. */
+export function classNames(table: SymbolTable): readonly string[] {
+  return indexOf(table).classNames;
 }
 
 /** The declarations of one scope called `name`, in scope order. */

@@ -318,7 +318,7 @@ export class ExpressionTyper {
     if (macro.decl.functionLike) return [];
     // Read as text: parsing a large file for one line evicts the tree of the
     // open file, and every click would then parse both again.
-    const lines = (await this.sources.readText(macro.uri))?.split("\n") ?? [];
+    const lines = await this.sources.linesOf(macro.uri);
     const { line, character } = macro.decl.nameRange.end;
     const body = definitionText(lines, line, character).trim();
     return body ? await this.written(body, placeOf(macro), depth) : [];
@@ -327,9 +327,8 @@ export class ExpressionTyper {
   /** The values this file passes for a macro's parameter. */
   private async passed(parameter: Extract<Entity, { kind: "declaration" }>, depth: number): Promise<Value[]> {
     const { table, uri, decl } = parameter;
-    const source = await this.sources.readText(uri);
     const values: Value[] = [];
-    for (const { text, at } of source === null ? [] : macroArguments(table, source, decl)) {
+    for (const { text, at } of macroArguments(table, await this.sources.linesOf(uri), decl)) {
       values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
     }
     return values;

@@ -16,7 +16,7 @@ import { isWrittenInFile } from "./query";
 import { PATH_KINDS } from "./includedName";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { isProgram, pathsInScope, programPaths, type SourceFile } from "./programPaths";
-import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
+import { classNames, declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { isOwnToEachClass } from "./namesPikeCalls";
 import { containsRange } from "./scope-helpers";
 import {
@@ -46,42 +46,84 @@ export function keyOf({ uri, decl }: Located): string {
 /** The declarations of one name in one scope of one file. */
 interface Group extends Program { declarations: Located[] }
 
+/** The declarations of one name, and which of them are one member. */
 interface Search {
   ctx: ResolutionContext;
   name: string;
   programs: ResolvedPrograms;
+  groups: Group[];
   /** Declarations that are one member, both ways. Bounded by the declarations of one name. */
   neighbours: Map<string, Located[]>;
   ancestorsOf: Map<string, Map<string, Program>>;
   tooDeep: Located | null;
 }
 
+/** What one family needs of others: many classes called Frame have a `do_enter`, and one search finds how all of them relate. */
+interface Workspace {
+  ctx: ResolutionContext;
+  files: readonly SourceFile[];
+  isLibrary: (uri: string) => boolean;
+  programs: ResolvedPrograms;
+  searches: Map<string, Search>;
+  /** The names that several classes have: any other class replaces none. */
+  sharedClassNames: ReadonlySet<string>;
+}
+
 export async function overrideFamily(
   ctx: ResolutionContext, target: Located, files: readonly SourceFile[], isLibrary: (uri: string) => boolean,
 ): Promise<OverrideFamily> {
-  const search = searchFor(ctx, target.decl.name);
-  const groups = files.flatMap(file => groupsNamed(file, target.decl));
-  for (const group of groups) {
+  const workspace = { ctx, files, isLibrary, programs: new Map(), searches: new Map(), sharedClassNames: classNamesShared(files) };
+  return await familyIn(workspace, target);
+}
+
+function classNamesShared(files: readonly SourceFile[]): Set<string> {
+  const names = new Set<string>();
+  const shared = new Set<string>();
+  for (const name of files.flatMap(({ table }) => classNames(table))) {
+    if (names.has(name)) shared.add(name);
+    names.add(name);
+  }
+  return shared;
+}
+
+async function familyIn(workspace: Workspace, target: Located): Promise<OverrideFamily> {
+  const isMacro = target.decl.kind === "macro";
+  const key = `${isMacro}:${target.decl.name}`;
+  let search = workspace.searches.get(key);
+  if (!search) {
+    search = searchFor(workspace.ctx, target.decl.name, workspace.programs);
+    search.groups = workspace.files.flatMap(file => groupsNamed(file, target.decl.name, isMacro));
+    await connectOverrides(search);
+    // Known from here on: `class Row { class Row { … } }` asks for its own name.
+    workspace.searches.set(key, search);
+    if (!isOwnToEachClass(search.name)) await connectReplacedClasses(workspace, search);
+  }
+  return familyOf(target, search, workspace.isLibrary);
+}
+
+function searchFor(ctx: ResolutionContext, name: string, programs: ResolvedPrograms = new Map()): Search {
+  return { ctx, name, programs, groups: [], neighbours: new Map(), ancestorsOf: new Map(), tooDeep: null };
+}
+
+async function connectOverrides(search: Search): Promise<void> {
+  for (const group of search.groups) {
     const [first, ...others] = group.declarations;
     for (const other of others) connect(search, first, other);
     if (!isProgram(group.scope)) continue;
     const ancestors = new Map<string, Program>();
     const overridden = await overriddenBy(search, group, ancestors, 0);
     search.ancestorsOf.set(keyOf(first), ancestors);
-    if (isOwnToEachClass(target.decl.name)) continue;
+    if (isOwnToEachClass(search.name)) continue;
     for (const other of overridden) connect(search, first, other);
   }
-  if (!isOwnToEachClass(target.decl.name)) await connectReplacedClasses(search, groups, files, isLibrary);
-  return familyOf(target, search, isLibrary);
-}
-
-function searchFor(ctx: ResolutionContext, name: string): Search {
-  return { ctx, name, programs: new Map(), neighbours: new Map(), ancestorsOf: new Map(), tooDeep: null };
 }
 
 function connect({ neighbours }: Search, a: Located, b: Located): void {
-  neighbours.set(keyOf(a), [...neighbours.get(keyOf(a)) ?? [], b]);
-  neighbours.set(keyOf(b), [...neighbours.get(keyOf(b)) ?? [], a]);
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const known = neighbours.get(keyOf(from));
+    if (known) known.push(to);
+    else neighbours.set(keyOf(from), [to]);
+  }
 }
 
 /**
@@ -90,24 +132,27 @@ function connect({ neighbours }: Search, a: Located, b: Located): void {
  * for a Wide. So the members of a class and of the one that replaces it are
  * one member, whether that declares or inherits it.
  */
-async function connectReplacedClasses(
-  search: Search, groups: readonly Group[], files: readonly SourceFile[], isLibrary: (uri: string) => boolean,
-): Promise<void> {
+async function connectReplacedClasses(workspace: Workspace, search: Search): Promise<void> {
   const seen = new Set<string>();
-  for (const group of groups) {
+  for (const group of search.groups) {
     const owner = classOf(group);
-    if (!owner || seen.has(keyOf(owner)) || !hasNamesake(files, owner.decl)) continue;
-    const { declarations: classes } = await overrideFamily(search.ctx, owner, files, isLibrary);
+    if (!owner || !workspace.sharedClassNames.has(owner.decl.name) || seen.has(keyOf(owner))) continue;
+    const { declarations: classes } = await familyIn(workspace, owner);
     for (const located of classes) {
       seen.add(keyOf(located));
-      const file = files.find(({ uri }) => uri === located.uri);
-      const scope = file && inheritedProgramScope(file.table, located.decl);
-      if (!file || !scope) continue;
-      const own = membersNamed({ file, scope }, search.name);
-      const members = own.length > 0 ? own : await overriddenBy(search, { file, scope }, new Map(), 0);
+      const program = classes.length > 1 ? programOf(workspace, located) : null;
+      if (!program) continue;
+      const own = membersNamed(program, search.name);
+      const members = own.length > 0 ? own : await overriddenBy(search, program, new Map(), 0);
       for (const member of members) if (keyOf(member) !== keyOf(group.declarations[0])) connect(search, group.declarations[0], member);
     }
   }
+}
+
+function programOf({ files }: Workspace, { uri, decl }: Located): Program | null {
+  const file = files.find(each => each.uri === uri);
+  const scope = file && inheritedProgramScope(file.table, decl);
+  return file && scope ? { file, scope } : null;
 }
 
 /** Every program that one inherits, itself apart, by `keyOf` each. */
@@ -131,12 +176,6 @@ function classOf({ file, scope }: Program): Located | null {
   return decl ? { uri: file.uri, decl } : null;
 }
 
-function hasNamesake(files: readonly SourceFile[], owner: Declaration): boolean {
-  const classes = files.flatMap(({ table }) => declarationsNamed(table, owner.name).filter(({ kind, sourceUri }) =>
-    kind === "class" && sourceUri === undefined));
-  return classes.length > 1;
-}
-
 function familyOf(
   target: Located, { neighbours, ancestorsOf, tooDeep }: Search, isLibrary: (uri: string) => boolean,
 ): OverrideFamily {
@@ -156,10 +195,9 @@ function familyOf(
 }
 
 /** What the file declares by the target's name, by scope. A macro is no member. */
-function groupsNamed(file: SourceFile, target: Declaration): Group[] {
+function groupsNamed(file: SourceFile, name: string, isMacro: boolean): Group[] {
   const groups = new Map<number, Group>();
-  const isMacro = target.kind === "macro";
-  for (const decl of declarationsNamed(file.table, target.name)) {
+  for (const decl of declarationsNamed(file.table, name)) {
     const scope = file.table.scopeById.get(decl.scopeId);
     // A scope copied from an inherited class is in that class's own file.
     if (!scope || scope.sourceUri !== undefined || (decl.kind === "macro") !== isMacro) continue;

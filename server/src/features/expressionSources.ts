@@ -4,18 +4,35 @@
 
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
+import { LRUCache } from "../util/lruCache";
 import type { Entity } from "./nameBinding";
 import { onlyLines, outlineText } from "./outlineText";
-import { ReceiverSource } from "./receiverText";
+import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 
 /** Source text of a file: the open buffer when there is one, else the disk. */
 export type ReadText = (uri: string) => Promise<string | null>;
 
 type DeclarationEntity = Extract<Entity, { kind: "declaration" }>;
 
+/**
+ * Parts of files, and expressions, that queries read again and again. The cache
+ * has its own handle on each tree: what it drops, a request can still read.
+ */
+const kept = new LRUCache<{ source: string; tree: Tree }>({
+  maxEntries: 500, maxBytes: 4_000_000, estimateSize: ({ source }) => source.length, onEvict: (_, { tree }) => tree.delete(),
+});
+
+/** The tree of a reduced text, for the caller to delete. Parsed again when the text is another one. */
+function keptTree(key: string, source: string, reduce = (text: string): string => text): Tree {
+  let known = kept.get(key);
+  if (known?.source !== source) kept.set(key, known = { source, tree: parse(reduce(source)) });
+  return known.tree.copy();
+}
+
 export class ExpressionSources {
   private readonly trees = new Map<string, Tree>();
   private readonly receiverSources = new Map<string, ReceiverSource>();
+  private readonly lines = new Map<string, readonly string[]>();
 
   constructor(readonly readText: ReadText) {}
 
@@ -28,7 +45,7 @@ export class ExpressionSources {
   /** An expression given as text. */
   expression(text: string): Node | null {
     const key = `text:${text}`;
-    const tree = this.trees.get(key) ?? parse(`mixed value = ${text}\n;`).copy();
+    const tree = this.trees.get(key) ?? keptTree(key, `mixed value = ${text}\n;`);
     this.trees.set(key, tree);
     return tree.rootNode.descendantsOfType("=")[0]?.nextSibling ?? null;
   }
@@ -38,13 +55,13 @@ export class ExpressionSources {
    * first; of any other, `reduce` can leave out what is not needed.
    */
   async treeOf(uri: string, reduce?: (text: string) => string, key: string = uri): Promise<Tree | null> {
-    const known = this.trees.get(key);
+    const known = this.trees.get(key) ?? this.trees.get(uri);
     if (known) return known;
     const text = await this.readText(uri);
     if (text === null) return null;
     // The parser caches documents being edited, and frees the tree it evicts:
     // take a copy of those, and keep other files out of it.
-    const tree = reduce ? parse(reduce(text)) : parse(text, uri).copy();
+    const tree = reduce ? keptTree(key, text, reduce) : parse(text, uri).copy();
     this.trees.set(key, tree);
     return tree;
   }
@@ -56,9 +73,18 @@ export class ExpressionSources {
     for (let depth = 0; scope && scope.kind !== "function" && depth <= table.scopes.length; depth++) {
       scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
     }
-    if (!scope) return await this.treeOf(uri, outlineText);
+    if (!scope) return await this.treeOf(uri, outlineText, `${uri}#outline`);
     const { start, end } = scope.range;
-    return await this.treeOf(uri, text => onlyLines(text, start.line, end.line), `${uri}#${start.line}`);
+    return await this.treeOf(uri, text => onlyLines(text, start.line, end.line), `${uri}#${start.line}-${end.line}`);
+  }
+
+  /** The lines of a file, none when it cannot be read. */
+  async linesOf(uri: string): Promise<readonly string[]> {
+    const known = this.lines.get(uri);
+    if (known) return known;
+    const lines = (await this.readText(uri))?.split("\n") ?? [];
+    this.lines.set(uri, lines);
+    return lines;
   }
 
   async sourceOf(uri: string): Promise<ReceiverSource | null> {
@@ -66,7 +92,7 @@ export class ExpressionSources {
     if (known) return known;
     const text = await this.readText(uri);
     if (text === null) return null;
-    const source = new ReceiverSource(text);
+    const source = receiverSourceOf(uri, text);
     this.receiverSources.set(uri, source);
     return source;
   }

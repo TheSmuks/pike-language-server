@@ -195,17 +195,21 @@ async function handleDefinition(
   if (token.isCancellationRequested) return null;
   if (crossFile) return await targetLocations(crossFile);
 
-  const modulePathResult = await resolveModulePathTarget(ctx, table, includeDoc, params);
-  if (modulePathResult) return modulePathResult;
+  return await resolveModulePathTarget(ctx, table, includeDoc, params) ?? ownNameLocation(table, params.position);
+}
 
-  // Nothing above found a target, and the cursor is on a declaration's own
+/** The declaration whose own name is at the position, for when it leads nowhere. */
+function ownNameLocation(
+  table: import("./symbolTable").SymbolTable, { line, character }: { line: number; character: number },
+): LspLocation | null {
+  // Nothing else found a target, and the cursor is on a declaration's own
   // name. That happens on an inherit or import whose target does not resolve —
   // and the server hands out exactly this location as the definition when
   // asked from anywhere else in the file, so answering nothing here is only an
   // inconsistency with itself.
-  const local = getLocalDeclarationAt(table, params.position.line, params.position.character);
+  const local = getLocalDeclarationAt(table, line, character);
   if (!local) return null;
-  const occurrence = declOccurrenceRangeAt(local, params.position.line, params.position.character);
+  const occurrence = declOccurrenceRangeAt(local, line, character);
   return declToLspLocation(table.uri, occurrence ? { nameRange: occurrence } : local);
 }
 
@@ -282,7 +286,7 @@ async function handleReferences(
   if (!await prepareNameQuery(ctx, name, token)) return [];
 
   const includeDeclaration = params.context?.includeDeclaration === true;
-  const found = await occurrencesAt(ctx.index, params.textDocument.uri, at);
+  const found = await occurrencesAt(ctx.index, params.textDocument.uri, at, { token });
   if (!found) return buildSameFileRefResults(table, { position: at }, includeDeclaration);
   const uses = listedUses(ctx.index, found).map(({ uri, ref }) => ({
     uri,

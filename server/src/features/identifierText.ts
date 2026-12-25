@@ -21,6 +21,14 @@ export function isNameCharacter(character: string): boolean {
   return /\w/.test(character) || (character > "\x7f" && CHARACTER.test(character));
 }
 
+/** Does the text have the name, not as a part of a longer one? */
+export function hasWord(text: string, name: string): boolean {
+  for (let start = text.indexOf(name); start >= 0; start = text.indexOf(name, start + 1)) {
+    if (!isNameCharacter(text[start - 1] ?? " ") && !isNameCharacter(text[start + name.length] ?? " ")) return true;
+  }
+  return false;
+}
+
 /** The names in a text, and where each starts. */
 export function namesOf(text: string): Array<{ name: string; start: number }> {
   return [...text.matchAll(NAME)].map(({ 0: name, index: start }) => ({ name, start }));

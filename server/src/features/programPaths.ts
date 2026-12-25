@@ -14,10 +14,9 @@
 
 import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
 import type { ResolutionContext, ResolvedPrograms } from "./workspaceResolution";
-import { isWrittenInFile } from "./query";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
-import { pathDeclarations } from "./tableLookup";
+import { writtenPaths } from "./tableLookup";
 
 /** A file, with the table its names are read from. */
 export interface SourceFile { table: SymbolTable; uri: string }
@@ -64,8 +63,7 @@ async function collectInto(
   visited: Set<string>, out: ProgramPath[], depth: number,
 ): Promise<void> {
   const { table, uri } = file;
-  const written = pathDeclarations(table).filter(decl => isWrittenInFile(table, decl));
-  for (const decl of [...written].sort(byPosition)) {
+  for (const decl of writtenPaths(table)) {
     // A path inside a class of the header takes effect only in that class.
     const isTopLevel = table.scopeById.get(decl.scopeId)?.kind === "file";
     if (includedIn !== null && !isTopLevel) continue;
@@ -81,12 +79,6 @@ async function collectInto(
     const header = await liveSymbolTable(ctx, headerUri);
     if (header) await collectInto(ctx, { table: header, uri: headerUri }, { scopeId, at }, visited, out, depth + 1);
   }
-}
-
-function byPosition(a: Declaration, b: Declaration): number {
-  const from = a.range.start;
-  const to = b.range.start;
-  return from.line - to.line || from.character - to.character;
 }
 
 /** Is it the scope of a program, whose names are members? */

@@ -191,5 +191,5 @@ async function planAt(
   // that spells the name is complete; the others are skipped.
   if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token)) return null;
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames);
+  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, token);
 }

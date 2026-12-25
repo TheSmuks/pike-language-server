@@ -16,7 +16,7 @@ import { isHeader } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
 import { isAccess, type Doubt, type Occurrences, type Use } from "./occurrences";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
-import { codeOf } from "./receiverText";
+import { receiverSourceOf } from "./receiverText";
 import { misspelledPlace, unrecordedSpelling, type Spelling } from "./renameText";
 import { isLoaderGlobal } from "./roxenLoaderGlobals";
 import { referencesAt } from "./tableLookup";
@@ -149,7 +149,7 @@ export async function reasonForNothing(
 ): Promise<string | null> {
   if (PIKE_KEYWORDS.has(name) || name === "this") return `"${name}" is a keyword of Pike.`;
   const text = await readDocument(index, uri);
-  const code = text === null ? undefined : codeOf(text).split("\n")[at.line];
+  const code = text === null ? undefined : receiverSourceOf(uri, text).code.split("\n")[at.line];
   if (!code?.startsWith(name, at.character)) return null;
   const ctx = index.resolutionCtx();
   const table = await indexedSymbolTable(ctx, normalizeUri(uri));

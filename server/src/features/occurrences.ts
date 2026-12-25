@@ -9,6 +9,7 @@
  * apart: references may list it, rename must not guess.
  */
 
+import type { CancellationToken } from "vscode-jsonrpc";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
@@ -28,10 +29,11 @@ import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./n
 import { inheritNameTarget } from "./navigationInheritTarget";
 import { keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
 import { selfLookup, type Lookup } from "./selfLookup";
-import { programPaths, scopeChain, type SourceFile } from "./programPaths";
+import { isProgram, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
+import { RequestTurn } from "../util/requestTurn";
 import { normalizeUri } from "../util/uri";
 
 /** A place that spells the name. */
@@ -74,19 +76,28 @@ interface Query {
   ctx: ResolutionContext;
   typer: ExpressionTyper;
   files: SourceFile[];
+  programs: ResolvedPrograms;
+  /** What bare names mean that the file does not declare, by where they are asked: see `placeOfUndeclared`. */
+  undeclared: Map<string, Verdict>;
+  turn: RequestTurn;
   /** Rename must know of `x["name"]` and `MACRO(name)`, for which it reads the text. References does without. */
   inText: boolean;
 }
 
-/** What the name at a position means and where else it stands, or null when it names no declaration. */
+/**
+ * What the name at a position means and where else it stands, or null when it
+ * names no declaration. Throws when `token` is cancelled. The work is bounded
+ * by how often the index spells the name; there is no lower limit, because a
+ * list cut short looks like all of it.
+ */
 export async function occurrencesAt(
-  index: WorkspaceIndex, uri: string, at: Location, { inText } = { inText: false },
+  index: WorkspaceIndex, uri: string, at: Location, { inText = false, token }: { inText?: boolean; token?: CancellationToken } = {},
 ): Promise<Occurrences | null> {
   const ctx = index.resolutionCtx();
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
-  const query: Query = { index, ctx, typer, files, inText };
+  const query: Query = { index, ctx, typer, files, programs: new Map(), undeclared: new Map(), turn: new RequestTurn(token), inText };
   try {
     const home = normalizeUri(uri);
     const known = files.find(file => file.uri === home);
@@ -125,6 +136,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
   const { uri } = file;
   const family = new Set(found.declarations.map(keyOf));
   for (const ref of await spelled(query, file, found.name)) {
+    await query.turn.next();
     if (isOwnText && isAccess(ref)) continue;
     const verdict = await verdictOn(query, file, ref, family, found.ancestors);
     if (verdict === "yes" || verdict === "shared") found.uses.push({ uri, ref });
@@ -135,6 +147,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
 /** The strings of a file that can name one of the declarations. */
 async function addStrings(query: Query, found: Occurrences, file: SourceFile): Promise<void> {
   const { name, declarations, ancestors, doubts } = found;
+  await query.turn.next();
   const family = new Set(declarations.map(keyOf));
   for (const ref of await query.typer.stringIndexes(file.uri, name)) {
     const verdict = await verdictOnMember(query, file, ref, family, ancestors);
@@ -287,18 +300,43 @@ async function verdictOn(
   }
   if (!isAccess(ref)) {
     if (query.inText && await isNameForMacro(query, file, ref)) return "macro";
-    const target = await definitionOf(query, file, ref);
-    if (target) return family.has(keyOf(target)) ? "yes" : "no";
-    if (ref.inMacro) return "macro";
-    if (!BARE_KINDS.has(ref.kind)) return "no";
-    if (isHeader(file.uri)) return "header";
-    return await isBesideUnknownPath(query, file, ref) ? "path" : "no";
+    const place = await placeOfUndeclared(query, file, ref);
+    const known = place === null ? undefined : query.undeclared.get(place);
+    if (known) return known;
+    const verdict = await verdictOnBare(query, file, ref, family);
+    if (place !== null) query.undeclared.set(place, verdict);
+    return verdict;
   }
   // The preprocessor replaces a macro after an arrow too.
   if (isMacroOf(family, file, ref)) return "macro";
   const own = await ownDefinitionAt(query.ctx, file.table, file.uri, ref.loc.line, ref.loc.character);
   if (own) return family.has(keyOf({ uri: own.sourceUri ?? file.uri, decl: own })) ? "yes" : "no";
   return await verdictOnMember(query, file, ref, family, ancestors);
+}
+
+async function verdictOnBare(
+  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
+): Promise<Verdict> {
+  const target = await definitionOf(query, file, ref);
+  if (target) return family.has(keyOf(target)) ? "yes" : "no";
+  if (ref.inMacro) return "macro";
+  if (!BARE_KINDS.has(ref.kind)) return "no";
+  if (isHeader(file.uri)) return "header";
+  return await isBesideUnknownPath(query, file, ref) ? "path" : "no";
+}
+
+/**
+ * The program a bare name is looked up from, when each use there means the
+ * same: `destruct(x)` stands in some files a hundred times. Null when it
+ * matters where in the program it is: something in the file declares the name,
+ * or an import does, which counts from its own line on.
+ */
+async function placeOfUndeclared({ ctx, programs }: Query, file: SourceFile, ref: Reference): Promise<string | null> {
+  const { table, uri } = file;
+  if (!BARE_KINDS.has(ref.kind) || ref.inMacro || ref.resolvesTo !== null || declarationsNamed(table, ref.name).length > 0) return null;
+  if ((await programPaths(ctx, file, programs)).some(({ decl }) => decl.kind === "import")) return null;
+  const program = scopeChain(table, placeOfReference(table, uri, ref).scopeId).find(isProgram);
+  return `${uri}#${program?.id}:${ref.kind}`;
 }
 
 function isMacroOf(family: ReadonlySet<string>, { table, uri }: SourceFile, { name }: Reference): boolean {
@@ -321,13 +359,13 @@ async function isBesideUnknownPath({ ctx }: Query, file: SourceFile, ref: Refere
 }
 
 /** Is the place an argument that a macro uses as a name? */
-async function isNameForMacro({ typer, index }: Query, { table, uri }: SourceFile, ref: Reference): Promise<boolean> {
+async function isNameForMacro({ typer }: Query, { table, uri }: SourceFile, ref: Reference): Promise<boolean> {
   if (!BARE_KINDS.has(ref.kind)) return false;
   for (const { name, argument } of (await typer.sources.sourceOf(uri))?.callsAround(ref.loc) ?? []) {
     const macro = declarationsNamed(table, name).find(decl => decl.kind === "macro" && decl.functionLike);
     if (!macro) continue;
     const { line, character } = macro.nameRange.end;
-    const lines = (await readDocument(index, macro.sourceUri ?? uri))?.split("\n") ?? [];
+    const lines = await typer.sources.linesOf(macro.sourceUri ?? uri);
     if (takesName(definitionText(lines, line, character), argument)) return true;
   }
   return false;

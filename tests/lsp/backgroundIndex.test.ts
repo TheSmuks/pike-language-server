@@ -10,6 +10,7 @@ import { initParser } from "../../server/src/parser";
 import { indexWorkspaceFiles } from "../../server/src/features/backgroundIndex";
 import { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import type { Connection } from "vscode-languageserver/node";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -151,6 +152,27 @@ describe("US-021: Background workspace indexing", () => {
       expect(indexedUris.length).toBe(2);
       expect(indexedUris.some(uri => uri.endsWith("base.pike"))).toBe(true);
       expect(indexedUris.some(uri => uri.endsWith("child.pike"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a file opened while the scan runs", () => {
+  test("keeps the text it has in the editor", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pike-lsp-bg-open-"));
+    try {
+      writeFileSync(join(root, "open.pike"), "int on_disk;\n");
+      writeFileSync(join(root, "closed.pike"), "int closed;\n");
+      const uriOf = (name: string): string => pathToFileURL(join(root, name)).href;
+      const index = new WorkspaceIndex({ workspaceRoot: root });
+      // Opened, and its own indexing not finished: the scan sees no entry.
+      index.documents = { get: uri => uri === uriOf("open.pike") ? TextDocument.create(uri, "pike", 1, "int in_editor;\n") : undefined };
+
+      await indexWorkspaceFiles({ connection: createSilentConnection(), index, workspaceRoot: root, indexingMode: "full" });
+
+      expect(index.getFile(uriOf("open.pike"))).toBeUndefined();
+      expect(index.getSymbolTable(uriOf("closed.pike"))?.declarations.map(({ name }) => name)).toEqual(["closed"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

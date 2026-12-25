@@ -19,7 +19,7 @@ import type { Location } from "./symbolTable";
 import type { ResolutionContext, ResolvedPrograms } from "./workspaceResolution";
 import type { Located } from "./crossFileDefinition";
 import type { ExpressionTyper } from "./expressionType";
-import { namesOf } from "./identifierText";
+import { hasWord } from "./identifierText";
 import { includedHeaders } from "./includedName";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { programPaths, type SourceFile } from "./programPaths";
@@ -61,8 +61,7 @@ export async function hasProgram(
 ): Promise<boolean> {
   const wanted = new Set(declarations.map(({ uri }) => uri));
   if (wanted.has(file.uri)) return true;
-  const words = new Set(namesOf(text).map(({ name }) => name));
-  if ([...wanted].some(uri => words.has(programFileName(uri)))) return true;
+  if ([...wanted].some(uri => hasWord(text, programFileName(uri)))) return true;
   const programs: ResolvedPrograms = new Map();
   const found = new Set([file.uri]);
   // A Set iterates over what is added on the way, and holds each file once.

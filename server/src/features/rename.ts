@@ -8,6 +8,7 @@
  * refuses and says why. Half a rename leaves a program that does not run.
  */
 
+import type { CancellationToken } from "vscode-jsonrpc";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
 import { isIdentifier, nameAtCaret } from "./identifierText";
@@ -70,12 +71,13 @@ export type RenamePlan =
  * lists, or the reason why that would not keep the program working.
  */
 export async function planRename(
-  index: WorkspaceIndex, uri: string, line: number, character: number, protectedNames: ProtectedNames = new Set(),
+  index: WorkspaceIndex, uri: string, line: number, character: number,
+  protectedNames: ProtectedNames = new Set(), token?: CancellationToken,
 ): Promise<RenamePlan> {
   const written = nameAtCaret((await readDocument(index, uri))?.split("\n")[line] ?? "", character);
   if (!written) return { kind: "none" };
   const at = { line, character: written.start };
-  const found = await occurrencesAt(index, uri, at, { inText: true });
+  const found = await occurrencesAt(index, uri, at, { inText: true, token });
   // On `this` the target is the class, which is not what is written there.
   if (!found || found.name !== written.name) {
     const reason = await reasonForNothing(index, uri, at, written.name, protectedNames);

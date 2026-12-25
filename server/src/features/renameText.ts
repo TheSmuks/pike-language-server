@@ -12,7 +12,7 @@ import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
 import { NAME_CHARACTER } from "./identifierText";
 import { isWrittenInFile } from "./query";
-import { codeOf } from "./receiverText";
+import { receiverSourceOf } from "./receiverText";
 import { declarationsNamed, pathDeclarations, referencesNamed } from "./tableLookup";
 
 /** Directives whose words are text, not names. */
@@ -41,7 +41,7 @@ export async function unrecordedSpelling(index: WorkspaceIndex, found: Occurrenc
     const text = await readDocument(index, uri);
     if (!text?.includes(found.name)) continue;
     const recorded = recordedPlaces(table, found.name);
-    const lines = codeOf(text).split("\n");
+    const lines = receiverSourceOf(uri, text).code.split("\n");
     for (const [line, code] of lines.entries()) {
       if (!code.includes(found.name) || TEXT_DIRECTIVE.test(code)) continue;
       for (const { index: character } of code.matchAll(word)) {

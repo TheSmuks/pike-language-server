@@ -11,11 +11,12 @@
  * names are used as names.
  */
 
-import type { Declaration, Location, Scope } from "./symbolTable";
+import type { Declaration, Location, Scope, SymbolTable } from "./symbolTable";
 import type { ResolutionContext } from "./workspaceResolution";
 import type { ExpressionTyper } from "./expressionType";
-import { ancestorsOf, programKey, type OverrideFamily } from "./overrideFamily";
+import { ancestorsOf, programKey, type OverrideFamily, type Program } from "./overrideFamily";
 import { isProgram, type SourceFile } from "./programPaths";
+import { ReceiverSource } from "./receiverText";
 import { holds } from "./scope-helpers";
 
 const SELF = String.raw`\bthis(?:_object\s*\(\s*\))?`;
@@ -44,19 +45,42 @@ export async function selfLookup(
   }));
   if (owners.size === 0) return null;
   for (const file of files) {
-    const source = await typer.sources.sourceOf(file.uri);
-    for (const loc of source?.placesOf(LOOKUP) ?? []) {
-      const around = file.table.scopes.filter(scope => scope.sourceUri === undefined && holds(scope.range, loc));
-      if (!canMean(source!.textIn(functionAround(around)?.range), name)) continue;
-      const program = around.filter(isProgram).pop();
-      if (!program) continue;
-      const key = programKey({ file, scope: program });
+    for (const { loc, code, program } of await lookupsIn(typer, file)) {
+      if (!canMean(code, name)) continue;
+      const key = programKey(program);
       if (owners.has(key) || ancestors.has(key)) return { uri: file.uri, loc };
-      const above = await ancestorsOf(ctx, { file, scope: program });
+      const above = await ancestorsOf(ctx, program);
       if ([...owners].some(owner => above.has(owner))) return { uri: file.uri, loc };
     }
   }
   return null;
+}
+
+interface SelfLookup {
+  loc: Location;
+  /** The function it is in, or the file. */
+  code: string;
+  program: Program;
+}
+
+/** Few files have one, and finding them reads every file: once for each version of it. */
+const lookupsByTable = new WeakMap<SymbolTable, Promise<SelfLookup[]>>();
+
+function lookupsIn(typer: ExpressionTyper, file: SourceFile): Promise<SelfLookup[]> {
+  let lookups = lookupsByTable.get(file.table);
+  if (!lookups) lookupsByTable.set(file.table, lookups = findLookups(typer, file));
+  return lookups;
+}
+
+async function findLookups(typer: ExpressionTyper, file: SourceFile): Promise<SelfLookup[]> {
+  const text = await typer.sources.readText(file.uri);
+  if (!text?.includes("this")) return [];
+  const source = new ReceiverSource(text);
+  return source.placesOf(LOOKUP).flatMap((loc) => {
+    const around = file.table.scopes.filter(scope => scope.sourceUri === undefined && holds(scope.range, loc));
+    const scope = around.filter(isProgram).pop();
+    return scope ? [{ loc, code: source.textIn(functionAround(around)?.range), program: { file, scope } }] : [];
+  });
 }
 
 /** `indices(this)` has no private members. */
