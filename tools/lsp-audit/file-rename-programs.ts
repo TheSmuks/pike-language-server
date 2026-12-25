@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { flag, inParallel, readWorkspace, useOwnCache } from "./audit-session";
 import { askForFileRenames, emptySweep, judge, outcomeOf } from "./file-rename-sweep";
-import { benchOf } from "./rename-run-sweep";
+import { benchOf, inCopies } from "./rename-run-sweep";
 import { RENAME_PROGRAMS, type RenameProgram } from "../../tests/fixtures/file-rename-programs/shapes";
 import { initParser } from "../../server/src/parser";
 
@@ -60,11 +60,12 @@ export async function sweepRenamePrograms(programs: readonly RenameProgram[], op
         sweep.unexpected[name] = `${outcomes}, not ${program.outcome}: ${answers.map(({ states, message, edits }) =>
           `${states.join("+")}: ${message ?? "nothing said"}, ${[...edits.values()].flat().length} edits`).join("; ")}`;
       }
-      for (const answer of answers) {
-        const { broken, runs } = await judge(bench, root, answer, true);
+      // In a copy: the judge puts back what it changed from the workspace itself.
+      await inCopies(root, 1, answers, async (directory, answer) => {
+        const { broken, runs } = await judge(bench, directory, answer, true);
         sweep.pikeRuns += runs;
         if (answer.message === null && broken.length > 0) sweep.broken[name] = broken.join("; ");
-      }
+      });
     });
     return sweep;
   } finally {

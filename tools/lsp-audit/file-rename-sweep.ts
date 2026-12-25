@@ -168,6 +168,7 @@ function judges(bench: Bench, edited: ReadonlyMap<string, Buffer>, rename: FileR
 
 /** Apply a rename in a copy, and say what every program that it changes does then. */
 export async function judge(bench: Bench, directory: string, rename: FileRename, isAll: boolean): Promise<{ broken: string[]; runs: number }> {
+  if (directory === bench.root) throw new Error("the judge needs a copy: it takes the files as they were from the workspace");
   const { renames } = rename;
   const [[from, to]] = renames;
   const [old, stem] = [stemOf(from), stemOf(to)];
