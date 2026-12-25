@@ -7,6 +7,8 @@ const DEFINE = /^[ \t]*#[ \t]*define[ \t]+\w+(?:\(([^)\n]*)\))?((?:[^\\\n]|\\\r?
 const PASTED = /(?<!\w)\w+(?:\s*##\s*\w+)+/g;
 /** Places kept of each kind: a message names no more. */
 const PLACES_MAX = 10;
+/** Arguments in one pasted name for which it is worked out what they have to be. */
+const ARGUMENTS_MAX = 3;
 /** Between an argument and its comma. */
 const SPACE_CHARS_MAX = 20;
 
@@ -43,7 +45,12 @@ export class MacroPastes {
     for (const { 0: all, 1: parameters = "", 2: body, index } of text.matchAll(DEFINE)) {
       const isParameter = new Set(parameters.split(",").map(each => each.trim()));
       for (const { 0: chain, index: at } of body.matchAll(PASTED)) {
-        const parts = chain.split(/\s*##\s*/);
+        const parts = chain.split("##").map(each => each.trim());
+        if (parts.length > this.name.length) continue;
+        if (parts.filter(part => isParameter.has(part)).length > ARGUMENTS_MAX) {
+          this.isAnySplit = true;
+          continue;
+        }
         const made = new RegExp(`^${parts.map(part => isParameter.has(part) ? "(\\w+)" : part).join("")}$`).exec(this.name);
         if (!made) continue;
         const part = this.parts.get(made[1] ?? "");

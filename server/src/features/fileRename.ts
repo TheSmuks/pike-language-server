@@ -27,6 +27,7 @@ import { placeOfUse } from "./renameRefusal";
 import { misspelledPlace, type Spelling } from "./renameText";
 import { mayHide, stringLiterals } from "./stringLiterals";
 import { withSweepableIndex } from "./restoreLiveEntries";
+import { RequestTurn } from "../util/requestTurn";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { isInside } from "../util/workspaceFolders";
 
@@ -119,7 +120,7 @@ async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange,
   const places = placesOf(mentions);
   const isNamed = namesFile(mentions);
   const reason = await newFileNameRefusal({ index, texts, from, to, mentions }, token) ??
-    (isNamed ? await fileOfOneFolder(index, normalizeUri(index.filesOnDisk.uriOf(from))) : null) ?? await unwritable(index, stemOf(from), places);
+    (isNamed ? await fileOfOneFolder(index, normalizeUri(index.filesOnDisk.uriOf(from)), token) : null) ?? await unwritable(index, stemOf(from), places);
   if (reason !== null) return { kind: "declined", reason, isNamed };
   if (!isNamed) return NONE;
   const doubt = mentions.doubts.length > 0 ? shownDoubts(index, mentions.doubts) : null;
@@ -160,17 +161,19 @@ function nameInCode(path: string): string {
 
 /** Does something name the file or folder, or the file something beside it that it would no longer find? */
 async function isNamed(index: WorkspaceIndex, texts: WorkspaceTexts, from: string, to: string, token: CancellationToken): Promise<boolean> {
-  if (isDirectory(from)) return await isFolderNamed(texts, from) || (dirname(from) !== dirname(to) && await namesOutside(texts, from));
-  if (basename(from) === "module.pmod" && await isFolderNamed(texts, dirname(from))) return true;
+  if (isDirectory(from)) return await isFolderNamed(texts, from, token) || (dirname(from) !== dirname(to) && await namesOutside(texts, from, token));
+  if (basename(from) === "module.pmod" && await isFolderNamed(texts, dirname(from), token)) return true;
   if (namesFile(await mentionsOf(index, texts, from, token))) return true;
   if (dirname(from) === dirname(to)) return false;
   return namesBeside(await texts.sourceOf(index.filesOnDisk.uriOf(from)));
 }
 
 /** Does a file spell the name of a module folder, in code or in a string? There are no edits, so spelling will do. */
-async function isFolderNamed(texts: WorkspaceTexts, folder: string): Promise<boolean> {
+async function isFolderNamed(texts: WorkspaceTexts, folder: string, token: CancellationToken): Promise<boolean> {
   const name = stemOf(folder);
+  const turn = new RequestTurn(token);
   for (const file of texts.files) {
+    await turn.next();
     const source = await texts.sourceOf(file);
     if (hasWord(source.code, name) || source.stringsWith(name).length > 0 || mayHide(source.text, name)) return true;
   }
@@ -178,8 +181,10 @@ async function isFolderNamed(texts: WorkspaceTexts, folder: string): Promise<boo
 }
 
 /** Does a file in a folder name something by the way out of it: `inherit "../base.pike"`? */
-async function namesOutside(texts: WorkspaceTexts, folder: string): Promise<boolean> {
+async function namesOutside(texts: WorkspaceTexts, folder: string, token: CancellationToken): Promise<boolean> {
+  const turn = new RequestTurn(token);
   for (const file of texts.files) {
+    await turn.next();
     if (!isInside(folder, uriToPath(file))) continue;
     const source = await texts.sourceOf(file);
     // Bounded: each string is a part of the text.

@@ -261,5 +261,5 @@ export function stringsOf({ text, code }: ReceiverSource): Array<{ at: number; q
 /** Does a text name a file by where it lies itself? */
 export function namesBeside({ text, code }: ReceiverSource): boolean {
   return /^[ \t]*#[ \t]*(?:include|string)[ \t]*"/m.test(text) || /\b(?:inherit|import)\s*[.0]|\(\s*program\s*\)\s*0/.test(code) ||
-    /(?:^|[^\w)\].\s])\s*\.[A-Za-z_]/m.test(code);
+    /(?:^[^\S\n\r]*|[^\w)\].\s]\s*)\.[A-Za-z_]/m.test(code);
 }

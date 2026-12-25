@@ -130,6 +130,7 @@ async function relativeNames(
   const names = new Map<string, Use & { leads: Leads }>();
   const ctx = index.resolutionCtx();
   for (const file of files) {
+    await turn.next();
     const text = await readDocument(index, file.uri);
     if (!text?.includes(name)) continue;
     const source = receiverSourceOf(file.uri, text);
@@ -178,6 +179,7 @@ async function inTexts(
   const paths: PathMention[] = [];
   const doubts: PlaceInDoubt[] = [];
   for (const uri of files) {
+    await turn.next();
     const source = await texts.sourceOf(uri);
     for (const written of pathsTo(source, name, reach)) {
       await turn.next();
@@ -205,7 +207,7 @@ async function scanned(
   const folder = /([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
   // `Zoo[name]`, `indices(Zoo)`, `object z = Zoo;`, and `this[name]` in the folder's own module.pmod.
   const folderAsValue = folder && isIdentifier(folder)
-    ? new RegExp(`(?<!\\w)(?:${folder}(?!\\w|\\s*(?:\\.|->|::))|this(?:_object|_module)?\\s*(?:\\(\\s*\\))?\\s*\\[)`) : null;
+    ? new RegExp(`(?<!\\w)(?:${folder}(?!\\w|\\s*(?:\\.|->|::))|this(?:_object|_module)?(?:\\s*\\(\\s*\\))?\\s*\\[)`) : null;
   const pastes = hasModuleName(path) && /^\w+$/.test(name.stem) ? new MacroPastes(name.stem) : null;
   const files: string[] = [];
   for (const uri of texts.files) {

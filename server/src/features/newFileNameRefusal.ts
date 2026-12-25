@@ -194,6 +194,7 @@ async function usedAroundFolder({ index, texts, to }: Move, token?: Cancellation
   const turn = new RequestTurn(token);
   const importsFolder = await importersOf(index, texts, dirname(to), turn);
   for (const uri of texts.files) {
+    await turn.next();
     if (!(await texts.read(uri)).includes(name)) continue;
     const source = await texts.sourceOf(uri);
     for (const offset of wordsIn(source.code, name)) {
@@ -213,7 +214,8 @@ async function importersOf(index: WorkspaceIndex, texts: WorkspaceTexts, folder:
   for (const uri of texts.files) {
     await turn.next();
     if (!/\bimport\b/.test(await texts.read(uri))) continue;
-    for (const path of importsOf(await texts.sourceOf(uri))) {
+    for (const path of new Set(importsOf(await texts.sourceOf(uri)))) {
+      await turn.next();
       const found = path === "." ? pathToUri(dirname(uriToPath(uri))) : (await index.resolutionCtx().resolver.resolveImport(path, uriToPath(uri)))?.uri;
       // One that leads nowhere can be this one too, by a macro or another module path.
       if (found === undefined || isSameFolder(found, folder)) importers.add(uri);

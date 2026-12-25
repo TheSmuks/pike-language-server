@@ -27,6 +27,7 @@ export interface RenamingEditor {
   stop(): Promise<void>;
 }
 
+/** With `workspaceFolders`, those are open beside the one with the files. */
 export async function renamingEditor(files: Record<string, string>, options: TestServerOptions = {}): Promise<RenamingEditor> {
   const root = mkdtempSync(join(tmpdir(), "file-rename-"));
   for (const [file, text] of Object.entries(files)) {
@@ -36,7 +37,10 @@ export async function renamingEditor(files: Record<string, string>, options: Tes
   const uri = (file: string): string => pathToFileURL(join(root, file)).href;
   const fileOf = (of: string): string => decodeURIComponent(of.slice(pathToFileURL(root).href.length + 1));
   const text = (file: string): string => readFileSync(join(root, file), "utf8");
-  const server = await createTestServer({ rootUri: pathToFileURL(root).href, capabilities: ASKS_FIRST, ...options });
+  const server = await createTestServer({
+    rootUri: pathToFileURL(root).href, capabilities: ASKS_FIRST, ...options,
+    ...(options.workspaceFolders && { workspaceFolders: [root, ...options.workspaceFolders] }),
+  });
   const messages: string[] = [];
   const published = new Map<string, string[]>();
   server.client.onNotification("window/showMessage", ({ message }: { message: string }) => { messages.push(message); });

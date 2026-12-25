@@ -4,10 +4,10 @@
  * when the program runs, and says the same.
  */
 
-import { OPAQUE, type ReceiverSource } from "./receiverText";
+import { opaqueParts, ReceiverSource } from "./receiverText";
 
 /** Between two strings that Pike joins; comments are blank in the masked code. */
-const JOINT = /^\s*(\+?)\s*#?$/;
+const JOINT = /^\s*(?:(\+)\s*)?#?$/;
 /** How far apart they can be. */
 const JOINT_CHARS_MAX = 500;
 
@@ -82,12 +82,12 @@ function rawOffset(raw: string, at: number): number {
 export function* stringLiterals({ text, code }: ReceiverSource): Generator<StringLiteral> {
   let literal: StringLiteral | null = null;
   // Bounded: each match is a part of the text after the last one.
-  for (const { 0: token, index } of text.matchAll(OPAQUE)) {
+  for (const { token, index } of opaqueParts(text)) {
     if (!token.startsWith('"')) continue;
     const end = index + token.length;
     const joint = literal && index - literal.end <= JOINT_CHARS_MAX ? JOINT.exec(code.slice(literal.end, index)) : null;
     if (literal && joint) {
-      literal.isSum ||= joint[1] !== "";
+      literal.isSum ||= joint[1] !== undefined;
     } else {
       if (literal) yield literal;
       literal = new StringLiteral(index, end);
@@ -97,13 +97,15 @@ export function* stringLiterals({ text, code }: ReceiverSource): Generator<Strin
   if (literal) yield literal;
 }
 
-/** A joint in the text itself, with a comment on either side of the `+` at most. */
-const COMMENT = String.raw`(?:\/\*[^*]*\*\/\s*|\/\/[^\n]*\n\s*)?`;
-const HIDDEN_JOINT = new RegExp(String.raw`"\s*${COMMENT}\+?\s*${COMMENT}#?"`, "g");
+/** What can stand between two strings in the text itself. Every run of it is read once, whatever its length. */
+const HIDDEN_JOINT = /"[\s+#]*"/g;
+/** With a comment in between only the strings themselves tell. */
+const COMMENT_AFTER = /"[\s+#]*\/[/*]/;
 
 /** Could a string of the text say `word`, which it does not spell? Quick, and more often true than right. */
 export function mayHide(text: string, word: string): boolean {
   if (text.includes(word)) return false;
+  if (COMMENT_AFTER.test(text)) return [...stringLiterals(new ReceiverSource(text))].some(({ value }) => value.includes(word));
   const joined = text.replace(HIDDEN_JOINT, "").replaceAll(/\\\r?\n/g, "");
   return (joined.length < text.length && joined.includes(word)) || (/\\[0-7xduU]/.test(text) && decoded(joined).includes(word));
 }
