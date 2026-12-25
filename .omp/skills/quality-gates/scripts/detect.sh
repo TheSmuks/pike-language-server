@@ -472,6 +472,29 @@ def check_exports():
         print("[PASS] Module export counts within limit")
 
 
+def grows_what_it_walks(lines: list[str], index: int, statement: str) -> bool:
+    """`for (const x of list)` visits what is pushed to `list` meanwhile.
+
+    The push may be in the loop, or, for a member such as `table.scopes`, in any
+    function of the file, which the loop may call. A Set or Map is not looked at:
+    it has each value once. A list that grows under another name, or in another
+    file, is not seen.
+    """
+    match = re.search(r"\sof\s+([A-Za-z_$][\w$.]*)\s*\)", statement)
+    if not match:
+        return False
+    walked = match.group(1)
+    indent = len(lines[index]) - len(lines[index].lstrip())
+    where = lines
+    if "." not in walked:
+        end = index + 1
+        while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > indent):
+            end += 1
+        where = lines[index:end]
+    grows = re.compile(rf"(?<![\w$.]){re.escape(walked)}\.(?:push|unshift|splice)\(")
+    return any(grows.search(strip_comments(line)) for line in where)
+
+
 def has_bound_or_proof(lines: list[str], index: int, line: str) -> bool:
     window = "\n".join(lines[max(0, index - 2): min(len(lines), index + 3)]).lower()
     if "bounded" in window or "upper bound" in window or "proof" in window:
@@ -483,6 +506,8 @@ def has_bound_or_proof(lines: list[str], index: int, line: str) -> bool:
         cursor += 1
     stripped = statement.strip()
     if stripped.startswith("for ") or stripped.startswith("for("):
+        if grows_what_it_walks(lines, index, stripped):
+            return False
         return " of " in stripped or " in " in stripped or bool(re.search(r";.*(<|<=|>|>=).*;", stripped))
     if stripped.startswith("while"):
         if re.search(r"(<|<=|>|>=)", stripped):
@@ -510,7 +535,7 @@ def check_loops():
                 continue
             if has_bound_or_proof(lines, index, code):
                 continue
-            fail("bounded-loops", path, index + 1, "loop lacks finite collection/range form or proof comment")
+            fail("bounded-loops", path, index + 1, "loop lacks finite collection/range form or proof comment, or walks a list that this file grows (say why it is bounded)")
             count += 1
     if count == 0:
         print("[PASS] Loops are bounded or documented")
