@@ -69,6 +69,9 @@ const MANY: [string, string, string[]][] = [
   ["two deprecated values", old + main("  write(word + old);"), ["1 deprecated", "2 deprecated", "2 deprecated"]],
   ["a deprecated function, and a member that only pike knows", old + main("  return old() + sizeof(indices(SSL.Context()->rsa));"),
     ["1 deprecated", "2 deprecated", "2 deprecated"]],
+  // The parser skips the character after an earlier error. The syntax error after it is another mistake.
+  ["a stray bracket, an illegal character that is skipped, a missing semicolon", main("  int x = ) $ 3; int c = 4; int d = 5; int e = 6 int f;"),
+    ["2 illegal-character", "2 syntax-error", "2 syntax-error"]],
   ["two blocks left open", "int main() {\n  {\n    return 0;\n", ["3 missing-token", "3 missing-token"]],
 ];
 

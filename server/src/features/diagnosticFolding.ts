@@ -48,13 +48,16 @@ const NO_PROGRAM = /^Illegal program pointer\.$/;
  * What directly follows a message when it is the same report: a step has the
  * text before and the text after, per file of Pike 8.0.1116's sources.
  */
-const SEQUENCES: readonly { first: RegExp; next: RegExp; when?: (first: PikeDiagnostic) => boolean }[] = [
+const SEQUENCES: readonly { first: RegExp; next: RegExp; when?: (first: PikeDiagnostic, all: PikeDiagnostic[]) => boolean }[] = [
   // language.yacc, end_block: one action prints "Missing '}'.", where the block opens, and this.
   { first: /^Missing '}'\.$/, next: /^Unexpected end of file\.$/, when: ({ related }) => related?.some(({ message }) => OPENING_BRACE.test(message)) ?? false },
   // language.yacc, new_arg_name: one action prints both.
   { first: /^Variable .+ appears twice in argument list\.$/, next: /^Duplicate local variable / },
   // lexer.h gives the parser no token for the character. Nothing else makes an `$undefined`.
   { first: /^Illegal character /, next: /^syntax error, unexpected \$undefined/ },
+  // Pike 8.0.1956 names no token. The character is an error, unless the parser still skips after an earlier one.
+  // Not for a NUL: the parser gets the end of the file for it.
+  { first: /^Illegal character (?!\(NUL)/, next: /^syntax error$/, when: isFirstSyntaxError },
   // preprocessor.h, one call of a macro. The errors keep this order, each at most once.
   { first: /^(?:Too few arguments to macro|End of file in macro call)/, next: /^Missing \) in the macro / },
   { first: /^(?:Too few arguments to macro|End of file in macro call|Missing \) in the macro )/, next: /^Wrong number of arguments to macro\.$/ },
@@ -66,12 +69,17 @@ const SEQUENCES: readonly { first: RegExp; next: RegExp; when?: (first: PikeDiag
   { first: /^(?:Error finding program$|Couldn't find program |(?:Failed to|Couldn't) index (?:a )?module\b)/, next: NO_PROGRAM },
 ];
 
+/** Whether no syntax error comes before the message, in any file: an included one has the same parser. */
+function isFirstSyntaxError(message: PikeDiagnostic, all: PikeDiagnostic[]): boolean {
+  return all.findIndex(other => other === message || /^syntax error/.test(other.message)) === all.indexOf(message);
+}
+
 function foldSequences(diagnostics: PikeDiagnostic[], heads: (number | null)[]): void {
   diagnostics.forEach((diagnostic, i) => {
     const next = diagnostics[i + 1];
     if (next === undefined || !sameLine(diagnostic, next)) return;
     const follows = SEQUENCES.some(({ first, next: after, when }) =>
-      first.test(diagnostic.message.trim()) && after.test(next.message.trim()) && (when?.(diagnostic) ?? true));
+      first.test(diagnostic.message.trim()) && after.test(next.message.trim()) && (when?.(diagnostic, diagnostics) ?? true));
     if (!follows) return;
     // Why a file could not be loaded says more than that it could not.
     if (WHY_LOADING_FAILED.test(next.message)) heads[i] = i + 1;
