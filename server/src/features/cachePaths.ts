@@ -20,6 +20,21 @@ const LEGACY_CACHE_DIR = ".pike-lsp";
 /** Namespace under the OS user cache dir where all workspace caches live. */
 const GLOBAL_CACHE_NAMESPACE = "pike-lsp";
 
+let isUsed = true;
+
+/**
+ * Neither read nor write any index cache from now on. For a process that works
+ * on a workspace an editor may have open (ADR 0060): reading is not harmless
+ * either, because a load migrates an old cache and deletes one of another version.
+ */
+export function leaveIndexCacheAlone(): void {
+  isUsed = false;
+}
+
+export function isIndexCacheUsed(): boolean {
+  return isUsed;
+}
+
 /**
  * OS user cache base directory (respects XDG_CACHE_HOME / LOCALAPPDATA).
  */
