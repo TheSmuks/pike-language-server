@@ -99,8 +99,10 @@ export async function occurrencesAt(
   { inText = false, within, token }: { inText?: boolean; within?: string; token?: CancellationToken } = {},
 ): Promise<Occurrences | null> {
   const ctx = index.resolutionCtx();
+  // By name: the index has them in the order in which reading them ended, and
+  // the same question would list the same places in another order.
   const files = index.getAllEntries().flatMap(entry =>
-    entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []);
+    entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []).sort((a, b) => a.uri < b.uri ? -1 : 1);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
   const query: Query = { index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within };
   try {

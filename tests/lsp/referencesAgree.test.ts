@@ -132,3 +132,33 @@ describe("references are the same from every place", () => {
     });
   }
 });
+
+/**
+ * The index holds files in the order in which reading them ended, which on a
+ * busy machine is another one each time. The edit fuzzer found it: seed 24.
+ */
+test("references list the places in one order, whichever file was read first", async () => {
+  const files = { "a.pike": "int shared() { return 1; }\n", "b.pike": "inherit \"a.pike\";\nint b() { return shared(); }\n",
+    "c.pike": "inherit \"a.pike\";\nint c() { return shared(); }\n" };
+  const root = mkdtempSync(join(tmpdir(), "pike-references-order-"));
+  scratch.push(root);
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
+  const askedAfterOpening = async (order: string[]): Promise<string[]> => {
+    const server = await createTestServer({ rootUri: pathToFileURL(root).href });
+    try {
+      for (const file of order) {
+        const uri = server.openDoc(pathToFileURL(join(root, file)).href, files[file as keyof typeof files]);
+        await server.client.sendRequest("textDocument/documentSymbol", { textDocument: { uri } });
+      }
+      const found = await server.client.sendRequest("textDocument/references", {
+        textDocument: { uri: pathToFileURL(join(root, "a.pike")).href }, position: { line: 0, character: 5 }, context: { includeDeclaration: true },
+      }) as Location[];
+      return found.map(({ uri, range }) => shown({ file: fileURLToPath(uri).slice(root.length + 1), ...range.start }));
+    } finally {
+      await server.teardown();
+    }
+  };
+  const expected = ["a.pike:1:5", "b.pike:2:18", "c.pike:2:18"];
+  expect(await askedAfterOpening(["a.pike", "b.pike", "c.pike"])).toEqual(expected);
+  expect(await askedAfterOpening(["c.pike", "b.pike", "a.pike"])).toEqual(expected);
+});
