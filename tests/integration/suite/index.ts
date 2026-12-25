@@ -16,6 +16,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as vscode from "vscode";
 import { describeCheckWorkspace } from "./checkWorkspace";
 import { describeCommands } from "./commands";
+import { describeRenameFile } from "./renameFile";
 import Mocha = require("mocha");
 
 const EXTENSION_ID_PATTERN = "pike-language-server";
@@ -427,6 +428,7 @@ describe("Pike Language Server — Settings", function () {
 
 describeCommands();
 describeCheckWorkspace();
+describeRenameFile();
 
 function extensionNotFoundMessage(): string {
   const available = vscode.extensions.all
