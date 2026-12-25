@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Hover, Go to Definition and signature help no longer compile a file to learn nothing** (#233, ADR 0051). The request that asked Pike for a variable's type answered `mixed` every time. A new one gives the type the compiler sees at a place, locals and parameters included.
+- **Members of a library object no longer go missing now and then** (#337). The server restarts its Pike process after 100 requests, and the restart threw away whatever Pike was still answering: completion after `Crypto.SHA1.` then offered 1 member of 16. The restart now waits until nothing is under way.
+- **`worker.maxRequestsBeforeRestart` and `worker.maxActiveMinutes` set to `0` keep the Pike process running**, as the README says. `0` restarted it before every request.
 - **The "Add import" and wrong-argument-count quick fixes never appeared** (#276). They looked for messages Pike does not print.
 - **Completion after `->` and `.` knows the types that Go to Definition and hover know** (#280, ADR 0047).
   - `mixed a = make();`, an element of an `array(Dog)`, a `foreach` value, `make()->pup()->` and `object g = Dog();` offer the members of `Dog`. They offered nothing.
