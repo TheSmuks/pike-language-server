@@ -7,7 +7,7 @@
 
 import type { Connection } from "vscode-languageserver/node";
 import type { InitializeParams } from "vscode-languageserver/node";
-import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
+import { ResponseError, ErrorCodes, PositionEncodingKind } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
 import { readClientFeatures } from "./clientFeatures";
 import { workspaceRootPath } from "./workspaceRoot";
@@ -140,8 +140,10 @@ async function handleInitialize(
   // Only now: a failure above must not leave the server claiming to be running.
   ctx.lifecycleState = "running";
 
+  const { capabilities } = buildServerCapabilities(ctx.clientFeatures);
   return {
-    ...buildServerCapabilities(ctx.clientFeatures),
+    // Said to every client. It is the default, and the only encoding all of them have (ADR 0057).
+    capabilities: { ...capabilities, positionEncoding: PositionEncodingKind.UTF16 },
     serverInfo: { name: "pike-language-server", version: SERVER_VERSION },
   };
 }
