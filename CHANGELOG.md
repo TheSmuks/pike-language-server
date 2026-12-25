@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Library modules that are objects, such as `Crypto.SHA1`, offer their members from C code.
   - Macros and the names of inherits are no longer offered as members: Pike cannot reach them with `->`.
   - Measured over the accesses whose member Go to Definition finds: completion lacked it at 28 of 110 in the test corpus, now 0, and at 575 of 1,014 in a sample of Roxen 6.1, now 32. In 30 of those 32 the type of the receiver is not known, or its class does not declare the name, and Go to Definition answers with something else of that name (#312).
+- **Importing a folder module without a `module.pmod` no longer logs an `EISDIR` error** each time completion runs in the file.
 - **"Refactor…" offers Extract to variable, and "Source Action…" offers Organize imports** (#278). Code action kinds are hierarchical, and the server compared them as exact strings, so a request for `refactor` or `source` found nothing. The getter, setter and AutoDoc actions no longer appear in the quick fix and source menus.
 - **"Extract to variable" no longer breaks the program** (#277). It worked on one line of text; it now works on the syntax tree, and every edit it offers on the test corpus compiles and leaves the program's output as it was.
   - It works in calls that span lines, in one-line functions, and in the body of an `if`, `else` or loop without braces, which gets them.
