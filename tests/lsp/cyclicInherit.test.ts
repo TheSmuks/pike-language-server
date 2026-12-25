@@ -105,6 +105,19 @@ const SHAPES: Shape[] = [
     },
     classes: { "base.pike": ["Item"], "middle.pike": ["Item"], "end.pike": ["Item"] },
   },
+  {
+    title: "two classes of one file that inherit each other, and a name neither has",
+    files: { "pair.pike": "class One { inherit Two; int own() { return in_neither; } }\nclass Two { inherit One; }\n" },
+    classes: { "pair.pike": ["One", "Two"] },
+  },
+  {
+    title: "two classes of one file that inherit each other, and a third file that inherits one",
+    files: {
+      "Pair.pmod": "class One { inherit Two; int in_one; }\nclass Two { inherit One; int in_two; }\n",
+      "user.pike": "class User { inherit Pair.One; int own() { return in_neither; } }\n",
+    },
+    classes: { "Pair.pmod": ["One", "Two"], "user.pike": ["User"] },
+  },
 ];
 
 describe("classes that inherit in a circle", () => {

@@ -80,6 +80,15 @@ describe("wireInheritance", () => {
     expect(inheritedNames(tables.get("file:///A.pmod")!)).toEqual(expect.arrayContaining(["in_b", "in_c"]));
   });
 
+  test("classes of one file that inherit each other are not wired in a circle", () => {
+    const tables = build({
+      "Pair.pmod": "class One { inherit Two; int in_one; }\nclass Two { inherit One; int in_two; }\n",
+      "User.pmod": "class User { inherit Pair.One; int own() { return in_neither; } }\n",
+    });
+    expect(inheritedNames(tables.get("file:///Pair.pmod")!)).toEqual(["in_two"]);
+    expect(inheritedNames(tables.get("file:///User.pmod")!)).toEqual(expect.arrayContaining(["in_one", "in_two"]));
+  });
+
   test("a chain over three files is followed to its end", () => {
     // Every class is at the same place of its file: only the file tells them apart.
     const tables = build({

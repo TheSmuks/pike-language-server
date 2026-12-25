@@ -160,10 +160,23 @@ function wireLocalInheritance(
         containsRange(s.range, candidate.range),
       );
       if (classScope && classScope.id !== scope.id) {
-        scope.inheritedScopes.push(classScope.id);
+        // Pike refuses classes that inherit in a circle. Everything that reads
+        // `inheritedScopes` follows it to the end, so there is no circle in it.
+        if (!inheritsFrom(table, classScope.id, scope.id)) scope.inheritedScopes.push(classScope.id);
         return true;
       }
     }
+  }
+  return false;
+}
+
+/** Does the class get anything from `ancestorId`, at any depth, as wired so far? */
+function inheritsFrom(table: SymbolTable, scopeId: number, ancestorId: number): boolean {
+  const reached = new Set([scopeId]);
+  // Bounded: a set has each scope of the table once.
+  for (const id of reached) {
+    if (id === ancestorId) return true;
+    for (const inheritedId of table.scopeById.get(id)?.inheritedScopes ?? []) reached.add(inheritedId);
   }
   return false;
 }
@@ -397,7 +410,8 @@ function createSyntheticScope(
 
 /**
  * Recursively create nested synthetic scopes for inherited scopes,
- * preserving the full inheritance chain depth.
+ * preserving the full inheritance chain depth. The recursion ends, as no table
+ * has a circle in its `inheritedScopes`.
  */
 function createNestedScopes(
   table: SymbolTable,
