@@ -58,6 +58,8 @@ The assigned value replaces the guess. Against a declared type that says somethi
 
 **What flow says of a receiver is the last word on it.** Three later answers would otherwise contradict it, and stand back: the member that the symbol table bound to the first value when the file was read, the older resolver by type name, and the question to the compiler, which knows no flow. When flow finds the assignment but not its type, the compiler is asked for the type of the assigned expression rather than of the variable. A class that Pike implements in C (ADR 0064) is a value like any other: `o = Stdio.Buffer(); o->read` opens the page of that symbol.
 
+One case is left to them: the variable still holds the value it was declared with, and that has no class here, such as `mixed o = Calendar.now()`. An `objectp(o)` then says no more than the declaration did, and the older resolver finds `o->timezone` through the module.
+
 While a name is typed, an assigned expression with `this`, `this_object()` or `this_program` is not read, and the guess stands: the half-typed line can end the class or the function too early in the symbol table, and then `this` would be another object.
 
 **Half a statement is finished before it is read** (`completionReceiver.ts`). An editor closes each bracket by itself, so what a user has is `return z ? see(o->|)`, with no `;` and no other side. The brackets after the caret are written anew, with what a `for`, `foreach`, `switch` or `?:` still needs. How many of the open brackets the lines below close is counted, up to the first statement that ends there, in at most 20,000 characters: a condition or an argument list that goes on stays whole. The statement below `while (o->|)` stays its body, since what it assigns reaches the caret in the next round.
@@ -106,6 +108,7 @@ At most 400 places are read in a function of at most 200,000 characters, and in 
 
 - The members of a class that the variable no longer holds are gone.
 - Definition can resolve a use that references does not list: `.first f = .both(); f->depth` in tests/fixtures/rename/member-of-another-parent, where the assigned object says more than the declaration. Rename still refuses there, with its reason. The use is listed in `reference-inverse-fixtures.json`; the corpus has none.
+- The work grows in proportion to the text of the function. A function is read once for all the variables an expression names, its nodes are reached from above (the parser finds a parent by searching from the root), and a long evaluation lets other requests in every 20 ms. `tests/perf/requestGrowth.test.ts` holds this for 18 shapes of code: the first version blocked the server for seconds on one long word and on a long chain of `else if`.
 - While a name is typed, `sscanf(o->` does not parse until its format is written, and keeps the guess. A list whose comma is missing below the caret gets one, and nothing else is repaired below that line.
 
 ## Evidence
@@ -117,8 +120,8 @@ Measured 2026-12-25 against `main` at 94e9bd6.
 | `flow-typing-sweep.ts`, corpus: accesses with a missing or wrong answer | 8 of 72 | 0 |
 | The same, 2,000 of 3,923 accesses of Roxen 6.1 (seed 313) | 1,364 of 1,691 | 2 |
 | `completion-parity-sweep.ts`, 2,000 accesses of Roxen (seed 280): completion offers nothing | 775 | 317 |
-| `flowTyping.test.ts`, judged by `pike` 8.0.1116 and 8.0.1956 | 46 of 120 pass | 120 |
-| `mappingKeys.test.ts` | 10 of 26 pass | 26 |
+| `flowTyping.test.ts`, judged by `pike` 8.0.1116 and 8.0.1956 | 50 of 125 pass | 125 |
+| `mappingKeys.test.ts` | 11 of 28 pass | 28 |
 
 The two that are left in Roxen: `drop_module.pike:62`, where the declared class and the assigned one have nothing to do with each other, so the declaration stands; and `sscanf(args->`, which does not parse until its format is written.
 

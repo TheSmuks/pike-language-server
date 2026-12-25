@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hover on a member of Pike's library shows the signature of its source.** `Stdio.File()->close` had `void close()` for `int close(void|string how)`, and `Standards.ASN1.Types.Integer(4)->value` was a `string`. The documentation below it is the same.
+- **Completion in deeply nested brackets no longer blocks the server.** The time grew with the square of the depth.
 - **Hover on what Pike implements in C describes that symbol.** `entry->time` of a `HTTPAccept.LogEntry` showed the global `time()`, and so did a bare `write` in a class that inherits `_Stdio.Fd`. `Gmp`, an operator of a C class and an undocumented member such as `image->blur` had no hover, or only the compiler's type.
 - **A changed setting takes effect also when the server hangs.** The extension waited for the old server and never started a new one. It also took its own restart for a crash, and logged one.
 - **A class that inherits itself no longer stops the server.** With `class Simple { inherit Lib.Simple; }` in `Lib.pmod`, or `class Item { inherit Item; }` over three files, the server could stop answering, take a whole core and ignore every signal but SIGKILL; `check` over Pike's `lib` never ended. Two classes of one file that inherit each other could leave the file without completion and navigation.
