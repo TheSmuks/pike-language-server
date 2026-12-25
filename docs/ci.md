@@ -16,7 +16,7 @@ job is missing here, or is listed here and does not exist.
 | `dep-update.yml` | Mondays, a change of `pike.json`, by hand | Opens a pull request with new pmp dependencies, then starts `ci.yml` on it |
 | `limitations-pull-request.yml` | pull request | Fails a pull request that closes an issue of `docs/known-limitations.md` and keeps its line. Reads the pull request only, never the network |
 | `limitations-live.yml` | daily, push to `main`, by hand | Asks GitHub whether the listed issues are still open. Never runs for a pull request |
-| `release.yml` | release published | Builds, checks and publishes every artifact |
+| `release.yml` | release published, by hand (dry run) | Builds, checks and publishes every artifact |
 
 Every workflow that runs on pull requests cancels its older run on the same
 branch, except `limitations-pull-request.yml`: cancelling kept the run that had
@@ -51,7 +51,14 @@ into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
 | `build-binaries` | Builds the standalone binaries for five platforms and attaches them |
 | `build-tarball` | Builds the standalone tarball and attaches it |
 | `publish-npm` | Publishes the npm package |
+| `checksums` | Writes `SHA256SUMS` over the VSIX, the binaries and the tarball, signs a build provenance attestation for each, and attaches the sums |
 | `verify-published` | Asks the Marketplace and npm which version they offer |
+
+A dry run builds, checks and attests everything and publishes nothing:
+`gh workflow run release.yml --ref <branch>`. Each step that publishes has the
+condition `github.event_name == 'release'`, and
+`tests/tooling/releaseWorkflow.test.ts` fails when one does not. The
+attestation itself is public and permanent, so a dry run leaves one behind.
 
 The Marketplace and npm accept a release from the file name `release.yml`
 only. Do not rename it. See "Releasing" in `AGENTS.md`.
