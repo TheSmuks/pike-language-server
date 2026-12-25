@@ -80,6 +80,8 @@ interface Query {
   /** What bare names mean that the file does not declare, by where they are asked: see `placeOfUndeclared`. */
   undeclared: Map<string, Verdict>;
   turn: RequestTurn;
+  /** The one file to search; what the name means takes them all. */
+  within: string | undefined;
   /** Rename must know of `x["name"]` and `MACRO(name)`, for which it reads the text. References does without. */
   inText: boolean;
 }
@@ -91,13 +93,14 @@ interface Query {
  * list cut short looks like all of it.
  */
 export async function occurrencesAt(
-  index: WorkspaceIndex, uri: string, at: Location, { inText = false, token }: { inText?: boolean; token?: CancellationToken } = {},
+  index: WorkspaceIndex, uri: string, at: Location,
+  { inText = false, within, token }: { inText?: boolean; within?: string; token?: CancellationToken } = {},
 ): Promise<Occurrences | null> {
   const ctx = index.resolutionCtx();
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
-  const query: Query = { index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText };
+  const query: Query = { index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within };
   try {
     const home = normalizeUri(uri);
     const known = files.find(file => file.uri === home);
@@ -119,6 +122,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
   const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files };
   for (const file of files) {
+    if (query.within !== undefined && file.uri !== query.within) continue;
     await addNames(query, found, file, isOwnText);
     if (query.inText && !isOwnText) await addStrings(query, found, file);
   }

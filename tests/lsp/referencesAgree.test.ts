@@ -4,7 +4,8 @@
  *
  * Each case is a small program that Pike runs. `§` marks every place that
  * names the same thing. All files are open, and asking from any of the marks
- * must list exactly the marks.
+ * must list exactly the marks. Document highlight lists those of the file, and
+ * Go to Definition on a declaration's own name lists the others.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -87,14 +88,27 @@ describe("references are the same from every place", () => {
         }
         expect(places.length).toBeGreaterThan(1);
         const expected = places.map(shown).sort();
+        let lists = 0;
         for (const asked of places) {
-          const listed = await server.client.sendRequest("textDocument/references", {
-            textDocument: { uri: uriOf(asked.file) }, position: asked, context: { includeDeclaration: true },
-          }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
-          const answer = listed.map(({ uri, range }) =>
-            shown({ file: fileURLToPath(uri).slice(root.length + 1), ...range.start }));
-          expect({ asked: shown(asked), answer: answer.sort() }).toEqual({ asked: shown(asked), answer: expected });
+          const at = { textDocument: { uri: uriOf(asked.file) }, position: { line: asked.line, character: asked.character } };
+          const placesOf = (locations: Array<{ uri: string; range: { start: { line: number; character: number } } }>): string[] =>
+            locations.map(({ uri, range }) => shown({ file: fileURLToPath(uri).slice(root.length + 1), ...range.start })).sort();
+          const listed = placesOf(await server.client.sendRequest("textDocument/references", { ...at, context: { includeDeclaration: true } }));
+          expect({ asked: shown(asked), listed }).toEqual({ asked: shown(asked), listed: expected });
+
+          const painted = await server.client.sendRequest("textDocument/documentHighlight", at) as Array<{ range: { start: { line: number; character: number } } }>;
+          const highlighted = placesOf(painted.map(({ range }) => ({ uri: at.textDocument.uri, range })));
+          expect({ asked: shown(asked), highlighted }).toEqual({
+            asked: shown(asked), highlighted: places.filter(({ file }) => file === asked.file).map(shown).sort() });
+
+          const defined = await server.client.sendRequest("textDocument/definition", at) as Parameters<typeof placesOf>[0] | null;
+          if (!Array.isArray(defined)) continue;
+          lists++;
+          expect({ asked: shown(asked), defined: placesOf(defined) }).toEqual({
+            asked: shown(asked), defined: expected.filter(place => place !== shown(asked)) });
         }
+        // Once: on the declaration.
+        expect(lists).toBe(1);
       } finally {
         await server.teardown();
       }

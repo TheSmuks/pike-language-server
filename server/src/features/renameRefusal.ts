@@ -54,13 +54,13 @@ export async function refusal(
 /** What the declarations alone say. */
 function ruleRefusal(index: WorkspaceIndex, found: Occurrences): string | null {
   const { name, declarations, library, tooDeep } = found;
-  if (declarations.some(({ decl }) => isFile(decl))) return `"${name}" is the name of a file. Rename the file instead.`;
   // What `add_constant("name", …)` declares is in no scope.
-  if (declarations.some(({ decl }) => decl.scopeId === -1) || isRegistered(index, found)) {
+  if (declarations.some(({ decl }) => decl.scopeId === -1 && !isFile(decl)) || isRegistered(index, found)) {
     return `"${name}" is registered with add_constant(), and any program can look it up by that name.`;
   }
   const foreign = declarations.find(({ uri }) => isLibraryFile(index.resolutionCtx(), uri));
   if (foreign) return `"${name}" is declared outside the workspace, in ${uriToPath(foreign.uri)}.`;
+  if (declarations.some(({ decl }) => isFile(decl))) return `"${name}" is the name of a file. Rename the file instead.`;
   if (isCalledByPike(found.files, found)) {
     return `Pike itself calls "${name}" by this name, and would no longer find it.`;
   }
