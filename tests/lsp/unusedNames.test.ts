@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { DiagnosticTag, type Diagnostic } from "vscode-languageserver/node";
 import { compileAll, LiveDiagnostics } from "../helpers/liveQuickFixes";
+import { MISTAKES } from "../fixtures/mistakes";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import { createTestServer, type TestServer } from "./helpers";
 
@@ -58,6 +59,15 @@ describe.skipIf(!pikeAvailable)("one diagnostic per unused name, on the name", (
 
   test("each is published once, where it is declared", () => {
     expect(published.map(placeOf).sort(byPlace)).toEqual(markedPlaces().sort(byPlace));
+  });
+
+  test("a name with letters beyond ASCII is marked once too", async () => {
+    // Pike's message has lost the letters, or has them as bytes.
+    const { source } = MISTAKES.find(({ name }) => name === "unused names with letters beyond ASCII")!;
+    const found = await new LiveDiagnostics(server, () => true).open("file:///unused/letters.pike", source);
+    const marked = found.map(({ range }) => source.split("\n")[range.start.line].slice(range.start.character, range.end.character));
+    expect(marked.sort()).toEqual(["oanvänd", "räksmörgås"]);
+    expect(found.map(({ source: by }) => by)).toEqual(["pike", "pike"]);
   });
 
   test("each is faded and has the code of its kind", () => {

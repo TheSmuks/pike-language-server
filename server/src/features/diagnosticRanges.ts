@@ -49,10 +49,12 @@ export function unusedNameRange(
 
 /** The nodes on this row that declare `name`. */
 function declaredNames(tree: Tree, text: string, row: number, name: string): Node[] {
+  // In a file with `#charset`, Pike writes a letter beyond ASCII so that it cannot be read back.
+  const spelling = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\uFFFD", ".");
   const nodes: Node[] = [];
-  for (let column = text.indexOf(name); column >= 0; column = text.indexOf(name, column + name.length)) {
+  for (const { 0: spelled, index: column } of text.matchAll(new RegExp(spelling, "gu"))) {
     const node = tree.rootNode.descendantForPosition({ row, column });
-    if (node?.text !== name) continue;
+    if (node?.text !== spelled) continue;
     if (node.parent?.childrenForFieldName("name").some(child => child?.id === node.id)) nodes.push(node);
   }
   return nodes.filter(node => /_decl(?:aration)?$/.test(node.parent?.type ?? ""));
