@@ -46,7 +46,7 @@ describe("lifecycle: capabilities", () => {
     // navigationDocumentFeatures.ts.
     expect(caps.semanticTokensProvider).toMatchObject({ full: { delta: true }, range: true });
     // '.' member access, '>' for `->`, ':' for `::`, '!' for the `//!` autodoc marker.
-    expect(caps.completionProvider?.triggerCharacters).toEqual(['.', '>', ':', '!']);
+    expect(caps.completionProvider?.triggerCharacters).toEqual(['.', '>', ':', '!', '"']);
   });
 
   test("initialize response carries serverInfo with name and a semver-or-dev version", async () => {

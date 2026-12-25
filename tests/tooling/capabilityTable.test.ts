@@ -14,7 +14,7 @@ describe("the capability table of docs/other-editors.md", () => {
     capabilities.completionProvider.triggerCharacters.push("@");
     delete capabilities.hoverProvider;
     const table = capabilityTable(capabilities);
-    expect(table).toContain("after `.` `>` `:` `!` `@`");
+    expect(table).toContain("after `.` `>` `:` `!` `\"` `@`");
     expect(table).not.toContain("textDocument/hover");
   });
 

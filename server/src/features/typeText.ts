@@ -80,10 +80,18 @@ export function indexedType(alternative: string): string | null {
 
 /** What `mapping(K:V)` holds, also under `value->key`. */
 export function mappedType(alternative: string): string | null {
+  return mappingParts(alternative)?.[1] ?? null;
+}
+
+/** The type of the keys of `mapping(K:V)`. */
+export function keyedType(alternative: string): string | null {
+  return mappingParts(alternative)?.[0] ?? null;
+}
+
+function mappingParts(alternative: string): string[] | null {
   const mapping = argumentOf(alternative, "mapping");
-  if (mapping === null) return null;
-  const parts = splitTopLevel(mapping, ":");
-  return parts.length === 2 ? parts[1].trim() : null;
+  const parts = mapping === null ? [] : splitTopLevel(mapping, ":").map(part => part.trim());
+  return parts.length === 2 ? parts : null;
 }
 
 /** The type a call of one alternative returns: `function(int:Foo)` → Foo. */

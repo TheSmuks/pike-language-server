@@ -23,6 +23,7 @@ import { isWrittenInFile } from "./query";
 import {
   accessReferenceAt,
   boundDefinitionAt,
+  readDocument,
   resolveAccessDeclaration,
   resolveAccessQualifiedType,
   type ResolutionContext,
@@ -44,6 +45,8 @@ import { canAskCompiler } from "./compilerType";
 import { isAccessOperator } from "./expressionType";
 import { describePredef, hoverInC } from "./hoverBuiltin";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
+import { mappingKeyHover } from "./hoverMappingKey";
+import { keyAt } from "./mappingKeys";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
 import { hoverFromModulePath, hoverFromRunningPike } from "./hoverModulePath";
@@ -184,10 +187,13 @@ async function handleHover(
   // `Outer::this` leads to a class, and is described as that class's object.
   const decl = isScopedThisAt(table, params.position)
     ? null : await boundDefinitionAt(resolutionCtx, table, doc.uri, params.position);
+  const key = decl ? null : await withBorrowedTree(parse(doc.getText(), doc.uri), tree => keyAt(
+    ctx.index.resolutionCtx(), { root: tree.rootNode, table }, doc.uri, params.position, uri => readDocument(ctx, uri)));
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
-    : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
+    : key ? null : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
   const typed = await withCompilerType(ctx, table, doc.getText(), params, { decl, hover }, token);
+  if (key) return mappingKeyHover(doc.uri, key, typed);
 
   // Every tier computes its own range from what it resolved; only this knows
   // what the user actually hovered.

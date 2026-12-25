@@ -13,27 +13,29 @@ import { buildSymbolTable, type Location, type SymbolTable } from "./symbolTable
 import type { CompletionContext } from "./completionTrigger";
 import { compilerMembers, type CompletedFile, type Receiver } from "./completion-compiler";
 import { finishedSource, type MemberAccess } from "./completionReceiver";
+import { keyItems } from "./completion-keys";
+import { readText, resolutionFor } from "./completion-resolution";
 import { declToCompletionItem } from "./completion-items";
 import { getStdlibTopLevel } from "./completion-stdlib";
 import { addResolvedMembers, addStdlibMembersByType } from "./completion-stdlib-members";
 import { ExpressionTyper } from "./expressionType";
 import type { Program } from "./expressionValue";
 import { mayHaveMembers, type FlowOptions } from "./flowValues";
+import { isIdentifier } from "./identifierText";
+import { mappingValueType } from "./mappingKeys";
 import { libraryPathOf } from "./libraryPath";
 import { scopeAt } from "./nameBinding";
 import { outlineText } from "./outlineText";
 import { membersOf } from "./programMembers";
 import type { ResolutionContext } from "./workspaceResolution";
 import { parse } from "../parser";
-import { normalizeUri, uriToPath } from "../util/uri";
-import { readSource } from "../util/sourceDecoder";
 
 /** Members of a module come first, before those the bundled index documents (10). */
 const MODULE_MEMBER_PRIORITY = 0;
 const OBJECT_MEMBER_PRIORITY = 5;
 
 /** A place to complete at: the caret, and the open file it is in. */
-interface Caret { at: Location; offset: number; root: Node; table: SymbolTable }
+export interface Caret { at: Location; offset: number; root: Node; table: SymbolTable }
 
 /** The members to offer. `isLate` when the compiler may still know some: ask again. */
 interface Found { items: CompletionItem[]; isLate: boolean }
@@ -98,10 +100,14 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   const isTyping = isUnfinished(caret, ctx.source);
   const flow: FlowOptions = isTyping ? { finished: () => repair.tree() } : {};
   let file: CompletedFile = { uri: ctx.uri, source: ctx.source, root: caret.root, table: caret.table };
-  let items = await membersAt(file, caret.at, receiver.text, ctx, flow);
-  if (items.length === 0 && isTyping) {
+  let { items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow);
+  if (items.length === 0 && valueType === null && isTyping) {
     file = repair.file();
-    items = await membersAt(file, caret.at, receiver.text, ctx, flow);
+    ({ items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow));
+  }
+  if (valueType !== null) {
+    const root = isTyping ? repair.tree().rootNode : caret.root;
+    items.push(...keyItems({ root, table: file.table }, receiver, caret.at, valueType).filter(({ label }) => isIdentifier(label)));
   }
   // After `if (stringp(x))` the compiler, asked what `x` was declared with, would answer for another value.
   const can = flow.settled?.name === receiver.text ? mayHaveMembers(flow.settled.values) : "object";
@@ -110,10 +116,10 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   return await compilerMembers(file, receiver, caret.at, resolutionFor(file.table, ctx), ctx.askCompiler, { given, isArray: can === "array" });
 }
 
-/** The members of what `receiver` can be in the file that has this source and table. */
+/** The members of what `receiver` can be in the file that has this source and table, and what it holds when it can be a mapping. */
 async function membersAt(
   { source, table }: CompletedFile, at: Location, receiver: string, ctx: CompletionContext, flow: FlowOptions,
-): Promise<CompletionItem[]> {
+): Promise<{ items: CompletionItem[]; valueType: string | null }> {
   const resolution = resolutionFor(table, ctx);
   const typer = new ExpressionTyper(resolution, async uri => uri === ctx.uri ? source : await readText(ctx, uri), { flow });
   const items: CompletionItem[] = [];
@@ -122,39 +128,13 @@ async function membersAt(
     await typer.sources.treeOf(ctx.uri, ctx.uri, source === ctx.source ? undefined : text => parse(text));
     const place = { table, uri: ctx.uri, scopeId: scopeAt(table, at), at };
     const seenNames = new Set<string>();
-    for (const program of await typer.programsOf(await typer.written(receiver, place))) {
+    const values = await typer.written(receiver, place);
+    for (const program of await typer.programsOf(values)) {
       await addMembers(program, resolution, ctx, items, seenNames);
     }
+    return { items, valueType: await mappingValueType(typer, values) };
   } finally {
     typer.dispose();
-  }
-  return items;
-}
-
-/** The index, with the file of the caret answered by the table completion works on. */
-function resolutionFor(table: SymbolTable, ctx: CompletionContext): ResolutionContext {
-  const resolution = ctx.index.resolutionCtx();
-  const own = normalizeUri(ctx.uri);
-  const files = new Map(resolution.files);
-  files.delete(own);
-  return {
-    ...resolution,
-    files,
-    outline: async (uri, name) => {
-      if (normalizeUri(uri) === own) return table;
-      if (resolution.outline) return await resolution.outline(uri, name);
-      return (await resolution.onDemandIndex?.(uri))?.symbolTable ?? null;
-    },
-  };
-}
-
-async function readText(ctx: CompletionContext, uri: string): Promise<string | null> {
-  if (ctx.readText) return await ctx.readText(uri);
-  try {
-    return await readSource(uriToPath(uri));
-  } catch (err) {
-    console.debug(`[completion] cannot read ${uri}:`, err);
-    return null;
   }
 }
 

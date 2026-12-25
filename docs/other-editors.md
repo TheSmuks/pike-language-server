@@ -370,7 +370,7 @@ completion plugin gives you `capabilities` to pass to the client.
 |---|---|---|
 | Document updates | `textDocument/didChange` | changed parts only |
 | Hover: type and documentation | `textDocument/hover` |  |
-| Completion | `textDocument/completion` | after `.` `>` `:` `!` |
+| Completion | `textDocument/completion` | after `.` `>` `:` `!` `"` |
 | Parameter hints | `textDocument/signatureHelp` | after `(` `,` |
 | Go to Definition | `textDocument/definition` |  |
 | Go to Declaration | `textDocument/declaration` |  |
