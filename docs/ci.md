@@ -74,6 +74,10 @@ It builds Pike 8.0.1116 from the source release, puts `pike` and `pmp` on
 - A check of this project's code goes into `ci.yml`: a step when an existing
   job has what it needs, a job when it can fail for its own reasons.
 - A policy that has nothing to do with the code gets its own workflow file.
+- A step that downloads something retries: `curl --fail --location --retry 5
+  --retry-all-errors --output <file> <url>`, or `bash scripts/retry.sh
+  <command>` for everything else. `bun scripts/check-fetch-retries.ts` lists
+  the steps and scripts that do not, and the test gate runs it.
 - A new job goes into the table above and into the `needs` list of
   `dispatched-status`. Otherwise a run started by hand reports success without
   it.

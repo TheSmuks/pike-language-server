@@ -47,7 +47,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+        shell: bash # pwsh may find WSL's bash first
       - run: bun run typecheck
 
   pike-fmt:
@@ -63,7 +64,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - run: bun run fmt:check
 
   unit-tests:
@@ -84,7 +85,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+        shell: bash # pwsh may find WSL's bash first
       # This job installs no Pike, so it runs the Pike-independent subset on
       # every OS. The full suite needs a real Pike oracle and runs in the `test`
       # job below, which builds one. Running `bun test` here only ever "passed"
@@ -113,11 +115,11 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
       - name: Install VSCE
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
       - run: bash scripts/smoke-test.sh
       - name: Standalone server serves LSP over stdio (Neovim/Helix path)
         run: bun run check:standalone
@@ -154,14 +156,14 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
       # Only the vsix target packages with vsce (scripts/build-vsix.sh shells
       # out to it); the other three artifacts never touch it.
       - name: Install VSCE
         if: matrix.artifact == 'vsix'
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
       - name: ${{ matrix.artifact }} serves LSP
         run: bash scripts/check-distributions.sh ${{ matrix.artifact }}
 
@@ -178,11 +180,11 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install VSCode test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libgbm1 libasound2t64
+          bash scripts/retry.sh sudo apt-get update
+          bash scripts/retry.sh sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libgbm1 libasound2t64
       - name: Install Pike and pmp modules
         uses: ./.github/actions/setup-pike-introspect
 
@@ -201,7 +203,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       # Must precede the test run: it puts pike on PATH (the server reads
       # --show-paths from it) and installs modules/Introspect.pmod, without
