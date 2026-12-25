@@ -64,7 +64,7 @@ jobs:
             bun-${{ runner.os }}-
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -73,7 +73,7 @@ jobs:
         run: bun run build:extension
 
       - name: Install VSIX packager
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
 
       - name: Package VSIX
         run: bash scripts/build-vsix.sh --release
@@ -83,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VSIX_PATH=$(cat out/.latest-vsix)
-          gh release upload "${{ github.event.release.tag_name }}" "$VSIX_PATH" --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" "$VSIX_PATH" --clobber
 
       # Trusted publishing (OIDC), no stored token: the PAT this used expired
       # and v0.9.0 and v0.9.1 never reached the Marketplace. The publisher's
@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -128,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist-binary/* --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" dist-binary/* --clobber
 
   # Standalone tarball — no build, but needs Node or Bun on the user's box.
   #
@@ -148,7 +148,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
@@ -179,7 +179,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist-tarball/*.tar.gz --clobber
+          bash scripts/retry.sh gh release upload "${{ github.event.release.tag_name }}" dist-tarball/*.tar.gz --clobber
 
   # npm package — `npm i -g pike-language-server`, runs on Node 18+.
   #
@@ -200,7 +200,7 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
