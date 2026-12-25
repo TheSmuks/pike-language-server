@@ -80,3 +80,20 @@ describe.skipIf(!pikeAvailable)("a file is compiled with its own folder first, w
     }
   }
 });
+
+describe.skipIf(!pikeAvailable)("a folder in another one", () => {
+  for (const folders of [["outer/inner", "outer"], ["outer", "outer/inner"]]) {
+    test(`its modules are not the outer folder's: folders ${folders}`, async () => {
+      write({
+        "outer/Util.pmod": "int only() { return 1; }\n", "outer/inner/Util.pmod": 'string only() { return "7"; }\n',
+        "outer/main.pike": "int main() { return Util.only() - 1; }\n",
+        "outer/inner/main.pike": "int main() { return sizeof(Util.only()) - 1; }\n",
+      });
+      const { open } = await start(folders);
+      for (const [file, own, other] of [["outer/main.pike", "outer", "outer/inner"], ["outer/inner/main.pike", "outer/inner", "outer"]]) {
+        expect(pikeRuns(paths(own, other), join(root, file)).status).toBe(0);
+        expect({ file, messages: await open(file) }).toEqual({ file, messages: [] });
+      }
+    }, 60_000);
+  }
+});

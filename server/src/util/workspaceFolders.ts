@@ -50,7 +50,9 @@ export function ownFolderFirst(root: WorkspaceRoot, file: string, paths: string[
   if (foldersOf(root).length < 2) return paths;
   const own = folderOf(root, file);
   if (own === undefined) return paths;
-  return [...paths.filter((path) => isInside(own, path)), ...paths.filter((path) => !isInside(own, path))];
+  // A path in a folder that lies in this one is that folder's.
+  const isOwn = (path: string): boolean => folderOf(root, path) === own;
+  return [...paths.filter(isOwn), ...paths.filter((path) => !isOwn(path))];
 }
 
 /** `src/dog.pike` as a message names it; with several folders, `project/src/dog.pike`. */
