@@ -61,6 +61,8 @@ export const DEFAULT_CONFIG: PikeWorkerConfig = {
 export interface RelatedMessage extends Pick<PikeDiagnostic, "line" | "message" | "file" | "expected_type" | "actual_type"> {
   /** Where the file is, when it is another one. */
   path?: string;
+  /** On an error of a file that did not compile. A line that continues a message has none. */
+  severity?: "error";
 }
 
 export interface PikeDiagnostic {

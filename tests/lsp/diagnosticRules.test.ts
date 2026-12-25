@@ -8,10 +8,12 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { DiagnosticSeverity, DiagnosticTag } from "vscode-languageserver/node";
 import type { CodeAction, Diagnostic } from "vscode-languageserver/node";
-import { applyAction, codeActionsFor, compileAll, LiveDiagnostics } from "../helpers/liveQuickFixes";
+import { applyAction, codeActionsFor, compileAll, LiveDiagnostics, runPike } from "../helpers/liveQuickFixes";
 import { pikeAvailable } from "../helpers/pikeAvailable";
+import { inOwnFolder } from "../helpers/programFolders";
 import { readPages } from "../../scripts/diagnostics-index";
 import { EXTENSION_MANIFEST_PATH } from "../../scripts/sync-manifest";
 import { DIAGNOSTIC_CODES } from "../../server/src/features/diagnosticCodes";
@@ -237,6 +239,24 @@ describe.skipIf(!pikeAvailable)("a comment", () => {
     const uri = `file:///rules/comment${files}.pike`;
     await open(source);
     expect(codes(await live.until(uri, found => found.some(({ code }) => code === "deprecated")))).toEqual(["deprecated"]);
+  });
+
+  test("a file that does not compile: its errors stay when only the failure is suppressed", async () => {
+    const program = inOwnFolder("// pike-lsp: ignore-next-line compilation-failed, program-not-found, not-a-program\ninherit \"other.pike\";\n",
+      { "other.pike": "int f() {\n  int n = \"x\";\n  return n;\n}\n" });
+    const [{ messages }] = await runPike([program]);
+    expect(messages.filter(({ file }) => file.endsWith("other.pike")).map(({ line, message }) => `${line} ${message}`)).toEqual(
+      ["2 Bad type in assignment.", "2 Expected: int.", "2 Got     : string(120..120)."]);
+    const uri = pathToFileURL(program.file).href;
+    const found = await live.open(uri, program.source);
+    expect(found.map(({ code, message, range }) => [code, message, range.start.line])).toEqual(
+      [["bad-assignment-type", "other.pike:2: Bad type in assignment.\nExpected: int\nGot: string(120..120)", 1]]);
+
+    // The quick fix names what the failure holds, so that this does not come up.
+    const bare = program.source.split("\n").slice(1).join("\n");
+    const second = pathToFileURL(program.file.replace("main", "second")).href;
+    const [action] = suppressing(await codeActionsFor(server, second, await live.open(second, bare)));
+    expect(await live.open(second.replace("second", "third"), applyAction(second, bare, action))).toEqual([]);
   });
 
   test("a comment is not put into a macro of several lines, and fixAll writes none", async () => {

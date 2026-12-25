@@ -166,15 +166,15 @@ async function collectQuickFixActions(
 }
 
 /**
- * The codes of a diagnostic and of what it holds from the same line. Without
+ * The codes of a diagnostic and of what it holds from the same line or from another file. Without
  * those of its follow-ups, these would come up once the first is suppressed.
  */
 function codesIn({ code, message, range, relatedInformation = [] }: Diagnostic, uri: string): string[] {
   const text = typeof message === "string" ? message : message.value;
   // A client that shows no related information has them as lines of the message.
   const messages = [...text.split("\n").slice(1), ...relatedInformation
-    .filter(({ location }) => location.uri === uri && location.range.start.line === range.start.line).map(related => related.message)];
-  const others = messages.map(line => compilerCode(line, "warning")).filter(other => COMPILER_CODES[other] !== undefined);
+    .filter(({ location }) => location.uri !== uri || location.range.start.line === range.start.line).map(related => related.message)];
+  const others = messages.map(line => compilerCode(line.split(/\n(?:Expected|Got): /)[0], "warning")).filter(other => COMPILER_CODES[other] !== undefined);
   return [...new Set([String(code), ...others])].filter(isSuppressible);
 }
 

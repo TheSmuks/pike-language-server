@@ -98,6 +98,7 @@ protected array(mapping) fold_continuations(array(mapping) raw, string severity,
     mapping entry = ([ "line": message["line"], "message": text ]);
     string origin = foreign_origin(message, compiled_file);
     if (origin) entry["file"] = origin;
+    mapping elsewhere = origin ? ([ "path": message["file"] ]) : ([]);
 
     if (Array.any(LOADING_FAILED, lambda(string start) { return has_prefix(text, start); })) {
       entry["message"] = (text / "\n")[0];
@@ -115,12 +116,11 @@ protected array(mapping) fold_continuations(array(mapping) raw, string severity,
       }
       if (has_value(text, "Function type:")) continue; // Its "Got" follows.
       if (Array.any(CONTINUATIONS, lambda(string start) { return has_prefix(text, start); })) {
-        head["related"] = (head["related"] || ({})) + ({ entry });
+        head["related"] = (head["related"] || ({})) + ({ entry + elsewhere });
         continue;
       }
     }
-    heads += ({ entry + ([ "severity": severity, "category": category_of(text) ])
-      + (origin ? ([ "path": message["file"] ]) : ([])) });
+    heads += ({ entry + ([ "severity": severity, "category": category_of(text) ]) + elsewhere });
   }
   return heads;
 }

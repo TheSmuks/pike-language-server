@@ -108,7 +108,7 @@ import { MessagePlaces } from "./diagnosticPlacing";
 import { MacroUses } from "./macroUses";
 import { foldDeprecated, nameDeprecated } from "./deprecatedMessages";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
-import { joinFollowUps, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
+import { joinFollowUps, messageElsewhere, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import type { DiagnosticRules } from "./diagnosticRules";
 import type { Tree } from "../parser";
@@ -164,7 +164,7 @@ export function mergeDiagnostics(
   const compilerDiags = pikeDiags.map((pd, i) => {
     const diagnostic = buildPikeDiagnostic(pd, ranges[i], lines, documentPath);
     if (diagnostic.code === CODE_DEPRECATED && folding.names.has(i)) return nameDeprecated(diagnostic, lintDiags ?? [], documentUri);
-    return pd.related ? { ...diagnostic, relatedInformation: relatedLines.of(pd, diagnostic.range) } : diagnostic;
+    return relatedLines.addTo(diagnostic, pd);
   });
   return [
     ...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags),
@@ -217,7 +217,7 @@ function foreignDiagnostic(pd: PikeDiagnostic, lines: string[]): Diagnostic {
       end: { line, character: text.length },
     },
     ...severityAndSource(pd),
-    message: `${baseName(pd.file!)}:${pd.line}: ${pd.message}`,
+    message: messageElsewhere({ ...pd, file: baseName(pd.file!) }),
     code: codeOf(pd),
   };
 }

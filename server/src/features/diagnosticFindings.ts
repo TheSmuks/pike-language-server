@@ -8,15 +8,18 @@
  */
 
 import { basename } from "node:path";
-import type { Diagnostic, DiagnosticRelatedInformation, Range } from "vscode-languageserver-types";
+import { DiagnosticSeverity, type Diagnostic, type DiagnosticRelatedInformation, type Range } from "vscode-languageserver-types";
 import type { PikeDiagnostic, RelatedMessage } from "./pikeWorkerTypes";
+import { compilerCode } from "./diagnosticCodes";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
 import { pathToUri, uriToPath } from "../util/uri";
 
 /** A diagnostic with the messages that follow from it. */
 export interface Finding extends Diagnostic {
-  followUps?: Diagnostic[];
+  followUps?: Finding[];
+  /** On an error of another file: its line there, for as long as it follows from a message of this one. */
+  elsewhere?: DiagnosticRelatedInformation;
   /** On a use of a deprecated name that Pike knows is deprecated: the declared type. */
   pikeKnows?: { type?: string };
 }
@@ -30,10 +33,12 @@ export function firstHead(heads: (number | null)[], i: number): number {
 }
 
 /** Join each message to the one it follows from. `heads` has the index of that one, or null. */
-export function joinFollowUps(diagnostics: Diagnostic[], heads: (number | null)[]): Finding[] {
+export function joinFollowUps(diagnostics: Finding[], heads: (number | null)[]): Finding[] {
   const findings = diagnostics.map((diagnostic): Finding => ({ ...diagnostic }));
   findings.forEach((finding, i) => {
-    if (heads[i] !== null) (findings[firstHead(heads, i)].followUps ??= []).push(finding);
+    if (heads[i] === null) return;
+    const { followUps = [], ...own } = finding;
+    (findings[firstHead(heads, i)].followUps ??= []).push(own, ...followUps);
   });
   return findings.filter((_, i) => heads[i] === null);
 }
@@ -55,9 +60,9 @@ export function changeMessages(findings: Finding[], change: (message: Diagnostic
 }
 
 /** The finding as one diagnostic, with its follow-ups as related information. */
-export function withFollowUps({ followUps = [], pikeKnows: _, relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
-  const related = [...relatedInformation, ...followUps.flatMap(({ message, range, relatedInformation: more = [] }) =>
-    [{ location: { uri, range }, message: textOf(message) }, ...more])];
+export function withFollowUps({ followUps = [], pikeKnows: _, elsewhere: __, relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
+  const related = [...relatedInformation, ...followUps.flatMap(({ message, range, elsewhere, relatedInformation: more = [] }) =>
+    [elsewhere ?? { location: { uri, range }, message: textOf(message) }, ...more])];
   // Pike repeats "Using deprecated int value." while it compares types, see deprecatedMessages.ts.
   const isRepeated = (text: string, i: number): boolean =>
     text === textOf(diagnostic.message) || related.findIndex(({ message }) => message === text) < i;
@@ -79,6 +84,11 @@ export function relatedAsText(diagnostic: Diagnostic, uri: string): Diagnostic {
   return { ...rest, message: [textOf(rest.message), ...lines].join("\n") };
 }
 
+/** A message about another file, where only this one is shown. */
+export function messageElsewhere(pd: Pick<PikeDiagnostic, "file" | "line" | "message" | "expected_type" | "actual_type">): string {
+  return `${pd.file}:${pd.line}: ${pikeMessageText(pd)}`;
+}
+
 /** A compiler message as published: Pike's text, then the types it names. */
 export function pikeMessageText(pd: Pick<PikeDiagnostic, "message" | "expected_type" | "actual_type">): string {
   const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
@@ -96,8 +106,29 @@ export class RelatedLines {
   private braces = 0;
   constructor(private readonly uri: string, private readonly lines: string[] | undefined) {}
 
-  of({ line, related = [] }: PikeDiagnostic, range: Range): DiagnosticRelatedInformation[] {
-    return related.map(entry => ({ location: this.placeOf(entry, line, range), message: pikeMessageText(entry) }));
+  /**
+   * The message with what Pike printed below it. The errors of a file that did
+   * not compile are mistakes of their own, so each follows with its own code
+   * and stays when a setting or a comment takes the message away.
+   */
+  addTo(diagnostic: Diagnostic, { line, related = [] }: PikeDiagnostic): Finding {
+    const finding: Finding = { ...diagnostic };
+    let above = finding;
+    for (const entry of related) {
+      const there = { location: this.placeOf(entry, line, diagnostic.range), message: pikeMessageText(entry) };
+      if (entry.severity === undefined) {
+        // Without a path it is about this file again.
+        const owner = entry.path === undefined ? finding : above;
+        owner.relatedInformation = [...owner.relatedInformation ?? [], there];
+        continue;
+      }
+      above = {
+        range: diagnostic.range, severity: DiagnosticSeverity.Error, source: "pike", code: compilerCode(entry.message, entry.severity),
+        message: messageElsewhere(entry), elsewhere: there,
+      };
+      (finding.followUps ??= []).push(above);
+    }
+    return finding;
   }
 
   private placeOf({ message, path, line }: RelatedMessage, headLine: number, range: Range): { uri: string; range: Range } {
