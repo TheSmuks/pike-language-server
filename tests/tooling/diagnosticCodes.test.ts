@@ -87,7 +87,7 @@ describe.skipIf(!pikeAvailable)("the examples on the pages", () => {
 
   test("pike prints the message on the page, and it has the code of the page", () => {
     const printed = compiled.map((page, i) => {
-      const quoted = before[i].find(message => message.message.trim() === page.message);
+      const quoted = before[i].find(message => page.wordings.includes(message.message.trim()));
       return { code: quoted && codeOf(quoted), page: page.code };
     });
     expect(printed.filter(({ code, page }) => code !== page)).toEqual([]);

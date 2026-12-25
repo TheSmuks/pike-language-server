@@ -37,7 +37,7 @@
   "malformed-macro-definition": "‹#define ADD(a b) ((a) + (b))›",
   "merge-conflict": "‹<<<<<<< HEAD›",
   "message-directive": "‹#warning This module is experimental›",
-  "missing-accessor": "class Box { int `size() { return 1; } void grow() { ‹size› = 2; } }",
+  "missing-accessor": "class Box { int `size() { return 1; } } class Crate { inherit Box; void grow() { ::‹size› = 2; } }",
   "missing-argument-name": "int size(‹int›) { return 1; }",
   "missing-definition": "class Counter { int next() { return ‹step›(); } private int step(); }",
   "missing-token": "int main() { array a = ({ 1 }‹;› return sizeof(a); }",

@@ -16,6 +16,8 @@ export interface Page {
   code: string;
   /** What Pike or the server prints for `example`. */
   message?: string;
+  /** The message in the words of each version of Pike, that one first. */
+  wordings: string[];
   meaning: string;
   example?: string;
   /** Other files the example needs, by name. */
@@ -40,7 +42,8 @@ function parsePage(code: string, text: string): Page {
   return {
     code,
     message: block(intro, "text"),
-    meaning: intro.replace(/^# .*\n/, "").replace(/```text\n.*?\n```/s, "").trim(),
+    wordings: [...intro.matchAll(/```text\n(.*?)\n```/gs)].map(([, wording]) => wording),
+    meaning: intro.replace(/^# .*\n/, "").replace(/```text\n.*?\n```/gs, "").trim(),
     example: block(head, "pike"),
     files: Object.fromEntries([...head.matchAll(/```pike (\S+)\n(.*?)\n```/gs)].map(([, name, text]) => [name, `${text}\n`])),
     corrected: block(advice, "pike"),
