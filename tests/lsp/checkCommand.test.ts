@@ -138,9 +138,10 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     const { status, files, stderr, summary, exitStatus } = await report(["--settings", "settings.json"], root);
     const reasons = Object.fromEntries(files.filter((file) => file.notChecked).map((file) => [file.path, file.notChecked]));
     expect(reasons).toEqual({
-      "a_killed.pike": expect.stringContaining("SIGKILL"),
-      "b_left.pike": expect.stringContaining("exited (code=0"),
-      "c_slow.pike": expect.stringContaining("in time"),
+      // The compile's own reason. "The server failed: …" is the net below it.
+      "a_killed.pike": "Pike worker exited (code=null, signal=SIGKILL)",
+      "b_left.pike": "Pike worker exited (code=0, signal=null)",
+      "c_slow.pike": "Pike did not finish in time",
     });
     expect({ status, exitStatus, notChecked: summary.notChecked }).toEqual({ status: 2, exitStatus: 2, notChecked: 3 });
     expect(files.find(({ path }) => path === "d_error.pike")!.diagnostics.map(({ code }) => code)).toEqual(["undefined-identifier"]);
@@ -184,6 +185,48 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     };
     expect(await poll(isGone, 5_000)).toBe(true);
   }, 60_000);
+});
+
+/** What the server does when a part of it breaks cannot be asked for from outside. */
+describe.skipIf(!pikeAvailable)("check when the server breaks", () => {
+  const inProcess = async (breakIt: string): Promise<string> => {
+    const root = tree({ "clean.pike": CLEAN });
+    const script = `
+      import { CheckSession } from "${REPOSITORY}/server/src/check/session";
+      import { DEFAULT_SETTINGS } from "${REPOSITORY}/server/src/settings";
+      const settings = { ...DEFAULT_SETTINGS, pikeBinaryPath: "${PIKE_BINARY}", diagnosticMode: "saveOnly", workerRequestTimeoutMs: 1_000 };
+      const session = CheckSession.create("${root}", settings, true);
+      await session.start();
+      const { diagnosticManager, context } = session.server;
+      ${breakIt}
+      console.log((await session.check("${root}/clean.pike")).notChecked?.reason ?? "checked");
+      session.stop();
+      process.exit(0);`;
+    return (await run(["bun", "-e", script], REPOSITORY)).stdout.trim();
+  };
+
+  test("a file has an end, and a failure that is only logged is told", async () => {
+    expect(await Promise.all([
+      inProcess(""),
+      inProcess("diagnosticManager.onDidSave = () => new Promise(() => {});"),
+      inProcess(`const save = diagnosticManager.onDidSave.bind(diagnosticManager);
+        diagnosticManager.onDidSave = async (uri) => { await save(uri); void context.connection.sendNotification("pike/log", { level: "ERROR", lines: ["[parse] broken"] }); };`),
+    ])).toEqual(["checked", "the server was not done after 3000 ms", "the server failed: [parse] broken"]);
+  }, 60_000);
+
+  for (const [what, breaks] of [["an exception", 'throw new Error("broken")'], ["a rejection", 'void Promise.reject(new Error("broken"))']]) {
+    test(`${what} that nothing catches gives 2, not the 1 of a finding`, async () => {
+      const root = tree({ "slow.pike": uses("waits") });
+      const started = join(root, "started");
+      writeFileSync(join(root, "waits.pmod"), runs(`Stdio.write_file("${started}", "x"); sleep(50);`));
+      const preload = join(root, "preload.ts");
+      writeFileSync(preload, `import { existsSync } from "node:fs";
+        const timer = setInterval(() => { if (existsSync("${started}")) { clearInterval(timer); ${breaks}; } }, 50);`);
+      const { status, stderr } = await run(["bun", "--preload", preload, join(REPOSITORY, "server/src/main.ts"), "check", "--trust", "slow.pike"], root);
+      expect(stderr).toContain("broken");
+      expect(status).toBe(2);
+    }, 60_000);
+  }
 });
 
 describe.skipIf(!pikeAvailable)("what check looks at", () => {
