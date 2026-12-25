@@ -17,9 +17,10 @@ import { resolveGlobalName } from "./globalNames";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
+import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
 import { bindPathHead } from "./inheritPathBinding";
 import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
-import { countsAt, pathsInScope, pathsReachableBy, programPaths, type ProgramPath, type SourceFile } from "./programPaths";
+import { countsAt, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -252,8 +253,7 @@ function findInheritableDeclaration(
 export async function findInheritableInclude(
   ctx: ResolutionContext, table: SymbolTable, scope: Scope, uri: string, name: string,
 ): Promise<{ uri: string; decl: Declaration } | null> {
-  if (scope.kind !== "file") return null;
-  const found = await findInIncludes(ctx, table, uri, name);
+  const found = await findInIncludes(ctx, table, uri, name, [scope]);
   return found && isInheritable(found.decl) ? found : null;
 }
 
@@ -264,6 +264,51 @@ export async function findInheritableInclude(
  */
 export function isInheritable(decl: Declaration): boolean {
   return decl.kind !== "macro" && !PATH_KINDS.has(decl.kind) && !decl.modifiers?.includes("private");
+}
+
+/**
+ * The inherit that `name::` means, and the file it takes effect in. Pike
+ * 8.0.1116 looks in what the program inherits too, before the class around it:
+ * the one with the fewest hops, and of several the last. With
+ * `inherit "mid.pike";`, where mid.pike says `inherit "base.pike" : low;`,
+ * `low::rate()` is base.pike's.
+ */
+export async function qualifiedPath(
+  ctx: ResolutionContext, file: SourceFile, scopeId: number | null, name: string, programs: ResolvedPrograms,
+): Promise<{ file: SourceFile; path: ProgramPath } | null> {
+  for (const { id } of scopeChain(file.table, scopeId)) {
+    const seen = new Set<string>();
+    let level = [{ file, scopeId: id, depth: 0 }];
+    while (level.length > 0) {
+      const above: typeof level = [];
+      for (const program of level) {
+        const paths = pathsInScope(await programPaths(ctx, program.file), program.scopeId)
+          .filter(({ decl }) => decl.kind === "inherit");
+        const path = paths.find(({ decl }) => inheritMatchesQualifier(decl, name));
+        if (path) return { file: program.file, path };
+        if (program.depth < INHERIT_DEPTH_MAX) above.push(...await programsAbove(ctx, program, paths, programs, seen));
+      }
+      level = above;
+    }
+  }
+  return null;
+}
+
+/** The programs that `paths` of one inherit, those apart that were `seen` before. */
+async function programsAbove(
+  ctx: ResolutionContext, { file, depth }: { file: SourceFile; depth: number }, paths: readonly ProgramPath[],
+  programs: ResolvedPrograms, seen: Set<string>,
+): Promise<Array<{ file: SourceFile; scopeId: number; depth: number }>> {
+  const above: Array<{ file: SourceFile; scopeId: number; depth: number }> = [];
+  for (const path of paths) {
+    const target = await resolveInheritedProgram(ctx, file, path, programs);
+    const table = target && await liveSymbolTable(ctx, target.uri);
+    const scope = table && inheritedProgramScope(table, target.decl);
+    if (!scope || seen.has(`${target.uri}#${scope.id}`)) continue;
+    seen.add(`${target.uri}#${scope.id}`);
+    above.push({ file: { table, uri: target.uri }, scopeId: scope.id, depth: depth + 1 });
+  }
+  return above;
 }
 
 /** One program whose inherits are searched, instead of all around a reference. */
@@ -306,6 +351,11 @@ export async function resolveUnresolvedReference(
   // M.pmod/module.pmod, both M.pmod/sib.pike and M.pmod/sib.pmod writing
   // `return pub;` fail under Pike 8.0.1116 with `Undefined identifier pub.`
   // Roxen's RXML.pmod files write `RXML.parse_error`, not `parse_error`.
+  const isNamed = !search && ref.kind === "scope_access" && inheritSearchScope(ref) === "named";
+  if (isNamed) {
+    const named = await qualifiedPath(ctx, file, scopeAt(table, ref.loc), ref.scopeQualifier!, programs);
+    return named && await searchPaths(ctx, ref, named.file, [named.path], programs, seen, depth);
+  }
   const paths = search
     ? pathsInScope(all, search.scope.id).filter(path => search.isLexical || path.decl.kind === "inherit")
     : pathsReachableBy(ref, table, scopeAt(table, ref.loc), all);

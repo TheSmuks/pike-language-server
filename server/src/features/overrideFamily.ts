@@ -13,7 +13,7 @@
 import type { Declaration, Scope } from "./symbolTable";
 import type { Located } from "./crossFileDefinition";
 import { isWrittenInFile } from "./query";
-import { PATH_KINDS } from "./includedName";
+import { includedHeaders, PATH_KINDS } from "./includedName";
 import { liveSymbolTable } from "./liveSymbolTable";
 import { isProgram, pathsInScope, programPaths, type SourceFile } from "./programPaths";
 import { classNames, declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
@@ -97,7 +97,7 @@ async function familyIn(workspace: Workspace, target: Located): Promise<Override
   let search = workspace.searches.get(key);
   if (!search) {
     search = searchFor(workspace.ctx, target.decl.name, workspace.programs);
-    search.groups = workspace.files.flatMap(file => groupsNamed(file, target.decl.name, isMacro));
+    for (const file of workspace.files) search.groups.push(...await groupsNamed(workspace.ctx, file, target.decl.name, isMacro));
     await connectOverrides(search);
     // Known from here on: `class Row { class Row { … } }` asks for its own name.
     workspace.searches.set(key, search);
@@ -117,7 +117,8 @@ async function connectOverrides(search: Search): Promise<void> {
     if (!isProgram(group.scope)) continue;
     const ancestors = new Map<string, Program>();
     const overridden = await overriddenBy(search, group, ancestors, 0);
-    search.ancestorsOf.set(keyOf(first), ancestors);
+    // Programs that include one header have its declarations in common.
+    search.ancestorsOf.set(keyOf(first), new Map([...search.ancestorsOf.get(keyOf(first)) ?? [], ...ancestors]));
     if (isOwnToEachClass(search.name)) continue;
     for (const other of overridden) connect(search, first, other);
   }
@@ -147,7 +148,7 @@ async function connectReplacedClasses(workspace: Workspace, search: Search): Pro
       seen.add(keyOf(located));
       const program = classes.length > 1 ? programOf(workspace, located) : null;
       if (!program) continue;
-      const own = membersNamed(program, search.name);
+      const own = await membersNamed(workspace.ctx, program, search.name);
       const members = own.length > 0 ? own : await overriddenBy(search, program, new Map(), 0);
       for (const member of members) if (keyOf(member) !== keyOf(group.declarations[0])) connect(search, group.declarations[0], member);
     }
@@ -200,14 +201,15 @@ function familyOf(
 }
 
 /** What the file declares by the target's name, by scope. A macro is no member. */
-function groupsNamed(file: SourceFile, name: string, isMacro: boolean): Group[] {
+async function groupsNamed(ctx: ResolutionContext, file: SourceFile, name: string, isMacro: boolean): Promise<Group[]> {
   const groups = new Map<number, Group>();
-  for (const decl of declarationsNamed(file.table, name)) {
-    const scope = file.table.scopeById.get(decl.scopeId);
+  const written = declarationsNamed(file.table, name)
+    .filter(decl => isWrittenInFile(file.table, decl)).map(decl => ({ scopeId: decl.scopeId, located: { uri: file.uri, decl } }));
+  for (const { scopeId, located } of [...written, ...await includedNamed(ctx, file, name)]) {
+    const scope = file.table.scopeById.get(scopeId);
     // A scope copied from an inherited class is in that class's own file.
-    if (!scope || scope.sourceUri !== undefined || (decl.kind === "macro") !== isMacro) continue;
-    if (PATH_KINDS.has(decl.kind)) continue;
-    const located = { uri: isWrittenInFile(file.table, decl) ? file.uri : decl.sourceUri!, decl };
+    if (!scope || scope.sourceUri !== undefined || (located.decl.kind === "macro") !== isMacro) continue;
+    if (PATH_KINDS.has(located.decl.kind)) continue;
     const known = groups.get(scope.id);
     if (known) known.declarations.push(located);
     else groups.set(scope.id, { file, scope, declarations: [located] });
@@ -215,11 +217,29 @@ function groupsNamed(file: SourceFile, name: string, isMacro: boolean): Group[] 
   return [...groups.values()];
 }
 
+/**
+ * What the headers of a file declare at their top, with the scope it belongs
+ * to. Read from the headers: a table that was indexed before them, as in a scan,
+ * has no copies of their names.
+ */
+async function includedNamed(
+  ctx: ResolutionContext, { table, uri }: SourceFile, name: string,
+): Promise<Array<{ scopeId: number; located: Located }>> {
+  return (await includedHeaders(ctx, table, uri)).flatMap(header => {
+    const top = header.table.scopes.find(({ kind }) => kind === "file");
+    const named = top ? scopeDeclarationsNamed(header.table, top, name) : [];
+    return named.filter(decl => isWrittenInFile(header.table, decl))
+      .map(decl => ({ scopeId: header.scopeId, located: { uri: header.uri, decl } }));
+  });
+}
+
 /** The program's own members of that name that a subclass gets. */
-function membersNamed({ file: { table, uri }, scope }: Program, name: string): Located[] {
-  return scopeDeclarationsNamed(table, scope, name)
-    .filter(decl => decl.kind !== "macro" && !PATH_KINDS.has(decl.kind) && !decl.modifiers?.includes("private"))
-    .map(decl => ({ uri: decl.sourceUri ?? uri, decl }));
+async function membersNamed(ctx: ResolutionContext, { file, scope }: Program, name: string): Promise<Located[]> {
+  const written = scopeDeclarationsNamed(file.table, scope, name)
+    .filter(decl => isWrittenInFile(file.table, decl)).map(decl => ({ uri: file.uri, decl }));
+  const included = (await includedNamed(ctx, file, name)).filter(({ scopeId }) => scopeId === scope.id).map(({ located }) => located);
+  return [...written, ...included].filter(({ decl }) =>
+    decl.kind !== "macro" && !PATH_KINDS.has(decl.kind) && !decl.modifiers?.includes("private"));
 }
 
 /** The nearest declarations of the name in what a program inherits; `ancestors` collects the programs. */
@@ -239,7 +259,7 @@ async function overriddenBy(
     if (!table || !inherited) continue;
     const above: Program = { file: { table, uri: program.uri }, scope: inherited };
     ancestors.set(keyOf(program), above);
-    const own = membersNamed(above, name);
+    const own = await membersNamed(ctx, above, name);
     found.push(...own);
     // Further up still counts as an ancestor, whoever declares the name.
     const further = await overriddenBy(search, above, ancestors, depth + 1);

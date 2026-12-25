@@ -61,6 +61,17 @@ const CASES: Array<[name: string, output: string, files: Record<string, string>]
     "main.pike": "inherit \"base.pike\";\nint main() {\n  box = .box();\n  write(\"%d\", box->§throttle());\n  return 0;\n}\n" }],
   ["a member of a variable whose documentation has the type", "77", {
     "main.pike": "class R {\n  object root;\n  //! @decl R root;\n  //!   The first one.\n  int §id = 7;\n}\n//! @decl optional R other;\nobject other;\nint main() {\n  R r = R();\n  r->root = other = r;\n  write(\"%d\", r->root->§id);\n  show();\n  return 0;\n}\nvoid show() { write(\"%d\", other->§id); }\n" }],
+  ["a name of a header that a class includes in its body", "3333", {
+    "val.h": "int §val = 3;\n",
+    "one.pike": "class One {\n#include \"val.h\"\n  int own() { return §val; }\n}\n",
+    "two.pike": "inherit \"one.pike\";\nclass Two { inherit One; int sum() { return §val; } }\n",
+    "main.pike": "inherit \"two.pike\";\nint main() { One one = One(); write(\"%d%d%d%d\", one->§val, one->own(), Two()->sum(), Two()->§val); return 0; }\n" }],
+  ["a function, through the name of an inherit in another file", "49", {
+    "base.pike": "int §rate() { return 4; }\n",
+    "mid.pike": "inherit \"base.pike\" : low;\n",
+    "side.pike": "int rate() { return 9; }\n",
+    "near.pike": "inherit \"side.pike\" : low;\n",
+    "main.pike": "inherit \"mid.pike\";\nclass Near { inherit \"near.pike\"; int ask() { return low::rate(); } }\nint main() { write(\"%d%d\", low::§rate(), Near()->ask()); return 0; }\n" }],
   ["a member of another object of this program", "88", {
     "main.pike": "int §seven() { return 8; }\nint main() {\n  object o = object_program(this_object())();\n  object c, t;\n  c = object_program(t = this_object())();\n  write(\"%d%d\", o->§seven(), c->§seven());\n  return 0;\n}\n" }],
 ];

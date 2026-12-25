@@ -6,13 +6,13 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
 import { isAccess, getDefinitionAt, isWrittenInFile } from "./query";
 import {
-  resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
+  qualifiedPath, resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
 import { indexedSymbolTable } from "./liveSymbolTable";
 import { declarationsOnLine, referencesAt } from "./tableLookup";
-import { pathsReachableBy, programPathOf, programPaths } from "./programPaths";
+import { programPathOf, scopeChain } from "./programPaths";
 import { findInIncludes } from "./includedName";
 import { bindInScopes, bindPath, placeOfReference, scopeAt, targetOf } from "./nameBinding";
 
@@ -163,11 +163,10 @@ export async function qualifiedProgram(
 ): Promise<Located | null> {
   const programs: ResolvedPrograms = new Map();
   const file = { table, uri };
-  const access: Reference = { ...ref, kind: "scope_access", scopeQualifier: ref.name };
-  const paths = pathsReachableBy(access, table, scopeAt(table, ref.loc), await programPaths(ctx, file));
-  const [path] = paths;
-  if (!path) return null;
-  return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, file, path, programs);
+  const named = await qualifiedPath(ctx, file, scopeAt(table, ref.loc), ref.name, programs);
+  if (!named) return null;
+  const { path } = named;
+  return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, named.file, path, programs);
 }
 
 /** The name a renamed inherit declares: `doc` of `inherit Doc : doc;`. */
@@ -238,7 +237,7 @@ async function resolveReference(
     return member ? targetOf(member, ref.name) : null;
   }
   if (isBare) {
-    const included = await findInIncludes(ctx, table, uri, ref.name);
+    const included = await findInIncludes(ctx, table, uri, ref.name, scopeChain(table, place.scopeId));
     if (included) return included;
   }
   const inherited = await resolveUnresolvedReference(ctx, ref, table, uri, new Map());

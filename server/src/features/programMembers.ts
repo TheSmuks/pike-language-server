@@ -67,11 +67,9 @@ async function collectProgram(walk: Walk, program: Program, depth: number, isLib
 
   const isInherited = depth > 0;
   collectScope(walk, table, scope, isInherited);
-  if (scope.kind === "file") {
-    for (const header of await includedHeaders(walk.ctx, table, uri)) {
-      const top = header.table.scopes.find(s => s.kind === "file");
-      if (top) collectScope(walk, header.table, top, isInherited);
-    }
+  for (const header of await includedHeaders(walk.ctx, table, uri)) {
+    const top = header.scopeId === scope.id ? header.table.scopes.find(s => s.kind === "file") : undefined;
+    if (top) collectScope(walk, header.table, top, isInherited);
   }
   const paths = pathsInScope(await programPaths(walk.ctx, { table, uri }), scope.id);
   for (const path of paths) {

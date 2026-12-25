@@ -17,6 +17,8 @@ Rename, Find References and Go to Definition each had their own idea of what a n
 What Pike does, each point checked by running 8.0.1116:
 
 - Functions, variables, constants and nested classes are all virtual. A member of a subclass with the same name replaces the inherited one, also for the ancestor's own code. Renaming one of them alone changes the program.
+- A header included in the body of a class gives its names to that class, not to the file.
+- `low::rate()` also finds an inherit called `low` in what the program inherits: the one with the fewest inherits in between, and of several the last. Only then the class around it is asked.
 - A `private` member is not replaced by a subclass. A `private` member of a subclass does replace an inherited public one.
 - `private int p` is not reachable as `x->p`, not even as `this->p`: the value is 0.
 - A variable declared as `Base` can hold a `Derived`, and `b->only_derived()` runs.
@@ -35,7 +37,9 @@ What Pike does, each point checked by running 8.0.1116:
 
 **The target is a family.** `overrideFamily.ts` collects the members that override the one under the cursor, or that it overrides, through the inherits of all files, and those of classes that replace one another. Prototypes, `variant` functions and `#if` twins belong to it too.
 
-**Three answers, not two.** A candidate is a use, is none, or is in doubt: `mixed x; x->name`, a macro body, a header that uses a name it does not have, a union in which only one class is ours, a variable that is assigned elsewhere. A doubt keeps its reason.
+**Three answers, not two.** A candidate is a use, is none, or is in doubt: `mixed x; x->name`, a macro body, a header that uses a name it does not have, a union in which only one class is ours, a variable that is assigned elsewhere, a declared type that does not have the member (`A a = C(); a->size`, where `C` has `size` from another parent). A doubt keeps its reason.
+
+**One order.** The files are searched by name. The index holds them in the order in which reading them ended, and the same question then listed the same places in another order from run to run.
 
 **Rename edits exactly the uses references lists, or refuses.** It refuses
 
@@ -92,7 +96,7 @@ A name that is merely hidden is no obstacle. `prepareRename` does not know the n
 - Refusing for strings and for classes that list their members has a price. Of 367 declarations from the outlines of Roxen 6.1, 176 could be renamed before that and 141 can now. 150 of the 226 refusals are for a receiver without a type. Offering the doubtful places for confirmation is [#378](https://github.com/TheSmuks/pike-language-server/issues/378).
 - Checking each candidate costs time, mostly for names that hundreds of receivers share (`name`, `id`, `create`). With all of Roxen open, 99 references queries take 19 to 21 ms of CPU each against 14 to 18 for the search before; the median answer is three times faster (4 to 5 ms against 13 to 16) and the slowest twentieth slower (p95 50 to 55 ms against 18 to 30). The next lever is the type of a receiver, about 0.3 ms each.
 - A file with a syntax error can block a rename of the same name elsewhere. The message names the line.
-- **Declared types are trusted.** Pike lets a variable of type `I` hold any object with the right members. When a class that does not inherit `I` is used that way, its member is not renamed with that of `I`.
+- **Declared types are trusted.** Pike lets a variable of type `I` hold any object with the right members. When a class that does not inherit `I` is used that way, its member is not renamed with that of `I`. Only when `I` has no such member is the place in doubt.
 - A member that a string names is not seen when the object comes through a third file and the string is passed on to the program's own code, when `indices(x)` lists another object's members, and when the name is put together from parts, `x[prefix + "name"]` ([#377](https://github.com/TheSmuks/pike-language-server/issues/377)). A third of the members of Roxen have their name alone in some string of the workspace, so refusing for each would refuse most renames.
 - A name put together by a macro is not seen: `get_name` written as `GET(name)` with `#define GET(n) get_##n()`. The rename of `name` itself is refused there.
 - A name that is a macro up to an `#undef` and a variable after it counts as the macro throughout.

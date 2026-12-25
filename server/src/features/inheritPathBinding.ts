@@ -14,7 +14,7 @@
  */
 
 import type { DeclKind, Reference, Scope } from "./symbolTable";
-import { searchPaths, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
+import { qualifiedPath, searchPaths, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { Target } from "./inheritedClassTarget";
 import { entityOf, followPath, targetOf } from "./nameBinding";
 import { findInIncludes } from "./includedName";
@@ -73,7 +73,10 @@ async function bindHead(
     const found = await searchPaths(ctx, ref, file, paths, programs, new Set(), 0);
     if (found && PROGRAM_KINDS.has(found.decl.kind)) return found;
   }
-  return null;
+  // `inherit low::Frame;`, where only a program inherited above has the inherit called `low`.
+  const named = qualifier ? await qualifiedPath(ctx, file, path.scopeId, qualifier, programs) : null;
+  const found = named && await searchPaths(ctx, ref, named.file, [named.path], programs, new Set(), 0);
+  return found && PROGRAM_KINDS.has(found.decl.kind) ? found : null;
 }
 
 /** A program called `name` that a scope declares itself or gets from a header. */
@@ -82,7 +85,6 @@ async function ownProgram(
 ): Promise<Target | null> {
   const own = scopeDeclarationsNamed(file.table, scope, name).find(decl => PROGRAM_KINDS.has(decl.kind));
   if (own) return { uri: own.sourceUri ?? file.uri, decl: own };
-  if (scope.kind !== "file") return null;
-  const included = await findInIncludes(ctx, file.table, file.uri, name);
+  const included = await findInIncludes(ctx, file.table, file.uri, name, [scope]);
   return included && PROGRAM_KINDS.has(included.decl.kind) ? included : null;
 }

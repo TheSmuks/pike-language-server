@@ -42,6 +42,14 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
     "main.pike": `class Base { class §Frame { string f() { return "f"; } } }\nclass K { inherit Base : parent; class F { inherit parent::Frame; } string g() { return F()->f(); } }\n${main("write(K()->g());")}` }],
   ["the name of an inherit", 4, {
     "main.pike": `class Base { class Frame { string f() { return "f"; } } string s() { return "s"; } }\nclass K { inherit Base : §parent; class F { inherit parent::Frame; } string s() { return parent::s() + parent::s(); } }\n${main("write(K()->s() + K()->F()->f());")}` }],
+  ["the name of an inherit, used in a file that inherits its file", 4, {
+    "base.pike": "int rate() { return 4; }\nclass Part { int size = 7; }\n",
+    "mid.pike": "inherit \"base.pike\" : §low;\n",
+    "main.pike": `inherit "mid.pike";\nclass Whole { inherit low::Part; int ask() { return low::rate(); } }\n${main("write(\"%d%d%d\", low::rate(), Whole()->ask(), Whole()->size);")}` }],
+  ["a variable of a header that a class includes in its body", 4, {
+    "val.h": "int §val = 3;\n",
+    "one.pike": "class One {\n#include \"val.h\"\n  int own() { return val; }\n}\n",
+    "main.pike": `inherit "one.pike";\nclass Two { inherit One; int sum() { return val; } }\n${main("One one = One(); write(\"%d%d%d\", one->val, one->own(), Two()->sum());")}` }],
   ["a class whose inherit has the same name", 2, {
     "main.pike": `class §Logger { string a() { return "a"; } }\nclass X { inherit Logger : Logger; string b() { return Logger::a(); } }\n${main("write(X()->b());")}` }],
   ["a module function called through the module", 4, {

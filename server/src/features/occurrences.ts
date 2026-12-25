@@ -146,7 +146,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
   for (const ref of await spelled(query, file, found.name)) {
     await query.turn.next();
     if (isOwnText && isAccess(ref)) continue;
-    const verdict = await verdictOn(query, file, ref, family, found.ancestors);
+    const verdict = await verdictOn(query, file, ref, family);
     if (verdict === "yes" || verdict === "shared" || verdict === "guessed") found.uses.push({ uri, ref });
     if (verdict !== "yes" && verdict !== "no") found.doubts.push({ uri, ref, doubt: verdict });
   }
@@ -154,11 +154,11 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
 
 /** The strings of a file that can name one of the declarations. */
 async function addStrings(query: Query, found: Occurrences, file: SourceFile): Promise<void> {
-  const { name, declarations, ancestors, doubts } = found;
+  const { name, declarations, doubts } = found;
   await query.turn.next();
   const family = new Set(declarations.map(keyOf));
   for (const ref of await query.typer.stringIndexes(file.uri, name)) {
-    const verdict = await verdictOnMember(query, file, ref, family, ancestors);
+    const verdict = await verdictOnMember(query, file, ref, family);
     if (verdict !== "no") doubts.push({ uri: file.uri, ref, doubt: "string" });
   }
   for (const loc of await namesInStrings({ ...query, name, declarations }, file)) {
@@ -311,7 +311,7 @@ async function definitionOf(query: Query, file: SourceFile, ref: Reference): Pro
 }
 
 async function verdictOn(
-  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>, ancestors: OverrideFamily["ancestors"],
+  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
 ): Promise<Verdict> {
   if (ref.kind === "inherit_ref" && !file.table.references.includes(ref)) {
     const target = await pathTarget(query, file, ref);
@@ -331,7 +331,7 @@ async function verdictOn(
   if (isMacroOf(family, file, ref)) return "macro";
   const own = await ownDefinitionAt(query.ctx, file.table, file.uri, ref.loc.line, ref.loc.character);
   if (own) return family.has(keyOf({ uri: own.sourceUri ?? file.uri, decl: own })) ? "yes" : "no";
-  return await verdictOnMember(query, file, ref, family, ancestors);
+  return await verdictOnMember(query, file, ref, family);
 }
 
 async function verdictOnBare(
@@ -340,7 +340,7 @@ async function verdictOnBare(
   const target = await definitionOf(query, file, ref);
   if (target) return family.has(keyOf(target)) ? "yes" : "no";
   if (ref.inMacro) return "macro";
-  if (!BARE_KINDS.has(ref.kind)) return "no";
+  if (!BARE_KINDS.has(ref.kind) && ref.kind !== "inherit_ref") return "no";
   if (isHeader(file.uri)) return "header";
   return await isBesideUnknownPath(query, file, ref) ? "path" : "no";
 }
@@ -392,7 +392,7 @@ async function isNameForMacro({ typer }: Query, { table, uri }: SourceFile, ref:
 }
 
 async function verdictOnMember(
-  { ctx, typer }: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>, ancestors: OverrideFamily["ancestors"],
+  { ctx, typer }: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
 ): Promise<Verdict> {
   const { found, lacking, isComplete } = await accessedMembers(ctx, typer, file.table, file.uri, ref);
   const isOurs = (entity: Entity): boolean => family.has(entityKey(entity, ref.name));
@@ -400,7 +400,8 @@ async function verdictOnMember(
   if (found.some(isOurs)) return found.every(isOurs) ? "yes" : "shared";
   if (found.length > 0) return isComplete ? "no" : "elsewhere";
   // `Base b = Derived(); b->only_derived()` runs, though Base has no such member.
-  if (!isComplete || lacking.some(program => ancestors.has(entityKey(program, "")))) return "receiver";
+  // Derived can have it from another parent, in a file that nothing here names.
+  if (!isComplete || lacking.length > 0) return "receiver";
   return "no";
 }
 

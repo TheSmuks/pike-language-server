@@ -128,7 +128,7 @@ export async function bindInScopes(ctx: ResolutionContext, place: Place, name: s
   for (const scope of scopeChain(table, place.scopeId)) {
     const own = ownDeclaration(table, scope, name, place.at);
     if (own) return await entityOf(ctx, uri, own);
-    const included = scope.kind === "file" ? await findInIncludes(ctx, table, uri, name) : null;
+    const included = await findInIncludes(ctx, table, uri, name, [scope]);
     if (included) return await entityOf(ctx, included.uri, included.decl);
     // A block has paths too: `int main() { import M; … }`.
     const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs, place.at);
