@@ -21,20 +21,23 @@ import type {
 import {
   validateDiagnoseResult,
   validateAutodocResult,
-  validateTypeofResult,
+  validateTypeAtResult,
   validateResolveResult,
   validatePingResult,
 } from "../util/jsonValidation.js";
 import { PikeWorkerProcess } from "./pikeWorkerProcess.js";
 import { LRUCache } from "../util/lruCache.js";
 import { hashContent } from "./cacheHash.js";
+import { withTypeProbe } from "./typeProbe.js";
+import type { Position } from "vscode-languageserver-types";
 import type {
+  CompileEnvironment,
   PikeWorkerConfig,
   PikeResponse,
   PikeRequest,
   DiagnoseResult,
   AutodocResult,
-  TypeofResult,
+  TypeAtResult,
   ResolveResult,
 } from "./pikeWorkerTypes.js";
 import {
@@ -49,7 +52,9 @@ export type {
   PikeDiagnostic,
   DiagnoseResult,
   AutodocResult,
-  TypeofResult,
+  TypeAtResult,
+  TypeMember,
+  CompileEnvironment,
   ResolveResult,
   PikeRequest,
   PikeResponse,
@@ -62,9 +67,18 @@ export {
   clampPriority,
 } from "./pikeWorkerTypes.js";
 
-/** Questions the worker could not answer, kept at most. */
+/** Symbols that did not resolve, kept at most. */
 const FAILURES_MAX = 2_000;
-const NO_TYPE: TypeofResult = { type: "mixed", error: "Compilation failed for typeof query" };
+
+/** The environment as worker.pike names it. */
+function environmentParams(environment: CompileEnvironment | undefined): Record<string, unknown> {
+  return {
+    module_paths: environment?.modulePaths ?? [],
+    include_paths: environment?.includePaths ?? [],
+    program_paths: environment?.programPaths ?? [],
+    dependencies: environment?.dependencies ?? [],
+  };
+}
 
 // ---------------------------------------------------------------------------
 // PikeWorker class
@@ -75,27 +89,27 @@ export class PikeWorker extends PikeWorkerProcess {
   // -----------------------------------------------------------------------
   // Interactive-query result caches
   //
-  // typeof_ and resolve recompile the entire source (via compile_string) on
-  // every call, so hovering the same variable twice pays the full cost twice.
-  // These bounded LRU caches memoize successful results so repeated hovers /
-  // completions on unchanged content hit memory instead of the Pike worker.
+  // typeAt compiles the source and resolve loads a module on every call, so
+  // hovering the same variable twice would pay the full cost twice.
   //
-  // Keys: typeof is keyed by hash(source)+expression (source-dependent);
-  // resolve is keyed by symbol (workspace-global). Both caches are cleared on
-  // stop()/restart() because the worker resets its module-path state, which can
-  // change what resolves.
+  // `types` is keyed by a hash of the source with the probe in it, which stands
+  // for the source, the position and the expression. The answer also depends on
+  // module paths and on the files the source uses. So it is forgotten when
+  // those may have changed: at a diagnose, which adds module paths and refreshes
+  // the worker's module caches, and when a file changes on disk. What did not
+  // compile is remembered too; a timeout is not.
   //
-  // What the worker could NOT answer is remembered apart, in `failures`, and
-  // only until something can change the answer: a diagnose, which adds module
-  // paths and refreshes the worker's module caches, or a changed file. A Roxen
-  // file does not compile on its own, so each `args->name` in it used to cost
-  // a 25 ms compilation that failed like the one before.
+  // `resolve` is keyed by symbol (workspace-global). What could NOT be resolved
+  // is remembered apart, in `failures`, for as long as a type is.
+  //
+  // All are cleared on stop()/restart(), because the worker resets its
+  // module-path state.
   // -----------------------------------------------------------------------
 
-  private readonly typeofCache = new LRUCache<TypeofResult>({
+  private readonly types = new LRUCache<TypeAtResult>({
     maxEntries: 512,
-    maxBytes: 2 * 1024 * 1024,
-    estimateSize: (v) => (v.type?.length ?? 0) + 32,
+    maxBytes: 8 * 1024 * 1024,
+    estimateSize: (v) => JSON.stringify(v).length,
   });
 
   private readonly resolveCache = new LRUCache<ResolveResult>({
@@ -104,17 +118,18 @@ export class PikeWorker extends PikeWorkerProcess {
     estimateSize: (v) => JSON.stringify(v).length,
   });
 
-  /** Questions without an answer: `typeofKey`s, and symbols behind `resolve `. */
+  /** Symbols that did not resolve. */
   private readonly failures = new Set<string>();
 
-  /** Ask again what had no answer: module paths or files have changed. */
-  forgetFailures(): void {
+  /** Ask again what module paths or other files decide: they have changed. */
+  forgetAnswers(): void {
+    this.types.clear();
     this.failures.clear();
   }
 
-  private rememberFailure(question: string): void {
+  private rememberFailure(symbol: string): void {
     if (this.failures.size >= FAILURES_MAX) this.failures.clear();
-    this.failures.add(question);
+    this.failures.add(symbol);
   }
 
   /**
@@ -123,9 +138,8 @@ export class PikeWorker extends PikeWorkerProcess {
    */
   override stop(): void {
     super.stop();
-    this.typeofCache.clear();
     this.resolveCache.clear();
-    this.forgetFailures();
+    this.forgetAnswers();
   }
 
   // -----------------------------------------------------------------------
@@ -208,15 +222,7 @@ export class PikeWorker extends PikeWorkerProcess {
   async diagnose(
     source: string,
     filepath: string,
-    options?: {
-      strict?: boolean;
-      modulePaths?: string[];
-      includePaths?: string[];
-      programPaths?: string[];
-      /** Workspace dependency files, leaf-first; the worker evicts its module
-       *  caches for each and compiles `source` overlays in place of disk. */
-      dependencies?: Array<{ file: string; source?: string }>;
-    },
+    options?: CompileEnvironment & { strict?: boolean },
     token?: CancellationToken,
   ): Promise<DiagnoseResult> {
     try {
@@ -224,17 +230,14 @@ export class PikeWorker extends PikeWorkerProcess {
         source,
         file: filepath,
         strict: options?.strict ?? false,
-        module_paths: options?.modulePaths ?? [],
-        include_paths: options?.includePaths ?? [],
-        program_paths: options?.programPaths ?? [],
-        dependencies: options?.dependencies ?? [],
+        ...environmentParams(options),
       }, token, PikePriority.background);
 
       if (response.error) {
         throw new Error(`Pike diagnose failed: ${response.error.message}`);
       }
 
-      this.forgetFailures();
+      this.forgetAnswers();
       return validateDiagnoseResult(response.result);
     } catch (err) {
       // Check if this was a timeout — surface as a special result
@@ -272,49 +275,41 @@ export class PikeWorker extends PikeWorkerProcess {
     return validateAutodocResult(response.result);
   }
 
-  /** Get the type of an expression in context. */
-  async typeof_(source: string, expression: string, token?: CancellationToken): Promise<TypeofResult> {
-    const cacheKey = this.typeofKey(source, expression);
-    const cached = this.typeofCache.get(cacheKey);
-    if (cached) return cached;
-    // `typeof(0)` fails only when the source itself does not compile, and then
-    // no other expression in it has an answer either.
-    const sourceKey = this.typeofKey(source, "0");
-    if (this.failures.has(cacheKey) || this.failures.has(sourceKey)) return NO_TYPE;
-    const response = await this.enqueue("typeof", {
-      source,
-      expression,
-    }, token, PikePriority.interactive);
-
-    if (response.error) {
-      return { type: "mixed", error: response.error.message };
+  /**
+   * The type of `expression`, which stands at `position` of `source`.
+   *
+   * The source is compiled, which runs its compile-time code as a diagnose does.
+   * The expression is typed and not run. An error in the source before the
+   * expression, or a syntax error anywhere, leaves it without an answer.
+   */
+  async typeAt(
+    source: string, position: Position, expression: string,
+    options: CompileEnvironment & { file: string }, token?: CancellationToken,
+  ): Promise<TypeAtResult> {
+    const probed = withTypeProbe(source, position, expression);
+    const key = hashContent(`${options.file}\0${probed}`);
+    const known = this.types.get(key);
+    if (known) return known;
+    let response: PikeResponse;
+    try {
+      response = await this.enqueue("typeAt", {
+        source: probed, file: options.file, ...environmentParams(options),
+      }, token, PikePriority.interactive);
+    } catch (err) {
+      if ((err as Error).message?.startsWith("TIMEOUT:")) return { status: "timedOut" };
+      throw err;
     }
-
-    const result = validateTypeofResult(response.result);
-    if (!result.error) {
-      this.typeofCache.set(cacheKey, result);
-      return result;
-    }
-    this.rememberFailure(cacheKey);
-    if (expression !== "0") await this.typeof_(source, "0", token);
+    if (response.error) throw new Error(`Pike typeAt failed: ${response.error.message}`);
+    const result = validateTypeAtResult(response.result);
+    this.types.set(key, result);
     return result;
   }
-
-  /** The source a hash was last taken of: a session asks about one text many times. */
-  private lastHashed = { source: "", hash: "" };
-
-  private typeofKey(source: string, expression: string): string {
-    if (this.lastHashed.source !== source) this.lastHashed = { source, hash: hashContent(source) };
-    return `${this.lastHashed.hash}\0${expression}`;
-  }
-
 
   /** Resolve a symbol to its kind, source location, and inheritance chain. */
   async resolve(symbol: string, token?: CancellationToken): Promise<ResolveResult> {
     const cached = this.resolveCache.get(symbol);
     if (cached) return cached;
-    const question = `resolve ${symbol}`;
-    if (this.failures.has(question)) return { resolved: false };
+    if (this.failures.has(symbol)) return { resolved: false };
 
     try {
       const response = await this.enqueue("resolve", { symbol }, token, PikePriority.interactive);
@@ -323,7 +318,7 @@ export class PikeWorker extends PikeWorkerProcess {
       }
       const result = validateResolveResult(response.result);
       if (result.resolved) this.resolveCache.set(symbol, result);
-      else this.rememberFailure(question);
+      else this.rememberFailure(symbol);
       return result;
     } catch (err) {
       if ((err as Error).message?.startsWith("TIMEOUT:")) {

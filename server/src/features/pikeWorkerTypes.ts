@@ -80,9 +80,34 @@ export interface AutodocResult {
   error?: string;
 }
 
-export interface TypeofResult {
+/** A member of an object type. `->` does not reach a protected one. */
+export interface TypeMember {
+  name: string;
   type: string;
-  error?: string;
+  isProtected: boolean;
+}
+
+/** What the compiler says about an expression. "No type" is the type `mixed`. */
+export type TypeAtResult =
+  | {
+    status: "typed";
+    /** As Pike prints it. */
+    type: string;
+    /** What `->` reaches on an object, or on the elements of an array; null for any other type. */
+    members: TypeMember[] | null;
+  }
+  /** The first error in the source, which kept the compiler from the expression. */
+  | { status: "failed"; message: string; line: number }
+  | { status: "timedOut" };
+
+/** What a compile needs to know about a document besides its text. */
+export interface CompileEnvironment {
+  modulePaths?: string[];
+  includePaths?: string[];
+  programPaths?: string[];
+  /** Workspace dependency files, leaf-first; the worker evicts its module
+   *  caches for each and compiles `source` overlays in place of disk. */
+  dependencies?: Array<{ file: string; source?: string }>;
 }
 
 export interface ResolveResult {
@@ -153,7 +178,7 @@ export interface QueueItem {
  *  Lower number = higher priority. Interactive requests (hover, completion)
  *  should be serviced before background work (diagnostics). */
 export const PikePriority = {
-  /** Interactive: typeof_, autodoc for hover/completion. */
+  /** Interactive: typeAt, autodoc for hover/completion. */
   interactive: 0,
   /** Default: general requests. */
   normal: 1,

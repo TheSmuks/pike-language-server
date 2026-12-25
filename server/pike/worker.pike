@@ -8,7 +8,7 @@
 //   Error:    {"id": 1, "error": {"code": -1, "message": "..."}}
 //
 //   diagnose  — Compile a file and return diagnostics
-//   typeof    — Evaluate typeof() on an expression
+//   typeAt    — Type of the expression marked in a source, and its members
 //   signature — Get function/method signature
 //   ping      — Health check
 //   autodoc   — Extract AutoDoc XML from Pike source
@@ -101,15 +101,20 @@ void register_dependency_overlay(string path, string source) {
   if (programp(prog)) master()->programs[path] = prog;
 }
 
+//! Whether this is the master's own class for a directory module, whose members
+//! are not the module's.
+int(0..1) is_directory_module(program p) {
+  object m = master();
+  return p == m->dirnode || p == m->joinnode;
+}
+
 // ---------------------------------------------------------------------------
 // Method: diagnose
 // ---------------------------------------------------------------------------
 
-mapping handle_diagnose(mapping params) {
-  string source = params["source"] || "";
-  string filepath = params["file"] || "<buffer>";
-  int strict = params["strict"] || 0;
-
+//! Give the compiler what the document has: its module, include and program
+//! paths, and the workspace files it uses as they are now.
+void prepare_environment(mapping params) {
   // Add module paths if provided. Reversed so the first listed path ends up
   // frontmost in the search order, matching `pike -M` semantics.
   if (params["module_paths"]) {
@@ -130,6 +135,14 @@ mapping handle_diagnose(mapping params) {
 
   if (arrayp(params["dependencies"]))
     refresh_dependencies(params["dependencies"]);
+}
+
+mapping handle_diagnose(mapping params) {
+  string source = params["source"] || "";
+  string filepath = params["file"] || "<buffer>";
+  int strict = params["strict"] || 0;
+
+  prepare_environment(params);
 
   // Prepend strict_types pragma if requested
   if (strict && !has_prefix(source, "#pragma strict_types")) {
@@ -161,119 +174,95 @@ mapping handle_ping(mapping params) {
 }
 
 // ---------------------------------------------------------------------------
-// Method: typeof
+// Method: typeAt
 //
-// Decision 0018: evaluates typeof(expr) safely by compiling the user's
-// source into a program, then using Pike's reflection API to inspect the
-// expression type.  The expression is interpolated into compiled code, so
-// we validate it strictly: character whitelist, balanced parens, dangerous
-// identifier rejection, and length limit.
+// The server has put a call of TYPE_PROBE, with typeof() of the expression as
+// its argument, where the expression stands (decision 0051). It is the
+// condition of a _Static_assert, so the compiler calls it while compiling, and
+// hands over the type value. The expression itself is typed and not run.
 // ---------------------------------------------------------------------------
 
-mapping handle_typeof(mapping params) {
-  string source = params["source"] || "";
-  string expr = params["expression"] || "";
+//! Must be the name that typeProbe.ts writes.
+constant TYPE_PROBE = "__pike_lsp_type";
 
-  if (!sizeof(source) || !sizeof(expr)) {
-    return ([ "type": "mixed", "error": "Missing source or expression" ]);
-  }
+//! Arrays of arrays looked into for the members `->` maps over.
+constant ELEMENT_DEPTH_MAX = 8;
 
-  // Length limit
-  if (sizeof(expr) > 200) {
-    return ([ "type": "mixed", "error": "Expression too long (max 200 chars)" ]);
-  }
+//! Members listed of one program. Pike's largest have a few hundred.
+constant MEMBERS_MAX = 2000;
 
-  // Reject statement separators (prevents trivial multi-statement injection)
-  if (search(expr, ";") != -1 ||
-      search(expr, "\n") != -1 ||
-      search(expr, "\r") != -1) {
-    return ([ "type": "mixed", "error": "Expression contains invalid characters" ]);
-  }
-
-  // Character whitelist: only allow safe expression characters
-  // Allowed: a-z A-Z 0-9 _ . -> :: ( ) [ ] { } , space + - * / % & | ^ ~ ! < > = ?
-  for (int i = 0; i < sizeof(expr); i++) {
-    int c = expr[i];
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_' || c == '.' ||
-          c == '-' || c == '>' || c == ':' || c == '(' || c == ')' ||
-          c == '[' || c == ']' || c == '{' || c == '}' || c == ',' ||
-          c == ' ' || c == '+' || c == '-' || c == '*' || c == '/' ||
-          c == '%' || c == '&' || c == '|' || c == '^' || c == '~' ||
-          c == '!' || c == '<' || c == '>' || c == '=' || c == '?')) {
-      return ([ "type": "mixed", "error": sprintf("Expression contains disallowed character: %c", c) ]);
-    }
-  }
-
-  // Balanced parentheses check
-  int depth = 0;
-  for (int i = 0; i < sizeof(expr); i++) {
-    if (expr[i] == '(') depth++;
-    else if (expr[i] == ')') {
-      depth--;
-      if (depth < 0) {
-        return ([ "type": "mixed", "error": "Unbalanced parentheses in expression" ]);
-      }
-    }
-  }
-  if (depth != 0) {
-    return ([ "type": "mixed", "error": "Unbalanced parentheses in expression" ]);
-  }
-
-  // Reject dangerous identifiers that could cause side effects during
-  // compilation (e.g., exit, destruct, throw are compile-time evaluable)
-  array(string) dangerous = ({
-    "exit", "destruct", "throw", "catch", "gauge",
-    "aggregate", "aggregate_list", "allocate", "mkmapping",
-  });
-  foreach(dangerous, string danger) {
-    // Check for identifier boundary: the dangerous word must appear as
-    // a standalone identifier followed by '('
-    if (search(expr, danger + "(") != -1) {
-      // Allow sizeof() — it's pure and safe for typeof queries
-      if (danger == "sizeof") continue;
-      return ([ "type": "mixed", "error": "Expression contains disallowed function: " + danger ]);
-    }
-  }
-
-  // typeof() is evaluated at compile time, so a constant holds the answer and
-  // the program is never instantiated: that would run the user's create() and
-  // variable initializers for a hover.
-  //
-  // Security relies on the character whitelist and dangerous-identifier
-  // checks above, not on typeof() itself being safe.
-  string typeof_wrapper =
-    "#pragma strict_types\n"
-    + source + "\n"
-    + "constant _typeof_result = typeof(" + expr + ");\n";
-
-  object handler = make_handler();
-  program prog;
-  mixed err = catch {
-    prog = compile_string(typeof_wrapper, "<typeof-query>", handler);
-  };
-
-  if (err || !prog) {
-    return ([ "type": "mixed", "error": "Compilation failed for typeof query" ]);
-  }
-
-  // FIXME(#233): typeof() gives a type value, never a string, so this answers "mixed".
-  mixed result = prog->_typeof_result;
-  string type_str = stringp(result) && result;
-
-  return ([ "type": type_str || "mixed" ]);
+//! What `value[0]` is for an array of this type, or 0.
+mixed element_type(mixed type) {
+  if (!has_prefix(sprintf("%O", type), "array")) return 0;
+  mixed indexing = __low_check_call(typeof(`[]), type);
+  mixed indexed = indexing && __low_check_call(indexing, typeof(0));
+  return indexed && __get_return_type(indexed);
 }
+
+//! The program whose members `->` reaches on a value of this type, or 0.
+program program_of_type(mixed type) {
+  for (int depth = 0; type && depth < ELEMENT_DEPTH_MAX; depth++) {
+    program p;
+    // The cast throws for a type that is no object: that is the answer.
+    catch { p = (program)type; };
+    if (p) return is_directory_module(p) ? 0 : p;
+    type = element_type(type);
+  }
+  return 0;
+}
+
+array(mapping) members_of_program(program p) {
+  mapping(string:mapping) members = ([]);
+  // An overriding member comes before the one it hides.
+  foreach (_describe_program(p), array entry) {
+    if (sizeof(members) >= MEMBERS_MAX) break;
+    string name = entry[1];
+    // Functions the compiler makes, for lambdas and initialisers.
+    if (!stringp(name) || has_prefix(name, "__lambda") || members[name]) continue;
+    members[name] = ([
+      "name": name,
+      "type": sprintf("%O", entry[2]),
+      "isProtected": entry[0] & 1 ? Val.true : Val.false,
+    ]);
+  }
+  return map(sort(indices(members)), members);
+}
+
+mapping handle_type_at(mapping params) {
+  prepare_environment(params);
+
+  int is_probed;
+  mixed type;
+  add_constant(TYPE_PROBE, lambda(mixed given) {
+    if (!is_probed) type = given;
+    is_probed = 1;
+    return 1;
+  });
+  object handler = make_handler();
+  mixed err = catch { compile_string(params["source"], params["file"], handler); };
+  add_constant(TYPE_PROBE);
+
+  // Other errors do not matter: the probe stands where the expression did, and
+  // causes some itself.
+  if (is_probed) {
+    program p = program_of_type(type);
+    return ([ "type": sprintf("%O", type) ]) + (p ? ([ "members": members_of_program(p) ]) : ([]));
+  }
+  if (!sizeof(handler->errors))
+    return ([ "failure": err ? describe_error(err) : "The compiler did not reach the expression.", "line": 0 ]);
+  mapping first = handler->errors[0];
+  return ([ "failure": first["message"], "line": first["line"] ]);
+}
+
 // ---------------------------------------------------------------------------
 // Method: resolve
 // ---------------------------------------------------------------------------
 
-//! The program of an object, or 0. A directory module is an object of the
-//! master's own class, whose members are not the module's.
+//! The program of an object, or 0.
 program program_of_object(mixed value) {
   if (!objectp(value)) return 0;
   program p = object_program(value);
-  object m = master();
-  return p == m->dirnode || p == m->joinnode ? 0 : p;
+  return is_directory_module(p) ? 0 : p;
 }
 
 mapping handle_resolve(mapping params) {
@@ -435,8 +424,8 @@ int main() {
       } else if (method == "ping") {
         mapping result = handle_ping(params);
         response = ([ "id": id, "result": result ]);
-      } else if (method == "typeof") {
-        mapping result = handle_typeof(params);
+      } else if (method == "typeAt") {
+        mapping result = handle_type_at(params);
         response = ([ "id": id, "result": result ]);
       } else if (method == "autodoc") {
         mapping result = handle_autodoc(params);
