@@ -28,8 +28,7 @@ import { produceAutodocTemplateActions } from "./autodocTemplate";
 import { produceGetterSetterActions } from "./getterSetter";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
 import { prepareNameQuery } from "./globalQueryPrep";
-import stdlibAutodocIndexRaw from "../data/stdlib-autodoc.json";
-import predefBuiltinIndexRaw from "../data/predef-builtin-index.json";
+import * as bundledData from "../bundledData";
 import {
   validateStdlibAutodocIndexOrEmpty,
   validatePredefBuiltinIndexOrEmpty,
@@ -39,7 +38,7 @@ import {
 // Protected names (rename guard)
 // ---------------------------------------------------------------------------
 
-const predefBuiltins = validatePredefBuiltinIndexOrEmpty(predefBuiltinIndexRaw);
+const predefBuiltins = validatePredefBuiltinIndexOrEmpty(bundledData.predefBuiltins);
 
 /**
  * Build the set of protected symbol names that cannot be renamed.
@@ -71,7 +70,7 @@ function buildProtectedNames(
   return names;
 }
 
-const stdlibAutodocValidated = validateStdlibAutodocIndexOrEmpty(stdlibAutodocIndexRaw);
+const stdlibAutodocValidated = validateStdlibAutodocIndexOrEmpty(bundledData.stdlibAutodoc);
 
 export const protectedNames: Set<string> = buildProtectedNames(
   stdlibAutodocValidated,

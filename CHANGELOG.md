@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Too many arguments to add (expected 2 arguments).`: remove the extra arguments, when they are literals or plain names.
   - `Keyword static is deprecated in favour of 'protected'.`, and `nomask` to `final`.
 
+### Changed
+
+- **The server needs less memory** (ADR 0059): 24 MB of heap instead of 30 after opening the files of the test corpus. The documentation of Pike's library is no longer a part of `server.mjs`. It is in the JSON files beside it, so keep them together when you copy the standalone server.
+
 ### Removed
 
 - **Three settings that did nothing**: `worker.heartbeatIntervalMs`, `worker.watchdogTimeoutMs` and `hibernation.idleThresholdMs`. No release has started what they describe.

@@ -24,10 +24,7 @@ import {
   loadPredefBuiltinIndex,
   loadPredefAutodocIndex,
 } from "./util/staticDataValidation.js";
-import stdlibAutodocIndexRaw from "./data/stdlib-autodoc.json";
-import predefBuiltinIndexRaw from "./data/predef-builtin-index.json";
-import roxenIndexRaw from "./data/roxen-index.json";
-import predefAutodocIndexRaw from "./data/predef-autodoc.json";
+import * as bundledData from "./bundledData";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
 import { parse } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
@@ -238,9 +235,9 @@ function createDiagnosticManager(
 
 function loadStaticIndices(connection: Connection) {
   return {
-    stdlibIndex: loadStdlibAutodocIndex(stdlibAutodocIndexRaw, connection),
-    predefBuiltins: loadPredefBuiltinIndex(predefBuiltinIndexRaw, connection),
-    predefAutodoc: loadPredefAutodocIndex(predefAutodocIndexRaw, connection),
+    stdlibIndex: loadStdlibAutodocIndex(bundledData.stdlibAutodoc, connection),
+    predefBuiltins: loadPredefBuiltinIndex(bundledData.predefBuiltins, connection),
+    predefAutodoc: loadPredefAutodocIndex(bundledData.predefAutodoc, connection),
     roxenIndex: loadRoxenIndex(connection),
   };
 }
@@ -255,7 +252,7 @@ function loadStaticIndices(connection: Connection) {
  * does too.
  */
 function loadRoxenIndex(connection: Connection): RoxenIndexData {
-  const index = asRoxenIndex(roxenIndexRaw);
+  const index = asRoxenIndex(bundledData.roxenIndex);
   if (Object.keys(index.symbols).length > 0) return index;
 
   logWarn(

@@ -7,7 +7,7 @@
 import { CompletionItemTag, SymbolTag } from "vscode-languageserver/node";
 import type { ClientFeatures } from "../clientFeatures";
 import type { Declaration, SymbolTable } from "./symbolTable";
-import stdlibAutodoc from "../data/stdlib-autodoc.json";
+import { stdlibAutodoc } from "../bundledData";
 
 /** Who says that something is deprecated. Pike reads the modifier only. */
 export type DeprecatedBy = "modifier" | "documentation";

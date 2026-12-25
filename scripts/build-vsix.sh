@@ -89,9 +89,8 @@ cp "$ROOT/server/dist/server.mjs.map" "$STAGE/server/dist/"
 # Copy WASM grammar
 cp "$ROOT/server/tree-sitter-pike.wasm" "$STAGE/server/"
 
-# Copy data files
-mkdir -p "$STAGE/server/src/data"
-cp "$ROOT/server/src/data/"*.json "$STAGE/server/src/data/"
+# Copy the indexes, which the server reads from beside its bundle
+cp "$ROOT/server/dist/"*.json "$STAGE/server/dist/"
 # Copy the Pike runtime the worker is spawned with. Named explicitly, not
 # globbed: this used to be `cp harness/*.pike`, which shipped the dev-only
 # introspect.pike and resolve.pike to every user.

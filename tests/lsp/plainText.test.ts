@@ -20,7 +20,9 @@ test("prose about operators stays as it is", () => {
 });
 
 test("no bundled documentation keeps a fence or a bold label", () => {
-  const all = [...Object.values(stdlib), ...Object.values(predef)].map(({ markdown }) => markdown).filter(Boolean);
+  // Typed as an index: the union of 10,000 literal types is too complex for TypeScript.
+  const indexes: Record<string, { markdown: string }>[] = [stdlib, predef];
+  const all = indexes.flatMap((index) => Object.values(index)).map(({ markdown }) => markdown).filter(Boolean);
   expect(all.length).toBeGreaterThan(9_000);
   const left = all.map(markdownToPlainText).filter((text) => /^\s*```|^\*\*\w+:\*\*/m.test(text));
   expect(left).toEqual([]);

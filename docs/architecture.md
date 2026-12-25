@@ -204,7 +204,7 @@ Last, `diagnosticSuppressions.ts` leaves out what `// pike-lsp:` comments switch
 | [pike-fmt](https://github.com/TheSmuks/pike-fmt) | Formatter, imported in-process | 0.1.10 |
 | `pike` binary | Ground truth for diagnostics, types, symbols | 8.0+ |
 | `vscode-languageserver-node` | LSP protocol implementation | latest |
-| `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | bundled |
+| `stdlib-autodoc.json` | Stdlib API index for auto-import/signature help | beside the bundle, read once by `server/src/bundledData.ts` (ADR 0059) |
 
 ## Development Environment
 
