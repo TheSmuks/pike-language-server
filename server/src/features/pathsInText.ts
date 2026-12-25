@@ -36,12 +36,18 @@ const READS_STRING = /\b(?:compile_string|compile_file|compile|resolv|cpp|cast_t
 const COMPILES = /\b(?:compile_string|compile|cpp)\s*\(/;
 /** How far around a string its statement is read. */
 const AROUND_CHARS_MAX = 500;
-/** Functions of Pike and Roxen that only show a string or look for it: nothing that they return has it. */
-const SHOWS = String.raw`(?<![\w>.:])(?:write|w?error|report_\w+|search|has_(?:value|index|prefix|suffix)|m_delete|zero_type)\s*`;
-/** An argument of one. What is in more brackets is something else: `write((program)("dog"))`. */
-const SHOWN = new RegExp(String.raw`${SHOWS}\((?:[^()[\]{}]|\([^()]*\))*$`);
+/** An argument of a call. What is in more brackets is something else: `write((program)("dog"))`. */
+const argumentOf = (functions: string): RegExp => new RegExp(String.raw`(?<![\w>.:])(?:${functions})\s*\((?:[^()[\]{}]|\([^()]*\))*$`);
+/** Functions of Pike and Roxen that show a string to somebody. */
+const PRINTS = String.raw`write|w?error|report_\w+`;
+/** Functions that look for a string and return nothing that has it. */
+const LOOKS = "search|has_(?:value|index|prefix|suffix)|m_delete|zero_type";
+const PRINTED = argumentOf(PRINTS);
+const LOOKED_FOR = argumentOf(LOOKS);
 /** The file has a function of its own by such a name. */
-const DECLARES_SHOW = new RegExp(String.raw`${SHOWS}\([^()]*\)\s*\{`);
+const DECLARES_ONE = new RegExp(String.raw`(?<![\w>.:])(?:${PRINTS}|${LOOKS})\s*\([^()]*\)\s*\{`);
+/** Where the names of files come from while a program runs: `foreach (get_dir("."), string f) if (f == "dog.pike") …`. */
+const LISTS_FILES = /\b(?:get_dir|basename|__FILE__|__DIR__|Traversion|glob)\b/;
 const COMPARED_BEFORE = /(?:[=!]=|\bcase)\s*$/;
 const COMPARED_AFTER = /^\s*[=!]=/;
 /** A module path is short, and a string of data can be long. */
@@ -168,8 +174,9 @@ function inLiteral(source: ReceiverSource, literal: StringLiteral, name: FileNam
       return from < 0 ? null : written(from, value, use);
     }
   }
-  if (reach === null || isShown(source, literal)) return null;
+  if (reach === null) return null;
   const whole = name.whole().exec(value);
+  if (isNoPath(source, literal, whole !== null || reach.indexesFolder)) return null;
   if (whole) return written(whole.index, whole[0], "unknown");
   if (!name.isProgram) return null;
   const statement = statementBefore(source, literal.start);
@@ -202,13 +209,15 @@ function readIn(source: ReceiverSource, { value }: StringLiteral, name: FileName
   return (part ?? (source.hasCode(COMPILES) ? name.coded().exec(value) : null))?.index ?? -1;
 }
 
-/** Is the string only compared, looked up or printed? Then it is certainly no path. */
-function isShown(source: ReceiverSource, { start, end }: StringLiteral): boolean {
+/** Is the string only printed, or compared with or looked up in what names no file? Then it is certainly no path. */
+function isNoPath(source: ReceiverSource, { start, end }: StringLiteral, canBeFile: boolean): boolean {
   const before = source.code.slice(Math.max(0, start - AROUND_CHARS_MAX), start);
+  if (PRINTED.test(before)) return !source.hasCode(DECLARES_ONE);
+  if (canBeFile || source.hasCode(LISTS_FILES)) return false;
   const near = before.slice(-BEFORE_PATH_CHARS_MAX);
   const after = source.code.slice(end, end + BEFORE_PATH_CHARS_MAX);
   return COMPARED_BEFORE.test(near) || COMPARED_AFTER.test(after) || (INDEX_BEFORE.test(near) && INDEX_AFTER.test(after)) ||
-    (SHOWN.test(before) && !source.hasCode(DECLARES_SHOW));
+    (LOOKED_FOR.test(before) && !source.hasCode(DECLARES_ONE));
 }
 
 /** Paths in `<>`, and what a macro says that a directive may take: `#define H <dog.h>`, `#define N dog`. */

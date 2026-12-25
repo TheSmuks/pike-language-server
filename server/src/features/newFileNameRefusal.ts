@@ -159,10 +159,9 @@ async function importersOf(index: WorkspaceIndex, texts: WorkspaceTexts, folder:
     await turn.next();
     if (!/\bimport\b/.test(await texts.read(uri))) continue;
     for (const path of importsOf(await texts.sourceOf(uri))) {
-      const isOurs = path.startsWith('"')
-        ? await isSameFolder((await index.resolutionCtx().resolver.resolveImport(path, uriToPath(uri)))?.uri, folder)
-        : await isFolder(index, uri, path.replace(/^\.$/, ""), folder);
-      if (isOurs) importers.add(uri);
+      const found = path === "." ? pathToUri(dirname(uriToPath(uri))) : (await index.resolutionCtx().resolver.resolveImport(path, uriToPath(uri)))?.uri;
+      // One that leads nowhere can be this one too, by a macro or another module path.
+      if (found === undefined || isSameFolder(found, folder)) importers.add(uri);
     }
   }
   return uri => importers.has(uri) || (importers.size > 0 && isHeader(uri));

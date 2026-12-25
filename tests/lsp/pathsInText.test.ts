@@ -72,6 +72,11 @@ describe("the strings that can be a path of dog.pike", () => {
     ['import "dog";'],
   ])("not %s", (text) => { expect(found(text)).toEqual([]); });
 
+  test.each([
+    ['foreach (get_dir("."), f) if (f == "dog") load(f);', "unknown dog at 36"], ['if (f == "dog.pike") f();', "unknown dog.pike at 10"],
+    ['has_value(all, "dog.pike");', "unknown dog.pike at 16"], ['x["dog.pike"]();', "unknown dog.pike at 3"],
+  ])("compared with what can be the name of a file: %s", (text, expected) => { expect(found(text)).toEqual([expected]); });
+
   test("not when nothing in the workspace loads what a string names", () => {
     expect(found('all = ({ "dog" });', { ...LOADS, loads: false })).toEqual([]);
   });
