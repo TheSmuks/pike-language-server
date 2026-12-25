@@ -13,6 +13,7 @@ import { initParser, isParserReady, parse, deleteTree, withBorrowedTree } from "
 import { ModificationSource } from "./features/workspaceIndex";
 import { keepIdentityIfEquivalent } from "./features/buildInputs";
 import { hashContent } from "./features/cacheHash";
+import { possibleUses } from "./features/deprecatedElsewhere";
 import { indexDependencyClosure, indexIncludedFiles } from "./features/dependencyClosure";
 import { logError, logInfo, ErrorCategory } from "./util/errorLog.js";
 import { documentRoxenOrigin, type ServerContext } from "./serverContext";
@@ -233,12 +234,23 @@ async function handleOpenedOrChangedContent(
   if (isOpenEvent) {
     void indexDependencyClosure(ctx, doc.uri, included)
       .then(() => requestIndexRepair(ctx))
+      .then(() => markInheritedDeprecations(ctx, doc.uri))
       .catch((err) => {
         logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${doc.uri})`, err);
       });
   }
 
   triggerDiagnostics(ctx, doc.uri);
+}
+
+/**
+ * Of the diagnostics, only the uses of deprecated names depend on other files.
+ * If the first ones were published before those files were read, do it again:
+ * the compiler's answer is cached by then.
+ */
+async function markInheritedDeprecations(ctx: ServerContext, uri: string): Promise<void> {
+  const table = ctx.index.getFile(uri)?.symbolTable;
+  if (table && possibleUses(ctx.index, table).length > 0) await ctx.diagnosticManager.republish(uri);
 }
 
 /**

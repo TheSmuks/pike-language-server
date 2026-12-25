@@ -17,7 +17,7 @@ import {
   createMessageConnection,
   MessageConnection,
 } from "vscode-jsonrpc/node";
-import type { PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
+import { CompletionItemTag, type PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
 import {
   Connection,
   createConnection,
@@ -76,6 +76,8 @@ export interface TestServerOptions {
   snippetEdits?: boolean;
   /** What the client says it can do with published diagnostics. */
   publishDiagnostics?: PublishDiagnosticsClientCapabilities;
+  /** The client reads the tags of a completion item. */
+  completionTags?: boolean;
   /** Initialization options passed to the server during initialize. */
   initializationOptions?: Record<string, unknown>;
 }
@@ -174,7 +176,10 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
       workspace: options?.snippetEdits
         ? { workspaceEdit: { documentChanges: true, snippetEditSupport: true } }
         : undefined,
-      textDocument: { publishDiagnostics: options?.publishDiagnostics },
+      textDocument: {
+        publishDiagnostics: options?.publishDiagnostics,
+        completion: options?.completionTags ? { completionItem: { tagSupport: { valueSet: [CompletionItemTag.Deprecated] } } } : undefined,
+      },
     },
     initializationOptions: options?.initializationOptions,
   });

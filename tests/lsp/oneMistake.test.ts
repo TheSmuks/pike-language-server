@@ -30,7 +30,7 @@ const PROGRAMS: [string, string, string][] = [
   ["a macro with too few arguments", "#define ADD(A, B) A + B\nint n = ADD(1);\n", "Too few arguments to macro ADD"],
   ["replace() with lists of two lengths", 'string swap(string s) { return replace(s, ({ "a", "b" }), ({ "b" })); }\n', "Optimizer failure in replace()."],
   ["a program that does not exist", 'inherit "nope";\nint main() { return 0; }\n', "Error finding program"],
-  ["a deprecated function", "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n", "Calling a deprecated value."],
+  ["a deprecated function", "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n", "old is deprecated."],
 ];
 
 const textOf = ({ message }: Diagnostic): string => String(message);

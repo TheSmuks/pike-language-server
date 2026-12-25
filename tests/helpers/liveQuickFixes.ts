@@ -58,6 +58,17 @@ export class LiveDiagnostics {
       });
   }
 
+  /** What is published for an open file once it is as wanted. */
+  async until(uri: string, isWanted: (diagnostics: Diagnostic[]) => boolean): Promise<Diagnostic[]> {
+    const deadline = Date.now() + DIAGNOSE_TIMEOUT_MS;
+    for (;;) {
+      const found = (this.published.get(uri) ?? []).filter(this.wanted);
+      if (isWanted(found)) return found;
+      if (Date.now() > deadline) throw new Error(`still published for ${uri}: ${JSON.stringify(found)}`);
+      await Bun.sleep(10);
+    }
+  }
+
   async open(uri: string, text: string): Promise<Diagnostic[]> {
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no compiler diagnostics for ${uri}`)), DIAGNOSE_TIMEOUT_MS);

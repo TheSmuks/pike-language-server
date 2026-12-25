@@ -19,6 +19,8 @@ interface Span {
   type?: string;
   /** What is assigned or returned. */
   value?: Node;
+  /** Only when nothing else fits. */
+  unlikely?: true;
 }
 type Rule = (node: Node, diagnostic: PikeDiagnostic, row: number) => Span | Span[] | null;
 
@@ -86,6 +88,27 @@ const argument: Rule = (node, { message }) => {
 };
 
 const callee: Rule = node => spanOf(calleeName(node));
+
+/**
+ * What "Calling a deprecated value." and "Using deprecated int value." are
+ * about when the lint rule deprecatedUses.ts does not find it: a member of
+ * another file. A name without a receiver is the class of a deprecated
+ * `create()`, or a deprecated variable that has a value where it is declared.
+ */
+const deprecatedUse: Rule = (node, { message }) => {
+  if (message.startsWith("Calling")) {
+    const name = calleeName(node);
+    return name && { ...span(name), ...(node.child(0)?.childCount ? {} : { unlikely: true }) };
+  }
+  if (node.type === "postfix_expr" && /^(?:->|\.)$/.test(node.child(1)?.type ?? "")) {
+    // Neither the module of `SSL.Context` nor the called `Context` is the value used.
+    const isReceiver = node.parent?.type === "postfix_expr" && /^[(.]$/.test(node.parent.child(1)?.type ?? "");
+    return isReceiver ? null : spanOf(node.lastChild);
+  }
+  const isMarked = node.parent?.children.some(child => child?.type === "modifier" && child.text === "__deprecated__");
+  const name = isMarked ? node.childForFieldName("name") : null;
+  return name && { ...span(name), unlikely: true };
+};
 
 // ---------------------------------------------------------------------------
 // Assignments
@@ -180,7 +203,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   "illegal-lvalue": node => node.type === "assign_expr" && node.childCount === 3 ? spanOf(node.child(0)) : null,
   "void-call": callee,
   "not-a-function": callee,
-  "deprecated": callee,
+  "deprecated": deprecatedUse,
   "wrong-return-type": returned,
   "return-without-value": returned,
   "void-return": returned,
@@ -244,7 +267,9 @@ export function placeOf(tree: Tree, row: number, code: string, diagnostic: PikeD
 }
 
 /** Of several places, those that agree with the types in the message. */
-function fitting(spans: Span[], { message, expected_type, actual_type }: PikeDiagnostic): Span[] {
+function fitting(all: Span[], { message, expected_type, actual_type }: PikeDiagnostic): Span[] {
+  const likely = all.filter(({ unlikely }) => !unlikely);
+  const spans = likely.length > 0 ? likely : all;
   const expected = expected_type ?? /a variable of type (.+)\.$/.exec(message)?.[1];
   const ofType = spans.filter(({ type }) => type !== undefined && type === expected);
   const candidates = ofType.length > 0 ? ofType : spans;

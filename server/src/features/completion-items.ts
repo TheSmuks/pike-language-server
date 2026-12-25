@@ -12,6 +12,7 @@ import { Tree, type Node } from "web-tree-sitter";
 import {
   CompletionItem,
   CompletionItemKind,
+  CompletionItemTag,
   InsertTextFormat,
 } from "vscode-languageserver/node";
 import {
@@ -75,6 +76,7 @@ export function declToCompletionItem(decl: Declaration, priority: number, table?
     // Type information helps the user pick the right completion without
     // needing to resolve or hover.
     detail: decl.declaredType ?? undefined,
+    ...(decl.deprecated ? { tags: [CompletionItemTag.Deprecated] } : {}),
   };
 
   // Function-like macros (`#define SQ(x) ...`) read as functions, not constants.

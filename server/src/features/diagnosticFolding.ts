@@ -36,7 +36,7 @@ const FOLLOW_UPS: Readonly<Record<string, Rule>> = {
   "bad-argument-type": { after: ["foreach-maybe-array"], message: / to foreach/ },
   "macro-arguments": { after: ["macro-arguments"], message: /^Wrong number of arguments/ },
   "unequal-replace": { after: ["unequal-replace"], message: /^Replace must/ },
-  "deprecated": { after: ["deprecated"], message: /^Using deprecated/ },
+  "deprecated": { after: ["deprecated"] },
   "syntax-error": { after: ["reserved-word", "illegal-character", "else-without-if"] },
   "missing-token": { after: PARSER_RECOVERS },
   "unexpected-end-of-file": { after: PARSER_RECOVERS },
@@ -63,7 +63,7 @@ export function foldFollowUps(diagnostics: PikeDiagnostic[]): PikeDiagnostic[] {
     const earlier = head.diagnostic.related ?? [];
     const followUp = { line, file, message: pikeMessageText(diagnostic) };
     // "Unexpected end of file." comes once for every block that is still open.
-    const isNew = !earlier.some(({ message }) => message === followUp.message);
+    const isNew = ![pikeMessageText(head.diagnostic), ...earlier.map(({ message }) => message)].includes(followUp.message);
     head.lineLast = line;
     head.diagnostic = { ...head.diagnostic, related: [...earlier, ...(isNew ? [followUp] : []), ...related] };
   }

@@ -8,8 +8,9 @@
  * from each symbol table, filters by query. No PikeWorker needed.
  */
 
-import type {
-  SymbolInformation,
+import {
+  type SymbolInformation,
+  SymbolTag,
 } from "vscode-languageserver/node";
 import type { WorkspaceIndex, FileEntry } from "./workspaceIndex";
 import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
@@ -126,7 +127,7 @@ export function searchWorkspaceSymbols(
       if (liveUris.has(ref.uri)) continue; // a live table supersedes the snapshot
       const kind = DECL_KIND_TO_SYMBOL_KIND[ref.kind as DeclKind];
       if (kind === undefined) continue;
-      results.push({ name: ref.name, kind, location: { uri: ref.uri, range: ref.nameRange } });
+      results.push({ name: ref.name, kind, location: { uri: ref.uri, range: ref.nameRange }, ...deprecatedTag(ref) });
     }
   }
 
@@ -182,6 +183,9 @@ export async function searchWorkspaceSymbolsLazy(
 // Internal
 // ---------------------------------------------------------------------------
 
+const deprecatedTag = ({ deprecated }: { deprecated?: boolean }): { tags?: SymbolTag[] } =>
+  deprecated ? { tags: [SymbolTag.Deprecated] } : {};
+
 /**
  * Collect declarations whose name starts with the lowercased query.
  */
@@ -226,6 +230,7 @@ function collectMatchingSymbols(
         uri,
         range: decl.nameRange,
       },
+      ...deprecatedTag(decl),
     });
   }
 }

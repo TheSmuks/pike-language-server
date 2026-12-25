@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  type Range,
   Diagnostic,
   DiagnosticRelatedInformation,
   DiagnosticSeverity,
@@ -94,6 +95,7 @@ import type { PikeDiagnostic } from "./pikeWorker";
 import { foldFollowUps, openingBrace, pikeMessageText, relatedAsText } from "./diagnosticFolding";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import { compilerRange, unusedNameRange } from "./diagnosticRanges";
+import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
@@ -142,7 +144,36 @@ export function mergeDiagnostics(
     const diagnostic = buildPikeDiagnostic(pd, taken, tree, lines, documentPath);
     return pd.related ? { ...diagnostic, relatedInformation: relatedTo(pd, diagnostic, lines, documentUri) } : diagnostic;
   }));
-  return [...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags), ...compilerDiags];
+  const { lint, compiler } = joinDeprecations(lintDiags ?? [], compilerDiags, documentUri);
+  return [...suppressedParseDiags, ...withoutCompilerFindings(lint, compiler), ...compiler];
+}
+
+/**
+ * Pike says that a line uses something deprecated, the lint rule says which
+ * names do. When both speak of a line, each name is a warning of Pike and the
+ * first one holds Pike's words.
+ * ponytail: a second deprecated use on that line that the server cannot resolve is
+ * not marked; Pike repeats itself too often to count its messages.
+ */
+function joinDeprecations(
+  lintDiags: Diagnostic[], compilerDiags: Diagnostic[], uri: string,
+): { lint: Diagnostic[]; compiler: Diagnostic[] } {
+  const isDeprecation = ({ code }: Diagnostic): boolean => code === CODE_DEPRECATED;
+  const said = new Map(compilerDiags.filter(isDeprecation).map(diag => [diag.range.start.line, diag]));
+  const isSaid = (diag: Diagnostic): boolean => isDeprecation(diag) && said.has(diag.range.start.line);
+  const named = new Set<number>();
+  const uses = lintDiags.filter(isSaid).map(({ range, message, tags }): Diagnostic => {
+    const { line } = range.start;
+    const { message: words, relatedInformation = [], ...warning } = said.get(line)!;
+    if (named.has(line)) return { ...warning, range, message, tags };
+    named.add(line);
+    const text = typeof words === "string" ? words : words.value;
+    return { ...warning, range, message, tags, relatedInformation: [{ location: { uri, range }, message: text }, ...relatedInformation] };
+  });
+  return {
+    lint: lintDiags.filter(diag => !isSaid(diag)),
+    compiler: [...compilerDiags.filter(diag => !isDeprecation(diag) || !named.has(diag.range.start.line)), ...uses],
+  };
 }
 
 /** Pike checks some expressions twice and says the same about the same place again. */
@@ -249,6 +280,11 @@ function severityAndSource(pd: PikeDiagnostic): Pick<Diagnostic, "severity" | "s
 
 const UNUSED_CODES = new Set(["unused-local", "unused-private"]);
 
+/** When Pike's line has several candidates, the range covers them all, and not all are deprecated. */
+function isOneName({ start, end }: Range, lines: string[] = []): boolean {
+  return /^\w+$/.test((lines[start.line] ?? "").slice(start.character, start.line === end.line ? end.character : undefined));
+}
+
 /** Build one LSP Diagnostic from a raw Pike compiler diagnostic. */
 function buildPikeDiagnostic(
   pd: PikeDiagnostic,
@@ -273,8 +309,9 @@ function buildPikeDiagnostic(
     ...severityAndSource(pd),
     message: pikeMessageText(pd),
     code,
-    // Editors fade the name.
+    // Editors fade the name, or strike it through.
     ...(UNUSED_CODES.has(code) ? { tags: [DiagnosticTag.Unnecessary] } : {}),
+    ...(code === CODE_DEPRECATED && isOneName(range, lines) ? { tags: [DiagnosticTag.Deprecated] } : {}),
   };
 }
 

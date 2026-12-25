@@ -58,7 +58,7 @@ export const TOKEN_MODIFIERS = [
   "definition",   // 1 — definition site (same as declaration for Pike)
   "readonly",     // 2 — constant declarations
   "static",       // 3 — class-level (non-instance) declarations
-  "deprecated",   // 4 — marked @deprecated in AutoDoc
+  "deprecated",   // 4 — see deprecation.ts
   "mutable",      // 5 — reassignable variables (non-constant, non-parameter)
 ] as const;
 
@@ -110,7 +110,7 @@ export function tokenModifiersForDecl(
   options?: {
     /** Whether this declaration is inside a class scope (static context). */
     isClassScope?: boolean;
-    /** Whether AutoDoc marks this declaration as deprecated. */
+    /** See deprecation.ts. */
     isDeprecated?: boolean;
   },
 ): number {
@@ -139,7 +139,6 @@ export function tokenModifiersForDecl(
     modifiers |= (1 << 3); // static
   }
 
-  // Deprecated from AutoDoc
   if (options?.isDeprecated) {
     modifiers |= (1 << 4); // deprecated
   }
@@ -237,6 +236,7 @@ export function produceSemanticTokens(
 
     const modifiers = tokenModifiersForDecl(decl.kind, {
       isClassScope: isInClassScope(decl, table) && decl.kind !== 'class',
+      isDeprecated: decl.deprecated,
     });
 
     // Name length from nameRange, clamped to the identifier: a dotted inherit
@@ -371,10 +371,7 @@ function resolveDeclTokenType(decl: Declaration, table: SymbolTable): TokenTypeI
  * distinguished from mutable variables.
  */
 function tokenModifiersForReference(decl: Declaration): number {
-  if (decl.kind === "constant") {
-    return 1 << 2; // readonly
-  }
-  return 0;
+  return (decl.kind === "constant" ? 1 << 2 : 0) | (decl.deprecated ? 1 << 4 : 0);
 }
 
 // ---------------------------------------------------------------------------

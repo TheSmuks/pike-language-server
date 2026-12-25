@@ -8,12 +8,14 @@ import {
   type Connection,
   type CancellationToken,
   type CompletionItem,
+  CompletionItemTag,
   MarkupKind,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { readDocument } from "./accessResolver";
 import { getCompletions } from "./completion";
 import { findIdentifierPrefixRange } from "./completion-items";
+import { isDeprecatedEntry } from "./deprecation";
 import { parse, withBorrowedTree } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 
@@ -32,6 +34,18 @@ function attachPrefixTextEdits(
       // insertText is redundant when textEdit is present; clear it.
       delete item.insertText;
     }
+  }
+}
+
+/** Tag what the library's documentation calls deprecated, and say it the way the client reads it. */
+function markDeprecatedItems(ctx: NavigationContext, items: CompletionItem[]): void {
+  for (const item of items) {
+    const { fqn } = (item.data as CompletionResolveData | undefined) ?? {};
+    const entry = fqn === undefined ? undefined : ctx.stdlibIndex[fqn];
+    if (entry && isDeprecatedEntry(entry)) item.tags = [CompletionItemTag.Deprecated];
+    if (item.tags === undefined || ctx.clientSupportsCompletionTags) continue;
+    delete item.tags;
+    item.deprecated = true;
   }
 }
 
@@ -136,6 +150,7 @@ async function handleCompletion(
         },
       );
 
+      markDeprecatedItems(ctx, result.items);
       if (prefixRange) attachPrefixTextEdits(result.items, prefixRange);
       return result;
     });

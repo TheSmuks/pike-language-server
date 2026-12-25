@@ -31,6 +31,8 @@ Some of the lines continue the one before (`Expected: int.`, `Opening '{' was he
 
 **A repeated message about the same place is dropped.** Pike checks some expressions twice.
 
+**A deprecated use is one warning on the name.** Pike says "Calling a deprecated value." and "Using deprecated int value.", up to ten times for one line, and never which name. The server knows the names, so on a line where both speak each name gets Pike's warning as "`old` is deprecated.", and the first one holds Pike's words. Where Pike is silent, because only `//! @deprecated` says so, the use is a Hint. A second use on that line that only Pike could resolve is not marked.
+
 ## What stays separate
 
 - Two unknown names on one line. Each is a mistake.

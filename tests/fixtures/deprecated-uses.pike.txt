@@ -1,0 +1,32 @@
+class Box { __deprecated__ int old() { return 1; } __deprecated__ int count; int keep(int x) { return x; } }
+__deprecated__ int fact(int x) { return x > 1 ? ‹fact›(x - 1) : 1; }
+__deprecated__ int total;
+private { __deprecated__ int hidden() { return 1; } }
+optional __deprecated__ int spare() { return 1; }
+int same(int x) { return x; }
+//! @deprecated same
+int documented() { return 1; }
+
+//! Something else.
+//! @deprecated
+
+int not_documented(int x) { return x; }
+class Made { protected __deprecated__ void create(int x) { same(x); } }
+__deprecated__ int ‹started› = 2;
+int main() {
+  Box box = Box();
+  same(box->‹count›);
+  same(‹fact›(1));
+  same(‹total›);
+  box->keep(box->‹old›());
+  «total»++;
+  function f = box->‹old›;
+  ‹hidden›(); ‹spare›();
+  global::‹fact›(1);
+  «documented»(); not_documented(1);
+  object made = ‹Made›(1);
+  string s = Protocols.HTTP.‹http_encode_string›("a");
+  same(sizeof(Protocols.HTTP.‹unentity›(s)));
+  write("%d\n", box->‹count› + ‹fact›(1) + ‹fact›(2));
+  return same(({ ‹fact›, ‹total› })[1]) + sizeof(({ f, made }));
+}

@@ -7,10 +7,12 @@
 import {
   DocumentSymbol,
   SymbolKind,
+  SymbolTag,
   Range,
   Position,
 } from 'vscode-languageserver/node';
 import { Tree, Node, Point } from 'web-tree-sitter';
+import type { SymbolTable } from './symbolTable';
 
 export { DocumentSymbol, SymbolKind };
 
@@ -321,6 +323,22 @@ function collectSymbols(container: Node, parentKind: string | undefined): Docume
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
+
+/** Tag the symbols whose declaration is deprecated. */
+export function markDeprecatedSymbols(symbols: DocumentSymbol[], table: SymbolTable): DocumentSymbol[] {
+  const deprecated = table.declarations.filter(decl => decl.deprecated && decl.sourceUri === undefined);
+  if (deprecated.length === 0) return symbols;
+  const places = new Set(deprecated.map(({ nameRange: { start } }) => `${start.line}:${start.character}`));
+  const tag = (list: DocumentSymbol[]): DocumentSymbol[] => list.map(symbol => {
+    const { line, character } = symbol.selectionRange.start;
+    return {
+      ...symbol,
+      ...(places.has(`${line}:${character}`) ? { tags: [SymbolTag.Deprecated] } : {}),
+      ...(symbol.children ? { children: tag(symbol.children) } : {}),
+    };
+  });
+  return tag(symbols);
+}
 
 export function getDocumentSymbols(tree: Tree): DocumentSymbol[] {
   return collectSymbols(tree.rootNode, undefined);

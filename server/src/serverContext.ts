@@ -34,7 +34,6 @@ import { ResourceStateTracker, createResourceStateSender } from "./features/reso
 import { HibernationManager, HIBERNATION_DEFAULTS } from "./features/hibernation";
 import { CancellationTokenSource } from "vscode-languageserver/node";
 import { DEFAULT_ROXEN_MODE, roxenOrigin, type RoxenOrigin } from "./features/roxenActivation";
-import type { DiagnosticManagerOptions } from "./features/diagnosticManagerTypes";
 import { fileURLToPath } from "node:url";
 import { asRoxenIndex, type RoxenIndexData } from "./features/roxenIndex";
 
@@ -92,6 +91,7 @@ export interface ServerContext {
   clientSupportsSemanticTokensRefresh: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
   clientSupportsSnippetEdits: boolean;
+  clientSupportsCompletionTags: boolean;
   /** The client has the command `pike.showReferences` (its option says so). */
   clientOpensReferences: boolean;
   /** The client handles `pike/compilerChecks` (its option says so). */
@@ -202,26 +202,29 @@ function setupWorker(connection: Connection): PikeWorker {
 // Diagnostic manager factory
 // ---------------------------------------------------------------------------
 
+/** `context` is called once documents are open, long after it is set. */
 function createDiagnosticManager(
   worker: PikeWorker,
   documents: TextDocuments<TextDocument>,
   connection: Connection,
   index: WorkspaceIndex,
   pikeCache: LRUCache<PikeCacheEntry>,
-  compilerChecks: DiagnosticManagerOptions["compilerChecks"],
+  context: () => ServerContext,
 ): DiagnosticManager {
-  const cacheSet = (uri: string, entry: PikeCacheEntry): void => {
-    pikeCache.set(uri, entry);
-  };
   return new DiagnosticManager({
     worker,
     documents,
     connection,
     index,
     pikeCache,
-    cacheSet,
+    cacheSet: (uri, entry) => { pikeCache.set(uri, entry); },
     debugTelemetry: false,
-    compilerChecks,
+    compilerChecks: {
+      origin: (uri, source) => documentRoxenOrigin(context(), uri, source),
+      roxenIndex: () => context().roxenIndex,
+      clientHandlesNotification: () => context().clientShowsCompilerChecks,
+    },
+    getSymbolTable: uri => getSymbolTable(context(), uri),
   });
 }
 
@@ -334,13 +337,7 @@ export function createServerContext(
   // the swap instead of freezing onto `/tmp/unused`.
   const indexRef = { current: new WorkspaceIndex({ workspaceRoot: "/tmp/unused" }) };
   const diagnosticManager = createDiagnosticManager(
-    worker, documents, connection, indexRef.current, pikeCache,
-    // Called once documents are open, long after `context` below is set.
-    {
-      origin: (uri, source) => documentRoxenOrigin(context, uri, source),
-      roxenIndex: () => context.roxenIndex,
-      clientHandlesNotification: () => context.clientShowsCompilerChecks,
-    },
+    worker, documents, connection, indexRef.current, pikeCache, () => context,
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
 
@@ -412,6 +409,7 @@ function mutableContextDefaults() {
     clientSupportsWatchedFiles: false,
     clientSupportsSemanticTokensRefresh: false,
     clientSupportsSnippetEdits: false,
+    clientSupportsCompletionTags: false,
     clientOpensReferences: false,
     clientShowsCompilerChecks: false,
     debugTelemetry: false,

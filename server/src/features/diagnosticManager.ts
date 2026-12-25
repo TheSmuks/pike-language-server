@@ -25,9 +25,9 @@ import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
 import type { PikeDiagnostic } from "./pikeWorkerTypes.js";
 import { getParseDiagnostics } from "./diagnostics";
-import { runLintRules } from "./lintRules";
-import { parse, type Tree } from "../parser";
-import { buildSymbolTable, type SymbolTable } from "./symbolTable";
+import { safeLintDiagnostics, safeParse } from "./sourceFindings";
+import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
+import { parse } from "../parser";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
 import { uriToPath } from "../util/uri";
@@ -63,6 +63,7 @@ export class DiagnosticManager {
   private readonly publishing: PublishOptions;
   private debugTelemetry: boolean;
   private readonly compilerChecks: CompilerChecks;
+  private readonly getSymbolTable: DiagnosticManagerOptions["getSymbolTable"];
   private disposed = false;
 
   private readonly fileStates = new Map<string, FileDiagnosticState>();
@@ -79,6 +80,7 @@ export class DiagnosticManager {
     this.mode = options.mode ?? "realtime";
     this.publishing = { maxProblems: options.maxNumberOfProblems ?? 100, relatedInformation: false };
     this.debugTelemetry = options.debugTelemetry ?? false;
+    this.getSymbolTable = options.getSymbolTable;
     this.compilerChecks = new CompilerChecks(options.connection, options.compilerChecks);
   }
 
@@ -196,6 +198,15 @@ export class DiagnosticManager {
     await this.runDiagnose(uri);
   }
 
+  /** Publish again after a file this one depends on was read. */
+  async republish(uri: string): Promise<void> {
+    if (this.mode === "off" || this.disposed) return;
+    const state = this.fileStates.get(uri);
+    // A diagnose that has not got Pike's answer yet publishes later than now.
+    if (state?.timer || (state?.inFlight && !this.pikeCache.get(uri))) return;
+    await this.runDiagnose(uri);
+  }
+
   /**
    * Called on didClose. Cancels timer, clears diagnostics.
    */
@@ -249,11 +260,23 @@ export class DiagnosticManager {
     this.runDiagnose(uri);
   }
 
-  private publishParseAndLintDiagnostics(uri: string, source: string, doc: { version: number }, pikeDiagnostics: PikeDiagnostic[] = []): void {
-    const { tree: parseTree, diagnostics: parseDiags, lines } = this.safeParse(source, uri);
-    const lintDiags = this.safeLintDiagnostics(parseTree, uri, doc.version, source);
+  private publishParseAndLintDiagnostics(
+    uri: string, source: string, doc: { version: number }, elsewhere: Diagnostic[], pikeDiagnostics: PikeDiagnostic[] = [],
+  ): void {
+    const { tree: parseTree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
+    const lintDiags = [...safeLintDiagnostics(this.connection, this.index, parseTree, uri, doc.version, source), ...elsewhere];
     const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
     this.publishDiagnostics(uri, lspDiagnostics, doc.version);
+  }
+
+  private async findDeprecatedElsewhere(uri: string): Promise<Diagnostic[]> {
+    try {
+      const table = await this.getSymbolTable?.(uri);
+      return table ? await deprecatedUsesElsewhere(this.index, this.documents, uri, table) : [];
+    } catch (err) {
+      logError(this.connection, ErrorCategory.Diagnostics, `findDeprecatedElsewhere(${uri})`, err);
+      return [];
+    }
   }
 
   /** When the compiler last answered for a document, for caches built on it. */
@@ -283,7 +306,7 @@ export class DiagnosticManager {
 
     const cached = this.pikeCache.get(uri);
     if (cached && cached.contentHash === contentHash) {
-      this.publishParseAndLintDiagnostics(uri, source, doc, cached.diagnostics);
+      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri), cached.diagnostics);
       this.compilerChecks.report(uri, false);
       return;
     }
@@ -293,7 +316,7 @@ export class DiagnosticManager {
     if (!this.documents.get(uri)) return; // Closed meanwhile.
     this.compilerChecks.report(uri, origin === "own");
     if (origin === "own") {
-      this.publishParseAndLintDiagnostics(uri, source, doc);
+      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri));
       return;
     }
 
@@ -315,7 +338,7 @@ export class DiagnosticManager {
           logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.dispatchDiagnose(${uri})`, err);
         }
       }
-      this.publishParseAndLintDiagnostics(uri, source, doc);
+      this.publishParseAndLintDiagnostics(uri, source, doc, await this.findDeprecatedElsewhere(uri));
     } finally {
       state.inFlight = false;
       state.propagationChain = null;
@@ -335,14 +358,16 @@ export class DiagnosticManager {
     this.clearStaleTimer(state);
 
     if (result.timedOut) {
-      const { diagnostics: parseDiags } = this.safeParse(source, uri);
+      const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
       this.publishDiagnostics(uri, [...parseDiags, buildTimeoutDiagnostic()], doc.version);
       return;
     }
 
     const diagnostics = this.compilerChecks.relevant(result.diagnostics, source, origin);
+    const elsewhere = await this.findDeprecatedElsewhere(uri);
+    // Together: what publishes from the cache in between would leave the lint out.
     this.cacheSet(uri, { contentHash, diagnostics, timestamp: Date.now() });
-    this.publishParseAndLintDiagnostics(uri, source, doc, diagnostics);
+    this.publishParseAndLintDiagnostics(uri, source, doc, elsewhere, diagnostics);
     this.propagateToDependents(uri);
   }
 
@@ -443,49 +468,5 @@ export class DiagnosticManager {
     } catch {
       // Connection may be closed during teardown — not an error
     }
-  }
-
-  /** Parse the source and extract parse diagnostics. Returns both to avoid double-parsing.
-   *  When uri is provided, the parser cache is used instead of re-parsing from scratch. */
-  private safeParse(source: string, uri?: string): { tree: Tree | null; diagnostics: Diagnostic[]; lines: string[] } {
-    try {
-      const lines = source.split('\n');
-      const tree = parse(source, uri);
-      return { tree, diagnostics: getParseDiagnostics(tree), lines };
-    } catch (err) {
-      logError(this.connection, ErrorCategory.Parse, `safeParse(${uri ?? "unknown"})`, err);
-      return { tree: null, diagnostics: [], lines: [] };
-    }
-  }
-
-  /** Lint diagnostics (unused vars, unreachable code). Returns [] on parse failure. */
-  private safeLintDiagnostics(tree: Tree | null, uri: string, version: number, source: string): Diagnostic[] {
-    if (tree === null) return [];
-    try {
-      // Reuse the symbol table the workspace index already built for this exact
-      // version instead of rebuilding it — buildSymbolTable is the single most
-      // expensive step of the diagnose path (~5x a parse). The index builds a
-      // table on every upsert (i.e. every didChange), so by the time the
-      // debounced diagnose fires, a matching table is almost always present.
-      const table = this.getIndexedSymbolTable(uri, version)
-        ?? buildSymbolTable(tree, uri, version, undefined, source);
-      return runLintRules(tree, table, source);
-    } catch (err) {
-      logError(this.connection, ErrorCategory.Diagnostics, `safeLintDiagnostics(${uri})`, err);
-      return [];
-    }
-  }
-
-  /**
-   * Return the index's cached symbol table for `uri` only when it matches the
-   * requested version and is not stale; otherwise null so the caller rebuilds.
-   * Guards against serving a table that predates the content being linted.
-   */
-  private getIndexedSymbolTable(uri: string, version: number): SymbolTable | null {
-    const entry = this.index.getFile(uri);
-    if (!entry) return null;
-    if (entry.stale) return null;
-    if (entry.version !== version) return null;
-    return entry.symbolTable;
   }
 }

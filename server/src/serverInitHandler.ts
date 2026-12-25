@@ -7,7 +7,7 @@
 
 import type { Connection } from "vscode-languageserver/node";
 import type { InitializeParams } from "vscode-languageserver/node";
-import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
+import { CompletionItemTag, ResponseError, ErrorCodes } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
 import { uriToPath } from "./util/uri";
 import type { Tree } from "web-tree-sitter";
@@ -100,6 +100,23 @@ export function registerInitHandler(
 // Implementation
 // ---------------------------------------------------------------------------
 
+/** What the client says it can show or do. */
+function applyClientCapabilities(ctx: ServerContext, capabilities: InitializeParams["capabilities"] | undefined): void {
+  ctx.clientSupportsWatchedFiles =
+    capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
+  ctx.clientSupportsSemanticTokensRefresh =
+    capabilities?.workspace?.semanticTokens?.refreshSupport === true;
+  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
+  const editSupport = capabilities?.workspace?.workspaceEdit;
+  ctx.clientSupportsSnippetEdits =
+    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
+  ctx.clientSupportsCompletionTags = capabilities?.textDocument?.completion?.completionItem
+    ?.tagSupport?.valueSet?.includes(CompletionItemTag.Deprecated) === true;
+  ctx.diagnosticManager.setPublishing({
+    relatedInformation: capabilities?.textDocument?.publishDiagnostics?.relatedInformation === true,
+  });
+}
+
 async function handleInitialize(
   ctx: ServerContext,
   params: InitializeParams,
@@ -117,17 +134,7 @@ async function handleInitialize(
 
   const rootUri = params.rootUri ?? params.rootPath ?? "";
   const rootPath = uriToPath(rootUri);
-  ctx.clientSupportsWatchedFiles =
-    params.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
-  ctx.clientSupportsSemanticTokensRefresh =
-    params.capabilities?.workspace?.semanticTokens?.refreshSupport === true;
-  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
-  const editSupport = params.capabilities?.workspace?.workspaceEdit;
-  ctx.clientSupportsSnippetEdits =
-    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
-  ctx.diagnosticManager.setPublishing({
-    relatedInformation: params.capabilities?.textDocument?.publishDiagnostics?.relatedInformation === true,
-  });
+  applyClientCapabilities(ctx, params.capabilities);
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;

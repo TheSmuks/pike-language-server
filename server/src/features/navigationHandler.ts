@@ -51,6 +51,8 @@ export interface NavigationContext {
   debugTelemetry: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
   clientSupportsSnippetEdits: boolean;
+  /** The client reads `tags` of a completion item, not only `deprecated`. */
+  clientSupportsCompletionTags: boolean;
   clientOpensReferences: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;

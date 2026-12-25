@@ -26,6 +26,7 @@ export interface SymbolRef {
     start: { line: number; character: number };
     end: { line: number; character: number };
   };
+  deprecated: boolean;
 }
 
 export class SymbolIndex {
@@ -35,6 +36,7 @@ export class SymbolIndex {
   private readonly kinds: string[] = [];      // interned DeclKind strings
   private readonly uriId: number[] = [];      // symbol → index into `uris`
   private readonly ranges: number[] = [];     // 3 per symbol: line, startChar, endChar
+  private readonly deprecated: boolean[] = [];
 
   constructor(manifest: CacheManifestEntry[]) {
     const uriIndex = new Map<string, number>();
@@ -51,6 +53,7 @@ export class SymbolIndex {
       }
 
       for (const s of entry.symbols) {
+        this.deprecated.push(s.deprecated === true);
         this.uriId.push(uid);
         this.names.push(s.name);
         this.lowerNames.push(s.name.toLowerCase());
@@ -76,6 +79,7 @@ export class SymbolIndex {
           start: { line: this.ranges[b], character: this.ranges[b + 1] },
           end: { line: this.ranges[b], character: this.ranges[b + 2] },
         },
+        deprecated: this.deprecated[i],
       });
     }
     return out;
