@@ -70,6 +70,8 @@ export interface PikeDiagnostic {
   file?: string;
   expected_type?: string;
   actual_type?: string;
+  /** What Pike printed about the same mistake, in its order. */
+  related?: Pick<PikeDiagnostic, "line" | "message" | "file">[];
   /** The code of a note the server adds. Pike gives its messages none. */
   code?: string;
 }

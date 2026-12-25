@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import {
   Diagnostic,
+  DiagnosticRelatedInformation,
   DiagnosticSeverity,
   DiagnosticTag,
   type PublishDiagnosticsClientCapabilities,
@@ -65,7 +66,8 @@ export interface PublishOptions {
 /** What a client gets: at most `maxProblems`, each with the fields it said it knows. */
 export function publishable(diagnostics: Diagnostic[], { maxProblems, client }: PublishOptions): Diagnostic[] {
   const knownTags: readonly DiagnosticTag[] = client.tagSupport?.valueSet ?? [];
-  return capDiagnostics(diagnostics, maxProblems).map(({ tags, ...diagnostic }) => {
+  const capped = capDiagnostics(diagnostics, maxProblems);
+  return (client.relatedInformation ? capped : capped.map(relatedAsText)).map(({ tags, ...diagnostic }) => {
     const shown = tags?.filter(tag => knownTags.includes(tag)) ?? [];
     return {
       ...(client.codeDescriptionSupport ? withPage(diagnostic) : diagnostic),
@@ -97,6 +99,7 @@ export function buildTimeoutDiagnostic(): Diagnostic {
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
+import { foldFollowUps, openingBrace, pikeMessageText, relatedAsText } from "./diagnosticFolding";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import { messageAwareRange, unusedNameRange } from "./diagnosticRanges";
 import type { Tree } from "../parser";
@@ -126,6 +129,7 @@ export function mergeDiagnostics(
   /** Path of the document being compiled — lets a diagnostic raised inside an
    *  #include'd file be told apart from one raised here. */
   documentPath?: string,
+  documentUri = "",
 ): Diagnostic[] {
   // Build set of line numbers that have Pike diagnostics.
   // Parse diagnostics on these lines will be suppressed (Pike is more precise).
@@ -142,9 +146,34 @@ export function mergeDiagnostics(
   });
 
   const taken = new Set<number>();
-  const compilerDiags = pikeDiags.map(pd => buildPikeDiagnostic(pd, taken, tree, lines, documentPath));
+  const compilerDiags = withoutRepeats(foldFollowUps(pikeDiags).map(pd => {
+    const diagnostic = buildPikeDiagnostic(pd, taken, tree, lines, documentPath);
+    return pd.related ? { ...diagnostic, relatedInformation: relatedTo(pd, diagnostic, lines, documentUri) } : diagnostic;
+  }));
   return [...suppressedParseDiags, ...withoutCompilerFindings(lintDiags ?? [], compilerDiags), ...compilerDiags];
 }
+
+/** Pike checks some expressions twice and says the same about the same place again. */
+function withoutRepeats(diagnostics: Diagnostic[]): Diagnostic[] {
+  const seen = new Set<string>();
+  return diagnostics.filter(({ message, range }) => {
+    const key = JSON.stringify([message, range]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The rest of what Pike said about a mistake. All of it is about the same place, except for the brace a block opens with. */
+function relatedTo(pd: PikeDiagnostic, { range }: Diagnostic, lines: string[] | undefined, uri: string): DiagnosticRelatedInformation[] {
+  let braces = 0;
+  return (pd.related ?? []).map(({ message, file }) => {
+    const brace = OPENING_BRACE.test(message) && file === undefined && lines ? openingBrace(lines, pd.line, braces++) : null;
+    return { location: { uri, range: brace ?? range }, message };
+  });
+}
+
+const OPENING_BRACE = /^Opening '\{' was here\.$/;
 
 /**
  * The lint findings the compiler does not make itself. A finding goes when
@@ -213,13 +242,6 @@ function includeDirectiveLine(lines: string[], file: string): number {
     if (text.includes(target)) return i;
   }
   return 0;
-}
-
-/** A compiler message as published: Pike's text, then the types it names. */
-export function pikeMessageText(pd: PikeDiagnostic): string {
-  const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
-  const actual = pd.actual_type ? `\nGot: ${pd.actual_type}` : "";
-  return pd.message + expected + actual;
 }
 
 /** The server gives its own notes a code; Pike gives its messages none. */

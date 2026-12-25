@@ -16,7 +16,6 @@
   ],
   "missing-token": [
     "pike: Missing _.",
-    "pike: Opening _ was here.",
     "server: Expected _ to close block"
   ],
   "reserved-word": [
@@ -41,9 +40,6 @@
   "undefined-identifier": [
     "pike: Undefined identifier _."
   ],
-  "unexpected-end-of-file": [
-    "pike: Unexpected end of file."
-  ],
   "unreachable-code": [
     "server: Unreachable code"
   ],
@@ -53,12 +49,6 @@
   ],
   "unused-parameter": [
     "server: Parameter _ is unused"
-  ],
-  "void-assignment": [
-    "pike: Assigning a void expression."
-  ],
-  "void-call": [
-    "pike: Calling a void expression."
   ],
   "wrong-return-type": [
     "pike: Wrong return type."

@@ -144,7 +144,7 @@ export class DiagnosticManager {
         const parseDiags = getParseDiagnostics(tree);
         const cached = this.pikeCache.get(uri);
         const pikeDiags = cached ? cached.diagnostics : [];
-        const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri));
+        const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
           diagnostics: publishable(merged, this.publishing),
@@ -252,7 +252,7 @@ export class DiagnosticManager {
   private publishParseAndLintDiagnostics(uri: string, source: string, doc: { version: number }, pikeDiagnostics: PikeDiagnostic[] = []): void {
     const { tree: parseTree, diagnostics: parseDiags, lines } = this.safeParse(source, uri);
     const lintDiags = this.safeLintDiagnostics(parseTree, uri, doc.version, source);
-    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri));
+    const lspDiagnostics = mergeDiagnostics(parseDiags, pikeDiagnostics, parseTree ?? undefined, lintDiags, lines, uriToPath(uri), uri);
     this.publishDiagnostics(uri, lspDiagnostics, doc.version);
   }
 

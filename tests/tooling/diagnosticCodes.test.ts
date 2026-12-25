@@ -17,7 +17,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DiagnosticTag } from "vscode-languageserver-types";
-import { COMPILER_CODES, CONTINUATION_CODES, DIAGNOSTIC_CODES, SERVER_CODES, compilerCode, diagnosticPage } from "../../server/src/features/diagnosticCodes";
+import { COMPILER_CODES, DIAGNOSTIC_CODES, SERVER_CODES, compilerCode, diagnosticPage } from "../../server/src/features/diagnosticCodes";
 import { indexText, readIndex, readPages } from "../../scripts/diagnostics-index";
 import { compileAll, LiveDiagnostics, runPike, type PikeMessage } from "../helpers/liveQuickFixes";
 import { inOwnFolder } from "../helpers/programFolders";
@@ -123,7 +123,7 @@ describe.skipIf(!pikeAvailable)("the examples on the pages", () => {
   });
 
   test("no message belongs to two codes", () => {
-    const patterns = [...Object.entries(COMPILER_CODES), ...Object.entries(CONTINUATION_CODES)];
+    const patterns = Object.entries(COMPILER_CODES);
     const twice = before.flat().map(({ message }) => ({
       message, codes: patterns.filter(([, pattern]) => pattern.test(message.trim())).map(([code]) => code),
     })).filter(({ codes }) => codes.length > 1);
