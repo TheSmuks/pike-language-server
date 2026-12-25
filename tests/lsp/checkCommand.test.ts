@@ -91,6 +91,9 @@ describe("check refuses, with status 2 and nothing on stdout", () => {
   test("--help is an answer, and a file with that name after -- is not", async () => {
     const [help, file] = await Promise.all([runCheck(["--help"], root), runCheck(["--trust", "--", "--help"], root)]);
     expect(help.status).toBe(0);
+    // The guide has a row for each option, and none that is gone.
+    const guide = readFileSync(join(REPOSITORY, "docs", "check.md"), "utf8").matchAll(/^\| `(--[a-z-]+)/gm);
+    expect([...help.stdout.matchAll(/^ {2}(--[a-z-]+)/gm)].map(([, name]) => name)).toEqual([...guide].map(([, name]) => name));
     expect(help.stdout).toContain("--trust");
     expect({ status: file.status, stdout: file.stdout }).toEqual({ status: 2, stdout: "" });
   }, 30_000);

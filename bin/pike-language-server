@@ -100,9 +100,9 @@ if (isNode && !process.env.PIKE_LSP_NO_REEXEC && process.execArgv.length === 0) 
     process.on(signal, () => child.kill(signal));
   }
   child.on("exit", (code, signal) => {
-    // The handlers above may catch it. No status is never a success.
+    // The handlers above may catch it. A check without a status is no success.
     if (signal) process.kill(process.pid, signal);
-    process.exit(code ?? (isCheck ? 2 : 1));
+    process.exit(code ?? (isCheck ? 2 : 0));
   });
 } else {
   // pathToFileURL: a bare Windows path (C:\...) is not a valid import specifier.
