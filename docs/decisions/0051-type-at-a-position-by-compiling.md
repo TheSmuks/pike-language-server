@@ -41,7 +41,13 @@ The compiler does know the type of every expression, and it evaluates the condit
 
 The declared type stays, and the other is labelled "Inferred from the initialiser", because a later assignment may store something else. Hover says nothing for `mixed`, for `0` and for empty containers. It names classes as the source does: `Conf` for `{ Conf = object(implements main.pike()->Conf) }`.
 
-**The bodies of the other functions are left out** (`outlineText`, as in ADR 0047). They cannot change the type, an error in one of them would silence the probe, and they take time to compile.
+**The bodies of the other functions are left out** (`outlineText`, as in ADR 0047). An error in one of them would silence the probe, and they take time to compile. Their directives stay, because the preprocessor does not know functions: a `#define` or `#undef` in a body holds for all that follows and can change the type.
+
+**So a question can run a compile-time assertion that the diagnose of the same file does not reach.** Pike stops evaluating at the first error. When that error is in the body of a function above, diagnostics stop there. The compile for hover leaves that body out and goes on to the assertions behind it, in the body around the expression and at class level. The code that runs is the document's own, behind the same trust gate, and it runs in a diagnose as soon as the error is corrected. The README and `docs/other-editors.md` say so. The other way round, assertions in the bodies left out do not run.
+
+**A request waits 500 ms at most.** Then hover shows the declaration alone. The compile goes on and its answer is kept, so the next hover has it. **A text of more than 200,000 characters is not compiled.** Without its function bodies a file is far shorter. One whose braces do not balance, as with an `#if` that opens what an `#else` opens again, keeps them all (#315).
+
+An automap that Pike refuses, as in `mixed d = list[*];`, is not asked about: `typeof` would answer for one element.
 
 **Roxen code is not asked about**, by the same test as diagnostics (`roxenOrigin` is `own`, ADR 0050). An ordinary file beside it is.
 

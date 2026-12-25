@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createTestServer, type TestServer } from "./helpers";
+import { setPikeTrust } from "../../server/src/features/pikeTrust";
 import { pikeAvailable } from "../helpers/pikeAvailable";
 import { pikeTypesOf } from "../helpers/pikeTypes";
 
@@ -87,18 +88,34 @@ describe.skipIf(!pikeAvailable)("a variable whose declaration does not say what 
     }
   });
   test("in a second declarator, for a global and for a class member", async () => {
-    expect(await hoverAt(inLoop("mixed a = 1, |~v = make();"))).toEndWith("initialiser: `Conf`");
-    expect(await hoverAt(`${PROGRAM}mixed |~v = make();\n`)).toEndWith("initialiser: `Conf`");
-    expect(await hoverAt(`${PROGRAM}class Z { mixed |~v = make(); }\n`)).toEndWith("initialiser: `Conf`");
+    const [type] = await shownTypes(["make()"]);
+    expect(await hoverAt(inLoop("mixed a = 1, |~v = make();"))).toEndWith(`initialiser: \`${type}\``);
+    expect(await hoverAt(`${PROGRAM}mixed |~v = make();\n`)).toEndWith(`initialiser: \`${type}\``);
+    expect(await hoverAt(`${PROGRAM}class Z { mixed |~v = make(); }\n`)).toEndWith(`initialiser: \`${type}\``);
   });
-  // Pike: `typeof(f)` is `function(int : string)`; without the body it would return void.
+  // Without its body the function would return void.
   test("for a global whose initialiser has a body", async () => {
-    const text = `${PROGRAM}function |~f = lambda(int n) { return (string)n; };\n`;
-    expect(await hoverAt(text)).toEndWith("initialiser: `function(int : string)`");
+    const initialiser = "lambda(int n) { return (string)n; }";
+    const [type] = await shownTypes([initialiser]);
+    expect(await hoverAt(`${PROGRAM}function |~f = ${initialiser};\n`)).toEndWith(`initialiser: \`${type}\``);
   });
   test("even when another function does not compile", async () => {
-    expect(await hoverAt(`int broken() { return zork + ; }\n${inLoop("mixed |~v = make();")}`)).toEndWith("initialiser: `Conf`");
+    const [type] = await shownTypes(["make()"]);
+    expect(await hoverAt(`int broken() { return zork + ; }\n${inLoop("mixed |~v = make();")}`)).toEndWith(`initialiser: \`${type}\``);
   });
+
+  // The preprocessor does not know functions: a macro defined in one is there for all that follow.
+  const directives: Record<string, string> = {
+    "defined": "int definer() {\n#define SWITCHED\n  return 1;\n}\n#ifdef SWITCHED\nstring pick() { return \"\"; }\n#else\nint pick() { return 1; }\n#endif\n",
+    "defined over several lines": 'int definer() {\n  /* { */\n#define TEXT(x) \\\n    ({ x, \\\n       "}" })\n  return 1;\n}\narray pick() { return ({}); }\n#ifndef TEXT\n#define TEXT(x) x\n#endif\n#define pick() TEXT(1)\n',
+    "changed": '#define KIND "text"\nint definer() {// Not a line less.\n#undef KIND\n#define KIND 5 /* a comment\n  over two lines */\n  return 1;\n}\n#define pick() KIND\n',
+  };
+  for (const [what, before] of Object.entries(directives)) {
+    test(`with a macro ${what} in the body of another function`, async () => {
+      const [type] = await pikeTypesOf(`${before}int main() {\n  ${HERE}\n}\n`, join(root, "oracle.pike"), HERE, ["({ pick() })"]);
+      expect(await hoverAt(`${before}int main() {\n  mixed |~v = ({ pick() });\n}\n`)).toEndWith(`initialiser: \`${type}\``);
+    });
+  }
 
   const unchanged: Record<string, string> = {
     "a declared type is enough": "Conf |~v = make();",
@@ -108,6 +125,8 @@ describe.skipIf(!pikeAvailable)("a variable whose declaration does not say what 
     "nothing is known of an empty array": "array |~v = ({});",
     "there is no initialiser": "mixed |~v;",
     "the initialiser does not compile": "mixed |~v = nothing;",
+    "Pike refuses the automap that it is": "mixed |~v = argv[*];",
+    "Pike refuses the automap in it": 'mixed |~v = m["a"][*]->url();',
   };
   for (const [why, statement] of Object.entries(unchanged)) {
     test(`shows the declaration alone when ${why}`, async () => {
@@ -141,6 +160,11 @@ describe.skipIf(!pikeAvailable)("an expression that the syntax tree cannot type"
       });
     }
   });
+  test("is named with its backticks", async () => {
+    const [type] = await shownTypes(["`+(argv, argv)[0]"]);
+    expect(await hoverAt(inLoop("`+(argv, argv)|~[0];"))).toBe(
+      `\`\`\`pike\n${type}\n\`\`\`\n\nThe compiler's type of \`\` \`+(argv, argv)[0] \`\``);
+  });
   // Pike: "[*] not supported here." `typeof` would answer for one element.
   test("shows nothing where Pike refuses an automap", async () => {
     expect(await hoverAt(inLoop("mixed v = m[s][*]->kids|~[0];"))).toBeNull();
@@ -157,15 +181,29 @@ describe.skipIf(!pikeAvailable)("an expression that the syntax tree cannot type"
 describe.skipIf(!pikeAvailable)("what the document uses", () => {
   test("is compiled as the editor shows it", async () => {
     const library = pathToFileURL(join(root, "lib.pike")).href;
-    writeFileSync(join(root, "lib.pike"), "int answer() { return 1; }\n");
     const text = 'inherit "lib.pike";\nint main() {\n  mixed |~v = ({ answer() });\n  return 0;\n}\n';
     const file = join(root, "uses-lib.pike");
     writeFileSync(file, text.replace("|~", ""));
-    expect(await hoverAt(text, server, file)).toEndWith("initialiser: `array(int)`");
-    // Not saved.
-    server.openDoc(library, 'string answer() { return ""; }\n');
-    const changed = text.replace("return 0", "return 1");
-    expect(await hoverAt(changed, server, file)).toEndWith("initialiser: `array(string)`");
+    const [unsaved, saved] = ['string answer() { return ""; }\n', "int answer() { return 1; }\n"];
+    const types: string[] = [];
+    for (const content of [unsaved, saved]) {
+      writeFileSync(join(root, "lib.pike"), content);
+      types.push(...await pikeTypesOf(text.replace("mixed |~v = ({ answer() });", HERE), file, HERE, ["({ answer() })"]));
+    }
+    expect(await hoverAt(text, server, file)).toEndWith(`initialiser: \`${types[1]}\``);
+    // The other file changes and is not saved. This one stays as it is.
+    server.openDoc(library, unsaved);
+    const position = { line: 2, character: 8 };
+    const hover = await server.client.sendRequest("textDocument/hover", { textDocument: { uri: pathToFileURL(file).href }, position });
+    expect((hover as { contents: { value: string } }).contents.value).toEndWith(`initialiser: \`${types[0]}\``);
+  });
+  test("is not compiled when it is very long", async () => {
+    // Its braces do not balance, so no body can be left out.
+    const text = `int main() {\n  mixed |~v = ({ 1 });\n#if 0\n  {\n#endif\n  return 0;\n}\n${"int filler() { return 1; }\n".repeat(8_000)}`;
+    const asked = spyOn(server.server.context.worker, "typeAt");
+    expect(await hoverAt(text)).toContain("mixed v");
+    expect(asked).not.toHaveBeenCalled();
+    asked.mockRestore();
   });
   test("is not compiled for a Roxen file, which stock Pike cannot check", async () => {
     const asked = spyOn(server.server.context.worker, "typeAt");
@@ -186,6 +224,44 @@ describe.skipIf(!pikeAvailable)("what the document uses", () => {
   });
 });
 
+describe.skipIf(!pikeAvailable)("while the compiler is busy", () => {
+  test("hover shows the declaration, and the type once it is known", async () => {
+    // Without diagnostics: each of them empties the cache.
+    const quiet = await createTestServer({ rootUri: pathToFileURL(root).href, initializationOptions: { diagnosticMode: "off" } });
+    const { worker } = quiet.server.context;
+    const [type] = await shownTypes(["argv + argv"]);
+    await worker.ping(); // The slow compile is then the only thing the worker has.
+    let isBusy = true;
+    const slow = worker.diagnose('int main() { _Static_assert((sleep(2), 1), ""); return 0; }\n', join(root, "slow.pike"))
+      .finally(() => { isBusy = false; });
+    const file = join(root, "waits.pike");
+    const text = inLoop("mixed |~v = argv + argv;");
+    const first = await hoverAt(text, quiet, file);
+    expect(isBusy).toBe(true);
+    expect(first).toContain("mixed v");
+    expect(first).not.toContain("Inferred");
+    await slow;
+    await worker.ping(); // Behind the question that hover gave up on.
+    const sent = spyOn(worker as unknown as { enqueue(method: string): Promise<unknown> }, "enqueue");
+    expect(await hoverAt(text, quiet, file)).toEndWith(`initialiser: \`${type}\``);
+    expect(sent.mock.calls.map(([method]) => method)).not.toContain("typeAt");
+    await quiet.teardown();
+  });
+});
+
+// What the security section of the README says. Diagnostics stop at the error
+// in broken(); hover leaves its body out and gets to the assertion.
+test.skipIf(!pikeAvailable)("hover can run an assertion that an error above keeps from diagnostics", async () => {
+  const marker = join(root, "asserted");
+  const text = `int broken() { return zork; }\nint main() {\n  _Static_assert(Stdio.write_file("${marker}", "x"), "");\n  mixed |~v = ({ 1 });\n  return 0;\n}\n`;
+  const { worker } = server.server.context;
+  const { diagnostics } = await worker.diagnose(text.replace("|~", ""), join(root, "above.pike"));
+  expect(diagnostics.some(({ severity }) => severity === "error")).toBe(true);
+  expect(existsSync(marker)).toBe(false);
+  expect(await hoverAt(text)).toContain("Inferred");
+  expect(existsSync(marker)).toBe(true);
+});
+
 test("with trust off, hover shows the declaration and starts nothing", async () => {
   const marker = join(root, "ran");
   mkdirSync(join(root, "untrusted"), { recursive: true });
@@ -201,5 +277,6 @@ test("with trust off, hover shows the declaration and starts nothing", async () 
     expect(existsSync(marker)).toBe(false);
   } finally {
     await untrusted.teardown();
+    setPikeTrust("full"); // It holds for the whole process.
   }
 });

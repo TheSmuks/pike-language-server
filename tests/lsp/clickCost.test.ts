@@ -53,7 +53,13 @@ describe("the outline of a file", () => {
     }
   });
   test("leaves out bodies and comments", () => {
-    expect(outlineText(text)).not.toMatch(/local|return|commented|INSIDE/);
+    expect(outlineText(text)).not.toMatch(/local|return|commented/);
+  });
+  // They hold for all that follows. What Pike makes of that is in hoverCompilerType.test.ts.
+  test("keeps the directives in bodies, at their lines", () => {
+    const body = 'void f() {// "\n  #define A "//" \\\n   "}"\n  b = "\n#define NOT\n";\n#undef C /* }\n */\n}\nint late;';
+    expect(outlineText(body).split("\n").map(line => line.trimEnd()))
+      .toEqual(["void f() {", '  #define A "//" \\', '   "}"', "", "", "", "#undef C /* }", " */", "}", "int late;"]);
   });
   test("is the text itself when braces do not balance", () => {
     const branches = "#if A\nvoid f() {\n#else\nvoid f(int a) {\n#endif\n}\nint late;\n";

@@ -10,6 +10,7 @@ import type { Node } from "web-tree-sitter";
 import { uriToPath } from "../util/uri";
 import { collectDependencyOverlays } from "./diagnosticPropagation";
 import { outlineText } from "./outlineText";
+import { isPikeAllowed } from "./pikeTrust";
 import { PikeUnavailableError, type PikeWorker } from "./pikeWorker";
 import type { TypeAtResult } from "./pikeWorkerTypes";
 import type { RoxenOrigin } from "./roxenActivation";
@@ -45,13 +46,47 @@ export function placedExpression(source: string, node: Node): PlacedExpression {
   return { source: whole, position, text: node.text };
 }
 
-/** The compiler's answer, or null when it cannot be asked: no Pike, no trust, a Roxen file. */
+/**
+ * Whether the compiler can say anything about a document: not without trust, and
+ * not about Roxen code, which stock Pike cannot compile. Diagnostics do not ask
+ * it either. To be known before the work of placing an expression.
+ */
+export async function canAskCompiler(ctx: CompilerTypeContext, uri: string): Promise<boolean> {
+  const document = ctx.documents.get(uri);
+  return isPikeAllowed() && document !== undefined && await ctx.roxenOrigin(uri, document.getText()) !== "own";
+}
+
+/**
+ * How long a request waits for the compiler. What it was asked goes on, and the
+ * answer is kept: whoever asks again has it.
+ */
+const COMPILE_WAIT_MS_MAX = 500;
+
+/**
+ * Longest text to compile. Without its function bodies a file is far shorter;
+ * one whose braces do not balance keeps them all (#315).
+ */
+const COMPILED_LENGTH_MAX = 200_000;
+
+/** The compiler's answer, "timedOut" when it takes too long, or null when it has none. */
 export async function compilerTypeAt(
   ctx: CompilerTypeContext, uri: string, expression: PlacedExpression, token: CancellationToken,
 ): Promise<TypeAtResult | null> {
-  const source = ctx.documents.get(uri)?.getText() ?? expression.source;
-  // Stock Pike cannot compile Roxen code; diagnostics do not ask it either.
-  if (await ctx.roxenOrigin(uri, source) === "own") return null;
+  if (expression.source.length > COMPILED_LENGTH_MAX) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<TypeAtResult>(resolve => {
+    timer = setTimeout(() => resolve({ status: "timedOut" }), COMPILE_WAIT_MS_MAX);
+  });
+  try {
+    return await Promise.race([askWorker(ctx, uri, expression, token), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askWorker(
+  ctx: CompilerTypeContext, uri: string, expression: PlacedExpression, token: CancellationToken,
+): Promise<TypeAtResult | null> {
   const { modulePaths, includePaths, programPaths } = ctx.index.pikePaths;
   try {
     return await ctx.worker.typeAt(expression.source, expression.position, expression.text, {

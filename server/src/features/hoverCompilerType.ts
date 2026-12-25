@@ -5,7 +5,7 @@ import { MarkupKind } from "vscode-languageserver/node";
 import type { Node, Tree } from "web-tree-sitter";
 import { basename } from "node:path";
 import { uriToPath } from "../util/uri";
-import { compilerTypeAt, placedExpression, type CompilerTypeContext } from "./compilerType";
+import { canAskCompiler, compilerTypeAt, placedExpression, type CompilerTypeContext } from "./compilerType";
 import { isAccessOperator } from "./expressionType";
 import type { Declaration } from "./symbolTable";
 import { typeAlternatives } from "./typeText";
@@ -42,20 +42,26 @@ export async function expressionTypeHover(
   ctx: CompilerTypeContext, uri: string, source: string, tree: Tree, position: Position, token: CancellationToken,
 ): Promise<Hover | null> {
   const expression = expressionAt(tree, position);
-  if (!expression || isRefusedAutomap(expression)) return null;
+  if (!expression) return null;
   const type = await shownTypeOf(ctx, uri, source, expression, token);
   if (type === null) return null;
   const text = expression.text.replace(/\s+/g, " ");
   const label = text.length > LABEL_LENGTH_MAX ? `${text.slice(0, LABEL_LENGTH_MAX - 1)}…` : text;
   return { contents: {
-    kind: MarkupKind.Markdown, value: `\`\`\`pike\n${type}\n\`\`\`\n\nThe compiler's type of \`${label}\``,
+    kind: MarkupKind.Markdown, value: `\`\`\`pike\n${type}\n\`\`\`\n\nThe compiler's type of ${codeSpan(label)}`,
   } };
+}
+
+/** `text` as Markdown code, also with the backtick of an operator's name in it. */
+function codeSpan(text: string): string {
+  return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
 }
 
 /** The type of `node` as hover shows it. Null when the compiler has none, or one that says nothing. */
 async function shownTypeOf(
   ctx: CompilerTypeContext, uri: string, source: string, node: Node, token: CancellationToken,
 ): Promise<string | null> {
+  if (isRefusedAutomap(node) || !(await canAskCompiler(ctx, uri))) return null;
   const answer = await compilerTypeAt(ctx, uri, placedExpression(source, node), token);
   if (answer?.status !== "typed" || EMPTY.test(answer.type)) return null;
   if (typeAlternatives(answer.type).includes("mixed")) return null;
