@@ -77,3 +77,24 @@ int main() { return 0; }
     ]);
   });
 });
+
+test("a variable declared in a foreach, a destructuring or an sscanf shows its type (#340)", async () => {
+  expect(await declarationsShown(`
+int main(int argc, array(string) argv) {
+  foreach (({ "a" }); int /*@*/i; string /*@*/s) write("%d %s\\n", /*@*/i, /*@*/s);
+  foreach (({ "b" }), string|int /*@*/each) write("%O\\n", /*@*/each);
+  [string /*@*/name, array(int) /*@*/sizes] = ({ "c", ({ 1 }) });
+  write("%s %d\\n", /*@*/name, /*@*/sizes[0]);
+  sscanf("d 2", "%s %d", string /*@*/word, int /*@*/count);
+  write("%s %d\\n", /*@*/word, /*@*/count);
+  return 0;
+}
+`)).toEqual([
+    "i: int i", "s: string s", "i: int i", "s: string s",
+    "each: string|int each", "each: string|int each",
+    "name: string name", "sizes: array(int) sizes",
+    "name: string name", "sizes: array(int) sizes",
+    "word: string word", "count: int count",
+    "word: string word", "count: int count",
+  ]);
+});

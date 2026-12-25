@@ -407,6 +407,7 @@ export function declForHover(
   decl: {
     name: string;
     kind: string;
+    declaredType?: string;
     nameRange: { start: { line: number; character: number } };
     range: { start: { line: number; character: number }; end: { line: number; character: number } };
   },
@@ -420,11 +421,14 @@ export function declForHover(
   // is and which macro binds it, and stop: none of the tiers below can add
   // anything, and two of them would answer with an unrelated symbol.
   if (decl.kind === "macro_parameter") {
-    const owner = (decl as { declaredType?: string }).declaredType ?? "";
-    return makeHoverInfo(decl, `${decl.name} — macro ${owner}`.trimEnd(), "");
+    return makeHoverInfo(decl, `${decl.name} — macro ${decl.declaredType ?? ""}`.trimEnd(), "");
   }
 
-  const signature = extractSignature(decl, lines);
+  // The range of a variable in a foreach, a destructuring or an sscanf is its
+  // name alone, as its type is not all that the statement around it declares.
+  const text = extractSignature(decl, lines);
+  const signature = decl.kind === "variable" && decl.declaredType && text === decl.name
+    ? `${decl.declaredType} ${text}` : text;
 
   // Tier 1: Workspace AutoDoc — check XML cache, render from XML
   const autodoc = hoverFromAutodoc(uri, decl, signature, ctx);
