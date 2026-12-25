@@ -84,10 +84,10 @@ string text_has_no_members(int flag) {
 
 int main() {
   write("%s\n", ({
-    last_assignment(), refined_declaration(), by_foreach(), either_branch(0), either_branch(1),
-    checked(([ "noise": "quack" ])), checked(Dog()), early_exit(([])), early_exit(Dog()),
-    mapping_keys(([ "copies": 2 ])), checked_keys(([])), checked_keys("text"),
-    text_has_no_members(0), text_has_no_members(1),
+  last_assignment(), refined_declaration(), by_foreach(), either_branch(0), either_branch(1),
+      checked(([ "noise": "quack" ])), checked(Dog()), early_exit(([])), early_exit(Dog()),
+      mapping_keys(([ "copies": 2 ])), checked_keys(([])), checked_keys("text"),
+      text_has_no_members(0), text_has_no_members(1),
   }) * " ");
   return 0;
 }
