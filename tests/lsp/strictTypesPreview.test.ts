@@ -86,6 +86,8 @@ describe.skipIf(!pikeAvailable)("a message of the preview", () => {
         const found = await live.open("file:///strict/shown.pike", INDEXES_MIXED);
         const preview = found.filter(isPreview);
         expect(preview.map(({ code }) => code)).toContain("indexing-mixed");
+        // What asks for Pike's own messages by this name does not get these.
+        expect(preview.map(({ source }) => source)).not.toContain("pike");
         expect(preview.every(({ message }) => String(message).startsWith(PREVIEW_START))).toBe(true);
         expect(new Set(preview.map(diagnostic => diagnostic.severity))).toEqual(new Set([severity]));
         expect(new Set(preview.map(({ range }) => range.start.line))).toEqual(new Set([1]));
@@ -215,15 +217,19 @@ describe("the preview takes no room from the problems", () => {
 });
 
 describe.skipIf(!pikeAvailable)("the messages of the plain compile are shown", () => {
-  test("when the preview has more than fits an answer", async () => {
-    // 6000 messages with long types are over the 1 MB that the server takes.
-    const long = Array.from({ length: 30 }, (_, i) => `int(${i}..${1000 + i})|string(${i}..${200 + i})`).join("|");
-    const source = `int bare() { int unset; return 0; }\nmixed box;\n${`int open() { array(${long}) a = box->lid; return sizeof(a); }\n`.replace("open", "open_N").repeat(3000).split("\n").map((line, i) => line.replace("open_N", `open_${i}`)).join("\n")}`;
+  const WIDE = Array.from({ length: 120 }, (_, i) => `function(int(${i}..${i}):string(${i}..${i}))`).join("|");
+  test.each([
+    // The 900 messages that an answer may have, with types this long, are over the 1 MB that the server takes.
+    ["long messages", 500, (i: number) => `int open_${i}() { array(${WIDE}) a = box->lid; return sizeof(a); }`],
+    // An editor gets 1000 hints of a file at most, and the rest is cut without a word.
+    ["many messages", 1500, (i: number) => `int open_${i}() { return box->lid; }`],
+  ])("when the preview has too %s for an answer", async (_what, count, line) => {
+    const source = ["int bare() { int unset; return 0; }", "mixed box;", ...Array.from({ length: count }, (_, i) => line(i))].join("\n");
     await withServer({ strictTypesPreview: "hint", workerRequestTimeoutMs: 60_000 }, async live => {
       const found = await live.open("file:///strict/huge.pike", source);
       expect(found.filter(({ source: from }) => from === "pike").map(({ message }) => message)).toEqual(["Unused local variable unset."]);
       const preview = found.filter(isPreview);
-      expect(preview.length).toBeGreaterThan(100);
+      expect(preview.length).toBeGreaterThan(50);
       expect(preview.filter(({ code }) => code === "too-many-problems").map(({ message }) => String(message).replace(/\d+/, "N")))
         .toEqual([`${PREVIEW_START}Pike has N more messages than fit here.`]);
     });
