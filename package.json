@@ -222,6 +222,22 @@
       {
         "command": "pike.showErrorLog",
         "title": "Pike: Show Error Log"
+      },
+      {
+        "command": "pike.restartServer",
+        "title": "Pike: Restart Server"
+      },
+      {
+        "command": "pike.clearCacheAndRestart",
+        "title": "Pike: Clear Cache and Restart Server"
+      },
+      {
+        "command": "pike.showServerStatus",
+        "title": "Pike: Show Server Status"
+      },
+      {
+        "command": "pike.copyIssueReport",
+        "title": "Pike: Copy Report for an Issue"
       }
     ],
     "keybindings": [

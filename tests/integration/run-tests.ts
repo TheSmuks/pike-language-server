@@ -8,6 +8,7 @@
  */
 import * as path from "node:path";
 import * as fs from "node:fs";
+import * as os from "node:os";
 
 // Extension root is three levels up from tests/integration/dist
 const EXTENSION_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -54,6 +55,8 @@ async function run() {
     process.exit(1);
   }
 
+  // The tests clear the server's cache: it must not be the one of the person who runs them.
+  const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), "pike-integration-cache-"));
   try {
     const { runTests } = await import("@vscode/test-electron");
 
@@ -63,6 +66,7 @@ async function run() {
     await runTests({
       extensionDevelopmentPath: EXTENSION_ROOT,
       extensionTestsPath: testsPath,
+      extensionTestsEnv: { XDG_CACHE_HOME: cacheHome },
       launchArgs: [
         "--disable-extensions",
         path.join(EXTENSION_ROOT, "corpus", "files"),
@@ -71,7 +75,9 @@ async function run() {
     console.log("All integration tests passed.");
   } catch (err) {
     console.error("Integration test failure:", err);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    fs.rmSync(cacheHome, { recursive: true, force: true });
   }
 }
 

@@ -34,6 +34,7 @@ import {
 } from "./resourceNotificationState";
 
 import { setCompilerChecks, onCompilerChecksChange, onServerState } from "./compilerChecksState";
+import { registerServerCommands } from "./serverCommands";
 import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
 let client: LanguageClient | undefined;
@@ -399,6 +400,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  registerServerCommands(context, {
+    client: () => client,
+    settled: async () => { await replacing?.catch(() => {}); },
+    restart: (reason) => restartServer(context, reason),
+  });
 
   // The command behind the "N references" lens; see showReferencesCommand.
   context.subscriptions.push(
