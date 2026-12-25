@@ -107,6 +107,7 @@ first, in this order.
 | G14 | **Roxen string links.** `query("x")` to `defvar("x")`, and an RXML tag name to its `TagX` class: definition, references, completion. | Both links resolve on the Roxen 6.1 tree: 0 → sample of 50 each, 100%. | Sweep on Roxen | — |
 | G15 | **Quality gates.** Seeded edit fuzzer against a fresh server; CPU and memory check from `tools/perf/session-probe.mjs` in CI; a job on Pike 8.0.1956; start the Windows binary in CI; checksums and build attestations on release files. | Each: absent → present and green. | The workflows | — |
 | G16 | **Go to Definition on C-implemented symbols** opens a read-only page with the signature, the docs and the upstream source line. | Sample of 50 C symbols answered: 0 → 50. | Sweep | #228 |
+| G17 | **Seeded scheduling in the edit fuzzer.** The clock, the timers and the replies of the Pike worker sit behind one seam; in the fuzzer the seed picks which of them comes first, and the fuzzer no longer waits for a quiet period. | A failure that depends on the order of events replays from its seed: stale Find References (seed 801130) measure → 10 of 10. Timer and clock calls in `server/src` outside the seam: 24 and 28 → 0. | `audit:edit-fuzz`, and a gate that counts the calls outside the seam | — |
 
 ## Wave 2: bold
 
@@ -280,6 +281,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-24 pike-fmt default mode no longer joins `else` to `}` and no longer shortens runs of blank lines; it changes only leading indentation and trailing whitespace.
 - 2026-12-25 Go to Definition gets no fallback to the only reachable class that declares a member. The rule set beforehand was 9 of 10 right; a hand-read sample gave 7 of 35 (ADR 0049).
 - 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
+- 2026-12-25 The owner asked whether Lean or something like it can prove the server. Nothing proves existing TypeScript; Dafny and Quint were looked at and not taken; G17 is what was taken, and the wiring fix got a generated test. Evidence: research note `proving-or-model-checking-a-typescript-language-server-what`.
 
 ## Noticed, not done
 
@@ -380,7 +382,6 @@ From G3 (`feat/check-command`):
 - Bun 1.3.14 loses a broken pipe: `process.stdout.write` of 300 KB to a reader that leaves calls back without an error. `check` writes with `writeSync`.
 - In the editor, a program loses the warnings of a file it inherits while that file is open too: "base.pike:2: Unused local variable bare." is on `main.pike` when only that is open, and gone when `base.pike` is open with it. `check` opens one file at a time and has it.
 - "Bad number of arguments to _Static_assert()." has the generic code `pike-error` and stands at the start of the file.
-- **Worth an issue, the first of these.** The server loops for ever, in the editor and in `check`, on a class that inherits its own name through its module. `Lib.pmod/module.pmod` is `class Simple { inherit Lib.Simple; }` and `Lib.pmod/Tree.pmod` is `inherit Lib;`: open `Tree.pmod`, then `module.pmod`, and the server answers nothing more and takes a whole core (`main` 3f5ad0a: no answer in 5 s, twice). Pike's own `lib/7.6/modules/Parser.pmod/XML.pmod` is such a pair, so `check` on Pike's whole `lib` never ends, not after the time for a file and not with SIGTERM. `wireInheritance` in `scopeBuilder.ts` walks `table.scopes` while `createSyntheticScope` adds to it, and the added class has the same inherit again.
 - **Worth an issue.** The server's own modules resolve in user code: `int main() { return !Introspect.Discover; }` and `import Common;` pass, while `pike` says "Undefined identifier Introspect." The worker starts with `-M` on its own folder. A user's own `Common.pmod` could be shadowed.
 - **Worth an issue.** What one file loads stays for the next: with `Globals.pmod` calling `add_constant("leaked", 1)` in `create()`, `b.pike` (`return leaked;`) is clean after a file that uses `Globals`, and wrong alone. Modules in a circle depend on the order too (2 of 266 pairs in generated trees).
 - **Worth an issue.** `void g(int unusedp) { return nope; }` with `undefined-identifier` off and `unused-parameter` as an error reports nothing; with a line break before `return` it reports the parameter (`withoutCompilerFindings` runs before the severities).
@@ -409,6 +410,14 @@ From G13 (`feat/multi-root`):
 - A name in the `module.pmod` of a module folder that two workspace folders both have is found in the file's own folder only; Pike 8.0.1116 and 8.0.1956 find both. A rename that would miss such a use is refused.
 - `PikeWorker.resolve` asks about a name without saying for which file, so with two folders the order of the paths is that of the last file that was compiled. It is the last resort of hover, definition and completion, after the index. Two folders with a module of the same name could get the other's answer there. Read in the code, not seen; the fix is in `worker.pike`.
 - "The server is shutting down" and "not initialized" (`requestGate`) are checked for hover and formatting only: the navigation handlers take `beforeRequest` and never call it.
+
+From the wiring loop fix (`fix/inheritance-wiring-loop`):
+
+- In Pike's `lib/7.6`, `inherit Parser.XML.Simple;` in `Parser.pmod/XML.pmod/module.pmod` names the class of the newer version (`pike -V7.6` says `Parser._parser.XML.Simple`). The server takes it for the class the line is in, so that class shows no inherited members.
+- The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 489.
+- What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
+- The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
+- The rename sweeps count a `pike` process that their own time limit kills as a program that changed ("exit null: other output"). `tests/tooling/rename-reference-sweeps.test.ts` failed so once in a full run at load 30 to 40, and passed alone.
 
 ## Outcomes & Retrospective
 

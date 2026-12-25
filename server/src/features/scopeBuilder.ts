@@ -14,7 +14,7 @@
 // are intentional — they provide a stable API surface for the
 // symbol table and completion systems.
  */
-import type { Declaration, DeclKind, Scope, SymbolTable } from './symbolTable';
+import type { Declaration, DeclKind, Range, Scope, SymbolTable } from './symbolTable';
 
 // Re-export all helpers from the extracted modules
 export {
@@ -61,6 +61,19 @@ export {
 // ---------------------------------------------------------------------------
 
 /**
+ * How many ids (one for each copied scope and declaration) one table may spend
+ * on classes of other files. A copy brings its own inherits, which are copied
+ * in turn, and classes that inherit each other in many ways have more paths
+ * between them than there is memory for. The largest table of Pike 8.0.1116's
+ * library uses 489 ids, of Roxen 6.1 140; a build that uses all takes 0.2 s.
+ * What a class inherits directly is copied first, so that is what remains.
+ */
+export const SYNTHETIC_IDS_MAX = 50_000;
+
+/** The ids left for copied scopes and declarations. */
+interface SyntheticIds { next: number; readonly limit: number }
+
+/**
  * After building the symbol table, wire up class inheritance.
  * For each class scope that contains `inherit` declarations,
  * find the inherited class's scope and add it to `inheritedScopes`.
@@ -92,9 +105,14 @@ export function wireInheritance(
   const maxScopeId = table.scopes.length > 0
     ? Math.max(...table.scopes.map(s => s.id))
     : -1;
-  let syntheticIdCounter = Math.max(maxDeclId, maxScopeId) + 1;
+  const firstId = Math.max(maxDeclId, maxScopeId) + 1;
+  const ids: SyntheticIds = { next: firstId, limit: firstId + SYNTHETIC_IDS_MAX };
 
+  // The list grows while it is walked: a copied class is wired like the others,
+  // so that a chain over several files is followed to its end. Bounded: no class
+  // is copied below itself, and `ids` limits how much there is of the rest.
   for (const scope of table.scopes) {
+    if (scope.sourceUri !== undefined && ids.next >= ids.limit) break;
     if (scope.kind !== 'class') continue;
 
     const inheritDecls = scope.declarations
@@ -109,14 +127,13 @@ export function wireInheritance(
 
       // Cross-file resolution: look up the inherited class via WorkspaceIndex.
       if (!index || !uri) continue;
-      const crossFileResult = wireCrossFileInheritance(
-        table, scope, inheritDecl, index, uri, syntheticIdCounter,
-      );
-      if (crossFileResult !== null) {
-        syntheticIdCounter = crossFileResult.nextId;
-        scope.inheritedScopes.push(crossFileResult.scopeId);
-      }
+      const inheritedId = wireCrossFileInheritance(table, scope, inheritDecl, index, uri, ids);
+      if (inheritedId !== null) scope.inheritedScopes.push(inheritedId);
     }
+  }
+  if (ids.next >= ids.limit) {
+    // No connection here; console.warn reaches the client's log.
+    console.warn(`[wireInheritance] ${table.uri}: stopped after ${SYNTHETIC_IDS_MAX} inherited names, some are missing`);
   }
 }
 
@@ -130,7 +147,7 @@ function wireLocalInheritance(
   inheritDecl: Declaration,
 ): boolean {
   const parentScope = scope.parentId !== null
-    ? table.scopes.find(s => s.id === scope.parentId)
+    ? table.scopeById.get(scope.parentId)
     : null;
   if (!parentScope) return false;
 
@@ -143,10 +160,23 @@ function wireLocalInheritance(
         containsRange(s.range, candidate.range),
       );
       if (classScope && classScope.id !== scope.id) {
-        scope.inheritedScopes.push(classScope.id);
+        // Pike refuses classes that inherit in a circle. Everything that reads
+        // `inheritedScopes` follows it to the end, so there is no circle in it.
+        if (!inheritsFrom(table, classScope.id, scope.id)) scope.inheritedScopes.push(classScope.id);
         return true;
       }
     }
+  }
+  return false;
+}
+
+/** Does the class get anything from `ancestorId`, at any depth, as wired so far? */
+function inheritsFrom(table: SymbolTable, scopeId: number, ancestorId: number): boolean {
+  const reached = new Set([scopeId]);
+  // Bounded: a set has each scope of the table once.
+  for (const id of reached) {
+    if (id === ancestorId) return true;
+    for (const inheritedId of table.scopeById.get(id)?.inheritedScopes ?? []) reached.add(inheritedId);
   }
   return false;
 }
@@ -160,11 +190,12 @@ function pathsInPikeOrder(table: SymbolTable, fileScope: Scope, except: Declarat
 }
 
 /**
- * Try to wire an inherit declaration against a cross-file class.
+ * Try to wire an inherit declaration against a cross-file class. Returns the
+ * id of the copied scope.
  */
 function wireCrossFileInheritance(
   table: SymbolTable,
-  scope: { id: number; inheritedScopes: number[] },
+  scope: Scope,
   inheritDecl: Declaration,
   index: {
     getSymbolTable(uri: string): SymbolTable | null;
@@ -172,8 +203,8 @@ function wireCrossFileInheritance(
     resolveInherit(path: string, isString: boolean, from: string): string | null;
   },
   fromUri: string,
-  startId: number,
-): { scopeId: number; nextId: number } | null {
+  ids: SyntheticIds,
+): number | null {
   // A dotted inherit path (`inherit .Util.Counter`, `inherit Foo.Bar`) names
   // the target class by its final segment; the head segments name the module
   // file the resolver locates. Resolution below always gets the full path.
@@ -208,7 +239,7 @@ function wireCrossFileInheritance(
     );
     if (!targetClassScope) continue;
 
-    return createSyntheticScope(table, scope, targetClass, targetClassScope, targetTable, targetUri, startId);
+    return copyInheritedClass(table, scope, targetClassScope, { table: targetTable, uri: targetUri }, ids);
   }
 
   if (inheritPath.startsWith('"')) return null;
@@ -219,9 +250,54 @@ function wireCrossFileInheritance(
   if (!targetTable) return null;
   const target = findTargetClassScope(targetTable, inheritName);
   if (!target) return null;
-  return createSyntheticScope(
-    table, scope, target.decl, target.scope, targetTable, resolvedUri, startId,
-  );
+  return copyInheritedClass(table, scope, target.scope, { table: targetTable, uri: resolvedUri }, ids);
+}
+
+/** A class, whichever table has it. */
+interface ClassPlace { uri: string; range: Range }
+
+/** The file a class was found in, or one that has a copy of it. */
+interface RemoteFile { table: SymbolTable; uri: string }
+
+/** Where a class is written. A copy stands in the table of `uri`, and names its own file. */
+function placeOf(scope: Scope, uri: string): ClassPlace {
+  return { uri: scope.sourceUri ?? uri, range: scope.range };
+}
+
+function includesPlace(places: readonly ClassPlace[], place: ClassPlace): boolean {
+  return places.some(({ uri, range }) =>
+    uri === place.uri && containsRange(range, place.range) && containsRange(place.range, range));
+}
+
+/** A class and those it was copied for, one below the other. */
+function inheritingClasses(table: SymbolTable, scope: Scope): ClassPlace[] {
+  const places: ClassPlace[] = [];
+  let inheriting: Scope | undefined = scope;
+  // Bounded: each step moves to the parent in a finite scope tree. The parent
+  // of a copy is the scope that inherits it; that of a class of this file is
+  // only the scope around it.
+  while (inheriting) {
+    places.push(placeOf(inheriting, table.uri));
+    if (inheriting.sourceUri === undefined || inheriting.parentId === null) break;
+    inheriting = table.scopeById.get(inheriting.parentId);
+  }
+  return places;
+}
+
+/**
+ * Copy a class of another file below the scope that inherits it. Not below
+ * itself: in `class Simple { inherit Lib.Simple; }` of `Lib.pmod/module.pmod`
+ * the name leads back to the class, and the copy has the same inherit again.
+ * And not twice below one scope, or files that inherit each other copy what
+ * they had from each other before, and grow with every edit.
+ */
+function copyInheritedClass(
+  table: SymbolTable, scope: Scope, targetClassScope: Scope, from: RemoteFile, ids: SyntheticIds,
+): number | null {
+  const above = inheritingClasses(table, scope);
+  const beside = scope.inheritedScopes.flatMap(id => table.scopeById.get(id) ?? []).map(each => placeOf(each, table.uri));
+  if (includesPlace([...above, ...beside], placeOf(targetClassScope, from.uri))) return null;
+  return createSyntheticScope(table, { scopeId: scope.id, above }, targetClassScope, from, ids);
 }
 
 /**
@@ -253,160 +329,115 @@ function findTargetClassScope(
 }
 
 /**
- * Clone declarations from a remote scope into the local table.
- * Handles both direct declarations and declarations from inherited scopes.
- * Returns the array of cloned declaration IDs and the next available ID.
+ * Clone the declarations of a remote class and of those it inherits into the
+ * local table, each once. Returns their ids.
  */
 function cloneRemoteDeclarations(
-  table: SymbolTable,
-  targetClassScope: { declarations: number[]; inheritedScopes: number[] },
-  targetTable: SymbolTable,
-  targetUri: string,
-  syntheticScopeId: number,
-  startId: number,
-): { declIds: number[]; nextId: number } {
+  table: SymbolTable, targetClassScope: Scope, from: RemoteFile, syntheticScopeId: number, ids: SyntheticIds,
+): number[] {
+  const inherited = targetClassScope.inheritedScopes.flatMap(id => from.table.scopeById.get(id) ?? []);
+  const cloned = new Set<string>();
   const declIds: number[] = [];
-  let nextId = startId;
 
-  // Clone direct declarations
-  const directResult = cloneDeclarationList(
-    table, targetClassScope.declarations, targetTable,
-    targetUri, syntheticScopeId, nextId,
-  );
-  declIds.push(...directResult.declIds);
-  nextId = directResult.nextId;
-
-  // Clone declarations from inherited scopes
-  for (const remoteInheritedId of targetClassScope.inheritedScopes) {
-    const remoteInheritedScope = targetTable.scopeById.get(remoteInheritedId);
-    if (!remoteInheritedScope) continue;
-    const inheritedResult = cloneDeclarationList(
-      table, remoteInheritedScope.declarations, targetTable,
-      targetUri, syntheticScopeId, nextId,
-    );
-    declIds.push(...inheritedResult.declIds);
-    nextId = inheritedResult.nextId;
-  }
-
-  return { declIds, nextId };
-}
-
-/**
- * Clone a list of remote declaration IDs into the local symbol table.
- */
-function cloneDeclarationList(
-  table: SymbolTable,
-  remoteDeclIds: number[],
-  targetTable: SymbolTable,
-  targetUri: string,
-  syntheticScopeId: number,
-  startId: number,
-): { declIds: number[]; nextId: number } {
-  const declIds: number[] = [];
-  let nextId = startId;
-
-  for (const remoteDeclId of remoteDeclIds) {
-    const remoteDecl = targetTable.declById.get(remoteDeclId);
+  for (const remoteDeclId of [targetClassScope, ...inherited].flatMap(scope => scope.declarations)) {
+    const remoteDecl = from.table.declById.get(remoteDeclId);
     if (!remoteDecl) continue;
-    const d: Declaration = {
-      id: nextId,
-      name: remoteDecl.name,
-      kind: remoteDecl.kind,
-      nameRange: remoteDecl.nameRange,
-      range: remoteDecl.range,
-      scopeId: syntheticScopeId,
-      declaredType: remoteDecl.declaredType,
-      alias: remoteDecl.alias,
-      // The inherited class may itself have it from a third file.
-      sourceUri: remoteDecl.sourceUri ?? targetUri,
-      ...(remoteDecl.isPrototype ? { isPrototype: true } : {}),
-      ...(remoteDecl.deprecated ? { deprecated: remoteDecl.deprecated } : {}),
-    };
-    table.declarations.push(d);
-    table.declById.set(nextId, d);
-    declIds.push(nextId);
-    nextId++;
+    // The inherited class may itself have it from a third file.
+    const sourceUri = remoteDecl.sourceUri ?? from.uri;
+    const { line, character } = remoteDecl.nameRange.start;
+    const place = `${line}:${character}:${remoteDecl.kind}:${remoteDecl.name}:${sourceUri}`;
+    if (cloned.has(place)) continue;
+    cloned.add(place);
+
+    const decl = cloneDeclaration(remoteDecl, ids.next++, syntheticScopeId, sourceUri);
+    table.declarations.push(decl);
+    table.declById.set(decl.id, decl);
+    declIds.push(decl.id);
   }
 
-  return { declIds, nextId };
+  return declIds;
 }
 
+function cloneDeclaration(remoteDecl: Declaration, id: number, scopeId: number, sourceUri: string): Declaration {
+  return {
+    id,
+    name: remoteDecl.name,
+    kind: remoteDecl.kind,
+    nameRange: remoteDecl.nameRange,
+    range: remoteDecl.range,
+    scopeId,
+    declaredType: remoteDecl.declaredType,
+    alias: remoteDecl.alias,
+    sourceUri,
+    ...(remoteDecl.isPrototype ? { isPrototype: true } : {}),
+    ...(remoteDecl.deprecated ? { deprecated: remoteDecl.deprecated } : {}),
+  };
+}
+
+/** The scope a copy is made for, and the classes that one is itself below. */
+interface Inheriting { scopeId: number; above: readonly ClassPlace[] }
+
+/** Copy a class of another file, and those it inherits there. Null when the limit is reached. */
 function createSyntheticScope(
-  table: SymbolTable,
-  scope: { id: number },
-  targetClass: Declaration,
-  targetClassScope: { declarations: number[]; inheritedScopes: number[]; range: { start: { line: number; character: number }; end: { line: number; character: number } } },
-  targetTable: SymbolTable,
-  targetUri: string,
-  startId: number,
-): { scopeId: number; nextId: number } {
-  const syntheticScopeId = startId;
+  table: SymbolTable, inheriting: Inheriting, targetClassScope: Scope, from: RemoteFile, ids: SyntheticIds,
+): number | null {
+  if (ids.next >= ids.limit) return null;
+  const syntheticScopeId = ids.next++;
+  // The remote scope may itself be a copy: its range is in a third file.
+  const place = placeOf(targetClassScope, from.uri);
 
   // Clone all declarations (direct + inherited) from the remote scope
-  const { declIds: syntheticDeclIds, nextId: afterClone } = cloneRemoteDeclarations(
-    table, targetClassScope, targetTable, targetUri, syntheticScopeId, startId + 1,
-  );
+  const declarations = cloneRemoteDeclarations(table, targetClassScope, from, syntheticScopeId, ids);
 
   // Recursively create nested synthetic scopes for inherited scopes,
   // preserving the full inheritance chain (e.g., End→Middle→Base).
-  const { nestedScopeIds, nextId } = createNestedScopes(
-    table, syntheticScopeId, targetClassScope, targetTable, targetUri, afterClone,
-  );
+  const nested: Inheriting = { scopeId: syntheticScopeId, above: [...inheriting.above, place] };
+  const inheritedScopes = createNestedScopes(table, nested, targetClassScope, from, ids);
 
-  const syntheticScope = {
+  const syntheticScope: Scope = {
     id: syntheticScopeId,
-    kind: 'class' as const,
-    range: targetClassScope.range,
-    parentId: scope.id,
-    declarations: syntheticDeclIds,
-    inheritedScopes: nestedScopeIds,
-    sourceUri: targetUri,
+    kind: 'class',
+    range: place.range,
+    parentId: inheriting.scopeId,
+    declarations,
+    inheritedScopes,
+    sourceUri: place.uri,
   };
   table.scopes.push(syntheticScope);
   table.scopeById.set(syntheticScopeId, syntheticScope);
 
-  return { scopeId: syntheticScopeId, nextId };
+  return syntheticScopeId;
 }
 
 /**
  * Recursively create nested synthetic scopes for inherited scopes,
- * preserving the full inheritance chain depth.
+ * preserving the full inheritance chain depth. The recursion ends, as no class
+ * is copied below itself.
  */
 function createNestedScopes(
-  table: SymbolTable,
-  syntheticScopeId: number,
-  targetClassScope: { inheritedScopes: number[] },
-  targetTable: SymbolTable,
-  targetUri: string,
-  startId: number,
-): { nestedScopeIds: number[]; nextId: number } {
+  table: SymbolTable, inheriting: Inheriting, targetClassScope: Scope, from: RemoteFile, ids: SyntheticIds,
+): number[] {
   const nestedScopeIds: number[] = [];
-  let nextId = startId;
+  const taken = [...inheriting.above];
 
   for (const remoteInheritedId of targetClassScope.inheritedScopes) {
-    const remoteInheritedScope = targetTable.scopeById.get(remoteInheritedId);
+    const remoteInheritedScope = from.table.scopeById.get(remoteInheritedId);
     if (!remoteInheritedScope) continue;
 
-    const remoteInheritedClass = targetTable.declarations.find(
-      d => d.kind === 'class' &&
-        d.scopeId === remoteInheritedScope.parentId &&
-        remoteInheritedScope.range.start.line >= d.range.start.line &&
-        remoteInheritedScope.range.start.line <= d.range.end.line,
-    );
-    if (!remoteInheritedClass) continue;
+    const { parentId, range } = remoteInheritedScope;
+    const around = parentId === null ? undefined : from.table.scopeById.get(parentId);
+    const isDeclared = around?.declarations.some(id => {
+      const decl = from.table.declById.get(id);
+      return decl?.kind === 'class' &&
+        range.start.line >= decl.range.start.line && range.start.line <= decl.range.end.line;
+    });
+    const place = placeOf(remoteInheritedScope, from.uri);
+    if (!isDeclared || includesPlace(taken, place)) continue;
+    taken.push(place);
 
-    const nestedResult = createSyntheticScope(
-      table,
-      { id: syntheticScopeId },
-      remoteInheritedClass,
-      remoteInheritedScope,
-      targetTable,
-      targetUri,
-      nextId,
-    );
-    nestedScopeIds.push(nestedResult.scopeId);
-    nextId = nestedResult.nextId;
+    const nestedId = createSyntheticScope(table, inheriting, remoteInheritedScope, from, ids);
+    if (nestedId !== null) nestedScopeIds.push(nestedId);
   }
 
-  return { nestedScopeIds, nextId };
+  return nestedScopeIds;
 }

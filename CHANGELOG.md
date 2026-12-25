@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A class that inherits itself no longer stops the server.** With `class Simple { inherit Lib.Simple; }` in `Lib.pmod`, or `class Item { inherit Item; }` over three files, the server could stop answering, take a whole core and ignore every signal but SIGKILL; `check` over Pike's `lib` never ended. Two classes of one file that inherit each other could leave the file without completion and navigation.
 - **A mistake in your program no longer appears in the log as an error of the server** (#348). For an `inherit` of a program that does not exist, or a constant that cannot be computed, Pike printed a backtrace each time the file was compiled.
 - **Roxen detection follows the folder on disk** (#321). A plain file beside a Roxen module gets the hover, completion and diagnostics of Roxen names when the module is added, and loses them when it is deleted, without a restart.
 - **An unused variable with a value is a warning under `#pragma strict_types`** (#369), as it is for `pike -w`. While the file had an error, it was only faded.

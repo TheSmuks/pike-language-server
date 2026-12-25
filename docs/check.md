@@ -269,9 +269,5 @@ differ from `pike file.pike`:
   whose name is not valid UTF-8.
 - **Thousands of `/*` below a comment that is not closed** keep the server busy
   longer than the time limit. It ends with status 2, and only then after a signal.
-- **A class that inherits its own name through its module**, such as
-  `class Simple { inherit Lib.Simple; }` in `Lib.pmod`, can keep the server busy
-  for ever, in the editor too. No time limit ends that, and only SIGKILL stops
-  it: give a CI job a time limit of its own.
 - A file name with a line break breaks its line in the text report. JSON and
   SARIF have it whole.
