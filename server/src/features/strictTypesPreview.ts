@@ -11,6 +11,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import { mergeDiagnostics, computeContentHash } from "./diagnosticUtils";
 import { PREVIEW_SOURCE, type Finding } from "./diagnosticFindings";
 import type { ServerCode } from "./diagnosticCodes";
+import type { PikeDiagnostic } from "./pikeWorkerTypes";
 import type { PikeCacheEntry } from "./diagnosticManagerTypes";
 
 export type StrictTypesPreview = "off" | "hint" | "warning";
@@ -35,7 +36,8 @@ export function mergeWithPreview(
   level: StrictTypesPreview, answer: CompilerAnswer | undefined, parseDiags: Diagnostic[],
   ...[tree, lintDiags, lines, path, uri]: MergeArguments extends [unknown, unknown, ...infer Rest] ? Rest : never
 ): Finding[] {
-  const { diagnostics: added, omitted } = level !== "off" && answer?.strictTypes || { diagnostics: [], omitted: 0 };
+  const { diagnostics, omitted } = level !== "off" && answer?.strictTypes || { diagnostics: [], omitted: 0 };
+  const added = diagnostics.filter(one => !isRepeated(one, answer?.diagnostics ?? []));
   const found = added.length === 0 ? [] : mergeDiagnostics([], added, tree, [], lines, path, uri);
   // First, where the cap of a file does not reach it.
   const previews = level === "off" ? []
@@ -44,6 +46,13 @@ export function mergeWithPreview(
   const previewed = new Set(previews.map(place));
   const lint = lintDiags?.filter(finding => !previewed.has(place(finding)));
   return [...mergeDiagnostics(parseDiags, answer?.diagnostics ?? [], tree, lint, lines, path, uri), ...previews];
+}
+
+/** Pike says this for each step of comparing a type, and takes more steps with the pragma: what is there already says it. */
+const TYPE_STEP = /^Using deprecated .+ value\.$/s;
+
+function isRepeated({ message, line, file }: PikeDiagnostic, known: PikeDiagnostic[]): boolean {
+  return TYPE_STEP.test(message) && known.some(other => other.message === message && other.line === line && other.file === file);
 }
 
 function omittedNotice(omitted: number): Finding {

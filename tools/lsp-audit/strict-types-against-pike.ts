@@ -23,7 +23,7 @@ import { PREVIEW_SOURCE } from "../../server/src/features/diagnosticFindings";
 import { PREVIEW_START } from "../../server/src/features/strictTypesPreview";
 import { runPike, type PikeMessage } from "../../tests/helpers/liveQuickFixes";
 import { pikeFiles } from "./definition-judge";
-import { compareWithPike, CONTINUES, type Comparison, type PrintedLine } from "./diagnostics-against-pike";
+import { compareWithPike, CONTINUES, TYPE_STEP, type Comparison, type PrintedLine } from "./diagnostics-against-pike";
 import { sweepDiagnostics, textOnDisk, type Row } from "./diagnostics-sweep";
 
 export interface StrictTypesAudit extends Comparison {
@@ -42,6 +42,7 @@ export interface StrictTypesAudit extends Comparison {
   changed: string[];
 }
 
+const PRAGMA_LINE = "#pragma strict_types\n";
 const PRAGMA = /^[ \t]*#[ \t]*pragma[ \t]+strict_types\b.*$/gm;
 /** An empty line for the pragma, so that everything stays on its line. */
 export const withoutPragma = (text: string): string => text.replace(PRAGMA, "");
@@ -67,14 +68,22 @@ function groups(messages: PikeMessage[]): Map<string, PikeMessage[][]> {
 /** Pike's name for the text it compiles, in what it says at the end of a class. */
 const UNNAMED = "-";
 
-/** The numbers of lines of the file itself in a message, one lower: a type can name the line of a class. */
-const linesUp = (text: string, path: string): string =>
-  text.replace(new RegExp(`(?<=^${UNNAMED}:|${RegExp.escape(path)}:)\\d+`, "g"), line => String(Number(line) - 1));
+/**
+ * The numbers of lines of the file itself in a message, one lower: a type can
+ * name the line of a class. Two messages count in the file they are about: one
+ * in lines, one in characters from the start.
+ */
+function linesUp(text: string, path: string, isOwn: boolean): string {
+  const named = text.replace(new RegExp(`(?<=^${UNNAMED}:|${RegExp.escape(path)}:)\\d+`, "g"), line => String(Number(line) - 1));
+  if (!isOwn) return named;
+  return named.replace(/(?<=previous declaration on line )\d+/, line => String(Number(line) - 1))
+    .replace(/(?<=directive character at )\d+/, at => String(Number(at) - PRAGMA_LINE.length));
+}
 
 /** What is said about the file without the added first line. */
 function oneLineUp(message: PikeMessage, path: string): PikeMessage {
   const isOwn = message.file === path || message.file === UNNAMED;
-  return { ...message, line: isOwn ? message.line - 1 : message.line, message: linesUp(message.message, path) };
+  return { ...message, line: isOwn ? message.line - 1 : message.line, message: linesUp(message.message, path, isOwn) };
 }
 
 /** The types of a message are published with it, also when Pike gives the place of the declaration for them. */
@@ -86,9 +95,11 @@ function withTypes(group: PikeMessage[]): PikeMessage[] {
 /** What `pike` prints more about `text` below the pragma, on the lines of `text`. */
 export async function addedByPragma(root: string, path: string, text: string): Promise<PikeMessage[]> {
   const compile = async (source: string): Promise<PikeMessage[]> => (await runPike([{ source, file: path, modules: root }]))[0].messages;
-  const [plain, strict] = await Promise.all([compile(text), compile(`#pragma strict_types\n${text}`)]);
+  const [plain, strict] = await Promise.all([compile(text), compile(PRAGMA_LINE + text)]);
   const known = groups(plain);
   return [...groups(strict.map(message => oneLineUp(message, path)))]
+    // A repeat of what stands there already is left out, see TYPE_STEP.
+    .filter(([key, [[{ message }]]]) => !(known.has(key) && TYPE_STEP.test(message)))
     .flatMap(([key, same]) => same.slice(known.get(key)?.length ?? 0).flatMap(withTypes));
 }
 
@@ -97,9 +108,9 @@ const unmarked = (row: Row): Row => ({ ...row, message: String(row.message).repl
 function placeOf({ file, range: { start, end }, code, message }: Row, root: string, isLower: boolean): string {
   // What has no place in the file stands on the first line with the pragma too.
   const up = isLower && start.line > 0 ? 1 : 0;
-  const text = isLower ? linesUp(String(message), join(root, file)) : String(message);
   // A message about another file covers the line it stands on, which is another text there.
-  const isElsewhere = /^\S+:\d+: /.test(text);
+  const isElsewhere = /^\S+:\d+: /.test(String(message));
+  const text = isLower ? linesUp(String(message), join(root, file), !isElsewhere) : String(message);
   return JSON.stringify([file, start.line - up, start.character, end.line - up, isElsewhere || end.character, code, text]);
 }
 const isPreview = ({ source }: Diagnostic): boolean => source === PREVIEW_SOURCE;
@@ -107,9 +118,18 @@ const isPreview = ({ source }: Diagnostic): boolean => source === PREVIEW_SOURCE
 /** PREVIEW_MAX of worker.pike, in messages, of which each has a line at least. */
 const LINES_MAX = 900;
 
-/** The files under `root`, or `files` of them, in the state that `level` leaves them in. */
-export async function auditStrictTypes(root: string, jobs: number, level: string, all = pikeFiles(root)): Promise<StrictTypesAudit> {
-  const textOf = (path: string): string => withoutPragma(textOnDisk(path));
+export interface StrictTypesOptions {
+  /** Some of the files under the root. */
+  files?: string[];
+  /** For files without the pragma: `withoutPragma` also takes one out of a comment or a string. */
+  asTheyAre?: boolean;
+}
+
+/** What the preview shows about the files under `root`, against `pike`. */
+export async function auditStrictTypes(
+  root: string, jobs: number, level: string, { files: all = pikeFiles(root), asTheyAre = false }: StrictTypesOptions = {},
+): Promise<StrictTypesAudit> {
+  const textOf = asTheyAre ? textOnDisk : (path: string): string => withoutPragma(textOnDisk(path));
   const added = new Map<string, PikeMessage[]>();
   const queue = [...all];
   const work = async (): Promise<void> => {
@@ -123,7 +143,7 @@ export async function auditStrictTypes(root: string, jobs: number, level: string
   const initializationOptions = { strictTypesPreview: level };
   const off = await sweepDiagnostics(root, jobs, { files, textOf });
   const on = await sweepDiagnostics(root, jobs, { files, textOf, initializationOptions });
-  const real = await sweepDiagnostics(root, jobs, { files, textOf: path => `#pragma strict_types\n${textOf(path)}` });
+  const real = await sweepDiagnostics(root, jobs, { files, textOf: path => PRAGMA_LINE + textOf(path) });
   const declared = await sweepDiagnostics(root, jobs, { files: declaring, initializationOptions });
 
   const invented: PrintedLine[] = [];

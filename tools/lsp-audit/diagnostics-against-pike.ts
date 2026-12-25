@@ -43,7 +43,7 @@ const HEADING = "Function type:";
 const withoutStack = (message: string): string => /^Cast ".*" to program failed in /.test(message) ? message.split("\n")[0] : message;
 
 /** Printed for each step of comparing a type with the mark (program.c, push_type_attribute), not for each use. */
-const TYPE_STEP = /^Using deprecated .+ value\.$/s;
+export const TYPE_STEP = /^Using deprecated .+ value\.$/s;
 
 const textOf = ({ message }: Diagnostic): string => typeof message === "string" ? message : message.value;
 
