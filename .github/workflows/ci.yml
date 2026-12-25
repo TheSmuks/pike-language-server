@@ -211,12 +211,15 @@ jobs:
         with:
           name: release-binaries
           path: dist-binary
-      - name: The binary answers initialize and stops when asked
+      - name: The binary answers initialize, stops when asked, and names its version
         shell: bash
         run: |
           binary="dist-binary/pike-language-server-${{ matrix.binary }}"
           chmod +x "$binary" # artifacts do not keep the mode
           node scripts/check-handshake.mjs "$binary" --stdio
+          version="$("$binary" --version | tr -d '\r')"
+          echo "$version"
+          test "$version" = "pike-language-server $(tr -d '[:space:]' < .template-version)"
 
   vscode-integration:
     runs-on: ubuntu-latest
