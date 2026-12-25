@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { getCachePath } from "../../server/src/features/cachePaths";
 import { pathToUri } from "../../server/src/util/uri";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
-import { run, runCheck, SERVER, type JsonReport } from "../helpers/runCheck";
+import { REPOSITORY, run, runCheck, SERVER, type JsonReport } from "../helpers/runCheck";
 import { poll, startStdioServer } from "../helpers/stdioClient";
 
 const CLEAN = "int main() { return 0; }\n";
@@ -244,6 +244,28 @@ describe.skipIf(!pikeAvailable)("check and the editor's index cache", () => {
     expect(readdirSync(empty).filter((name) => name !== "bun")).toEqual([]);
     expect(withCache.status).toBe(0);
     expect(withCache.stdout).toBe(without.stdout);
+  }, 60_000);
+
+  test("the switch stops a save and a load, which the same calls do without it", async () => {
+    // In a process of its own, because nothing in a server turns the cache on again.
+    const script = `
+      import { WorkspaceIndex } from "${REPOSITORY}/server/src/features/workspaceIndex";
+      import { loadCache, saveCache } from "${REPOSITORY}/server/src/features/persistentCache";
+      import { getCachePath, leaveIndexCacheAlone } from "${REPOSITORY}/server/src/features/cachePaths";
+      import { existsSync } from "node:fs";
+      const index = new WorkspaceIndex({ workspaceRoot: "/w" });
+      const uri = "file:///w/a.pike";
+      const table = { uri, version: 1, declarations: [], references: [], scopes: [], declById: new Map(), scopeById: new Map() };
+      await index.upsertCachedFile(uri, 1, table, "00");
+      if (process.argv.at(-1) === "alone") leaveIndexCacheAlone();
+      await saveCache("/w", index, "hash");
+      console.log(existsSync(getCachePath("/w")), await loadCache("/w", "hash") !== null);`;
+    const outcome = async (last: string): Promise<string> => {
+      const { stdout, stderr } = await run(["bun", "-e", script, last], REPOSITORY, { XDG_CACHE_HOME: mkdtempSync(join(tmpdir(), "check-cache-")) });
+      expect(stderr).toBe("");
+      return stdout.trim();
+    };
+    expect(await Promise.all([outcome("used"), outcome("alone")])).toEqual(["true true", "false false"]);
   }, 60_000);
 
   test("does not read it: a load would remove a cache of another version", async () => {
