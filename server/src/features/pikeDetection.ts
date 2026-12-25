@@ -5,10 +5,11 @@
  * Re-exported by moduleResolver.ts so existing imports continue to work.
  */
 
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { stat, readdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { assertPikeAllowed } from "./pikeTrust";
+import { foldersOf, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types (re-exported from moduleResolver.ts)
@@ -198,22 +199,29 @@ async function scanForPikeHome(): Promise<string> {
   return "";
 }
 
+/** The workspace's folders, each with the user's own paths. A relative one is looked for in every folder. */
+function workspacePaths(workspaceRoot: WorkspaceRoot, configured: readonly string[]): string[] {
+  return foldersOf(workspaceRoot).flatMap((folder) =>
+    [folder, ...configured.map((path) => folder === "" || isAbsolute(path) ? path : join(folder, path))]);
+}
+
 /**
- * Build the final PikePaths from detected values, ensuring workspace root
- * is always first in each path list.
+ * Build the final PikePaths from detected values, ensuring the workspace's
+ * folders are always first in each path list.
  */
-function buildPikePaths(workspaceRoot: string, pikeHome: string, shown: ShowPathsResult): PikePaths {
-  const modulePaths = [workspaceRoot, ...shown.modulePaths];
+function buildPikePaths(workspaceRoot: WorkspaceRoot, pikeHome: string, shown: ShowPathsResult): PikePaths {
+  const folders = foldersOf(workspaceRoot);
+  const modulePaths = [...folders, ...shown.modulePaths];
   if (shown.modulePaths.length === 0 && pikeHome) modulePaths.push(join(pikeHome, "lib", "modules"));
 
   // Fall back to pikeHome/lib/include, mirroring modulePaths above: pikeHome
   // can be found by version probe or directory scan even when --show-paths
   // yields nothing, and without a system include path `#include <stdio.h>`
   // cannot resolve at all.
-  const includePaths = [workspaceRoot, ...shown.includePaths];
+  const includePaths = [...folders, ...shown.includePaths];
   if (shown.includePaths.length === 0 && pikeHome) includePaths.push(join(pikeHome, "lib", "include"));
 
-  const programPaths = [workspaceRoot, ...shown.programPaths];
+  const programPaths = [...folders, ...shown.programPaths];
 
   // Derive LD_LIBRARY_PATH from pikeHome if auto-detected.
   // Pike's native modules (Nettle, etc.) are installed under pikeHome/lib.
@@ -251,7 +259,7 @@ function dedupePaths(paths: string[]): string[] {
  * and the overrides take precedence over detected values.
  */
 export async function detectPikePaths(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   pikeBinaryPath?: string,
   overrides?: PikePathOverrides,
 ): Promise<PikePaths> {
@@ -262,9 +270,9 @@ export async function detectPikePaths(
   if (overrides?.pikeHome && overrides?.modulePaths && overrides?.includePaths && overrides?.programPaths) {
     return {
       pikeHome: overrides.pikeHome,
-      modulePaths: [workspaceRoot, ...overrides.modulePaths],
-      includePaths: [workspaceRoot, ...overrides.includePaths],
-      programPaths: [workspaceRoot, ...overrides.programPaths],
+      modulePaths: dedupePaths(workspacePaths(workspaceRoot, overrides.modulePaths)),
+      includePaths: dedupePaths(workspacePaths(workspaceRoot, overrides.includePaths)),
+      programPaths: dedupePaths(workspacePaths(workspaceRoot, overrides.programPaths)),
       ldLibraryPath: "",
     };
   }
@@ -289,13 +297,13 @@ export async function detectPikePaths(
   // breaks resolution of every system header.
   if (overrides?.pikeHome) result.pikeHome = overrides.pikeHome;
   if (overrides?.modulePaths && overrides.modulePaths.length > 0) {
-    result.modulePaths = dedupePaths([workspaceRoot, ...overrides.modulePaths, ...result.modulePaths]);
+    result.modulePaths = dedupePaths([...workspacePaths(workspaceRoot, overrides.modulePaths), ...result.modulePaths]);
   }
   if (overrides?.includePaths && overrides.includePaths.length > 0) {
-    result.includePaths = dedupePaths([workspaceRoot, ...overrides.includePaths, ...result.includePaths]);
+    result.includePaths = dedupePaths([...workspacePaths(workspaceRoot, overrides.includePaths), ...result.includePaths]);
   }
   if (overrides?.programPaths && overrides.programPaths.length > 0) {
-    result.programPaths = dedupePaths([workspaceRoot, ...overrides.programPaths, ...result.programPaths]);
+    result.programPaths = dedupePaths([...workspacePaths(workspaceRoot, overrides.programPaths), ...result.programPaths]);
   }
 
   return result;
@@ -314,8 +322,8 @@ let pikePathsPromise: Promise<PikePaths> | null = null;
  * If parameters change (e.g. user updates Pike binary path in settings),
  * the cache is invalidated and detection re-runs.
  */
-export function getPikePaths(workspaceRoot: string, pikeBinaryPath?: string, overrides?: PikePathOverrides): Promise<PikePaths> {
-  const key = `${workspaceRoot}\0${pikeBinaryPath ?? ""}\0${JSON.stringify(overrides ?? null)}`;
+export function getPikePaths(workspaceRoot: WorkspaceRoot, pikeBinaryPath?: string, overrides?: PikePathOverrides): Promise<PikePaths> {
+  const key = `${JSON.stringify(foldersOf(workspaceRoot))}\0${pikeBinaryPath ?? ""}\0${JSON.stringify(overrides ?? null)}`;
   if (key !== pikePathsKey || !pikePathsPromise) {
     pikePathsKey = key;
     pikePathsPromise = detectPikePaths(workspaceRoot, pikeBinaryPath, overrides);

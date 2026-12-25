@@ -23,6 +23,7 @@ import { misspelledPlace, unrecordedSpelling, type Spelling } from "./renameText
 import { isLoaderGlobal } from "./roxenLoaderGlobals";
 import { referencesAt } from "./tableLookup";
 import { normalizeUri, uriToPath } from "../util/uri";
+import { shownPath } from "../util/workspaceFolders";
 
 /** Names that Pike and its library declare: the builtin functions and the modules. */
 export type ProtectedNames = ReadonlySet<string>;
@@ -141,9 +142,7 @@ async function textRefusal(
 
 /** `src/dog.pike:4:12`, as a message names it. */
 export function placeOfUse({ workspaceRoot }: WorkspaceIndex, uri: string, { line, character }: Location): string {
-  const path = uriToPath(uri);
-  const shown = workspaceRoot && path.startsWith(`${workspaceRoot}/`) ? path.slice(workspaceRoot.length + 1) : path;
-  return `${shown}:${line + 1}:${character + 1}`;
+  return `${shownPath(workspaceRoot, uriToPath(uri))}:${line + 1}:${character + 1}`;
 }
 
 /** Why a name that leads to no declaration cannot be renamed, or null for what is no name in code. */

@@ -25,9 +25,9 @@ import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
 import { containsRange } from "./scope-helpers";
-import { resolveSubModule } from "./moduleResolverInternal";
 import { memoize } from "../util/memoize";
 import { uriToPath } from "../util/uri";
+import type { ModuleResolver } from "./moduleResolver";
 
 /** A position whose surrounding scopes decide what a name means. */
 export interface Place { table: SymbolTable; uri: string; scopeId: number | null; at: Location }
@@ -207,11 +207,11 @@ export async function programScope(
 }
 
 /** Looked up on disk once per request. */
-const submodules = new WeakMap<ResolutionContext, typeof resolveSubModule>();
+const submodules = new WeakMap<ResolutionContext, ModuleResolver["resolveSubModule"]>();
 
-function submodulesOf(ctx: ResolutionContext): typeof resolveSubModule {
+function submodulesOf(ctx: ResolutionContext): ModuleResolver["resolveSubModule"] {
   let find = submodules.get(ctx);
-  if (!find) submodules.set(ctx, find = memoize(resolveSubModule));
+  if (!find) submodules.set(ctx, find = memoize((parent: string, name: string) => ctx.resolver.resolveSubModule(parent, name)));
   return find;
 }
 

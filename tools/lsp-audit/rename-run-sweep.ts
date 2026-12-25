@@ -35,7 +35,7 @@ import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { flag, inParallel, readWorkspace, SERVER_STATES, useOwnCache, type Position, type ServerState, type Workspace } from "./audit-session";
+import { flag, foldersIn, inParallel, readWorkspace, SERVER_STATES, useOwnCache, type Position, type ServerState, type Workspace } from "./audit-session";
 import { writeKnownFailures, type Failures } from "./known-failures";
 import {
   askInEveryState, askInProcesses, disagreements, editedPlaces, NEW_NAME, refusals, type RenameAnswer, type StateAnswers, type TextEdit,
@@ -126,9 +126,17 @@ function applyEdits(text: string, edits: TextEdit[], name: string): { text: stri
   return { text: lines.join("\n") };
 }
 
-function runPike(directory: string, args: string[]): Promise<Outcome> {
+/** The paths Pike needs: of several folders, those of the file's own first, as the server has them (ADR 0062). */
+function pathsFor(directory: string, file: string): string[] {
+  const folders = foldersIn(directory);
+  if (folders.length === 1) return [`-M${directory}`];
+  const ofFile = folders.filter(folder => join(directory, file).startsWith(`${folder}/`));
+  return [...new Set([...ofFile, ...folders])].flatMap(folder => [`-M${folder}`, `-I${folder}`, `-P${folder}`]);
+}
+
+function runPike(directory: string, file: string, args: string[] = []): Promise<Outcome> {
   return new Promise((done, fail) => {
-    const pike = spawn(process.env.PIKE_BINARY ?? "pike", [`-M${directory}`, ...args], {
+    const pike = spawn(process.env.PIKE_BINARY ?? "pike", [...pathsFor(directory, file), ...args, join(directory, file)], {
       cwd: directory, timeout: PROGRAM_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
@@ -140,8 +148,8 @@ function runPike(directory: string, args: string[]): Promise<Outcome> {
   });
 }
 
-const runProgram = (directory: string, file: string): Promise<Outcome> => runPike(directory, [join(directory, file)]);
-const compileFile = (directory: string, file: string): Promise<Outcome> => runPike(directory, ["-e", COMPILE, join(directory, file)]);
+const runProgram = (directory: string, file: string): Promise<Outcome> => runPike(directory, file);
+const compileFile = (directory: string, file: string): Promise<Outcome> => runPike(directory, file, ["-e", COMPILE]);
 
 /**
  * What each program is built from: the files its text names, and theirs. A

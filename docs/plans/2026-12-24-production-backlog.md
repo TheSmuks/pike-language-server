@@ -193,7 +193,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Diagnostics: the version of the text is sent when the client asks for it. An answer about an older text shown on the newer one, `tests/lsp/diagnosticVersion.test.ts`: yes → no.
   - Headers on disk: 7 of 11 cases of `tests/lsp/filesChangedOnDisk.test.ts` failed → 0. Gap: Neovim on Linux watches files only when told to.
   - Settings that work, of 29 (`tests/lsp/settings.test.ts`): pushed 3 → 29, asked for 0 → 29, at the start 28 → 29. Three settings in the VS Code manifest that nothing used: 3 → 0. A wrong name or value is said once: no → yes.
-  - Left for G13: a second workspace folder (#291).
+  - Left for G13: a second workspace folder (#291), done below.
 - [x] 2026-12-25 G15 quality gates. Seven gates absent → present, and each was seen failing on a planted or real defect:
   - Downloads in CI without a bounded retry, read by `scripts/check-fetch-retries.ts`: 28 → 0 (#332).
   - Edit fuzzer (`tools/edit-fuzz/`, #366): none → 24 fixed seeds in the test gate (23 s in CI, 0 false failures in 10 runs) and a long mode. Six long runs of 21 minutes, three on `corpus/files` (9,060 seeds) and three on 59 Roxen 6.1 files (1,636 seeds): 9 distinct defects; a short run on a busy machine found a tenth. Eight are fixed (#353, #354, #355, #360, #368, #371, #379, #382). Two come from Pike's compiler and stay listed with their issues (#348, #349). In the last run of each, with the fixes known then, no answer was wrong or late and the server never stopped.
@@ -228,6 +228,14 @@ Asked once, when the rest is done. A recommendation is given for each.
   - SARIF: 0 errors against the 2.1.0 schema of OASIS, for the corpus and for a tree with every kind of entry (`tests/lsp/checkFormats.test.ts`).
   - After the review, which found nine programs that `pike` refuses and `check` called clean, and a pipe that it read for ever: those that are the command's own are fixed (byte order mark, bytes outside the charset, the cap, two with Roxen names, `#require`, the pipe), each with a test that failed first; the others are in the list below and in the guide. `check` and `pike` agree on all 648 files of Pike's library and the corpus: 598 compile, 23 have errors, 27 have an unmet `#require`. What was not checked is one list in all three outputs. Wall time on the corpus, interleaved with the build before: 986 → 995 ms.
   - Status 2, never 0, for: Pike killed, `exit(0)` or a time limit while it compiles, the pause after three crashes, no Pike, Roxen code, SIGTERM, a reader that leaves. Without `--trust`: 0 Pike processes, 0 marker files (`tests/lsp/checkCommand.test.ts`).
+- [x] 2026-12-25 **G13** a workspace of several folders (#291, [ADR 0062](../decisions/0062-the-workspace-is-a-list-of-folders.md)). The instrument is `tests/lsp/twoFolders.test.ts`: two folders in both orders, asked from each, with `pike -M ws -M ws2 -I … -P …` as the judge. On `main` (3c624ac) 13 of 49 cases pass → 49 of 49.
+  - Names from the other folder, by `inherit`, `import`, `#include` and `Module.name`: definition, hover, completion and diagnostics fail in 2 of 4 combinations of order and program → 0. These are the ones where the name is in the folder that is second in the list.
+  - Find References, rename, call hierarchy, reference lens and `workspace/symbol` miss the other folder in 4 of 4 → 0.
+  - `workspace/didChangeWorkspaceFolders` (`tests/lsp/folderChanges.test.ts`, 12 cases): not announced → taken without a restart.
+  - A client with one folder, only `rootUri`, or neither: one test per form in `tests/lsp/workspaceFolders.test.ts`, and the existing tests pass unchanged. One change on purpose: a relative path in `modulePaths` and the like starts at the folder. On `main` the compiler never found it.
+  - Sweeps with a two-folder fixture that also runs: 0 renames that change a program. In a VS Code 1.151.1 window with two folders, definition across them: no → yes.
+  - With one folder, against `main`: CPU 0.906 (five pairs, 0.91 to 1.03 each, on a busy machine: no slowdown, not a gain), heap after a collection 1.004, peak RSS 1.007.
+  - After the review ([#399](https://github.com/TheSmuks/pike-language-server/pull/399)), for folders with files of the same name, a folder in another one and a folder that is a link: 18 of the 23 cases in `tests/lsp/sameNamesInFolders.test.ts` failed → 0, and two new fixtures for the sweeps had 12 renames that change a program → 0 (some are refused). A folder without a path no longer ends the start. With one folder, all 8,918 answers of a session on the corpus and on Roxen 6.1 are those of `main` (50fa52a); CPU 0.910, heap after a collection 1.004, peak RSS 1.000.
 - [x] 2026-12-25 **G5** ([ADR 0063](../decisions/0063-commands-ask-the-server-and-start-pike-without-a-shell.md)).
   - Commands in the palette: 3 → 9. Each new one is run in a real VS Code, which then looks at what it left: a new process, an empty directory, a file the program wrote (`tests/integration/suite/commands.ts`). The integration suite: 14 → 30 tests, 30 s.
   - Error of a `pike` task clickable: no → yes. The matcher finds file, line and severity in 6 of 6 messages of Pike 8.0.1116 and of 8.0.1956, and takes none of the 5 other lines (`tests/tooling/problemMatcher.test.ts`).
@@ -398,6 +406,23 @@ From the small fixes (#395), read in review:
 - When evaluating a constant throws, the diagnostic says "Error evaluating constant." without the reason that `pike` prints below it ("Attempt to index the empty array with 1.", "Cannot cast string to mapping."), and a failed `inherit "nonexistent.pike"` shows "Illegal program pointer." instead of pike's 'Cast "nonexistent.pike" to program failed'. `main` before #395 did the same. Programs: `constant c = ({})[1];`, `constant c = (mapping)"x";`, `inherit "nonexistent.pike";`.
 - Completion reads every imported folder from disk on each request (`collectImportedModules` in `completion.ts`); nothing is kept between requests.
 - The listener that keeps the server alive when the worker's stdin fails (`trySpawnWorker`) drops the error without a log line; the request is rejected by the exit or its timeout.
+
+From G13 (`feat/multi-root`):
+
+- Go to Definition on the name of a module folder without a `module.pmod` (`Net` in `Net.Server.x`) leads to the first file in it, while Find References on it lists nothing. The same with one folder on `main`; six known entries in `tools/lsp-audit/known-failures/reference-inverse-fixtures.json`.
+- `workspace/symbol` answers from the list of names in the cache when there is one, also when an earlier session left files out of it: on `main`, in a second session, `beta_title` gives `[]` (`searchWorkspaceSymbolsLazy` skips `prepareGlobalQuery` when `index.symbolIndex` exists).
+- Completion offers no inherited name after `inherit "beta_base";`, neither bare nor after `beta_base::`, and does after `inherit beta_base;`. On `main` too. After a bare `::` it works.
+- An unsaved edit in a module that a program reaches only as `Module.name`, without `inherit` or `import`, is not seen by the compiler. On `main` with one folder too.
+- After a change of the settings builds a new index, the list of files on disk is read again for each global query, because `filesOnDisk.isWatched` is not carried over. It costs time only.
+- A name in the `module.pmod` of a module folder that two workspace folders both have is found in the file's own folder only; Pike 8.0.1116 and 8.0.1956 find both. A rename that would miss such a use is refused.
+- `PikeWorker.resolve` asks about a name without saying for which file, so with two folders the order of the paths is that of the last file that was compiled. It is the last resort of hover, definition and completion, after the index. Two folders with a module of the same name could get the other's answer there. Read in the code, not seen: the review found no request that reaches it. The fix is in `worker.pike`.
+- With a folder that is a link open alone, a rename leaves uses out: 3 of 3 in the review, on `main` too. With several folders the link is followed. Doing so for one folder would give that session another cache directory.
+- A module that was deleted (`didChangeWatchedFiles`, type 3) is still there for the diagnostics of an open file that uses it. On `main` with one folder too.
+- The name of a `module.pmod` that only the other folder's part of a joined module has is refused as "The workspace declares no …", which is not the reason (ADR 0062 lists the limit).
+- "Run File in Terminal" gives Pike the paths of the settings, not the workspace's folders. A program in `sub/` that uses `Uu.pmod` of the folder above, or a module of a second folder, is clean in the editor and does not run (`Undefined identifier Uu.`). With one folder on `main` too. The task "run the current file" starts in the first folder, also for a file of another one.
+- The VS Code integration suite leaves its edit in `corpus/files/.integration-fixtures/runtime-e2e.pike` saved. Seen after the merge with #400; not checked on `main`.
+- The refusal of a rename where a name means another file for the other folder's programs reads the text of every file: it can refuse a rename that is right, and takes about 3 s with Roxen 6.1 as one of the folders.
+- "The server is shutting down" and "not initialized" (`requestGate`) are checked for hover and formatting only: the navigation handlers take `beforeRequest` and never call it.
 
 From the wiring loop fix (`fix/inheritance-wiring-loop`):
 

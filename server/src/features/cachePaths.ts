@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import { foldersOf, type WorkspaceRoot } from "../util/workspaceFolders";
 
 /** Legacy per-workspace cache dir. Migrated to the global cache on first load. */
 const LEGACY_CACHE_DIR = ".pike-lsp";
@@ -56,10 +57,15 @@ export function getCSymbolPagesPath(): string {
  * e.g. ~/.cache/pike-lsp/myproject-a1b2c3d4e5f6g7h8/
  * The human-readable basename prefix aids debugging; the hash guarantees
  * uniqueness across workspaces that share a basename.
+ *
+ * Several folders have a cache of their own: with another list, or in another
+ * order, a name in the same file leads elsewhere (ADR 0062).
  */
-export function getCachePath(workspaceRoot: string): string {
-  const hash = createHash("sha256").update(workspaceRoot).digest("hex").slice(0, 16);
-  const label = (basename(workspaceRoot).replace(/[^a-zA-Z0-9._-]/g, "_")) || "workspace";
+export function getCachePath(workspaceRoot: WorkspaceRoot): string {
+  const folders = foldersOf(workspaceRoot);
+  const key = folders.length > 1 ? JSON.stringify(folders) : folders[0];
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  const label = (basename(folders[0]).replace(/[^a-zA-Z0-9._-]/g, "_")) || "workspace";
   return join(userCacheBase(), GLOBAL_CACHE_NAMESPACE, `${label}-${hash}`);
 }
 
@@ -70,8 +76,11 @@ export function getCachePath(workspaceRoot: string): string {
  * startups short-circuit on the existsSync check. Best-effort — a failed
  * migration falls back to a fresh cache rather than blocking startup.
  */
-export async function migrateLegacyCache(workspaceRoot: string, cacheRoot: string): Promise<void> {
-  const legacyDir = join(workspaceRoot, LEGACY_CACHE_DIR);
+export async function migrateLegacyCache(workspaceRoot: WorkspaceRoot, cacheRoot: string): Promise<void> {
+  const [folder, ...others] = foldersOf(workspaceRoot);
+  // It was written for that folder alone.
+  if (others.length > 0) return;
+  const legacyDir = join(folder, LEGACY_CACHE_DIR);
   if (!existsSync(legacyDir)) return;
 
   // Global cache already populated — the legacy dir is stale; just remove it.

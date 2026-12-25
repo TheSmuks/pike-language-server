@@ -12,6 +12,7 @@ import type { SymbolTable } from "./symbolTable";
 import { readRawCacheEntry } from "./cacheManifest";
 import { deserializeSymbolTable } from "./persistentCache";
 import { hashContent } from "./cacheHash";
+import { type WorkspaceRoot } from "../util/workspaceFolders";
 
 /** Minimal index surface needed to hydrate (avoids a WorkspaceIndex import). */
 interface HydratableIndex {
@@ -27,7 +28,7 @@ interface HydratableIndex {
  */
 export async function hydrateFromCache(
   index: HydratableIndex,
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   uri: string,
   content: string,
 ): Promise<boolean> {

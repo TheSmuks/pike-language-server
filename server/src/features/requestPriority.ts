@@ -91,10 +91,10 @@ const SYNTAX_ONLY: ReadonlySet<unknown> = new Set([
  */
 export function trackRequests(
   connection: Connection,
-  ctx: Pick<ServerContext, "requestsRunning" | "editsInFlight">,
+  ctx: Pick<ServerContext, "requestsRunning" | "editsInFlight" | "foldersChanging">,
 ): Connection {
   const running = ctx.requestsRunning;
-  const tracked = (handler: Handler, isSyntaxOnly: boolean): Handler => (...args) => {
+  const run = (handler: Handler, args: Parameters<Handler>, isSyntaxOnly: boolean): unknown => {
     const start = (): unknown => {
       const waits = !isSyntaxOnly && ctx.editsInFlight.size > 0;
       return waits ? waitForEdits(ctx).then(() => handler(...args)) : handler(...args);
@@ -105,6 +105,12 @@ export function trackRequests(
     const forget = (): void => { running.delete(answer); };
     answer.then(forget, forget);
     return answer;
+  };
+  const tracked = (handler: Handler, isSyntaxOnly: boolean): Handler => (...args) => {
+    // The user sees the new folders already. Not counted as running meanwhile:
+    // the indexing that it waits for gives way to what is.
+    if (ctx.foldersChanging && !isSyntaxOnly) return ctx.foldersChanging.then(() => run(handler, args, isSyntaxOnly));
+    return run(handler, args, isSyntaxOnly);
   };
   return new Proxy(connection, {
     get(target, property) {

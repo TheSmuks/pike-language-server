@@ -10,7 +10,9 @@
  *   await teardown();
  */
 
+import { basename } from "node:path";
 import { PassThrough } from "node:stream";
+import { pathToFileURL } from "node:url";
 import {
   StreamMessageReader,
   StreamMessageWriter,
@@ -69,6 +71,8 @@ export function createSilentStream(): PassThrough {
 export interface TestServerOptions {
   /** Workspace root URI (e.g., file:///path/to/dir). Defaults to null. */
   rootUri?: string | null;
+  /** Folders the client sends as `workspaceFolders`. Not sent by default. */
+  workspaceFolders?: string[];
   /** Optional handler for workspace/semanticTokens/refresh requests. */
   semanticTokensRefreshHandler?: () => void;
   /** Advertise window.workDoneProgress capability and track progress notifications. */
@@ -110,6 +114,11 @@ export interface TestServer {
   cancelProgress(token: string | number): void;
   /** Tear down both connections and streams. */
   teardown(): Promise<void>;
+}
+
+/** A folder on disk as a client names it. */
+export function asWorkspaceFolder(path: string): { uri: string; name: string } {
+  return { uri: pathToFileURL(path).href, name: basename(path) };
 }
 
 /** Everything a client can show. What it can be asked is what the options say. */
@@ -201,6 +210,7 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
   await client.sendRequest("initialize", {
     processId: null,
     rootUri: options?.rootUri ?? null,
+    ...(options?.workspaceFolders && { workspaceFolders: options.workspaceFolders.map(asWorkspaceFolder) }),
     capabilities: testClientCapabilities(options),
     initializationOptions: options?.initializationOptions,
   });

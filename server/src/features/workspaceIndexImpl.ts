@@ -18,6 +18,7 @@ import { uriToPath as uriToPathUtil, normalizeUri, pathToUri } from "../util/uri
 import { ModuleResolver, type PikePaths } from "./moduleResolver";
 import { ScopedResolverCache } from "./versionResolverCache";
 import { mergeRoxenIntoPikePaths } from "./roxenResolution";
+import { foldersOf, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // URI normalization
@@ -293,24 +294,25 @@ export function uriToPath(uri: string): string {
  * directories are handed to the resolvers explicitly.
  */
 export function buildResolvers(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   configured: PikePaths | undefined,
   roxenPaths: import("./roxenDetection").RoxenPaths | null,
 ): { pikePaths: PikePaths; resolver: ModuleResolver; scopedResolvers: ScopedResolverCache } {
-  // With no detection at all, the workspace root is the only search path — a
+  const folders = foldersOf(workspaceRoot);
+  // With no detection at all, the workspace's folders are the only search paths — a
   // single-file editing session still resolves its own siblings.
   const basePaths: PikePaths = configured ?? {
     pikeHome: "",
-    modulePaths: [workspaceRoot],
-    includePaths: [workspaceRoot],
-    programPaths: [workspaceRoot],
+    modulePaths: [...folders],
+    includePaths: [...folders],
+    programPaths: [...folders],
     ldLibraryPath: "",
   };
   const pikePaths = roxenPaths ? mergeRoxenIntoPikePaths(basePaths, roxenPaths) : basePaths;
   const roxenModuleDirs = roxenPaths?.moduleDirs;
 
   const resolver = new ModuleResolver({
-    workspaceRoot: pathToUri(workspaceRoot),
+    workspaceRoot: folders.map(pathToUri),
     pikePaths,
     pikeVersion: null,
     ...(roxenModuleDirs ? { roxenModuleDirs } : {}),
@@ -330,7 +332,7 @@ export function buildResolvers(
  * feature off costs nothing — not a filesystem scan, not a stat.
  */
 export async function detectIndexPaths(
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   pikeBinaryPath: string | undefined,
   overrides: import("./moduleResolver").PikePathOverrides | undefined,
   roxen: { mode: import("./roxenActivation").RoxenMode; explicitPath?: string } | undefined,

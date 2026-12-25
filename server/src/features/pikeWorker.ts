@@ -32,6 +32,7 @@ import { PikeWorkerProcess } from "./pikeWorkerProcess.js";
 import { LRUCache } from "../util/lruCache.js";
 import { computeContentHash } from "./diagnosticUtils.js";
 import { withTypeProbe } from "./typeProbe.js";
+import { folderOf, foldersOf, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders.js";
 import type { Position } from "vscode-languageserver-types";
 import type {
   CompileEnvironment,
@@ -73,16 +74,6 @@ export {
 
 /** Symbols that did not resolve, kept at most. */
 const FAILURES_MAX = 2_000;
-
-/** The environment as worker.pike names it. */
-function environmentParams(environment: CompileEnvironment | undefined): Record<string, unknown> {
-  return {
-    module_paths: environment?.modulePaths ?? [],
-    include_paths: environment?.includePaths ?? [],
-    program_paths: environment?.programPaths ?? [],
-    dependencies: environment?.dependencies ?? [],
-  };
-}
 
 // ---------------------------------------------------------------------------
 // PikeWorker class
@@ -134,6 +125,20 @@ export class PikeWorker extends PikeWorkerProcess {
   /** Counts the changes of files on disk: the worker keeps what it compiled of them until the next. */
   private filesVersion = 1;
 
+  /** The workspace's folders. A file is compiled with the paths in its own first, as names are looked up. */
+  workspaceRoot: WorkspaceRoot = "";
+
+  /** The environment as worker.pike names it. */
+  private environmentParams(file: string, environment: CompileEnvironment | undefined): Record<string, unknown> {
+    const asSeenFrom = (paths: string[] = []): string[] => ownFolderFirst(this.workspaceRoot, file, paths);
+    return {
+      module_paths: asSeenFrom(environment?.modulePaths),
+      include_paths: asSeenFrom(environment?.includePaths),
+      program_paths: asSeenFrom(environment?.programPaths),
+      dependencies: environment?.dependencies ?? [],
+    };
+  }
+
   /** Ask again what module paths or other files decide: they have changed. */
   forgetAnswers(): void {
     this.filesVersion++;
@@ -176,7 +181,11 @@ export class PikeWorker extends PikeWorkerProcess {
       typeof value === "string" ? value.replace(/\p{Surrogate}/gu, "\ufffd") : value) + "\n";
     this.resetIdleTimer();
     return new Promise((resolve, reject) => {
-      this.queue.add({ id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() });
+      const item: QueueItem = { id, payload, resolve, reject, token, priority, queuedAtMs: Date.now() };
+      if (params.module_paths && foldersOf(this.workspaceRoot).length > 1) {
+        this.folderOfRequest.set(item, folderOf(this.workspaceRoot, String(params.file)) ?? "");
+      }
+      this.queue.add(item);
       this.sendNext();
     });
   }
@@ -211,7 +220,7 @@ export class PikeWorker extends PikeWorkerProcess {
         file: filepath,
         // Half the time is left for the second compile, less some for the answer.
         strict_types_start_ms_max: options?.strictTypes ? Math.floor(this.config.requestTimeoutMs * 0.4) : 0,
-        ...environmentParams(options),
+        ...this.environmentParams(filepath, options),
       }, token, PikePriority.background);
 
       if (response.error) {
@@ -269,7 +278,7 @@ export class PikeWorker extends PikeWorkerProcess {
     options: CompileEnvironment & { file: string }, token?: CancellationToken,
   ): Promise<TypeAtResult> {
     const probed = withTypeProbe(source, position, expression);
-    const params = { source: probed, file: options.file, ...environmentParams(options) };
+    const params = { source: probed, file: options.file, ...this.environmentParams(options.file, options) };
     const key = computeContentHash(JSON.stringify(params));
     const known = this.types.get(key);
     if (known) return known;

@@ -3,10 +3,11 @@
  * and `#include` path resolution. Extracted as free functions to keep
  * moduleResolver.ts focused on the class and under the file-length budget.
  */
-import { join, dirname, resolve, basename, sep } from "node:path";
+import { join, dirname, relative, resolve, basename, sep } from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { ResolveResult } from "./moduleResolver";
+import { folderOf, isInside } from "../util/workspaceFolders";
 
 /** Directory entries read to list the modules in it. */
 const MODULE_ENTRIES_MAX = 2000;
@@ -169,6 +170,9 @@ export async function findModuleInPath(name: string, searchPath: string): Promis
   return null;
 }
 
+/** A module folder comes with a separator at its end, the platform's or the one of a URI. */
+const isDirectoryPath = (path: string): boolean => path.endsWith(sep) || path.endsWith("/");
+
 /**
  * Resolve a sub-module within a resolved module.
  * If parent is a .pmod directory, look for child.pike, child.pmod, child.pmod/module.pmod.
@@ -178,7 +182,7 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   const parentPath = fileURLToPath(parentUri);
 
   // If parent is a directory module, search inside it
-  if (parentPath.endsWith(sep) || parentPath.endsWith("/")) {
+  if (isDirectoryPath(parentPath)) {
     return findModuleInPath(segment, parentPath);
   }
 
@@ -194,10 +198,30 @@ export async function resolveSubModule(parentUri: string, segment: string): Prom
   return null;
 }
 
+/**
+ * The parts of a module folder, `moduleUri` first. Pike joins the `X.pmod/` of
+ * every module path into one module X, so with `-M ws -M ws2` a program may write
+ * `X.InTheOther` (seen with 8.0.1116 and 8.0.1956). Only the paths in the
+ * workspace's folders are looked at, and only when it has several (ADR 0062).
+ */
+export function joinedModuleFolders(
+  folders: readonly string[], modulePaths: readonly string[], moduleUri: string,
+): string[] {
+  if (folders.length < 2) return [moduleUri];
+  const path = fileURLToPath(moduleUri);
+  const directory = isDirectoryPath(path) ? path : dirname(path);
+  if (!isDirectoryPath(path) && basename(path) !== "module.pmod") return [moduleUri];
+  const foundIn = moduleTreeRoot(join(directory, "module.pmod"));
+  if (foundIn === null || !modulePaths.includes(foundIn)) return [moduleUri];
+  const elsewhere = modulePaths.filter((other) => other !== foundIn && folderOf(folders, other) !== undefined);
+  const below = relative(foundIn, directory);
+  return [moduleUri, ...elsewhere.map((other) => pathToFileURL(join(other, below) + sep).href)];
+}
+
 /** The names `resolveSubModule` finds something for. */
 export async function subModuleNames(parentUri: string): Promise<string[]> {
   const parentPath = fileURLToPath(parentUri);
-  if (parentPath.endsWith("/")) return await moduleNamesIn(parentPath);
+  if (isDirectoryPath(parentPath)) return await moduleNamesIn(parentPath);
   return basename(parentPath) === "module.pmod" ? await moduleNamesIn(dirname(parentPath)) : [];
 }
 
@@ -254,7 +278,7 @@ export async function resolveImportDirectory(
 ): Promise<string | null> {
   const baseDir = dirname(currentFile);
   const resolved = resolve(baseDir, rawPath);
-  const isAllowed = resolved.startsWith(baseDir) || deps.checkRoot(resolved) !== null;
+  const isAllowed = isInside(baseDir, resolved) || deps.checkRoot(resolved) !== null;
   if (!isAllowed) return null;
   if (!await isDir(resolved)) return null;
   const moduleFile = join(resolved, "module.pmod");

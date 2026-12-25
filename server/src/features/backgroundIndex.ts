@@ -23,6 +23,7 @@ import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from
 import { readSource } from "../util/sourceDecoder.js";
 import { filterByContent, filterByFileSize } from "./indexFileFilters";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
+import { foldersOf, hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -31,7 +32,7 @@ import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 export interface BackgroundIndexOptions {
   connection: Connection;
   index: WorkspaceIndex;
-  workspaceRoot: string;
+  workspaceRoot: WorkspaceRoot;
   /** Number of files to index concurrently. Default: 8. */
   batchSize?: number;
   /** Token to cancel background indexing between batches. */
@@ -307,8 +308,8 @@ export async function indexWorkspaceFiles(
   const ignoreGlobs = options.ignoreGlobs;
   const fullScanFileLimit = options.fullScanFileLimit ?? 0;
 
-  if (!workspaceRoot || mode === "openFiles") {
-    if (!workspaceRoot) {
+  if (!hasFolder(workspaceRoot) || mode === "openFiles") {
+    if (!hasFolder(workspaceRoot)) {
       logInfo(connection, "no workspace root, skipping background indexing");
     } else {
       logInfo(connection, "openFiles indexing mode — skipping workspace scan");
@@ -352,21 +353,24 @@ export async function indexWorkspaceFiles(
  */
 async function discoverAndFilterFiles(
   connection: Connection,
-  workspaceRoot: string,
+  workspaceRoot: WorkspaceRoot,
   ignoreGlobs: string[] | undefined,
   mode: string,
   fullScanFileLimit: number,
   extensions: readonly string[],
 ): Promise<string[] | null> {
-  const files: string[] = [];
+  const discovered: string[] = [];
   try {
-    await measureAsync("discoverFiles", () =>
-      discoverFiles(workspaceRoot, files, workspaceRoot, ignoreGlobs, extensions),
-    );
+    // One after the other into one list: the limit below is on all folders together.
+    for (const folder of foldersOf(workspaceRoot)) {
+      await measureAsync("discoverFiles", () => discoverFiles(folder, discovered, folder, ignoreGlobs, extensions));
+    }
   } catch (err) {
-    logError(connection, ErrorCategory.Index, `indexWorkspaceFiles:discoverFiles(${workspaceRoot})`, err);
+    logError(connection, ErrorCategory.Index, `indexWorkspaceFiles:discoverFiles(${foldersOf(workspaceRoot).join(", ")})`, err);
     return null;
   }
+  // A folder may lie in another one of the workspace.
+  const files = [...new Set(discovered)];
 
   if (files.length === 0) {
     logInfo(connection, `no ${extensions.join("/")} files found in workspace`);
@@ -392,6 +396,16 @@ async function discoverAndFilterFiles(
   }
 
   return files;
+}
+
+/** The Pike files and headers on disk in the workspace's folders. */
+export async function workspaceFiles({ workspaceRoot, ignoreGlobs, filesOnDisk }: WorkspaceIndex): Promise<readonly string[]> {
+  const extensions = [...PROGRAM_EXTENSIONS, ...HEADER_EXTENSIONS];
+  return await filesOnDisk.list(["all", ...extensions, ...ignoreGlobs].join("\n"), async () => {
+    const files: string[] = [];
+    for (const folder of foldersOf(workspaceRoot)) await discoverFiles(folder, files, folder, ignoreGlobs, extensions);
+    return [...new Set(files)];
+  }) ?? [];
 }
 
 /**

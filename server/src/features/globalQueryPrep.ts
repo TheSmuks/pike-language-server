@@ -16,6 +16,7 @@ import type { SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { NavigationContext } from "./navigationHandler";
 import { HEADER_EXTENSIONS, indexWorkspaceFiles, PROGRAM_EXTENSIONS } from "./backgroundIndex";
+import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
 import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
 
 // ---------------------------------------------------------------------------
@@ -28,7 +29,7 @@ import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEn
 export interface GlobalQueryPrepOptions {
   connection: Connection;
   index: WorkspaceIndex;
-  workspaceRoot: string;
+  workspaceRoot: WorkspaceRoot;
   cancellationToken?: CancellationToken;
   ignoreGlobs?: string[];
   maxFileSizeBytes?: number;
@@ -74,12 +75,12 @@ export async function prepareGlobalQuery(
   options: GlobalQueryPrepOptions,
 ): Promise<number> {
   const { index, workspaceRoot, identifier } = options;
-  const isDone = !workspaceRoot || await indexMissingFiles(options);
+  const isDone = !hasFolder(workspaceRoot) || await indexMissingFiles(options);
   // Per contract: cancelled preparation must NOT be cached as complete.
   if (!isDone) return index.size;
   // A name-filtered scan skipped every file without the name; marking it done
   // would make the next query for another name skip them too.
-  if (identifier === undefined || !workspaceRoot) index.markGlobalPrepDone();
+  if (identifier === undefined || !hasFolder(workspaceRoot)) index.markGlobalPrepDone();
   // A full scan leaves edges unresolved, so the name's users still need theirs.
   if (identifier !== undefined) await resolveDependenciesOfUsers(index, identifier);
   return index.size;

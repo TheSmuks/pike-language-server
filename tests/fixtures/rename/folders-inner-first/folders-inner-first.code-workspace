@@ -1,0 +1,6 @@
+{
+  "folders": [
+    { "path": "outer/inner" },
+    { "path": "outer" }
+  ]
+}

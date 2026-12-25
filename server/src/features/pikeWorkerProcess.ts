@@ -58,6 +58,10 @@ export abstract class PikeWorkerProcess {
   protected readonly config: PikeWorkerConfig;
 
   protected readonly queue = new PikeWorkerQueue();
+  /** The workspace folder whose paths a request has first, where the workspace has several. */
+  protected readonly folderOfRequest = new WeakMap<QueueItem, string>();
+  /** The same of what the process was asked. It keeps the modules it compiled, and what they named on those paths. */
+  private folderOfProcess: string | undefined;
   /** The request the worker has. It reads its input in order, so a second could be neither overtaken nor withdrawn. */
   private inFlight: { item: QueueItem; timer?: ReturnType<typeof setTimeout> } | null = null;
 
@@ -203,6 +207,7 @@ export abstract class PikeWorkerProcess {
     // Reset tracking
     this.spawnFailed = false;
     this.requestCount = 0;
+    this.folderOfProcess = undefined;
     this.startTime = Date.now();
     this.buffer = "";
     this.consecutiveMalformed = 0;
@@ -288,7 +293,7 @@ export abstract class PikeWorkerProcess {
     this.inFlight = { item };
     try {
       if (!this.health.checkAndClearBackoff()) throw this.backoffError();
-      if (this.shouldForceRestart()) this.endProcess();
+      if (this.shouldForceRestart() || this.isOfOtherFolder(item)) this.endProcess();
       if (!this.isAlive) this.queue.discountStart();
       this.start();
     } catch (err) {
@@ -297,6 +302,7 @@ export abstract class PikeWorkerProcess {
     if (this.inFlight?.item !== item) return; // Rejected: there is no process.
 
     this.requestCount++;
+    this.folderOfProcess = this.folderOfRequest.get(item) ?? this.folderOfProcess;
     // From here on: waiting for its turn says nothing about the worker.
     this.inFlight.timer = setTimeout(() => this.forceKillForTimeout(item.id), this.config.requestTimeoutMs);
     this.writeToStdin(item.payload).catch((err) => {
@@ -304,6 +310,16 @@ export abstract class PikeWorkerProcess {
       this.rejectInFlight(err instanceof Error ? err : new Error(String(err)));
       this.sendNext();
     });
+  }
+
+  /**
+   * Did the process compile for another folder of the workspace? Its modules
+   * then have that folder's `Util`, and a new order of the paths does not make
+   * Pike look again.
+   */
+  private isOfOtherFolder(item: QueueItem): boolean {
+    const folder = this.folderOfRequest.get(item);
+    return folder !== undefined && this.folderOfProcess !== undefined && folder !== this.folderOfProcess;
   }
 
   /** The next one that somebody still needs. */
