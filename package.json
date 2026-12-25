@@ -209,6 +209,9 @@
         "editor.detectIndentation": false,
         "editor.autoIndent": "full",
         "editor.semanticHighlighting.enabled": false
+      },
+      "files.readonlyInclude": {
+        "**/pike-lsp/c-symbols/**": true
       }
     },
     "commands": [

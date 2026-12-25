@@ -147,8 +147,15 @@ async function locateAccessSite(
   const doc = ctx.documents.get(uri);
   if (!doc) return null;
 
-  const parsedTree = tree ?? parse(doc.getText(), uri);
+  const lhsNode = receiverNodeAt(tree ?? parse(doc.getText(), uri), uri, line, character);
+  if (!lhsNode) return null;
 
+  const typeCtx: TypeResolutionContext = { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex };
+  return { lhsNode, memberName: ref.name, typeCtx };
+}
+
+/** What stands before the arrow or dot of the member at a position. */
+function receiverNodeAt(parsedTree: Tree, uri: string, line: number, character: number): Node | null {
   // A freed tree reports a null root. Callers that keep a tree across an
   // `await` must hold it through withBorrowedTree; this says which document
   // broke that rule instead of failing anonymously three frames deeper.
@@ -165,11 +172,7 @@ async function locateAccessSite(
   }
   if (postfixNode.type !== 'postfix_expr') return null;
 
-  const lhsNode = findLhsNode(postfixNode, node);
-  if (!lhsNode) return null;
-
-  const typeCtx: TypeResolutionContext = { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex };
-  return { lhsNode, memberName: ref.name, typeCtx };
+  return findLhsNode(postfixNode, node);
 }
 
 /**
@@ -190,7 +193,20 @@ export async function resolveAccessQualifiedType(
 ): Promise<{ typeName: string; memberName: string } | null> {
   const site = await locateAccessSite(ctx, table, uri, line, character, tree);
   if (!site) return null;
+  const typeName = await typeNameOfReceiver(site, table);
+  return typeName ? { typeName, memberName: site.memberName } : null;
+}
 
+/** The type of what the member at a position is asked of, also for an operator (`` value->`+ ``), which is no reference. */
+export async function receiverTypeAt(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, { line, character }: { line: number; character: number }, tree: Tree,
+): Promise<string | null> {
+  const lhsNode = receiverNodeAt(tree, uri, line, character);
+  if (!lhsNode) return null;
+  return typeNameOfReceiver({ lhsNode, typeCtx: { table, uri, index: ctx.index, stdlibIndex: ctx.stdlibIndex } }, table);
+}
+
+async function typeNameOfReceiver(site: Pick<AccessSite, "lhsNode" | "typeCtx">, table: SymbolTable): Promise<string | null> {
   const lhsDecl = await resolveLhsDeclaration(site.lhsNode, table, site.typeCtx, 0);
   const lhsName = site.lhsNode.type === 'identifier' ? site.lhsNode.text : '';
   const declaredTypeName = resolveLhsTypeName(lhsName, lhsDecl, site.typeCtx);
@@ -200,12 +216,7 @@ export async function resolveAccessQualifiedType(
   // CONTAINER — but the member belongs to what the container holds. Without
   // this, every member access through a subscript looked the member up on a
   // class literally named `mapping(string:Item)` and found nothing.
-  const typeName = isSubscript(site.lhsNode)
-    ? elementTypeOf(declaredTypeName)
-    : declaredTypeName;
-  if (!typeName) return null;
-
-  return { typeName, memberName: site.memberName };
+  return isSubscript(site.lhsNode) ? elementTypeOf(declaredTypeName) : declaredTypeName;
 }
 
 // ---------------------------------------------------------------------------

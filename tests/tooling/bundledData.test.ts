@@ -32,7 +32,10 @@ test.each(["build-server.sh", "build-standalone.sh"])("%s puts the indexes besid
     const names = readdirSync(DATA).filter((name) => name.endsWith(".json")).sort();
     expect(readdirSync(directory).filter((name) => name.endsWith(".json")).sort()).toEqual(names);
     const read = execFileSync("node", ["--input-type=module", "-e",
-      `import * as data from ${JSON.stringify(bundle)}; console.log(JSON.stringify(Object.values(data).map((index) => JSON.stringify(index)).sort()))`,
+      `import * as data from ${JSON.stringify(bundle)};
+       // Those that are read when they are needed are functions.
+       const indexes = await Promise.all(Object.values(data).map((index) => typeof index === "function" ? index() : index));
+       process.stdout.write(JSON.stringify(indexes.map((index) => JSON.stringify(index)).sort()))`,
     ], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const expected = names.map((name) => JSON.stringify(JSON.parse(readFileSync(join(DATA, name), "utf8")))).sort();
     expect(JSON.parse(read)).toEqual(expected);

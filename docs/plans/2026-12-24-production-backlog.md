@@ -243,6 +243,14 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Restart when the server hangs (SIGSTOP): never → 4 s. The extension also took its own restarts for crashes; that is gone.
   - Selections over 1 kB, sent to Hilfe in one write: stopped in all → pass in all 32 combinations tried of length, chunk and start, on both versions.
   - Cost against `main`: CPU 1.016, heap after a collection 1.008, peak RSS 0.993.
+- [x] 2026-12-25 **G16** Go to Definition on what Pike implements in C (#228, #323, [ADR 0064](../decisions/0064-a-page-for-what-is-implemented-in-c.md)). The instrument is `bun tools/lsp-audit/c-symbols-sweep.ts --sources <clone at the release's tag>`: Pike chooses the symbols, those with no Pike source.
+  - Sample of 50 answered: 0 → 50, with Pike 8.0.1116 and 8.0.1956. The page's signature is that of hover: 50 of 50. Hover on them had no answer, or another one than the symbol's, for some; it now has the same text as the page. The link opens a file that declares the name: 50 of 50 in the clones of both tags, 47 with the line, 3 with the file alone, and the page says so.
+  - A larger sample of 700, on both versions: 691 answered, two of them with the Pike file that passes the C symbol on. The other nine are four names with a space in front (`" maptag"` of `Parser.HTML`), three operators of a module, `Image.X` and an undocumented variable.
+  - The references of the corpus (`wrong-target-sweep.ts`, 1,075 clicks): no answer 169 → 21. The 148 that changed are all from nothing to a page, and none leads to another place than on `main`. In an editing session over the corpus (`session-probe.mjs --answers`), 88 definitions got a page and no other answer of any kind changed.
+  - Names are looked up as Pike does: in a class that inherits `_Stdio.Fd`, a bare `write` is the file's, not the global one, in 4 of 4 shapes that `pike` confirms.
+  - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
+  - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
+  - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
 
 ## Surprises & Discoveries
 
@@ -443,6 +451,16 @@ From G5 (`feat/editor-commands`):
 - The integration suite writes to `corpus/files/.integration-fixtures/runtime-e2e.pike`, which is in git, and leaves it changed.
 - **Worth an issue.** The edit fuzzer fails now and then in CI on seed 24 (`cross-inherit-chain-b.pike`), without any edit left in the script: a fresh server misses what `cross-inherit-chain-c.pike` inherits, here one semantic token (run 51789410193), and on `fix/rename-name-in-use` references (run 51738542708). 12 of 12 replays pass on a fast machine. An answer about the end of the chain seems to be given before the chain is wired.
 - A run in a window without a folder was tried by hand, not in the integration suite: that needs a second start of VS Code.
+
+From G16 (`feat/definition-c-symbols`):
+
+- Hover on a member of a value of unknown type shows the global function of that name: `object o; o->write` describes `write()`. The same for a member that the known class does not have. Fixed here only where the member is in C.
+- `::write` and `Fd::write` in a class that inherits `_Stdio.Fd` have no answer, as on `main`.
+- Where file names ignore case, the pages of five pairs such as `Search` and `search` share one file, which holds the one asked for last.
+- Members of GTK are not in the index: its sources are made by a generator that AutoDoc does not read.
+- Go to Definition on `h["read"]` has no page for the string, only `h->read` has.
+- `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
+- A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
 
 ## Outcomes & Retrospective
 

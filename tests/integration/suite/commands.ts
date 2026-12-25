@@ -303,6 +303,29 @@ function setupTests(): void {
   });
 }
 
+/** The extension's default for `files.readonlyInclude`: the permissions of the file alone do not stop VS Code (ADR 0064). */
+function cSymbolPageTests(): void {
+  it("Go to Definition on a symbol implemented in C opens a page that cannot be typed into", async function () {
+    this.timeout(TEST_MS_MAX);
+    const { document, selection } = await openFile("c_symbol.pike", "int n = sizeof(\"a\");\n");
+    const page = await until("a definition", async () => {
+      const [found] = await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeDefinitionProvider", document.uri, selection.start.translate(0, 10));
+      return found?.uri;
+    });
+    assert.match(page.path, /\/pike-lsp\/c-symbols\/8\.0\.\d+\/sizeof\.md$/);
+
+    const type = async (uri: vscode.Uri): Promise<boolean> => {
+      const editor = await vscode.window.showTextDocument(uri);
+      const before = editor.document.getText();
+      await vscode.commands.executeCommand("type", { text: "typed" });
+      return editor.document.getText() !== before;
+    };
+    assert.equal(await type(page), false);
+    assert.equal(await type(document.uri), true, "typing works in a file that is not read-only");
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+}
+
 export function describeCommands(): void {
   describe("Pike Language Server — Commands", function () {
     before(() => { scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "commands-"))); });
@@ -315,5 +338,6 @@ export function describeCommands(): void {
     hilfeTests();
     trustTests();
     setupTests();
+    cSymbolPageTests();
   });
 }

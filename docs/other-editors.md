@@ -399,6 +399,8 @@ completion plugin gives you `capabilities` to pass to the client.
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
 
+Go to Definition on a symbol that Pike implements in C (`sizeof`, `Gmp.mpz`) opens a generated Markdown file in the cache directory, `pike-lsp/c-symbols/`, with a link to Pike's source. The file is read-only, and changes to it are not kept.
+
 ## Commands
 
 The server runs two commands with `workspace/executeCommand`:
