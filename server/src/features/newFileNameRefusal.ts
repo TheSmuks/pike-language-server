@@ -18,7 +18,7 @@ import { isHeader } from "./nameReach";
 import { newNameRefusal } from "./newNameRefusal";
 import { protectedNames, stdlibModules } from "./navigationRefactoring";
 import type { Occurrences } from "./occurrences";
-import { FileName, importsOf, pathsTo } from "./pathsInText";
+import { FileName, importsOf, pathsTo, type Reach } from "./pathsInText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { isAccess } from "./query";
 import { placeOfUse } from "./renameRefusal";
@@ -34,6 +34,8 @@ interface Check extends Move { mentions: FileMentions }
 
 /** How far before a name an arrow stands. */
 const BEFORE_CHARS_MAX = 40;
+/** Only what a string says where it is: `resolv("Lynx")`. */
+const NO_REACH: Reach = { loads: false, indexesFolder: false, includesMacro: false };
 const isMember = (path: string): boolean => dirname(path).endsWith(".pmod");
 const isOnModulePath = ({ pikePaths }: WorkspaceIndex, path: string): boolean => pikePaths.modulePaths.some(each => resolve(each) === dirname(path));
 const stemOf = (path: string): string => basename(path, extname(path));
@@ -205,10 +207,11 @@ async function pathsThatWouldLead({ index, texts, to }: Move, token?: Cancellati
     await turn.next();
     const text = await texts.read(uri);
     if (!text.includes(name.stem) && !mayHide(text, name.stem)) continue;
-    for (const written of pathsTo(await texts.sourceOf(uri), name, null)) {
+    for (const written of pathsTo(await texts.sourceOf(uri), name, NO_REACH)) {
       await turn.next();
       if (!written || written.use === "unknown") continue;
       const { path, use, at } = written;
+      if (use === "read") return usedAlready(index, to, { uri, ...at });
       const searched = [...(use === "system" ? [] : [dirname(uriToPath(uri))]),
         ...(use === "program" ? index.pikePaths.programPaths : use === "system" ? includePaths : []), ...resolver.workspaceRoot];
       const file = path.endsWith(extension) ? path : path + extension;

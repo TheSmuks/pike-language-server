@@ -144,10 +144,9 @@ function lazy<T>(make: () => T): () => T {
 /**
  * The places outside comments that write the name of a file as a path, and
  * those that can become its path when the program runs. Null is one step of
- * work that found nothing: a line can have a hundred thousand strings. Without
- * a `reach`, only the paths that Pike itself reads.
+ * work that found nothing: a line can have a hundred thousand strings.
  */
-export function* pathsTo(source: ReceiverSource, name: FileName, reach: Reach | null): Generator<WrittenPath | null> {
+export function* pathsTo(source: ReceiverSource, name: FileName, reach: Reach): Generator<WrittenPath | null> {
   let doubts = 0;
   for (const literal of stringLiterals(source)) {
     const written = inLiteral(source, literal, name, doubts < DOUBTS_MAX ? reach : null);
@@ -221,7 +220,7 @@ function isNoPath(source: ReceiverSource, { start, end }: StringLiteral, canBeFi
 }
 
 /** Paths in `<>`, and what a macro says that a directive may take: `#define H <dog.h>`, `#define N dog`. */
-function* inDirectives(source: ReceiverSource, name: FileName, reach: Reach | null): Generator<WrittenPath | null> {
+function* inDirectives(source: ReceiverSource, name: FileName, reach: Reach): Generator<WrittenPath | null> {
   const { text, code } = source;
   for (const { index, 0: all, 1: directive, 2: before, 3: path } of text.matchAll(ANGLE)) {
     yield null;
@@ -231,7 +230,7 @@ function* inDirectives(source: ReceiverSource, name: FileName, reach: Reach | nu
     if (directive !== "define" && code.slice(start - 1 - before.length, start - 1).trim() !== "") continue;
     yield { at: source.locationOf(start + from), path, use: directive === "define" ? "unknown" : "system", isPlain: true };
   }
-  if (name.isProgram || !reach?.includesMacro) return;
+  if (name.isProgram || !reach.includesMacro) return;
   for (const { index, 0: all, 1: body } of code.matchAll(MACRO_BODY)) {
     yield null;
     const word = name.listed().exec(body);

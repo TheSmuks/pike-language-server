@@ -57,7 +57,7 @@ test("the path that ends in a name, over spaces and lines, and not past a keywor
 
 describe("the strings that can be a path of dog.pike", () => {
   const LOADS: Reach = { loads: true, indexesFolder: false, includesMacro: false };
-  const found = (text: string, reach: Reach | null = LOADS): string[] =>
+  const found = (text: string, reach: Reach = LOADS): string[] =>
     [...pathsTo(new ReceiverSource(text), new FileName("dog", ".pike"), reach)].flatMap(each => each ? [`${each.use} ${each.path} at ${each.at.character}`] : []);
 
   test.each([
@@ -89,6 +89,5 @@ describe("the strings that can be a path of dog.pike", () => {
     const text = `x = ({ ${'"dog",'.repeat(5_000)} }); inherit "dog.pike";`;
     expect(found(text).filter(each => each.startsWith("unknown"))).toHaveLength(1_000);
     expect(found(text).filter(each => each.startsWith("program"))).toHaveLength(1);
-    expect(found(text, null)).toHaveLength(1);
   });
 });

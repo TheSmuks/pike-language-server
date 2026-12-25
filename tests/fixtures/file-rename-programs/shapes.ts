@@ -127,6 +127,7 @@ const AT_RUN_TIME: RenameProgram[] = [
 /** What the new name would mean where it stands already. */
 const NEW_NAME_IN_USE: RenameProgram[] = [
   one("declined", "asked for with a dot", prints("a", "#if constant(.Lynx)\nint a = 1;\n#else\nint a = 2;\n#endif"), ["Dog.pike", "Lynx.pike"]),
+  one("declined", "asked for by resolv()", prints('!!master()->resolv("Lynx")'), ["Dog.pike", "Lynx.pike"]),
   one("declined", "asked for with a dot, off the module path", prints('((program)"lib/ask.pike")()->a'), ["lib/Dog.pike", "lib/Lynx.pike"],
     { "lib/ask.pike": "#if constant(.Lynx)\nint a = 1;\n#else\nint a = 2;\n#endif\n" }),
   one("declined", "asked for in the module folder", prints("Zoo.Kid()->a"), ["Zoo.pmod/Dog.pike", "Zoo.pmod/Lynx.pike"],
