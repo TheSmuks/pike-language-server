@@ -23,6 +23,7 @@ daily run reports issues that were closed by hand
 - References on a function that Roxen registers under another name (`roxen_perror`, used as `werror`) leave those uses out: [#316](https://github.com/TheSmuks/pike-language-server/issues/316)
 - Rename accepts a new name with letters that Pike reads only with a `#charset` directive, such as `größe`: [#386](https://github.com/TheSmuks/pike-language-server/issues/386)
 - Rename does not see a member that is named only by a string passed on to other code: [#377](https://github.com/TheSmuks/pike-language-server/issues/377)
+- Rename changes the program in seven rare shapes of inheritance, macros and block-level imports, for example `#include` through a macro or a getter that calls the inherited getter: [#394](https://github.com/TheSmuks/pike-language-server/issues/394)
 - A file created during the session is not found by the files that already named it in an `inherit` or `#include`: [#372](https://github.com/TheSmuks/pike-language-server/issues/372)
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)
 - "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)

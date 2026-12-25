@@ -267,6 +267,12 @@ From R1 to R3 and #301 (rename and references):
 - 68 of the 664 refusals of a name in use in the corpus sample were needless: `this` names as locals, a member named like a class that its class inherits, names of macros that are never expanded (`bun run audit:rename-used`).
 - The first rename to a common name in the default `openFiles` mode indexes every file that spells the new name; that time is not measured.
 - Go to Definition on the type in `void f(Box Box)` changed with the fix in `localVisibility.ts` and has no test of its own; rename has one.
+- **Filed as #394.** Seven shapes where an accepted rename still changes the program, on `main` after #391 (d0fb62f): a nested class whose name also exists outside, `extern` filled in by a sibling parent, a macro that reads different variables where it expands, a getter that calls the inherited getter, `#include` through a macro, a new name that an `import` inside a block provides, and a new name the program looks for in a string. Found by the review of #391 with 47 programs of its own; four more of its shapes (a member of another parent in one file, an inherit label used from below, a header in a function body, a label renamed to a class name) are refused or renamed correctly now.
+- Renaming a method of the class behind `constant Alias = Second; inherit Alias;` is accepted and the program no longer compiles; #264 names only Go to Definition for that shape.
+- Find References on `this->code` for a private member does not list the place it was asked at (`class Glass { private int code = 5; mixed raw() { return this->code; } }`).
+- Go to Definition on the label in `inherit low::Part` leads to `Part`, not to the label.
+- The first question of a fresh session took up to 5.9 s on a loaded machine; the median request took 5 ms.
+- `tests/lsp/completion.test.ts` failed once in CI (#391, Pike 8.0.1956) with "Connection is closed" in the test after "cancelled request returns empty via $/cancelRequest", whose own server logs after its connection is closed. It passed on the rerun.
 
 From G7 (#392):
 
