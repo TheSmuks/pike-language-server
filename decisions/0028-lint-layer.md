@@ -3,7 +3,7 @@
 **Status:** Accepted  
 **Date:** 2026-05-14  
 **Context:** Phase E of the intelligent LSP features plan.
-**Amended by:** `docs/decisions/0043-lint-severity-follows-the-compiler.md` (severity of P3001 and P3002)
+**Amended by:** `docs/decisions/0043-lint-severity-follows-the-compiler.md` (severity of P3001 and P3002), `docs/decisions/0052-diagnostic-codes-name-the-rule.md` (the code ranges and the codes P3001 to P3005 below are replaced by names)
 
 ## Problem
 

@@ -70,7 +70,7 @@ export interface PikeDiagnostic {
   file?: string;
   expected_type?: string;
   actual_type?: string;
-  /** Optional error code from the Pike compiler. */
+  /** The code of a note the server adds. Pike gives its messages none. */
   code?: string;
 }
 

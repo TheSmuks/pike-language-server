@@ -24,6 +24,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "../../tools/lsp-audit/lsp-stdio.mjs";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
 import { createTestServer } from "./helpers";
+import { diagnosticPage } from "../../server/src/features/diagnosticCodes";
 
 const TYPE_ERROR = "int main() {\n  int count = 1;\n  string name = \"x\";\n  count = name;\n  return count;\n}\n";
 const FILES = {
@@ -78,7 +79,7 @@ async function waitFor(done: () => boolean): Promise<void> {
   }
 }
 
-interface Diagnostic { source?: string; code?: string; severity: number; message: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } }
+interface Diagnostic { source?: string; code?: string; codeDescription?: { href: string }; severity: number; message: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } }
 
 /** One server and what a client learns from it about one file. */
 async function openSession(name: FileName, options: Record<string, unknown> = {}) {
@@ -152,6 +153,7 @@ describe.skipIf(!pikeAvailable)("files that are compiled", () => {
     expect(notes).toEqual([{
       range: { start: { line: 4, character: 17 }, end: { line: 4, character: 23 } },
       severity: 3, source: "pike-lsp", code: "roxen-name",
+      codeDescription: { href: diagnosticPage("roxen-name") },
       message: "status is provided by Roxen when the module runs. This line is not checked, and Pike may leave other lines unchecked.",
     }]);
     expect(off).toEqual([]);

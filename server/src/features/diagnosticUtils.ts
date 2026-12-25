@@ -23,7 +23,7 @@ export function buildTruncationNotice(total: number, maxProblems: number): Diagn
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Information,
     source: "pike",
-    code: "P0001",
+    code: "too-many-problems" satisfies ServerCode,
     message: `Showing first ${shown} of ${total} problems (${hidden} more hidden). Raise "pike.languageServer.maxNumberOfProblems" to see them all.`,
   };
 }
@@ -53,12 +53,18 @@ export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): 
   return [...problems, ...hints];
 }
 
+/** What a client gets: at most `maxProblems`, each with the page of its code. */
+export function publishable(diagnostics: Diagnostic[], maxProblems: number): Diagnostic[] {
+  return capDiagnostics(diagnostics, maxProblems).map(withPage);
+}
+
 /** Placeholder shown while a slow diagnose is still running. */
 export function buildStaleDiagnostic(): Diagnostic {
   return {
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Information,
     source: "pike-lsp",
+    code: "diagnostics-pending" satisfies ServerCode,
     message: "Diagnostics are being updated…",
   };
 }
@@ -69,11 +75,13 @@ export function buildTimeoutDiagnostic(): Diagnostic {
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
     severity: DiagnosticSeverity.Warning,
     source: "pike-lsp",
+    code: "compile-timeout" satisfies ServerCode,
     message: "Compilation timed out, will retry on next save.",
   };
 }
 
 import type { PikeDiagnostic } from "./pikeWorker";
+import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import type { Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
@@ -90,8 +98,7 @@ import type { Tree } from "../parser";
  * Deduplication: Parse diagnostics on lines that have Pike diagnostics are
  * suppressed. Pike diagnostics are more semantically accurate.
  *
- * Both diagnostic types receive codes: parse errors get P1xxx, Pike errors
- * get P2xxxx (or the Pike compiler's own code if available).
+ * Every diagnostic has the code of its message family (diagnosticCodes.ts).
  */
 export function mergeDiagnostics(
   parseDiags: Diagnostic[],
@@ -153,7 +160,7 @@ function foreignDiagnostic(pd: PikeDiagnostic, lines: string[]): Diagnostic {
     },
     ...severityAndSource(pd),
     message: `${baseName(pd.file!)}:${pd.line}: ${pd.message}`,
-    code: pd.code ?? `P2${String(pd.line).padStart(4, "0")}`,
+    code: codeOf(pd),
   };
 }
 
@@ -187,6 +194,11 @@ export function pikeMessageText(pd: PikeDiagnostic): string {
   const expected = pd.expected_type ? `\nExpected: ${pd.expected_type}` : "";
   const actual = pd.actual_type ? `\nGot: ${pd.actual_type}` : "";
   return pd.message + expected + actual;
+}
+
+/** The server gives its own notes a code; Pike gives its messages none. */
+function codeOf(pd: PikeDiagnostic): string {
+  return pd.code ?? compilerCode(pd.message, pd.severity);
 }
 
 /** A note comes from the server, everything else from Pike. */
@@ -225,7 +237,7 @@ function buildPikeDiagnostic(
     },
     ...severityAndSource(pd),
     message: pikeMessageText(pd),
-    code: pd.code ?? `P2${String(pd.line).padStart(4, '0')}`,
+    code: codeOf(pd),
   };
 }
 

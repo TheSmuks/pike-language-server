@@ -1,9 +1,9 @@
 // Test file for unreachable code lint detection
 //
 // Expected lint diagnostics:
-// - P3003: 'write("never")' is unreachable (after return)
-// - P3003: 'x = 99' is unreachable (after break)
-// - P3003: 'write("after continue")' is unreachable (after continue)
+// - unreachable-code: 'write("never")' is unreachable (after return)
+// - unreachable-code: 'x = 99' is unreachable (after break)
+// - unreachable-code: 'write("after continue")' is unreachable (after continue)
 // - NO warning for code after if-return (the if may not execute)
 
 int test_return() {

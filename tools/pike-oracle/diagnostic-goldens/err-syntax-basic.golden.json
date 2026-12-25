@@ -15,7 +15,7 @@
         }
       },
       "severity": 1,
-      "code": "P1000",
+      "code": "missing-token",
       "source": "pike-lsp",
       "message": "Expected '}' to close block"
     },
@@ -31,7 +31,7 @@
         }
       },
       "severity": 1,
-      "code": "P1001",
+      "code": "syntax-error",
       "source": "pike-lsp",
       "message": "Parse error: unexpected '}'"
     },
@@ -47,7 +47,7 @@
         }
       },
       "severity": 4,
-      "code": "P3004",
+      "code": "missing-return",
       "source": "pike-lint",
       "message": "Function 'main' declares return type 'int' but contains no return statement"
     }

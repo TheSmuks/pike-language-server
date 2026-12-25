@@ -33,7 +33,7 @@ import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
 import { uriToPath } from "../util/uri";
 import { isConnectionClosed } from "../util/connectionClosed";
 import {
-  computeContentHash, mergeDiagnostics, capDiagnostics,
+  computeContentHash, mergeDiagnostics, publishable,
   buildStaleDiagnostic, buildTimeoutDiagnostic,
 } from "./diagnosticUtils";
 import { type FileDiagnosticState } from "./diagnosticTypes";
@@ -150,7 +150,7 @@ export class DiagnosticManager {
         const merged = mergeDiagnostics(parseDiags, pikeDiags, tree, [], lines, uriToPath(uri));
         this.connection.sendDiagnostics({
           uri,
-          diagnostics: capDiagnostics(merged, this.maxProblems),
+          diagnostics: publishable(merged, this.maxProblems),
         });
       }
     } catch (err) {
@@ -433,7 +433,7 @@ export class DiagnosticManager {
       }
     }
 
-    const truncated = capDiagnostics(diagnostics, this.maxProblems);
+    const truncated = publishable(diagnostics, this.maxProblems);
     const state = this.fileStates.get(uri);
     if (state) {
       state.lastDiagnostics = truncated;

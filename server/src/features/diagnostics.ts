@@ -152,8 +152,8 @@ export function getParseDiagnostics(tree: Tree): Diagnostic[] {
   if (errorNodes.length === 0) return [];
 
   const uncompiled = uncompiledRegions(tree.rootNode);
-  return errorNodes.flatMap((node, index) => {
-    const diagnostic = parseDiagnostic(tree, node, index);
+  return errorNodes.flatMap((node) => {
+    const diagnostic = parseDiagnostic(tree, node);
     const row = diagnostic.range.start.line;
     const region = uncompiled.find((r) => row > r.startRow && row < r.endRow);
     if (!region) return [diagnostic];
@@ -172,7 +172,13 @@ function tokenText(node: Node): string {
   return firstLine || node.type;
 }
 
-function parseDiagnostic(tree: Tree, node: Node, index: number): Diagnostic {
+/** The parser finds the mistakes Pike has codes for, and says them in its own words. */
+function parseErrorCode(message: string): string {
+  if (message.startsWith("Expected '")) return 'missing-token';
+  return message === 'Unexpected end of file' ? 'unexpected-end-of-file' : 'syntax-error';
+}
+
+function parseDiagnostic(tree: Tree, node: Node): Diagnostic {
   const child = node.lastChild;
   const unexpected = child ? tokenText(child) : undefined;
   let message: string;
@@ -191,7 +197,7 @@ function parseDiagnostic(tree: Tree, node: Node, index: number): Diagnostic {
     narrowErrorRange(node),
     message,
     DiagnosticSeverity.Error,
-    `P1${String(index).padStart(3, '0')}`, // Parse error code
+    parseErrorCode(message),
     'pike-lsp',
   );
 }

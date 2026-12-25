@@ -298,7 +298,7 @@ What the server announces. An editor shows the ones it supports.
 | Format the selection | `textDocument/rangeFormatting` |  |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
-| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested |
+| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
 
 ## Troubleshooting

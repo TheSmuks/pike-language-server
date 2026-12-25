@@ -94,7 +94,7 @@ export function capabilityTable(capabilities: object = buildServerCapabilities()
     .filter(([name]) => announced.has(name))
     .map(([name, [feature, method]]) => `| ${feature} | ${method} | ${details(announced.get(name))} |`);
   return ["| Feature | LSP method | Details |", "|---|---|---|", ...rows,
-    "| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested |"].join("\n");
+    "| Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server, not requested. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |"].join("\n");
 }
 
 /** The page with the table between the markers replaced. */

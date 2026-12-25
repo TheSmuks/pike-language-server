@@ -18,15 +18,18 @@ import {
   type Declaration,
 } from "../symbolTable";
 import type { Node, Tree } from "web-tree-sitter";
+import type { ServerCode } from "../diagnosticCodes";
 import { isWrittenInFile } from "../query";
 import { Diagnostic, DiagnosticSeverity, DiagnosticTag, Range } from "../diagnostics";
 
 // ---------------------------------------------------------------------------
-// Lint rule codes (P3xxx range, per decision 0028)
+// Lint rule codes. The first two are also the codes of what Pike says about
+// the same names (ADR 0052).
 // ---------------------------------------------------------------------------
 
-export const CODE_UNUSED_VARIABLE = "P3001";
-export const CODE_UNUSED_PARAMETER = "P3002";
+export const CODE_UNUSED_VARIABLE = "unused-local";
+export const CODE_UNUSED_PRIVATE = "unused-private";
+export const CODE_UNUSED_PARAMETER = "unused-parameter" satisfies ServerCode;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -83,7 +86,7 @@ export function detectUnusedSymbols(
       !isParam && pikeWarnsWhenUnused(nameNode)
         ? DiagnosticSeverity.Warning
         : DiagnosticSeverity.Hint,
-      isParam ? CODE_UNUSED_PARAMETER : CODE_UNUSED_VARIABLE,
+      unusedCode(decl, table),
       "pike-lsp-lint",
     );
     // Unnecessary tag fades the identifier grey in the editor, matching how
@@ -98,6 +101,13 @@ export function detectUnusedSymbols(
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** Only locals, parameters and `private` members get here (see isLintable). */
+function unusedCode(decl: Declaration, table: SymbolTable): string {
+  if (decl.kind === "parameter") return CODE_UNUSED_PARAMETER;
+  const scope = table.scopeById.get(decl.scopeId)?.kind;
+  return scope === "file" || scope === "class" ? CODE_UNUSED_PRIVATE : CODE_UNUSED_VARIABLE;
+}
 
 /** Declarations Pike reports as unused when nothing is stored in them. */
 const PLAIN_DECLARATION_TYPES = new Set(["local_declaration", "variable_decl", "cond_decl", "for_init_decl"]);

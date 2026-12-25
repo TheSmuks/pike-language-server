@@ -1,0 +1,66 @@
+{
+  "bad-argument-type": [
+    "pike: Bad argument N to _."
+  ],
+  "bad-assignment-type": [
+    "pike: Bad type in assignment."
+  ],
+  "deprecated-keyword": [
+    "pike: Keyword _ is deprecated in favour of _."
+  ],
+  "include-not-found": [
+    "pike: Couldn't read include file _."
+  ],
+  "missing-return": [
+    "server: Function _ declares return type _ but contains no return statement"
+  ],
+  "missing-token": [
+    "pike: Missing _.",
+    "pike: Opening _ was here.",
+    "server: Expected _ to close block"
+  ],
+  "reserved-word": [
+    "pike: _ is a reserved word."
+  ],
+  "strict-argument-type": [
+    "pike: Type mismatch in argument N to _."
+  ],
+  "strict-assignment-type": [
+    "pike: An expression of type _ cannot be assigned to a variable of type _."
+  ],
+  "syntax-error": [
+    "pike: syntax error _",
+    "server: Parse error: unexpected _"
+  ],
+  "too-few-arguments": [
+    "pike: Too few arguments to _ (got N)."
+  ],
+  "too-many-arguments": [
+    "pike: Too many arguments to _ (expected N arguments)."
+  ],
+  "undefined-identifier": [
+    "pike: Undefined identifier _."
+  ],
+  "unexpected-end-of-file": [
+    "pike: Unexpected end of file."
+  ],
+  "unreachable-code": [
+    "server: Unreachable code"
+  ],
+  "unused-local": [
+    "pike: Unused local variable _.",
+    "server: Variable _ is unused"
+  ],
+  "unused-parameter": [
+    "server: Parameter _ is unused"
+  ],
+  "void-assignment": [
+    "pike: Assigning a void expression."
+  ],
+  "void-call": [
+    "pike: Calling a void expression."
+  ],
+  "wrong-return-type": [
+    "pike: Wrong return type."
+  ]
+}
