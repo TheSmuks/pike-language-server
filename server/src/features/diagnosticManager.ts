@@ -40,11 +40,8 @@ import { type FileDiagnosticState } from "./diagnosticTypes";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
 // Re-export utilities for backward compatibility
-export {
-  mergeDiagnostics,
-  computeContentHash,
-  lineToColumn,
-} from "./diagnosticUtils";
+export { mergeDiagnostics, computeContentHash } from "./diagnosticUtils";
+export { lineToColumn } from "./diagnosticRanges";
 
 export type { DiagnosticMode, DiagnosticManagerOptions, PikeCacheEntry } from "./diagnosticManagerTypes";
 import type { DiagnosticMode, DiagnosticManagerOptions, PikeCacheEntry } from "./diagnosticManagerTypes";
