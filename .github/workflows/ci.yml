@@ -47,7 +47,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+        shell: bash # pwsh may find WSL's bash first
       - run: bun run typecheck
 
   pike-fmt:
@@ -63,7 +64,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - run: bun run fmt:check
 
   unit-tests:
@@ -84,7 +85,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+        shell: bash # pwsh may find WSL's bash first
       # This job installs no Pike, so it runs the Pike-independent subset on
       # every OS. The full suite needs a real Pike oracle and runs in the `test`
       # job below, which builds one. Running `bun test` here only ever "passed"
@@ -113,11 +115,11 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
       - name: Install VSCE
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
       - run: bash scripts/smoke-test.sh
       - name: Standalone server serves LSP over stdio (Neovim/Helix path)
         run: bun run check:standalone
@@ -154,16 +156,70 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install Pike introspection dependency
         uses: ./.github/actions/setup-pike-introspect
       # Only the vsix target packages with vsce (scripts/build-vsix.sh shells
       # out to it); the other three artifacts never touch it.
       - name: Install VSCE
         if: matrix.artifact == 'vsix'
-        run: bun add -g @vscode/vsce
+        run: bash scripts/retry.sh bun add -g @vscode/vsce
       - name: ${{ matrix.artifact }} serves LSP
         run: bash scripts/check-distributions.sh ${{ matrix.artifact }}
+
+  # The binaries of a release are all cross-compiled on Linux, so building one
+  # proves nothing about its platform. These two jobs start each of the five on
+  # the system it is for.
+  release-binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+      - name: Install Pike introspection dependency
+        uses: ./.github/actions/setup-pike-introspect
+      - run: bash scripts/build-binary.sh --all
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-binaries
+          path: dist-binary/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  binary-starts:
+    name: binary-starts (${{ matrix.binary }})
+    needs: release-binaries
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, binary: linux-x64 }
+          - { os: ubuntu-24.04-arm, binary: linux-arm64 }
+          - { os: macos-latest, binary: darwin-arm64 }
+          - { os: macos-15-intel, binary: darwin-x64 }
+          - { os: windows-latest, binary: windows-x64.exe }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-binaries
+          path: dist-binary
+      - name: The binary answers initialize, stops when asked, and names its version
+        shell: bash
+        run: |
+          binary="dist-binary/pike-language-server-${{ matrix.binary }}"
+          chmod +x "$binary" # artifacts do not keep the mode
+          node scripts/check-handshake.mjs "$binary" --stdio
+          version="$("$binary" --version | tr -d '\r')"
+          echo "$version"
+          test "$version" = "pike-language-server $(tr -d '[:space:]' < .template-version)"
 
   vscode-integration:
     runs-on: ubuntu-latest
@@ -178,19 +234,26 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - name: Install VSCode test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libgbm1 libasound2t64
+          bash scripts/retry.sh sudo apt-get update
+          bash scripts/retry.sh sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libgbm1 libasound2t64
       - name: Install Pike and pmp modules
         uses: ./.github/actions/setup-pike-introspect
 
       - run: bash scripts/test-vscode.sh
 
   test:
+    name: test (Pike ${{ matrix.pike }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.0.1116 is what the snapshots were taken with. 8.0.1956 is the
+        # newest stable release, and what Debian, Homebrew and the AUR ship.
+        pike: [8.0.1116, 8.0.1956]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -201,13 +264,15 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
 
       # Must precede the test run: it puts pike on PATH (the server reads
       # --show-paths from it) and installs modules/Introspect.pmod, without
       # which C-module symbols hover as nothing instead of failing a test.
       - name: Install Pike and pmp modules
         uses: ./.github/actions/setup-pike-introspect
+        with:
+          pike-version: ${{ matrix.pike }}
 
       - name: Run Bun tests with real Pike oracle
         env:
@@ -217,6 +282,40 @@ jobs:
       - name: Run Pike tests
         run: bun run test:pike
 
+  # CPU and memory of a session on the corpus, this build against its base, on
+  # one machine. The limits and their reasons are in compare-builds.mjs.
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
+      - name: Install Pike and pmp modules
+        uses: ./.github/actions/setup-pike-introspect
+      - name: Build this commit and its base
+        run: |
+          # A pull request and a push to main are merge commits, whose first
+          # parent is what they are merged into. By hand: where the branch began.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            base="$(git merge-base HEAD origin/main)"
+          else
+            base="$(git rev-parse HEAD^1)"
+          fi
+          git worktree add "$RUNNER_TEMP/base" "$base"
+          cp -RL modules "$RUNNER_TEMP/base/modules"
+          bun run build
+          cd "$RUNNER_TEMP/base"
+          bash "$GITHUB_WORKSPACE/scripts/retry.sh" bun install --frozen-lockfile
+          bun run build
+      - name: Compare CPU time and memory
+        run: node tools/perf/compare-builds.mjs "$RUNNER_TEMP/base" . corpus/files "$RUNNER_TEMP"
+
   # dep-update.yml dispatches this workflow for the pmp-update-deps PR. A
   # dispatched run's check runs attach to the branch head but GitHub does not
   # show them on the PR (seen on #197: statusCheckRollup stayed empty), and the
@@ -225,7 +324,7 @@ jobs:
   # overall result as one.
   dispatched-status:
     if: always() && github.event_name == 'workflow_dispatch'
-    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, vscode-integration, test]
+    needs: [repository-guards, typecheck, pike-fmt, unit-tests, quality-gates, smoke-test, distributions, release-binaries, binary-starts, vscode-integration, test, performance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

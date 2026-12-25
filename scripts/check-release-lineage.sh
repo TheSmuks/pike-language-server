@@ -16,7 +16,7 @@ if [[ "$base_ref" == */* ]]; then
   fetch_remote="${base_ref%%/*}"
   fetch_branch="${base_ref#*/}"
 fi
-git fetch --tags --prune --quiet "$fetch_remote" "$fetch_branch"
+bash "$(dirname "$0")/retry.sh" git fetch --tags --prune --quiet "$fetch_remote" "$fetch_branch"
 
 main_ref="$base_ref"
 if ! git merge-base --is-ancestor "$release_ref" "$main_ref"; then
