@@ -4,7 +4,11 @@
 Calling a deprecated value.
 ```
 
-The symbol is marked `__deprecated__`: its author wants you to use something else.
+The symbol is marked `__deprecated__`: its author wants you to use something else. The server adds the name to the message.
+
+A symbol with `//! @deprecated` directly above it is marked too, as a hint: Pike does not read documentation.
+
+The server looks up at most 200 uses of names from other files in one file. The log says when there are more.
 
 ## Example
 

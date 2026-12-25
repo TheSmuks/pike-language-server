@@ -144,7 +144,7 @@ function registerWorkspaceSymbolHandler(connection: Connection, ctx: NavigationC
     if (token.isCancellationRequested) return [];
     // Sweeps the index: hold demotion, see withSweepableIndex (#205).
     return withSweepableIndex(ctx, () => searchWorkspaceSymbolsLazy(
-      params.query ?? "", ctx.index, ctx.connection, token, params.workDoneToken,
+      params.query ?? "", ctx.index, ctx.connection, ctx.deprecatedFields.workspaceSymbol, token, params.workDoneToken,
     ));
   });
 }

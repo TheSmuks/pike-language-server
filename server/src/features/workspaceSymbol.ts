@@ -11,6 +11,7 @@
 import type {
   SymbolInformation,
 } from "vscode-languageserver/node";
+import type { DeprecatedFields } from "./deprecation";
 import type { WorkspaceIndex, FileEntry } from "./workspaceIndex";
 import { restoreEmptyLiveEntries } from "./restoreLiveEntries";
 import type { Declaration, DeclKind } from "./symbolTable";
@@ -103,6 +104,8 @@ const DECL_KIND_TO_SYMBOL_KIND: Record<DeclKind, SymbolKind> = {
 export function searchWorkspaceSymbols(
   query: string,
   index: WorkspaceIndex,
+  /** What to add to a deprecated symbol. */
+  deprecated: DeprecatedFields = {},
 ): SymbolInformation[] {
   const lowerQuery = query.toLowerCase();
   const results: SymbolInformation[] = [];
@@ -115,7 +118,7 @@ export function searchWorkspaceSymbols(
   for (const entry of index.getAllEntries()) {
     if (!entry.symbolTable) continue;
     liveUris.add(entry.uri);
-    collectMatchingSymbols(entry, entry.symbolTable.declarations, lowerQuery, results, seen);
+    collectMatchingSymbols(entry, entry.symbolTable.declarations, lowerQuery, results, seen, deprecated);
   }
 
   // Resident index covers cached-but-not-loaded (stub) files with zero
@@ -126,7 +129,7 @@ export function searchWorkspaceSymbols(
       if (liveUris.has(ref.uri)) continue; // a live table supersedes the snapshot
       const kind = DECL_KIND_TO_SYMBOL_KIND[ref.kind as DeclKind];
       if (kind === undefined) continue;
-      results.push({ name: ref.name, kind, location: { uri: ref.uri, range: ref.nameRange } });
+      results.push({ name: ref.name, kind, location: { uri: ref.uri, range: ref.nameRange }, ...(ref.deprecated ? deprecated : {}) });
     }
   }
 
@@ -147,6 +150,7 @@ export async function searchWorkspaceSymbolsLazy(
   query: string,
   index: WorkspaceIndex,
   connection: Connection,
+  deprecated: DeprecatedFields,
   cancellationToken?: CancellationToken,
   workDoneToken?: string | number,
 ): Promise<SymbolInformation[]> {
@@ -170,7 +174,7 @@ export async function searchWorkspaceSymbolsLazy(
     }
 
     await restoreEmptyLiveEntries(index);
-    return searchWorkspaceSymbols(query, index);
+    return searchWorkspaceSymbols(query, index, deprecated);
   } finally {
     // `end` must be sent even when preparation throws (e.g. degraded mode),
     // or the client's progress indicator hangs forever.
@@ -191,6 +195,7 @@ function collectMatchingSymbols(
   lowerQuery: string,
   results: SymbolInformation[],
   seen: Set<string>,
+  deprecated: DeprecatedFields,
 ): void {
   for (const decl of declarations) {
     if (!decl.name) continue;
@@ -226,6 +231,7 @@ function collectMatchingSymbols(
         uri,
         range: decl.nameRange,
       },
+      ...(decl.deprecated ? deprecated : {}),
     });
   }
 }

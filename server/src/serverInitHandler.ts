@@ -9,6 +9,7 @@ import type { Connection } from "vscode-languageserver/node";
 import type { InitializeParams } from "vscode-languageserver/node";
 import { ResponseError, ErrorCodes } from "vscode-languageserver/node";
 import { buildServerCapabilities } from "./serverCapabilities";
+import { deprecatedFieldsRead } from "./features/deprecation";
 import { uriToPath } from "./util/uri";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
@@ -100,6 +101,20 @@ export function registerInitHandler(
 // Implementation
 // ---------------------------------------------------------------------------
 
+/** What the client says it can show or do. */
+function applyClientCapabilities(ctx: ServerContext, capabilities: InitializeParams["capabilities"] | undefined): void {
+  ctx.clientSupportsWatchedFiles =
+    capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
+  ctx.clientSupportsSemanticTokensRefresh =
+    capabilities?.workspace?.semanticTokens?.refreshSupport === true;
+  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
+  const editSupport = capabilities?.workspace?.workspaceEdit;
+  ctx.clientSupportsSnippetEdits =
+    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
+  ctx.deprecatedFields = deprecatedFieldsRead(capabilities);
+  ctx.diagnosticManager.setPublishing({ client: capabilities?.textDocument?.publishDiagnostics ?? {} });
+}
+
 async function handleInitialize(
   ctx: ServerContext,
   params: InitializeParams,
@@ -117,15 +132,7 @@ async function handleInitialize(
 
   const rootUri = params.rootUri ?? params.rootPath ?? "";
   const rootPath = uriToPath(rootUri);
-  ctx.clientSupportsWatchedFiles =
-    params.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
-  ctx.clientSupportsSemanticTokensRefresh =
-    params.capabilities?.workspace?.semanticTokens?.refreshSupport === true;
-  // Snippets travel in `documentChanges`; `changes` holds plain edits only.
-  const editSupport = params.capabilities?.workspace?.workspaceEdit;
-  ctx.clientSupportsSnippetEdits =
-    editSupport?.snippetEditSupport === true && editSupport.documentChanges === true;
-  ctx.diagnosticManager.setPublishing({ client: params.capabilities?.textDocument?.publishDiagnostics ?? {} });
+  applyClientCapabilities(ctx, params.capabilities);
 
   const initOpts = params.initializationOptions as InitOptions | undefined;
   ctx.clientOpensReferences = initOpts?.showReferencesCommand === true;

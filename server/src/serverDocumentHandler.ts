@@ -13,6 +13,7 @@ import { initParser, isParserReady, parse, deleteTree, withBorrowedTree } from "
 import { ModificationSource } from "./features/workspaceIndex";
 import { keepIdentityIfEquivalent } from "./features/buildInputs";
 import { hashContent } from "./features/cacheHash";
+import { possibleUses } from "./features/deprecatedElsewhere";
 import { indexDependencyClosure, indexIncludedFiles } from "./features/dependencyClosure";
 import { logError, logInfo, ErrorCategory } from "./util/errorLog.js";
 import { documentRoxenOrigin, type ServerContext } from "./serverContext";
@@ -224,21 +225,38 @@ async function handleOpenedOrChangedContent(
     logInfo(ctx.connection, `Invalidated ${invalidatedCount} files (change in ${doc.uri})`);
   }
 
-  // Both this upsert and the closure walk can drop the symbol table of an open
-  // document that depends on what they indexed, so one repair follows the two.
   // On open only: on a keystroke it would rebuild every open dependent per
   // edit, which the stale-mark plus lazy-rebuild design exists to avoid. Not
   // awaited: diagnostics for the document the user just opened must not queue
   // behind its dependencies.
-  if (isOpenEvent) {
-    void indexDependencyClosure(ctx, doc.uri, included)
-      .then(() => requestIndexRepair(ctx))
-      .catch((err) => {
-        logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${doc.uri})`, err);
-      });
-  }
+  if (isOpenEvent) void indexDependencies(ctx, doc.uri, included);
 
   triggerDiagnostics(ctx, doc.uri);
+}
+
+/**
+ * Read the files that an opened document needs. Both its own upsert and this
+ * walk can drop the symbol table of an open document that depends on what they
+ * indexed, so one repair follows the two.
+ */
+async function indexDependencies(ctx: ServerContext, uri: string, included: ReadonlySet<string>): Promise<void> {
+  try {
+    await indexDependencyClosure(ctx, uri, included);
+    await requestIndexRepair(ctx);
+    await markInheritedDeprecations(ctx, uri);
+  } catch (err) {
+    logError(ctx.connection, ErrorCategory.Index, `indexDependencyClosure(${uri})`, err);
+  }
+}
+
+/**
+ * Of the diagnostics, only the uses of deprecated names depend on other files.
+ * If the first ones were published before those files were read, do it again:
+ * the compiler's answer is cached by then.
+ */
+async function markInheritedDeprecations(ctx: ServerContext, uri: string): Promise<void> {
+  const table = ctx.index.getFile(uri)?.symbolTable;
+  if (table && possibleUses(ctx.index, table).length > 0) await ctx.diagnosticManager.republish(uri);
 }
 
 /**

@@ -30,4 +30,6 @@ export interface FileDiagnosticState {
    * cycle would otherwise ping-pong forever.
    */
   propagationChain: Set<string> | null;
+  /** The log says that some names of this file were not looked up. */
+  saidLookupLimit: boolean;
 }

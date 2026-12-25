@@ -43,9 +43,11 @@ The first version of this decision folded by a table of codes: a `Calling a void
 
 **A message about a name that is printed more often than the name stands on the line is a repeat.** Pike compiles some expressions twice. It becomes a follow-up of the first, unless a macro on the line may hold the name.
 
+**A use of a deprecated name is one warning on the name.** Pike warns about a line and names nothing. `Calling a deprecated value.` is printed once for each call. `Using deprecated int value.` is printed for each step in which the compiler compares a type that has the mark (`program.c`, `push_type_attribute`): seven times for `old() + old()`, so its number says nothing about the number of uses. The server knows which names have `__deprecated__`. Each such name on a line that Pike warns about becomes "`old` is deprecated." with Pike's words as related information, and a type step with the same words is shown once. A warning that is not about one of these names, by its type or by the number of calls, stays a diagnostic of its own, on the member or the class it is about. Where only `//! @deprecated` says so, Pike is silent and the use is a Hint, also when Pike warns about another name on the line.
+
 ## The check
 
-`tools/lsp-audit/diagnostics-against-pike.ts` compiles each file with a separate `pike` and looks for every line of the output in what the server published: in a message or in related information, at Pike's line, and each published line stands for one printed line. `bun run audit:diagnostics` ends with an error when a line is lost, and `tests/lsp/oneMistake.test.ts` runs it over `corpus/files`, the programs of `tests/fixtures/mistakes.ts`, the examples of the pages and Pike's own library.
+`tools/lsp-audit/diagnostics-against-pike.ts` compiles each file with a separate `pike` and looks for every line of the output in what the server published: in a message or in related information, at Pike's line, and each published line stands for one printed line. The type steps of a deprecated value are the exception. `bun run audit:diagnostics` ends with an error when a line is lost, and `tests/lsp/oneMistake.test.ts` runs it over `corpus/files`, the programs of `tests/fixtures/mistakes.ts`, the examples of the pages and Pike's own library.
 
 | Lines of Pike's output | printed | lost before | swallowed by an equal one before | lost and swallowed now |
 |---|---|---|---|---|
@@ -64,6 +66,7 @@ Four kinds of line are published at another line than Pike's, on purpose: an unu
 
 ## Consequences
 
+- When the server knows one deprecated name on a line, and only Pike knows a second one that has the same type and is not called, the second is not marked. Pike prints the same for both.
 - A follow-up of a later Pike release, or of a use that is not in the table, shows as a separate diagnostic. That is the safe side.
 - A syntax error can have more than one entry, as in `pike` itself.
 - The uses are read from the syntax tree. A file with a syntax error may have none for a name; its messages then stay separate.

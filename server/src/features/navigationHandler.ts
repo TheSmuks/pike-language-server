@@ -53,6 +53,8 @@ export interface NavigationContext {
   debugTelemetry: boolean;
   /** The client applies snippets in workspace edits (LSP 3.18). */
   clientSupportsSnippetEdits: boolean;
+  /** How the client wants to hear that something is deprecated. */
+  deprecatedFields: import("./deprecation").DeprecatedFieldsRead;
   clientOpensReferences: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;

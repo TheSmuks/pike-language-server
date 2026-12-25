@@ -97,6 +97,11 @@ const PROGRAMS: [string, string, string][] = [
   ["the bracket that does not match", "missing-token", main("array a = ({ 1, 2 ‹)›;", "a;")],
   ["each bracket that does not match", "missing-token", main("array a = ({ 1 ‹)›; array b = ({ 2 ‹)›;", "a + b;")],
   ["the semicolon in a parenthesis", "missing-token", main("return (1‹;›")],
+  ["a deprecated variable with a value", "deprecated", `__deprecated__ int ‹old_value› = 1;\n${main("return 0;")}`],
+  ["two calls of a deprecated function", "deprecated", `__deprecated__ int old() { return 1; }\n${main("return ‹old›() + ‹old›();")}`],
+  ["a deprecated create() beside another class", "deprecated", `class A { protected __deprecated__ void create(int x) { x++; } }\nclass B { protected void create(int x) { x++; } }\n${main("return !!({ B(1), ‹A›(1) });")}`],
+  ["a member that only pike knows, beside a name", "deprecated", `__deprecated__ int old() { return 1; }\n${main("return ‹old›() + sizeof(indices(SSL.Context()->‹rsa›));")}`],
+  ["a deprecated call in a macro", "deprecated", `#define OLD old()\n__deprecated__ int old() { return 1; }\n${main("return ‹OLD›;")}`],
   ["a name with letters beyond ASCII", "undefined-identifier", `#charset utf-8\n${main("‹odefinierad_ö›();")}`],
 ];
 
@@ -135,7 +140,7 @@ describe.skipIf(!pikeAvailable)("a message stands on what it is about", () => {
 
   test.each([["the corpus", (): string => "corpus/files"], ["the small programs", (): string => programTree(MISTAKES)]] as const)(
     "on %s no message stands at the first token for want of a better place", async (_name, rootOf) => {
-    const rows = (await sweepDiagnostics(rootOf(), 2)).filter(({ source, code }) => source === "pike" && code !== "deprecated");
+    const rows = (await sweepDiagnostics(rootOf(), 2)).filter(({ source }) => source === "pike");
     expect(rows.length).toBeGreaterThan(150);
     const placeless = rows.filter(({ range: { start, end } }) => start.line === end.line && start.character === end.character);
     expect(placeless.map(({ file, range, message }) => `${file}:${range.start.line + 1}: ${message}`)).toEqual([]);

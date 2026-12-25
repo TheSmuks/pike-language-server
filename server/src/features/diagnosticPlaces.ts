@@ -122,6 +122,22 @@ function isLocal(name: Node): boolean {
     .some(declaration => declaration?.childrenForFieldName("name").some(declared => declared?.text === name.text)) ?? false;
 }
 
+/**
+ * What "Calling a deprecated value." and "Using deprecated int value." can be
+ * about. deprecatedMessages.ts leaves out the names that the lint rule knows.
+ */
+const deprecatedUse: Rule = (node, { message }) => {
+  if (message.startsWith("Calling")) return spanOf(calleeName(node));
+  if (node.type === "postfix_expr" && /^(?:->|\.)$/.test(node.child(1)?.type ?? "")) {
+    // Neither the module of `SSL.Context` nor the called `Context` is the value used.
+    const isReceiver = node.parent?.type === "postfix_expr" && /^[(.]$/.test(node.parent.child(1)?.type ?? "");
+    return isReceiver ? null : spanOf(node.lastChild);
+  }
+  // A deprecated variable that has a value where it is declared.
+  const isMarked = node.parent?.children.some(child => child?.type === "modifier" && child.text === "__deprecated__");
+  return isMarked ? spanOf(node.childForFieldName("name")) : null;
+};
+
 // ---------------------------------------------------------------------------
 // Assignments
 // ---------------------------------------------------------------------------
@@ -265,7 +281,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   "illegal-lvalue": node => node.type === "assign_expr" && node.childCount === 3 ? spanOf(node.child(0)) : null,
   "void-call": callee,
   "not-a-function": callee,
-  "deprecated": callee,
+  "deprecated": deprecatedUse,
   "too-few-arguments": argumentCount,
   "too-many-arguments": argumentCount,
   "wrong-return-type": returned,

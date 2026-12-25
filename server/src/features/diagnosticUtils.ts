@@ -103,6 +103,8 @@ import type { PikeDiagnostic } from "./pikeWorker";
 import { foldMessages } from "./diagnosticFolding";
 import { MessagePlaces } from "./diagnosticPlacing";
 import { MacroUses } from "./macroUses";
+import { foldDeprecated, nameDeprecated } from "./deprecatedMessages";
+import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { joinFollowUps, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import type { Tree } from "../parser";
@@ -127,7 +129,7 @@ export function mergeDiagnostics(
   parseDiags: Diagnostic[],
   pikeDiags: PikeDiagnostic[],
   tree?: Tree,
-  lintDiags?: Diagnostic[],
+  lintDiags?: Finding[],
   lines?: string[],
   /** Path of the document being compiled — lets a diagnostic raised inside an
    *  #include'd file be told apart from one raised here. */
@@ -151,11 +153,13 @@ export function mergeDiagnostics(
   const relatedLines = new RelatedLines(documentUri, lines);
   const macros = new MacroUses(lines ?? []);
   const folding = foldMessages(pikeDiags, tree, macros);
+  if (tree) foldDeprecated(pikeDiags, folding, tree, macros, lintDiags ?? []);
   const ranges = tree && lines
     ? new MessagePlaces(tree, lines, pikeDiags.map(diagnostic => ({ diagnostic, code: codeOf(diagnostic) })), folding, macros).ranges()
     : pikeDiags.map(({ line }) => startOfLine(line - 1, lines));
   const compilerDiags = pikeDiags.map((pd, i) => {
     const diagnostic = buildPikeDiagnostic(pd, ranges[i], lines, documentPath);
+    if (diagnostic.code === CODE_DEPRECATED && folding.names.has(i)) return nameDeprecated(diagnostic, lintDiags ?? [], documentUri);
     return pd.related ? { ...diagnostic, relatedInformation: relatedLines.of(pd, diagnostic.range) } : diagnostic;
   });
   return [

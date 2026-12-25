@@ -43,8 +43,10 @@ const ONE: [string, string, string][] = [
   ["a macro with too few arguments", "#define ADD(A, B) A + B\nint n = ADD(1);\n", "Too few arguments to macro ADD"],
   ["replace() with lists of two lengths", 'string swap(string s) { return replace(s, ({ "a", "b" }), ({ "b" })); }\n', "Optimizer failure in replace()."],
   ["a program that does not exist", 'inherit "nope";\nint main() { return 0; }\n', "Error finding program"],
+  ["a deprecated function", "__deprecated__ int old() { return 1; }\nint main() { return old(); }\n", "old is deprecated."],
 ];
 
+const old = "__deprecated__ int old() { return 1; } __deprecated__ string word = \"w\"; ";
 const nothing = "void nothing() { } ";
 /** Programs with several mistakes: name, program, the line and the code of each published diagnostic. */
 const MANY: [string, string, string[]][] = [
@@ -62,6 +64,10 @@ const MANY: [string, string, string[]][] = [
   ["two members two modules do not have", main("  mixed v = Array.nosuch(1) + String.nosuch(2);", "  v++;"),
     ["2 index-not-in-module", "2 index-not-in-module"]],
   ["two equal assignments", main('  int c = "x"; int d = "x";', "  c + d;"), ["2 bad-assignment-type", "2 bad-assignment-type"]],
+  ["one deprecated function twice", old + main("  int n = old() + old();", "  n++;"), ["1 deprecated", "2 deprecated", "2 deprecated"]],
+  ["two deprecated values", old + main("  write(word + old);"), ["1 deprecated", "2 deprecated", "2 deprecated"]],
+  ["a deprecated function, and a member that only pike knows", old + main("  return old() + sizeof(indices(SSL.Context()->rsa));"),
+    ["1 deprecated", "2 deprecated", "2 deprecated"]],
   ["two blocks left open", "int main() {\n  {\n    return 0;\n", ["3 missing-token", "3 missing-token"]],
 ];
 

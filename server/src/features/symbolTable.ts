@@ -53,6 +53,8 @@ export interface Declaration {
   varargs?: boolean;
   /** For functions: declared without a body, as in `mixed query(string name);`. */
   isPrototype?: true;
+  /** Its author wants you to use something else, see deprecation.ts. */
+  deprecated?: DeprecatedBy;
 }
 
 export type DeclKind =
@@ -217,6 +219,7 @@ import { toRange, resolveTypeName } from './scope-helpers';
 import { pushScope, popScope } from './scope-helpers-state';
 import { wireInheritance } from './scopeBuilder';
 import { wireIncludes } from './includeWiring';
+import { markDeprecated, type DeprecatedBy } from './deprecation';
 import { collectTreeDeclarations, DISPATCHED_DECL_TYPES } from './declarationCollector';
 import { collectReferences } from './referenceCollector';
 import { listSymbolTableNodes } from './symbolTableNodes';
@@ -283,6 +286,7 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
 
     startSpan("buildTable");
     const table = buildTable(state, uri, version);
+    markDeprecated(table, sourceText);
     stopSpan("buildTable");
 
     // Propagate assignedType through variable aliases.

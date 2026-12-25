@@ -32,6 +32,7 @@ export interface ManifestSymbol {
   name: string;
   kind: string;
   nameRange: Range;
+  deprecated?: true;
 }
 
 /** One lightweight record per cached file. No symbol table. */
@@ -53,7 +54,7 @@ const OUTLINE_SKIP = new Set(["parameter", "import", "include"]);
  * not useful in workspace search and would bloat the manifest.
  */
 export function manifestSymbolsFrom(
-  declarations: Array<{ name: string; kind: string; nameRange: Range; scopeId: number }>,
+  declarations: Array<{ name: string; kind: string; nameRange: Range; scopeId: number; deprecated?: string }>,
   scopes: Array<{ id: number; kind: string }>,
 ): ManifestSymbol[] {
   const outlineScopes = new Set(
@@ -63,7 +64,7 @@ export function manifestSymbolsFrom(
   for (const d of declarations) {
     if (!d.name || OUTLINE_SKIP.has(d.kind)) continue;
     if (!outlineScopes.has(d.scopeId)) continue;
-    out.push({ name: d.name, kind: d.kind, nameRange: d.nameRange });
+    out.push({ name: d.name, kind: d.kind, nameRange: d.nameRange, ...(d.deprecated ? { deprecated: true } : {}) });
   }
   return out;
 }

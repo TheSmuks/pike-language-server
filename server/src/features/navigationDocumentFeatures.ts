@@ -16,7 +16,7 @@ import {
 import { LSPErrorCodes, SemanticTokensDeltaRequest } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { initParser, isParserReady, parse } from "../parser";
-import { getDocumentSymbols } from "./documentSymbol";
+import { getDocumentSymbols, markDeprecatedSymbols } from "./documentSymbol";
 import {
   getLocalDeclarationAt,
   declOccurrenceRangeAt,
@@ -94,7 +94,11 @@ async function handleDocumentSymbol(
   try {
     const source = doc.getText();
     const tree = parse(source, doc.uri);
-    return getDocumentSymbols(tree);
+    const symbols = getDocumentSymbols(tree);
+    if (!source.includes("deprecated")) return symbols;
+    // Its own table of the declarations: the outline does not wait for the index.
+    const table = buildSymbolTable(tree, doc.uri, doc.version, { declarationsOnly: true }, source);
+    return markDeprecatedSymbols(symbols, table, ctx.deprecatedFields.documentSymbol);
   } catch (err) {
     logError(connection, ErrorCategory.Parse, "navigationHandler.handleDocumentSymbol", err);
     return [];

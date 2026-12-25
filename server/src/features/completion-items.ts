@@ -12,6 +12,7 @@ import { Tree, type Node } from "web-tree-sitter";
 import {
   CompletionItem,
   CompletionItemKind,
+  CompletionItemTag,
   InsertTextFormat,
 } from "vscode-languageserver/node";
 import {
@@ -75,6 +76,7 @@ export function declToCompletionItem(decl: Declaration, priority: number, table?
     // Type information helps the user pick the right completion without
     // needing to resolve or hover.
     detail: decl.declaredType ?? undefined,
+    ...(decl.deprecated ? { tags: [CompletionItemTag.Deprecated] } : {}),
   };
 
   // Function-like macros (`#define SQ(x) ...`) read as functions, not constants.
@@ -82,24 +84,10 @@ export function declToCompletionItem(decl: Declaration, priority: number, table?
     item.kind = CompletionItemKind.Function;
   }
 
-  // For functions/methods, add snippet support with parameter placeholders.
-  // The snippet looks like: functionName(${1:param1}, ${2:param2})
-  if (isFunction && decl.declaredType) {
-    const params = extractParamsFromType(decl.declaredType);
-    if (params !== null) {
-      item.insertTextFormat = InsertTextFormat.Snippet;
-      item.insertText = decl.name + "(" + params + ")";
-    }
-  }
-
-  // For classes, generate a constructor snippet from the create() method's
-  // parameters. This gives the user tab-to-fill when constructing: ClassName(${1:arg1}).
-  if (decl.kind === "class" && table) {
-    const createParams = extractConstructorParams(decl, table);
-    if (createParams !== null) {
-      item.insertTextFormat = InsertTextFormat.Snippet;
-      item.insertText = decl.name + "(" + createParams + ")";
-    }
+  const params = snippetParams(decl, isFunction, table);
+  if (params !== null) {
+    item.insertTextFormat = InsertTextFormat.Snippet;
+    item.insertText = decl.name + "(" + params + ")";
   }
 
   // Commit characters: typing these after selecting a completion item
@@ -111,6 +99,16 @@ export function declToCompletionItem(decl: Declaration, priority: number, table?
   }
 
   return item;
+}
+
+/**
+ * The placeholders of a call, `${1:param1}, ${2:param2}`, or null for no
+ * snippet. A class has those of its create(), for the tab key to fill in when
+ * constructing it.
+ */
+function snippetParams(decl: Declaration, isFunction: boolean, table?: SymbolTable): string | null {
+  if (isFunction) return decl.declaredType ? extractParamsFromType(decl.declaredType) : null;
+  return decl.kind === "class" && table ? extractConstructorParams(decl, table) : null;
 }
 
 /**

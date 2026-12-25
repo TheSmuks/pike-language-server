@@ -10,11 +10,16 @@
 import { basename } from "node:path";
 import type { Diagnostic, DiagnosticRelatedInformation, Range } from "vscode-languageserver-types";
 import type { PikeDiagnostic, RelatedMessage } from "./pikeWorkerTypes";
+import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
 import { pathToUri, uriToPath } from "../util/uri";
 
 /** A diagnostic with the messages that follow from it. */
-export interface Finding extends Diagnostic { followUps?: Diagnostic[] }
+export interface Finding extends Diagnostic {
+  followUps?: Diagnostic[];
+  /** On a use of a deprecated name that Pike knows is deprecated: the declared type. */
+  pikeKnows?: { type?: string };
+}
 
 /** The message at the start of the chain that message `i` is in. */
 export function firstHead(heads: (number | null)[], i: number): number {
@@ -34,10 +39,14 @@ export function joinFollowUps(diagnostics: Diagnostic[], heads: (number | null)[
 }
 
 /** The finding as one diagnostic, with its follow-ups as related information. */
-export function withFollowUps({ followUps = [], relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
+export function withFollowUps({ followUps = [], pikeKnows: _, relatedInformation = [], ...diagnostic }: Finding, uri: string): Diagnostic {
   const related = [...relatedInformation, ...followUps.flatMap(({ message, range, relatedInformation: more = [] }) =>
     [{ location: { uri, range }, message: textOf(message) }, ...more])];
-  return related.length > 0 ? { ...diagnostic, relatedInformation: related } : diagnostic;
+  // Pike repeats "Using deprecated int value." while it compares types, see deprecatedMessages.ts.
+  const isRepeated = (text: string, i: number): boolean =>
+    text === textOf(diagnostic.message) || related.findIndex(({ message }) => message === text) < i;
+  const shown = diagnostic.code === CODE_DEPRECATED ? related.filter(({ message }, i) => !isRepeated(message, i)) : related;
+  return shown.length > 0 ? { ...diagnostic, relatedInformation: shown } : diagnostic;
 }
 
 const textOf = (message: Diagnostic["message"]): string => typeof message === "string" ? message : message.value;

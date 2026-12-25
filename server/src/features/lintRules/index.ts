@@ -10,6 +10,7 @@
  * 2. Unreachable code (rare, pure AST walk)
  * 3. Missing return (only non-void functions)
  * 4. Unused imports (few, uses symbol table + text scan)
+ * 5. Deprecated uses (few, uses symbol table)
  */
 
 import type { Tree } from "web-tree-sitter";
@@ -19,6 +20,7 @@ import { detectUnusedSymbols, type LintOptions } from "./unusedSymbols";
 import { detectUnreachableCode } from "./unreachableCode";
 import { detectMissingReturn } from "./missingReturn";
 import { detectUnusedImports } from "./unusedImports";
+import { detectDeprecatedUses } from "./deprecatedUses";
 
 export { detectUnusedSymbols } from "./unusedSymbols";
 export { detectUnreachableCode } from "./unreachableCode";
@@ -38,6 +40,7 @@ export interface AllLintOptions extends LintOptions {
   unreachableCode?: boolean;
   missingReturn?: boolean;
   unusedImports?: boolean;
+  deprecatedUses?: boolean;
 }
 
 /**
@@ -70,6 +73,10 @@ export function runLintRules(
 
   if (options?.unusedImports !== false) {
     diagnostics.push(...detectUnusedImports(tree, table, source));
+  }
+
+  if (options?.deprecatedUses !== false) {
+    diagnostics.push(...detectDeprecatedUses(table, source));
   }
 
   return diagnostics;

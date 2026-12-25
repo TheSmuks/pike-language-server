@@ -96,6 +96,7 @@ function mergeIncludedDeclarations(
       assignedType: remote.assignedType,
       functionLike: remote.functionLike,
       ...(remote.isPrototype ? { isPrototype: true } : {}),
+      ...(remote.deprecated ? { deprecated: remote.deprecated } : {}),
       sourceUri: origin,
     };
     table.declarations.push(d);

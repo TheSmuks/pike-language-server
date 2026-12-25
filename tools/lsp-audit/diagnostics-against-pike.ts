@@ -4,7 +4,8 @@
  * A separate `pike` process compiles each file. The server may join a line to
  * another message, but it must still be there, in the text or in the related
  * information, and at the line that Pike gives. Each published line stands for
- * one printed line: two mistakes with the same words need two.
+ * one printed line: two mistakes with the same words need two. The exception
+ * is what Pike repeats while it compares types, see TYPE_STEP.
  */
 
 import { readFileSync } from "node:fs";
@@ -40,6 +41,9 @@ const HEADING = "Function type:";
 /** What follows is the call stack of the process that compiled, not about the program. */
 const withoutStack = (message: string): string => /^Cast ".*" to program failed in /.test(message) ? message.split("\n")[0] : message;
 
+/** Printed for each step of comparing a type with the mark (program.c, push_type_attribute), not for each use. */
+const TYPE_STEP = /^Using deprecated .+ value\.$/s;
+
 const textOf = ({ message }: Diagnostic): string => typeof message === "string" ? message : message.value;
 
 function shownLines(diagnostics: Diagnostic[], path: string): ShownLine[] {
@@ -68,6 +72,7 @@ function findShown(shown: ShownLine[], file: string, path: string, line: number,
   const isThere = (candidate: ShownLine): boolean =>
     candidate.text === quoted || (candidate.from <= line - 1 && line - 1 <= candidate.to);
   const best = same.find(candidate => !candidate.used && isThere(candidate))
+    ?? (TYPE_STEP.test(text) ? same.find(isThere) : undefined)
     ?? same.find(candidate => !candidate.used) ?? same.find(isThere) ?? same[0];
   return best ? { shown: best, there: isThere(best) } : null;
 }
@@ -99,7 +104,7 @@ export function compareWithPike(root: string, rows: ({ file: string } & Diagnost
       const found = findShown(shown, from, path, line, text);
       const printed = { file, line, message: text };
       if (!found) comparison.lost.push(printed);
-      else if (found.shown.used) comparison.repeated.push(printed);
+      else if (found.shown.used && !TYPE_STEP.test(text)) comparison.repeated.push(printed);
       else if (!found.there) comparison.moved.push(printed);
       if (found) found.shown.used = true;
     }
