@@ -187,35 +187,104 @@ string source_to_diagnose(mapping params) {
   return source;
 }
 
+constant STRICT_TYPES = "#pragma strict_types";
+
+//! Whether the preprocessed text of a file has the pragma itself. One in a
+//! header holds only for what follows the #include, so it is not counted.
+int(0..1) declares_strict_types(string code) {
+  // cpp() names the file at the start, and again on each way in and out of a header.
+  array(string) sections = ("\n" + code) / "\n#line ";
+  string own_file;
+  if (sizeof(sections) < 2 || sscanf(sections[1], "%*d %s\n", own_file) != 2) return 0;
+  foreach (sections[1..], string section) {
+    array(string) lines = section / "\n";
+    if (!has_suffix(lines[0], " " + own_file)) continue;
+    // The lexer reads the word up to a space.
+    foreach (lines[1..], string line)
+      if (has_prefix(line + " ", STRICT_TYPES + " ")) return 1;
+  }
+  return 0;
+}
+
+//! `messages` without those that are in `known`, each of which counts once.
+array(mapping) without_known(array(mapping) messages, array(mapping) known) {
+  mapping(string:int) counts = ([]);
+  foreach (known, mapping message) counts[encode_value_canonic(message)]++;
+  return filter(messages, lambda(mapping message) { return --counts[encode_value_canonic(message)] < 0; });
+}
+
+//! Messages of the preview in one answer, and bytes of them. One file of Pike's
+//! own library has 11000. The server takes an answer of 1 MB, and the hints of
+//! one file that it publishes are 1000 at most.
+constant PREVIEW_MAX = 900;
+constant PREVIEW_BYTES_MAX = 400000;
+
+//! The first of `messages` that fit an answer, and how many do not.
+mapping fit_preview(array(mapping) messages) {
+  int bytes, fitting;
+  foreach (messages[..PREVIEW_MAX - 1], mapping message) {
+    bytes += sizeof(Standards.JSON.encode(as_utf8(message)));
+    if (bytes > PREVIEW_BYTES_MAX) break;
+    fitting++;
+  }
+  return ([ "state": "compiled", "diagnostics": messages[..fitting - 1], "omitted": sizeof(messages) - fitting ]);
+}
+
+//! What Pike would say more if the file began with `#pragma strict_types`
+//! (decision 0061). `plain` is what it says without. The pragma goes in front
+//! of the preprocessed text, which begins with a #line of its own: so no line
+//! moves, and a `#charset` or `#pike` in front is read as before.
+mapping strict_types_preview(string code, string filepath, array(mapping) plain) {
+  if (declares_strict_types(code)) return ([ "state": "declared", "diagnostics": ({}), "omitted": 0 ]);
+  // The first compile has said what is wrong with these. So must this one, or
+  // the same message would look like another.
+  forget_failed_programs();
+  object handler = make_handler();
+  // The handler has the messages; the exception only says that there are some.
+  catch { program compiled = compile(STRICT_TYPES + "\n" + code, handler); };
+  array(mapping) strict = Common()->normalize_diagnostics(handler->errors, handler->warnings, filepath);
+  return fit_preview(without_known(strict, plain));
+}
+
 mapping handle_diagnose(mapping params) {
   string source = source_to_diagnose(params);
   string filepath = params["file"] || "<buffer>";
-  int strict = params["strict"] || 0;
+  int started = gethrtime();
 
   prepare_environment(params);
   forget_failed_programs();
 
-  // Prepend strict_types pragma if requested
-  if (strict && !has_prefix(source, "#pragma strict_types")) {
-    source = "#pragma strict_types\n" + source;
-  }
-
   object handler = make_handler();
+  string code;
+  // What compile_string() does, keeping the preprocessed text. The result is
+  // used because the compiler drops a compile() whose result is not.
   program compiled_prog;
   mixed compile_err = catch {
-    compiled_prog = compile_string(source, filepath, handler);
+    code = cpp(source, filepath, 1, handler);
+    if (code) compiled_prog = compile(code, handler);
   };
 
   array diagnostics = Common()->normalize_diagnostics(handler->errors, handler->warnings, filepath);
-
-  // The compiler reports 21 errors and drops the rest.
-  return ([
+  mapping result = ([
     "diagnostics": diagnostics,
     "exit_code": compile_err ? 1 : 0,
+    // The compiler reports 21 errors and drops the rest.
     "truncated": sizeof(handler->errors) > 20 ? Val.true : Val.false,
     // Without an error either, the file told Pike not to compile it.
     "has_program": compiled_prog ? Val.true : Val.false,
   ]);
+
+  // The second compile takes about as long as the first. It must not use up
+  // the time the server waits, which would lose the first one's messages too.
+  int start_ms_max = params["strict_types_start_ms_max"];
+  if (start_ms_max) {
+    int is_late = gethrtime() - started > start_ms_max * 1000;
+    if (is_late) result["strict_types"] = ([ "state": "skipped", "diagnostics": ({}), "omitted": 0 ]);
+    // Without a text, the preprocessor has already said all there is.
+    else result["strict_types"] = code ? strict_types_preview(code, filepath, diagnostics)
+      : fit_preview(({}));
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

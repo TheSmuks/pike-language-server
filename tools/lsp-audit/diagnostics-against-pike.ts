@@ -43,12 +43,12 @@ const HEADING = "Function type:";
 const withoutStack = (message: string): string => /^Cast ".*" to program failed in /.test(message) ? message.split("\n")[0] : message;
 
 /** Printed for each step of comparing a type with the mark (program.c, push_type_attribute), not for each use. */
-const TYPE_STEP = /^Using deprecated .+ value\.$/s;
+export const TYPE_STEP = /^Using deprecated .+ value\.$/s;
 
 const textOf = ({ message }: Diagnostic): string => typeof message === "string" ? message : message.value;
 
-/** How the server begins a message about another file: `broken.h:3: `. */
-const ELSEWHERE = /^([^\s:]+\.\w+):(\d+): /;
+/** How the server begins a message about another file: `broken.h:3: `. Pike calls the text it compiles `-` at times. */
+const ELSEWHERE = /^([^\s:]+\.\w+|-):(\d+): /;
 
 /** A published text with the place it is about. */
 function placed(text: string, { start, end }: Diagnostic["range"], path: string | null): ShownLine {
@@ -102,7 +102,7 @@ export async function pikeOutput(root: string, jobs: number): Promise<Map<string
 export type PublishedRow = { file: string; off?: string } & Diagnostic;
 
 /** What Pike prints below a message and as a part of it. */
-const CONTINUES = /^(?:Expected: |Got +: |Index +: |Indexed module was: |Opening '|\(You probably have a cyclic|Error in (?:constant|enum) definition\.)/;
+export const CONTINUES = /^(?:Expected: |Got +: |Index +: |Indexed module was: |Opening '|\(You probably have a cyclic|Error in (?:constant|enum) definition\.)/;
 
 /** What `pike` prints with the code of each line. A line that continues a message has the code of the message. */
 function withCodes(messages: PikeMessage[]): (PikeMessage & { code: string })[] {
@@ -156,8 +156,13 @@ export function compareSwitchedOff(
   return total;
 }
 
-/** Compare what was published about the files under `root` with what `pike` printed. */
-export function compareWithPike(root: string, rows: PublishedRow[], output: Map<string, PikeMessage[]>): Comparison {
+/**
+ * Compare what was published about the files under `root` with what `pike` printed.
+ * `unprinted` gets the published lines that stand for none: the server's own among them.
+ */
+export function compareWithPike(
+  root: string, rows: PublishedRow[], output: Map<string, PikeMessage[]>, unprinted: PrintedLine[] = [],
+): Comparison {
   const comparison: Comparison = { printed: 0, lost: [], moved: [], repeated: [] };
   for (const [path, messages] of output) {
     const file = relative(root, path);
@@ -173,6 +178,7 @@ export function compareWithPike(root: string, rows: PublishedRow[], output: Map<
       else if (!found.there) comparison.moved.push(printed);
       if (found) found.shown.used = true;
     }
+    unprinted.push(...shown.filter(({ used }) => !used).map(({ text, from }) => ({ file, line: from + 1, message: text })));
   }
   return comparison;
 }

@@ -84,6 +84,19 @@ export interface PikeDiagnostic {
   code?: string;
 }
 
+/** What `#pragma strict_types` would add to the messages of a file (ADR 0061). */
+export interface StrictTypesAnswer {
+  /**
+   * "declared": the file has the pragma, and nothing is left to add.
+   * "skipped": the first compile took so long that a second would not have ended in time.
+   */
+  state: "compiled" | "declared" | "skipped";
+  /** What Pike says with the pragma and not without. Lines are those of the file as it is. */
+  diagnostics: PikeDiagnostic[];
+  /** How many more there are, when they are too many for one answer. */
+  omitted: number;
+}
+
 export interface DiagnoseResult {
   diagnostics: PikeDiagnostic[];
   exit_code: number;
@@ -95,6 +108,8 @@ export interface DiagnoseResult {
   has_program?: boolean;
   /** Pike was not asked, and why. The list above is empty then, which says nothing about the file. */
   notAsked?: string;
+  /** When it was asked for. */
+  strictTypes?: StrictTypesAnswer;
 }
 
 export interface AutodocResult {

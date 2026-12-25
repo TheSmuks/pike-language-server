@@ -54,6 +54,7 @@ export type {
   PikeWorkerConfig,
   PikeDiagnostic,
   DiagnoseResult,
+  StrictTypesAnswer,
   AutodocResult,
   TypeAtResult,
   TypeMember,
@@ -197,18 +198,19 @@ export class PikeWorker extends PikeWorkerProcess {
   // Public API — all delegate to enqueue()
   // -----------------------------------------------------------------------
 
-  /** Diagnose a source file. */
+  /** Diagnose a source file. With `strictTypes`, also say what `#pragma strict_types` would add. */
   async diagnose(
     source: string,
     filepath: string,
-    options?: CompileEnvironment & { strict?: boolean },
+    options?: CompileEnvironment & { strictTypes?: boolean },
     token?: CancellationToken,
   ): Promise<DiagnoseResult> {
     try {
       const response = await this.enqueue("diagnose", {
         ...(this.compilesFilesOnDisk ? { from_disk: true } : { source }),
         file: filepath,
-        strict: options?.strict ?? false,
+        // Half the time is left for the second compile, less some for the answer.
+        strict_types_start_ms_max: options?.strictTypes ? Math.floor(this.config.requestTimeoutMs * 0.4) : 0,
         ...environmentParams(options),
       }, token, PikePriority.background);
 

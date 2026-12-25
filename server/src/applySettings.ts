@@ -84,6 +84,7 @@ function applyDiagnosticSettings({ diagnosticManager }: ServerContext, settings:
   diagnosticManager.setDebounceMs(settings.diagnosticDebounceMs);
   diagnosticManager.setPublishing({ maxProblems: settings.maxNumberOfProblems });
   diagnosticManager.configureRules(settings.diagnosticSeverity);
+  diagnosticManager.setStrictTypesPreview(settings.strictTypesPreview);
   diagnosticManager.setDebugTelemetry(settings.debugTelemetry);
 }
 

@@ -18,7 +18,7 @@ import {
  * cap, so the user knows results were truncated rather than clean. Placed at
  * the top of the document; one slot is reserved for it within maxProblems.
  */
-export function buildTruncationNotice(total: number, maxProblems: number): Diagnostic {
+export function buildTruncationNotice(total: number, maxProblems: number, what = "problems"): Diagnostic {
   const shown = maxProblems - 1;
   const hidden = total - shown;
   return {
@@ -26,7 +26,7 @@ export function buildTruncationNotice(total: number, maxProblems: number): Diagn
     severity: DiagnosticSeverity.Information,
     source: "pike",
     code: "too-many-problems" satisfies ServerCode,
-    message: `Showing first ${shown} of ${total} problems (${hidden} more hidden). Raise "pike.languageServer.maxNumberOfProblems" to see them all.`,
+    message: `Showing first ${shown} of ${total} ${what} (${hidden} more hidden). Raise "pike.languageServer.maxNumberOfProblems" to see them all.`,
   };
 }
 
@@ -41,7 +41,7 @@ const HINTS_MAX = 1000;
  * own bound: an editor does not list them as problems, so they must neither use
  * up the cap nor make a clean file say "Showing first 99 of 300 problems".
  */
-export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): Diagnostic[] {
+export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number, what?: string): Diagnostic[] {
   const isHint = (d: Diagnostic): boolean => d.severity === DiagnosticSeverity.Hint;
   const hints = diagnostics.filter(isHint).slice(0, HINTS_MAX);
   let problems = diagnostics.filter((d) => !isHint(d));
@@ -50,7 +50,7 @@ export function capDiagnostics(diagnostics: Diagnostic[], maxProblems: number): 
     const rank = (d: Diagnostic): number => d.severity ?? DiagnosticSeverity.Error;
     // Keep room for the notice so the total stays within maxProblems.
     problems = problems.sort((a, b) => rank(a) - rank(b)).slice(0, Math.max(0, maxProblems - 1));
-    problems.push(buildTruncationNotice(total, maxProblems));
+    problems.push(buildTruncationNotice(total, maxProblems, what));
   }
   return [...problems, ...hints];
 }
@@ -68,10 +68,16 @@ export interface PublishOptions {
 
 /** What a client gets: what the user has on, at most `maxProblems`, each with the fields the client said it knows. */
 export function publishable(uri: string, findings: Finding[], { maxProblems, client, rules, onFound }: PublishOptions): Diagnostic[] {
+  const isPreview = ({ source }: Finding): boolean => source === PREVIEW_SOURCE;
   const found = rules.apply(findings);
   onFound?.(uri, found);
+  // The preview has a cap of its own: a long one must not push a real problem out.
+  const capped = [
+    ...capDiagnostics(found.filter(finding => !isPreview(finding)), maxProblems),
+    ...capDiagnostics(found.filter(isPreview), maxProblems, "strict_types messages"),
+  ];
   // Again after the cap, which adds a notice with a code of its own.
-  return rules.apply(capDiagnostics(found, maxProblems)).map(finding => {
+  return rules.apply(capped).map(finding => {
     const whole = withFollowUps(finding, uri);
     const { tags, ...diagnostic } = client.diagnosticRelatedInformation ? whole : relatedAsText(whole, uri);
     const shown = tags?.filter(tag => client.diagnosticTags.has(tag)) ?? [];
@@ -112,7 +118,7 @@ import { MessagePlaces } from "./diagnosticPlacing";
 import { MacroUses } from "./macroUses";
 import { foldDeprecated, nameDeprecated } from "./deprecatedMessages";
 import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
-import { joinFollowUps, messageElsewhere, pikeMessageText, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
+import { joinFollowUps, messageElsewhere, pikeMessageText, PREVIEW_SOURCE, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import type { DiagnosticRules } from "./diagnosticRules";
 import type { Tree } from "../parser";

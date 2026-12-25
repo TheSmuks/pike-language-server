@@ -15,6 +15,9 @@ import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
 import { pathToUri, uriToPath } from "../util/uri";
 
+/** The source of what `#pragma strict_types` would add (strictTypesPreview.ts). Quick fixes are for `pike`. */
+export const PREVIEW_SOURCE = "pike strict_types preview";
+
 /** A diagnostic with the messages that follow from it. */
 export interface Finding extends Diagnostic {
   followUps?: Finding[];

@@ -26,6 +26,8 @@ import { QuickFixCompiler } from "./quickFixCompile";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 import { produceAutodocTemplateActions } from "./autodocTemplate";
 import { produceGetterSetterActions } from "./getterSetter";
+import { INSERT_PRAGMA_KIND } from "./strictTypesPreview";
+import { kindRequested } from "../util/codeActionKinds.js";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
 import { prepareNameQuery } from "./globalQueryPrep";
 import * as bundledData from "../bundledData";
@@ -124,6 +126,7 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
     const document = ctx.documents.get(params.textDocument.uri);
     if (!document) return [];
     const text = document.getText();
+    const insertPragma = kindRequested(params.context.only, INSERT_PRAGMA_KIND) ? ctx.diagnosticManager.insertPragmaAction(document) : null;
     return [...await produceCodeActions(params, {
       document,
       table: await ctx.getSymbolTable(document.uri),
@@ -134,6 +137,7 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       names: { resolution: ctx.index.resolutionCtx(), readText: uri => readDocument(ctx, uri) },
       token,
     }),
+      ...(insertPragma ? [insertPragma] : []),
       ...produceAutodocTemplateActions(params, text),
       ...produceGetterSetterActions(params, text, { stdlibModules })];
   });

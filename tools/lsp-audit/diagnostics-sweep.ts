@@ -12,7 +12,10 @@
  * again with each code of a file switched off: only lines of that code may then
  * be absent (ADR 0054). A line that is lost ends the run with an error.
  *
- *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl]
+ * With `--strict-types-preview hint` or `warning` all this runs with the preview
+ * on, and what the preview adds is compared too (strict-types-against-pike.ts).
+ *
+ *   bun tools/lsp-audit/diagnostics-sweep.ts [--root dir] [--jobs N] [--out rows.jsonl] [--strict-types-preview level]
  *
  * tests/tooling/diagnosticCodes.test.ts and tests/lsp/oneMistake.test.ts run
  * it over corpus/files and over small programs.
@@ -27,6 +30,8 @@ import { createTestServer } from "../../tests/lsp/helpers";
 import { decodeSource } from "../../server/src/util/sourceDecoder";
 import { pikeFiles } from "./definition-judge";
 import { codesOf, compareSwitchedOff, compareWithPike, pikeOutput, type Comparison, type SwitchedOff } from "./diagnostics-against-pike";
+import { auditStrictTypes, mistakesOf, strictTypesReport } from "./strict-types-against-pike";
+import { PREVIEW_SOURCE } from "../../server/src/features/diagnosticFindings";
 import { GENERIC_CODES } from "../../server/src/features/diagnosticCodes";
 
 /** One published diagnostic. */
@@ -36,7 +41,12 @@ export interface SweepOptions {
   files?: string[];
   /** Publish a file again with each of these codes off by the setting, one at a time. */
   codesToSwitchOff?: (path: string) => string[];
+  /** What to open instead of the text on disk. */
+  textOf?: (path: string) => string;
+  initializationOptions?: Record<string, unknown>;
 }
+
+export const textOnDisk = (path: string): string => decodeSource(readFileSync(path)).text;
 
 const PROBLEMS_MAX = 10_000;
 /** The codes of old: a letter and the line, or the place in a list. None at all is no better. */
@@ -56,17 +66,19 @@ export function wording(diagnostic: Diagnostic): string {
 }
 
 /** Open the files on one server, one after the other, and collect what it publishes about each. */
-async function sweepOnServer(root: string, queue: string[], { codesToSwitchOff }: SweepOptions): Promise<Row[]> {
+async function sweepOnServer(
+  root: string, queue: string[], { codesToSwitchOff, textOf = textOnDisk, initializationOptions }: SweepOptions,
+): Promise<Row[]> {
   const rows: Row[] = [];
   const server = await createTestServer({
     rootUri: pathToFileURL(root).href,
-    initializationOptions: { maxNumberOfProblems: PROBLEMS_MAX, roxenMode: "off", diagnosticDebounceMs: 1 },
+    initializationOptions: { maxNumberOfProblems: PROBLEMS_MAX, roxenMode: "off", diagnosticDebounceMs: 1, ...initializationOptions },
   });
   const live = new LiveDiagnostics(server, () => true);
   try {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
       const uri = pathToFileURL(path).href;
-      const published = await live.open(uri, decodeSource(readFileSync(path)).text);
+      const published = await live.open(uri, textOf(path));
       rows.push(...published.map(diagnostic => ({ file: relative(root, path), ...diagnostic })));
       for (const off of codesToSwitchOff?.(path) ?? []) {
         const left = await live.after(uri, () => { server.server.context.diagnosticManager.configureRules({ [off]: "off" }); });
@@ -112,13 +124,20 @@ export interface Audit { rows: Row[]; comparison: Comparison; switchedOff: Switc
  * and with each code of a file off by the setting. A file about which `pike`
  * prints nothing can lose nothing, and `onlyWithOutput` leaves those out.
  */
-export async function auditDiagnostics(root: string, jobs: number, onlyWithOutput: boolean): Promise<Audit> {
+export async function auditDiagnostics(
+  root: string, jobs: number, onlyWithOutput: boolean, initializationOptions: Record<string, unknown> = {},
+): Promise<Audit> {
   const output = await pikeOutput(root, 2 * jobs);
   const codesToSwitchOff = (path: string): string[] => codesOf(output.get(path) ?? []);
   const files = [...output].filter(([, messages]) => messages.length > 0 || !onlyWithOutput).map(([path]) => path);
-  const all = await sweepDiagnostics(root, jobs, { files, codesToSwitchOff });
+  const all = await sweepDiagnostics(root, jobs, { files, codesToSwitchOff, initializationOptions });
   const rows = all.filter(({ off }) => off === undefined);
-  return { rows, comparison: compareWithPike(root, rows, output), switchedOff: compareSwitchedOff(root, all, output, codesToSwitchOff) };
+  // What the preview says is no answer to what `pike` prints about the file as it is.
+  const ofPike = all.filter(({ source }) => source !== PREVIEW_SOURCE);
+  return {
+    rows, comparison: compareWithPike(root, ofPike.filter(({ off }) => off === undefined), output),
+    switchedOff: compareSwitchedOff(root, ofPike, output, codesToSwitchOff),
+  };
 }
 
 /** The numbers of the check, in two lines. */
@@ -130,7 +149,9 @@ export function summary({ comparison, switchedOff: off }: Pick<Audit, "compariso
 
 if (import.meta.main) {
   const root = resolve(flag("root", "corpus/files"));
-  const audit = await auditDiagnostics(root, Number(flag("jobs", "4")), false);
+  const jobs = Number(flag("jobs", "4"));
+  const level = flag("strict-types-preview", "off");
+  const audit = await auditDiagnostics(root, jobs, false, { strictTypesPreview: level });
   const { rows, comparison, switchedOff } = audit;
   const out = flag("out", "");
   if (out) writeFileSync(out, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
@@ -149,5 +170,7 @@ if (import.meta.main) {
     for (const { file, line, message } of lines) console.log(`${name}\t${file}:${line}\t${message.replaceAll("\n", " ")}`);
   }
   console.log(summary(audit));
-  process.exit(lost.length + switchedOff.lost.length + switchedOff.still.length === 0 ? 0 : 1);
+  const preview = level === "off" ? null : await auditStrictTypes(root, jobs, level);
+  if (preview) console.log(strictTypesReport(preview));
+  process.exit(lost.length + switchedOff.lost.length + switchedOff.still.length + (preview ? mistakesOf(preview) : 0) === 0 ? 0 : 1);
 }

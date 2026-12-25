@@ -11,6 +11,7 @@
 
 import type {
   DiagnoseResult,
+  StrictTypesAnswer,
   AutodocResult,
   TypeAtResult,
   TypeMember,
@@ -137,10 +138,7 @@ export function validateDiagnoseResult(raw: unknown): DiagnoseResult {
     throw new Error(`Validation failed: DiagnoseResult.diagnostics — expected array, got ${typeof diagnostics}`);
   }
 
-  // Validate each diagnostic
-  for (let i = 0; i < diagnostics.length; i++) {
-    validatePikeDiagnostic(diagnostics[i], i);
-  }
+  diagnostics.forEach(validatePikeDiagnostic);
 
   // Required: exit_code (number)
   assertNumber(raw["exit_code"], "DiagnoseResult.exit_code");
@@ -160,7 +158,24 @@ export function validateDiagnoseResult(raw: unknown): DiagnoseResult {
     assertBoolean(raw["has_program"], "DiagnoseResult.has_program");
   }
 
-  return raw as unknown as DiagnoseResult;
+  const { strict_types: strictTypes, ...result } = raw;
+  return {
+    ...result as unknown as DiagnoseResult,
+    ...(strictTypes === undefined ? {} : { strictTypes: validateStrictTypesAnswer(strictTypes) }),
+  };
+}
+
+const STRICT_TYPES_STATES: readonly unknown[] = ["compiled", "declared", "skipped"] satisfies StrictTypesAnswer["state"][];
+
+function validateStrictTypesAnswer(raw: unknown): StrictTypesAnswer {
+  assertObject(raw, "StrictTypesAnswer");
+  if (!STRICT_TYPES_STATES.includes(raw["state"])) {
+    throw new Error(`Validation failed: StrictTypesAnswer.state — got ${JSON.stringify(raw["state"])}`);
+  }
+  if (!Array.isArray(raw["diagnostics"])) throw new Error("Validation failed: StrictTypesAnswer.diagnostics — expected array");
+  raw["diagnostics"].forEach(validatePikeDiagnostic);
+  assertNumber(raw["omitted"], "StrictTypesAnswer.omitted");
+  return raw as unknown as StrictTypesAnswer;
 }
 
 /**

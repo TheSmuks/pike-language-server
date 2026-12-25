@@ -223,6 +223,7 @@ file — duplicate TOML tables make Helix reject the whole config.
 | `diagnosticDebounceMs` | positive integer | `500` |
 | `maxNumberOfProblems` | positive integer | `100` |
 | `diagnosticSeverity` | [codes](diagnostics/README.md) and their severity, or `"off"`: `{ unused-parameter = "off" }` | `{}` |
+| `strictTypesPreview` | `"off"`, or `"hint"` or `"warning"` to show what `#pragma strict_types` would report more | `"off"` |
 
 ## Troubleshooting
 

@@ -40,6 +40,22 @@ export interface FileDiagnosticState {
   saidLookupLimit: boolean;
 }
 
+/** Of a document about which nothing is known yet. */
+export function newFileState(): FileDiagnosticState {
+  return {
+    timer: null,
+    version: 0,
+    contentHash: "",
+    running: null,
+    due: null,
+    staleTimer: null,
+    lastDiagnostics: [],
+    propagationChain: null,
+    outcome: null,
+    saidLookupLimit: false,
+  };
+}
+
 /**
  * What became of the compile of a document. The published diagnostics alone do
  * not tell a file without mistakes from one that nobody looked at.

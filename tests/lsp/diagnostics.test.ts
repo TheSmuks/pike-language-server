@@ -829,7 +829,7 @@ describe.skipIf(!pikeAvailable)("PikeWorker FIFO queue serialization", () => {
         "}",
       ].join("\n");
 
-      const result = await worker.diagnose(source, "strict-error.pike", { strict: true });
+      const result = await worker.diagnose(source, "strict-error.pike");
 
       expect(result.exit_code).toBe(1);
       expect(result.diagnostics.length).toBeGreaterThanOrEqual(1);
