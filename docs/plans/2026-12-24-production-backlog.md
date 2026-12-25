@@ -270,7 +270,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Wrong answers: in 7,500 accesses of Roxen the builds differ in 789 places. 156 types were read against the source, 633 lists with 4,987 keys were checked by a script of its own, and 157 places of Pike's library against the compiler. Six defects were found and fixed, 0 are left.
   - Completion that offers nothing, 2,000 accesses each: Roxen 775 → 317, Pike's library 555 → 271. Accesses with a miss: Roxen 9 → 9, library 56 → 50.
   - `audit:rename`, `audit:rename-used` and `audit:references`: the numbers of `main`. They do not read flow, and rename refuses where it refused.
-  - Cost against `main`: CPU 1.020, heap after a collection 1.012, peak RSS 1.000. `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. The parity sweep over Roxen: completion p95 541 → 484 ms.
+  - Cost against `main`: CPU 1.020, heap after a collection 1.012, peak RSS 1.000. `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. On Roxen: the parity sweep over 1,000 accesses, both builds side by side, p95 of completion 475 → 473 ms; `session-probe.mjs`, twelve alternating pairs, p95 of completion 281 → 265 ms, of hover 194 → 196 ms.
 
 ## Surprises & Discoveries
 
@@ -512,6 +512,7 @@ From G11 (`feat/flow-typing`):
 - `Animal o = (object) Stone(); o->`: with a class that has nothing to do with the declared one, the declaration stands. Roxen's `config_interface/sites/drop_module.pike:62` does this.
 - `sscanf(o->` has no tree until its format is written: the grammar wants both.
 - `hoverHandler.ts`, `withCompilerType`: `!canAskCompiler(ctx, uri)` tests a promise, so it never stops early. The function it calls asks again and waits, so only time is lost.
+- Opening Roxen's `etc/modules/RXML.pmod/module.pmod` costs the server 9 s of CPU in some sessions of `session-probe.mjs` and 1.3 s in the others, on `main` too (5 of 12 there, 4 of 12 here). The cause was not looked for.
 - `tests/tooling/rename-reference-sweeps.test.ts` fails when another test process writes into `corpus/files/__test_tmp__` meanwhile. Not in `bun test`, which runs one file at a time.
 
 ## Outcomes & Retrospective

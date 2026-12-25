@@ -131,4 +131,4 @@ The two that are left in Roxen: `drop_module.pike:62`, where the declared class 
 
 This found six defects, each now a test: the two `CacheEntry`, the class with Pike's own path, `this` while typing, a parameter that hides a mapping of the file, `foreach (list, T x)`, and brackets that the editor has closed. After the fixes, 0 wrong.
 
-**Cost.** `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. Medians: 1.1 → 1.4 and 2.5 → 2.7 ms.
+**Cost.** `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. Medians: 1.1 → 1.4 and 2.5 → 2.7 ms. On Roxen, `session-probe.mjs`, twelve alternating pairs: p95 of completion 281 → 265 ms, of hover 194 → 196 ms. Right after a file opens, these answers wait for work in the background.
