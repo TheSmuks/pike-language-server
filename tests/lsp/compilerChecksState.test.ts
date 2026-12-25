@@ -1,4 +1,4 @@
-/** The status bar says why the file in view has no compiler errors (#281, ADR 0049). */
+/** The status bar says why the file in view has no compiler errors (#281, ADR 0050). */
 
 import { afterEach, describe, expect, test } from "bun:test";
 import {

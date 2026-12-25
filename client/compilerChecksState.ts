@@ -2,7 +2,7 @@
  * Which open documents the server does not compile, from `pike/compilerChecks`.
  *
  * Without a word about it, a Roxen file with type errors looks like a file
- * without any (ADR 0049).
+ * without any (ADR 0050).
  */
 
 import type { CompilerChecksNotification } from "../server/src/features/compilerChecks";

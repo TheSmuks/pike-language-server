@@ -16,6 +16,7 @@ import { hashContent } from "./features/cacheHash";
 import { indexDependencyClosure, indexIncludedFiles } from "./features/dependencyClosure";
 import { logError, logInfo, ErrorCategory } from "./util/errorLog.js";
 import { documentRoxenOrigin, type ServerContext } from "./serverContext";
+import { isRoxenOrigin } from "./features/roxenActivation";
 import { letRequestsGoFirst, yieldToRequests } from "./features/requestPriority";
 import { scheduleIndexRepair } from "./features/openDocumentRepair";
 
@@ -316,11 +317,7 @@ function handleDidClose(
  * change, which is why this re-runs on every change rather than only on open.
  */
 async function refreshRoxenActivation(ctx: ServerContext, doc: TextDocument): Promise<void> {
-  if (ctx.roxenMode === "off") {
-    ctx.roxenActive.delete(doc.uri);
-    return;
-  }
-  ctx.roxenActive.set(doc.uri, await documentRoxenOrigin(ctx, doc.uri, doc.getText()) !== null);
+  ctx.roxenActive.set(doc.uri, isRoxenOrigin(await documentRoxenOrigin(ctx, doc.uri, doc.getText())));
 }
 
 async function flushPendingParserDocuments(ctx: ServerContext): Promise<void> {

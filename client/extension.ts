@@ -32,16 +32,10 @@ import {
   setResourceState,
   onResourceStateChange,
   resetResourceListeners,
-  resourceMetricsLabel,
-  resourceStateLabel,
 } from "./resourceNotificationState";
 
-import {
-  setCompilerChecks,
-  onCompilerChecksChange,
-  resetCompilerChecks,
-  compilerChecksNote,
-} from "./compilerChecksState";
+import { setCompilerChecks, onCompilerChecksChange, resetCompilerChecks } from "./compilerChecksState";
+import { drawStatusBar, showResourceState, statusBarItem, updateStatusBar } from "./statusBar";
 
 let client: LanguageClient | undefined;
 
@@ -101,11 +95,6 @@ async function showReferences(uri: string, position: { line: number; character: 
  * VSCode adds its own timestamp, so we only provide the label + message.
  */
 const outputChannel = vscode.window.createOutputChannel("Pike Language Server", { log: true });
-/** Status bar item reflecting server state. */
-const statusBarItem = vscode.window.createStatusBarItem(
-  vscode.StatusBarAlignment.Right,
-  /* priority */ 99,
-);
 
 /** Log level matching VSCode LogOutputChannel methods. */
 type LogLevel = "info" | "warn" | "error" | "debug";
@@ -125,51 +114,6 @@ function log(level: LogLevel, label: string, message: string): void {
   }
 }
 
-/** What the server is doing; the note about compiler checks is added when it is drawn. */
-let serverStatusText = "";
-
-/** Draw the status bar, and say why the file in view has no compiler errors (ADR 0046, ADR 0049). */
-function drawStatusBar(): void {
-  const activeUri = vscode.window.activeTextEditor?.document.uri.toString();
-  statusBarItem.text = serverStatusText + compilerChecksNote(vscode.workspace.isTrusted, activeUri);
-}
-
-/** Update the status bar to reflect server state and optional error count. */
-function updateStatusBar(state: State, errorCount = 0): void {
-  const errorSuffix = errorCount > 0 ? ` (${errorCount} error${errorCount === 1 ? "" : "s"})` : "";
-  switch (state) {
-    case State.Starting: {
-      serverStatusText = `$(sync~spin) Pike LSP${errorSuffix}`;
-      statusBarItem.backgroundColor = undefined;
-      statusBarItem.color = undefined;
-      break;
-    }
-    case State.Running: {
-      if (errorCount > 0) {
-        serverStatusText = `$(error) Pike LSP${errorSuffix}`;
-        statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-        statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
-      } else {
-        serverStatusText = `$(zap) Pike LSP`;
-        statusBarItem.backgroundColor = undefined;
-        statusBarItem.color = undefined;
-      }
-      break;
-    }
-    case State.Stopped: {
-      serverStatusText = `$(warning) Pike LSP${errorSuffix}`;
-      statusBarItem.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-      statusBarItem.color = new vscode.ThemeColor("statusBarItem.errorForeground");
-      break;
-    }
-    default: {
-      serverStatusText = `$(question) Pike LSP${errorSuffix}`;
-      break;
-    }
-  }
-  drawStatusBar();
-}
-
 /** Map the `pike.languageServer.trace.server` value to a vscode-languageclient Trace. */
 function applyTraceSetting(langClient: LanguageClient): void {
   const raw = vscode.workspace.getConfiguration("pike.languageServer").get<string>("trace.server", "off");
@@ -177,11 +121,6 @@ function applyTraceSetting(langClient: LanguageClient): void {
     : raw === "messages" ? Trace.Messages
     : Trace.Off;
   langClient.setTrace(trace);
-}
-
-/** Convenience wrapper for updating status bar with error count. */
-function updateStatusBarWithErrors(state: State, errorCount: number): void {
-  updateStatusBar(state, errorCount);
 }
 
 /**
@@ -239,6 +178,8 @@ function getSettings(): Record<string, unknown> {
     trust: vscode.workspace.isTrusted ? "full" : "syntaxOnly",
     // This extension registers pike.showReferences, so the lens may run it.
     showReferencesCommand: true,
+    // It also shows pike/compilerChecks in the status bar.
+    compilerChecksNotification: true,
     pikeBinaryPath: config.get<string>("path", "pike"),
     diagnosticMode: config.get<string>("diagnosticMode", "realtime"),
     diagnosticDebounceMs: config.get<number>("diagnosticDebounceMs", 500),
@@ -293,6 +234,9 @@ function handleClientStateChange(label: string): (event: StateChangeEvent) => vo
   const toPolicyState = (s: State): ServerState =>
     s === State.Running ? "running" : s === State.Starting ? "starting" : "stopped";
   return (event: StateChangeEvent) => {
+    // A new server knows no open files and reports them again; a stopped one
+    // never takes back what it said.
+    if (event.newState !== State.Running) resetCompilerChecks();
     updateStatusBar(event.newState);
     const stateLabel = event.newState === State.Starting ? "Starting"
       : event.newState === State.Running ? "Running"
@@ -538,20 +482,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Keep status bar updated when error count changes.
   const unsubscribeErrors = onErrorCountChange((count) => {
-    updateStatusBarWithErrors(State.Running, count);
+    updateStatusBar(State.Running, count);
   });
   context.subscriptions.push({ dispose: unsubscribeErrors });
 
   // Update status bar with resource state (non-modal indicator).
-  const unsubscribeResource = onResourceStateChange((state, detail, metrics) => {
-    const label = resourceStateLabel(state);
-    if (label) {
-      const metricLabel = resourceMetricsLabel(metrics);
-      serverStatusText = `$(server) Pike LSP (${label})`;
-      drawStatusBar();
-      statusBarItem.tooltip = [detail, metricLabel].filter(Boolean).join("\n");
-    }
-  });
+  const unsubscribeResource = onResourceStateChange(showResourceState);
   context.subscriptions.push({ dispose: unsubscribeResource });
 
   // The note belongs to the file in view.
@@ -571,8 +507,6 @@ export function activate(context: vscode.ExtensionContext): void {
     log("info", "EXT", `${reason} — restarting server...`);
     try {
       if (client) await stopClientForRestart(client);
-      // The new server reports the open files again.
-      resetCompilerChecks();
       client = new LanguageClient(
         "pikeLanguageServer",
         "Pike Language Server",

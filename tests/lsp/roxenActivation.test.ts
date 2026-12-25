@@ -10,11 +10,12 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   DEFAULT_ROXEN_MODE,
   clearRoxenActivationCache,
   hasRoxenMarker,
-  isRoxenFile,
+  isRoxenOrigin,
   isRoxenMode,
   roxenOrigin,
   type RoxenActivationContext,
@@ -34,8 +35,15 @@ afterEach(() => {
 });
 
 function ctx(overrides: Partial<RoxenActivationContext> = {}): RoxenActivationContext {
-  return { mode: "auto", roxenHome: null, workspaceRoot: tmp, ...overrides };
+  return { mode: "auto", roxenHome: null, workspaceRoot: tmp, resolveInherit: async () => null, ...overrides };
 }
+
+/** Do hover, completion and definition treat the file as Roxen code? */
+async function isRoxenFile(path: string, source: string | null, context: RoxenActivationContext): Promise<boolean> {
+  return isRoxenOrigin(await roxenOrigin(path, source, context));
+}
+
+const marked = (source: string): Promise<boolean> => hasRoxenMarker(join(tmp, "file.pike"), source, ctx());
 
 /** Write a file, creating its directory. Returns the path. */
 function write(relPath: string, contents: string): string {
@@ -50,34 +58,54 @@ function write(relPath: string, contents: string): string {
 // ---------------------------------------------------------------------------
 
 describe("hasRoxenMarker", () => {
-  test("matches each of the three marker families", () => {
-    expect(hasRoxenMarker("#include <module.h>\n")).toBe(true);
-    expect(hasRoxenMarker('inherit "module";\n')).toBe(true);
-    expect(hasRoxenMarker("constant module_type = MODULE_LOCATION;\n")).toBe(true);
+  test("matches each of the three marker families", async () => {
+    expect(await marked("#include <module.h>\n")).toBe(true);
+    expect(await marked('inherit "module";\n')).toBe(true);
+    expect(await marked("constant module_type = MODULE_LOCATION;\n")).toBe(true);
   });
 
-  test("matches every activation header", () => {
+  test("matches every activation header", async () => {
     for (const header of ["module.h", "roxen.h", "config.h", "module_constants.h", "request_trace.h", "config_interface.h"]) {
-      expect(hasRoxenMarker(`#include <${header}>\n`), header).toBe(true);
+      expect(await marked(`#include <${header}>\n`), header).toBe(true);
     }
   });
 
-  test("tolerates the spacing the corpus actually uses", () => {
+  test("tolerates the spacing the corpus actually uses", async () => {
     // modules/security/htaccess.pike writes `# include <request_trace.h>`.
-    expect(hasRoxenMarker("# include <request_trace.h>\n")).toBe(true);
-    expect(hasRoxenMarker("  #include\t<module.h>\n")).toBe(true);
-    expect(hasRoxenMarker("constant  module_type =  MODULE_TAG | MODULE_PARSER;\n")).toBe(true);
+    expect(await marked("# include <request_trace.h>\n")).toBe(true);
+    expect(await marked("  #include\t<module.h>\n")).toBe(true);
+    expect(await marked("constant  module_type =  MODULE_TAG | MODULE_PARSER;\n")).toBe(true);
   });
 
-  test("does not match plain Pike", () => {
-    expect(hasRoxenMarker("#include <stdio.h>\nint main(){ return 0; }\n")).toBe(false);
-    expect(hasRoxenMarker('inherit "other";\n')).toBe(false);
-    expect(hasRoxenMarker("constant module_type = 1;\n")).toBe(false);
-    expect(hasRoxenMarker("int MODULE_LOCATION = 1;\n")).toBe(false);
+  test("does not match plain Pike", async () => {
+    expect(await marked("#include <stdio.h>\nint main(){ return 0; }\n")).toBe(false);
+    expect(await marked('inherit "other";\n')).toBe(false);
+    expect(await marked("constant module_type = 1;\n")).toBe(false);
+    expect(await marked("int MODULE_LOCATION = 1;\n")).toBe(false);
   });
 
-  test("does not match a header with a Roxen-like name in a longer path", () => {
-    expect(hasRoxenMarker("#include <mystuff/module.h>\n")).toBe(false);
+  test("does not match a header with a Roxen-like name in a longer path", async () => {
+    expect(await marked("#include <mystuff/module.h>\n")).toBe(false);
+  });
+
+  test("does not match a marker that is commented out or part of a text", async () => {
+    expect(await marked('/*\n#include <module.h>\ninherit "module";\nconstant module_type = MODULE_TAG;\n*/\n')).toBe(false);
+    expect(await marked('string help = #"\n#include <module.h>\n";\n')).toBe(false);
+    // The apostrophe does not open a literal that swallows the marker.
+    expect(await marked("#pragma don't\n#include <module.h>\n")).toBe(true);
+    expect(await marked("/* #include <module.h> */\n#include <module.h>\n")).toBe(true);
+  });
+
+  test("inherit \"module\" of the project's own module.pike is not a marker", async () => {
+    const inherits = 'inherit "module";\n';
+    const own = pathToFileURL(write("app/module.pike", "int mine() { return 1; }\n")).href;
+    const roxens = pathToFileURL(write("server/module.pike", "#include <module.h>\nint cvs_version;\n")).href;
+    const file = write("app/tag.pike", inherits);
+    const finds = (uri: string, workspaceRoot = tmp) => hasRoxenMarker(file, inherits, { workspaceRoot, resolveInherit: async () => uri });
+    expect(await finds(own)).toBe(false);
+    expect(await finds(roxens)).toBe(true);
+    expect(await finds(own, join(tmp, "server"))).toBe(true); // Outside the workspace: an installation's.
+    expect(await roxenOrigin(write("app/plain.pike", ""), "", ctx({ resolveInherit: async () => own }))).toBe("plain");
   });
 });
 
@@ -95,8 +123,8 @@ describe("roxenOrigin tells Roxen code from files that lie beside it", () => {
     write("app/tag.pike", 'inherit "module";\n');
     expect(await roxenOrigin(write("app/plain.pike", PLAIN), PLAIN, ctx())).toBe("neighbour");
     expect(await roxenOrigin(write("app/deep/down/plain.pike", PLAIN), PLAIN, ctx())).toBe("neighbour");
-    expect(await roxenOrigin(write("other/plain.pike", PLAIN), PLAIN, ctx())).toBeNull();
-    expect(await roxenOrigin(join(tmp, "app/tag.pike"), 'inherit "module";\n', ctx({ mode: "off" }))).toBeNull();
+    expect(await roxenOrigin(write("other/plain.pike", PLAIN), PLAIN, ctx())).toBe("plain");
+    expect(await roxenOrigin(join(tmp, "app/tag.pike"), 'inherit "module";\n', ctx({ mode: "off" }))).toBe("off");
   });
 });
 
@@ -256,6 +284,7 @@ describe.skipIf(!roxenAvailable)("activation covers the real module tree", () =>
       mode: "auto",
       roxenHome: null, // Deliberately null: markers plus directories must suffice.
       workspaceRoot: roxenHome!,
+      resolveInherit: async () => null,
     };
 
     const missed: string[] = [];

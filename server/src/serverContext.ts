@@ -94,6 +94,8 @@ export interface ServerContext {
   clientSupportsSnippetEdits: boolean;
   /** The client has the command `pike.showReferences` (its option says so). */
   clientOpensReferences: boolean;
+  /** The client handles `pike/compilerChecks` (its option says so). */
+  clientShowsCompilerChecks: boolean;
   backgroundIndexCts?: import("vscode-languageserver/node").CancellationTokenSource;
   memoryTimer?: ReturnType<typeof setInterval>;
   stdlibIndex: Record<string, { signature: string; markdown: string }>;
@@ -206,7 +208,7 @@ function createDiagnosticManager(
   connection: Connection,
   index: WorkspaceIndex,
   pikeCache: LRUCache<PikeCacheEntry>,
-  roxen: Pick<DiagnosticManagerOptions, "roxenOrigin" | "roxenIndex">,
+  compilerChecks: DiagnosticManagerOptions["compilerChecks"],
 ): DiagnosticManager {
   const cacheSet = (uri: string, entry: PikeCacheEntry): void => {
     pikeCache.set(uri, entry);
@@ -219,7 +221,7 @@ function createDiagnosticManager(
     pikeCache,
     cacheSet,
     debugTelemetry: false,
-    ...roxen,
+    compilerChecks,
   });
 }
 
@@ -335,8 +337,9 @@ export function createServerContext(
     worker, documents, connection, indexRef.current, pikeCache,
     // Called once documents are open, long after `context` below is set.
     {
-      roxenOrigin: (uri, source) => documentRoxenOrigin(context, uri, source),
+      origin: (uri, source) => documentRoxenOrigin(context, uri, source),
       roxenIndex: () => context.roxenIndex,
+      clientHandlesNotification: () => context.clientShowsCompilerChecks,
     },
   );
   const { stdlibIndex, predefBuiltins, predefAutodoc, roxenIndex } = loadStaticIndices(connection);
@@ -373,18 +376,19 @@ export function createServerContext(
   return context;
 }
 
-/** Why the open document `uri` with the text `source` is Roxen code, or null. */
+/** What the open document `uri` with the text `source` has to do with Roxen. */
 export async function documentRoxenOrigin(ctx: ServerContext, uri: string, source: string): Promise<RoxenOrigin> {
   try {
     return await roxenOrigin(fileURLToPath(uri), source, {
       mode: ctx.roxenMode,
       roxenHome: ctx.index.roxenPaths?.roxenHome ?? null,
       workspaceRoot: ctx.index.workspaceRoot,
+      resolveInherit: async (name, file) => (await ctx.index.resolver.resolveInherit(`"${name}"`, true, file))?.uri ?? null,
     });
   } catch {
     // A non-file URI (untitled buffer) has no path to walk. That is no reason
     // to fail the change or the compile that asked.
-    return ctx.roxenMode === "on" ? "own" : null;
+    return ctx.roxenMode === "on" ? "own" : ctx.roxenMode === "off" ? "off" : "plain";
   }
 }
 
@@ -409,6 +413,7 @@ function mutableContextDefaults() {
     clientSupportsSemanticTokensRefresh: false,
     clientSupportsSnippetEdits: false,
     clientOpensReferences: false,
+    clientShowsCompilerChecks: false,
     debugTelemetry: false,
     roxenMode: DEFAULT_ROXEN_MODE,
     roxenActive: new Map<string, boolean>(),

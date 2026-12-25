@@ -6,4 +6,4 @@ export interface StdioClient {
   notify(method: string, params: unknown): void;
 }
 
-export function createClient(proc: ChildProcess, options?: { timeoutMs?: number }): StdioClient;
+export function createClient(proc: ChildProcess, options?: { timeoutMs?: number; onNotification?: (message: { method: string; params: any }) => void }): StdioClient;

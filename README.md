@@ -86,11 +86,11 @@ If you have Roxen, the server also takes you to its source. It looks in this ord
 3. the folders above your workspace
 4. `/usr/local/roxen*`
 
-A file counts as Roxen code when it includes a Roxen header, inherits `"module"` or sets `module_type` to a `MODULE_*` constant. Files beside it and in the folders below it get Roxen hover and completion too.
+A file counts as Roxen code when it includes a Roxen header, inherits Roxen's `"module"` or sets `module_type` to a `MODULE_*` constant. Files beside it and in the folders below it get Roxen hover and completion too.
 
-Roxen code cannot be checked by the Pike compiler outside a running Roxen, so it shows no compiler errors, and the status bar says "Roxen file: compiler checks off". This applies to files that are Roxen code by the rule above, lie inside a Roxen installation, or use names that Roxen provides. A plain Pike file beside a Roxen module is compiled as usual.
+Roxen code cannot be checked by the Pike compiler outside a running Roxen. A file that is Roxen code by the rule above, or lies inside a Roxen installation, shows no compiler errors, and the status bar says "Roxen file: compiler checks off". Every other file is compiled. Where such a file uses a name that only Roxen provides, that line gets a note instead of errors.
 
-Set `pike.roxen.mode` to `on` or `off` to decide yourself.
+Set `pike.roxen.mode` to `on` to treat every file as Roxen code, or to `off` to compile every file and show all errors.
 
 </details>
 
