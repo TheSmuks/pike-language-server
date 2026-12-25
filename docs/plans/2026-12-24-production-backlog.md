@@ -264,6 +264,13 @@ Asked once, when the rest is done. A recommendation is given for each.
   - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
   - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
   - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
+- [x] 2026-12-25 **G11** flow typing in three bounded steps ([ADR 0066](../decisions/0066-flow-typing-in-three-bounded-steps.md)). It answers the first three points of #313; the issue stays open for the fourth, arithmetic on arrays, where only Go to Definition has no answer. The instrument is `bun tools/lsp-audit/flow-typing-sweep.ts`, new, beside the parity sweep of T1.
+  - Accesses that the code before them says something about, with a missing or wrong answer: corpus 8 of 72 → 0; Roxen 6.1, a sample of 2,000, 1,364 of 1,691 → 2. The two are named in the ADR.
+  - `tests/lsp/flowTyping.test.ts` and `mappingKeys.test.ts`, judged by both Pike versions: 56 of 146 cases pass on `main` → 146.
+  - Wrong answers: in 7,500 accesses of Roxen the builds differ in 789 places. 156 types were read against the source, 633 lists with 4,987 keys were checked by a script of its own, and 157 places of Pike's library against the compiler. Six defects were found and fixed, 0 are left.
+  - Completion that offers nothing, 2,000 accesses each: Roxen 775 → 317, Pike's library 555 → 271. Accesses with a miss: Roxen 9 → 9, library 56 → 50.
+  - `audit:rename`, `audit:rename-used` and `audit:references`: the numbers of `main`. They do not read flow, and rename refuses where it refused.
+  - Cost against `main`: CPU 1.020, heap after a collection 1.012, peak RSS 1.000. `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. The parity sweep over Roxen: completion p95 541 → 484 ms.
 
 ## Surprises & Discoveries
 
@@ -495,6 +502,17 @@ From G16 (`feat/definition-c-symbols`):
 - Go to Definition on `h["read"]` has no page for the string, only `h->read` has.
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
 - A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
+
+From G11 (`feat/flow-typing`):
+
+- **Known wrong output, on `main` too.** Members of a library class that has a C part come and go with the files a server has read before. `Tools.pmod/AutoDoc.pmod/MirarDocParser.pike:499`, `parser->parse_tag_name`: 54 members, or none. `completion-parity-sweep.ts` over a copy of Pike's `lib/modules`, `--sample 2000 --seed 280`, once with `--jobs 4` and once with `--jobs 5`: 13 of 2,000 accesses differ on `main`.
+- **Known wrong output, on `main` too.** `object a = Cat(), b; [a, b] = ({ Dog(), Cat() }); a->` offers the members of `Cat`. ADR 0066 keeps the old guess after an assignment whose value nothing here types, and the guess does not see this assignment.
+- In a half-typed loop the guess lacks what the loop assigns below: `object o = Cat(); while (z--) { o->| \n o = Dog(); }` offers `Cat` alone, the finished line both.
+- `foreach (({ Dog() }), object q) q->bark();` has completion, but no hover and no Go to Definition: the list is a literal, whose elements only the compiler types.
+- `Animal o = (object) Stone(); o->`: with a class that has nothing to do with the declared one, the declaration stands. Roxen's `config_interface/sites/drop_module.pike:62` does this.
+- `sscanf(o->` has no tree until its format is written: the grammar wants both.
+- `hoverHandler.ts`, `withCompilerType`: `!canAskCompiler(ctx, uri)` tests a promise, so it never stops early. The function it calls asks again and waits, so only time is lost.
+- `tests/tooling/rename-reference-sweeps.test.ts` fails when another test process writes into `corpus/files/__test_tmp__` meanwhile. Not in `bun test`, which runs one file at a time.
 
 ## Outcomes & Retrospective
 
