@@ -239,6 +239,8 @@ class BackwardReader {
   private openerOf(end: number): number | null {
     const known = this.openers.get(end);
     if (known !== undefined) return known;
+    // Each reading adds no more than its steps. What is forgotten is read again.
+    if (this.openers.size > STEPS_MAX) this.openers.clear();
     const { at } = this;
     const unopened: number[] = [];
     for (let step = 0; step < STEPS_MAX && this.at > 0; step++) {

@@ -376,11 +376,14 @@ function armStarts(text: string, start: number): ArmStart[] {
 class Directives {
   private readonly places: number[];
   /** The arms the place is in, by where their `#if` stands. */
-  private readonly own = new Map<number, Arm>();
+  private readonly own: ReadonlyMap<number, Arm>;
 
   constructor(private readonly starts: readonly ArmStart[], place: number) {
     this.places = starts.map(({ at }) => at);
-    for (let arm = this.armAt(place); arm; arm = arm.around) this.own.set(arm.opened, arm);
+    const around: Arm[] = [];
+    // Bounded: each step goes one `#if` out.
+    for (let arm = this.armAt(place); arm; arm = arm.around) around.push(arm);
+    this.own = new Map(around.map(arm => [arm.opened, arm]));
   }
 
   hasBetween(from: number, to: number): boolean {

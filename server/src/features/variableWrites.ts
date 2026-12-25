@@ -29,15 +29,16 @@ export class Parents {
   add(node: Node): boolean {
     const last = (): Node => this.way[this.way.length - 1];
     while (this.way.length > 1 && (node.startIndex < last().startIndex || node.endIndex > last().endIndex)) this.way.pop();
-    while (last().id !== node.id) {
+    while (this.way.length <= DEPTH_MAX) {
+      if (last().id === node.id) return true;
       const child = last().childWithDescendant(node);
-      if (!child || this.way.length > DEPTH_MAX) return false;
+      if (!child) return false;
       // What is forgotten is asked of the parser again.
       if (this.found.size >= PARENTS_MAX) this.found.clear();
       this.found.set(child.id, last());
       this.way.push(child);
     }
-    return true;
+    return false;
   }
 
   of(node: Node): Node | null {
