@@ -11,10 +11,12 @@
  * preceding a token; it has been removed (Task 4).
  */
 import type { Node, Point } from 'web-tree-sitter';
-import type { BuildState, Declaration, Range } from './symbolTable';
+import type { BuildState, Declaration, Location, Range } from './symbolTable';
 
 // Import from the extracted lookup module
 import { findScopeForNode, rangeSize } from './scope-helpers-lookup';
+
+import { isDeclaredAt } from './localVisibility';
 
 // Re-export for callers
 export { findScopeForNode, rangeSize } from './scope-helpers-lookup';
@@ -50,6 +52,11 @@ export function containsRange(outer: Range, inner: Range): boolean {
     (outer.end.line > inner.end.line ||
      (outer.end.line === inner.end.line && outer.end.character >= inner.end.character))
   );
+}
+
+/** Is the place in the range? */
+export function holds(range: Range, place: Location): boolean {
+  return containsRange(range, { start: place, end: place });
 }
 
 // ---------------------------------------------------------------------------
@@ -392,11 +399,8 @@ export function resolveName(name: string, refNode: Node, state: BuildState): num
           return declId;
         }
         // Block/function scope: declaration must be before reference
-        if (decl.range.start.line < refNode.startPosition.row ||
-            (decl.range.start.line === refNode.startPosition.row &&
-             decl.range.start.character <= refNode.startPosition.column)) {
-          return declId;
-        }
+        const inScope = (): (Declaration | undefined)[] => scope.declarations.map(id => state.declMap.get(id));
+        if (isDeclaredAt(decl, toLoc(refNode.startPosition), inScope)) return declId;
       }
     }
 

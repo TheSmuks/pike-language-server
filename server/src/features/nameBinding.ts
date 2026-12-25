@@ -20,6 +20,7 @@ import {
 import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { isDeclaredAt } from "./localVisibility";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
@@ -134,8 +135,7 @@ function ownDeclaration(table: SymbolTable, scope: Scope, name: string, at: Loca
   for (const decl of scopeDeclarationsNamed(table, scope, name)) {
     if (PATH_KINDS.has(decl.kind)) continue;
     if (isProgram || decl.kind === "parameter") return decl;
-    const start = decl.range.start;
-    if (start.line < at.line || (start.line === at.line && start.character <= at.character)) return decl;
+    if (isDeclaredAt(decl, at, () => scope.declarations.map(id => table.declById.get(id)))) return decl;
   }
   return null;
 }

@@ -11,7 +11,7 @@ import {
   ResponseError,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { referenceQueryName } from "./navigationGoTo";
+import { nameQueryAt } from "./navigationGoTo";
 import { withSweepableIndex } from "./restoreLiveEntries";
 import {
   buildWorkspaceEdit,
@@ -189,7 +189,7 @@ async function planAt(
   if (!table) return null;
   // Rename edits only what is spelled like the target, so indexing every file
   // that spells the name is complete; the others are skipped.
-  if (!await prepareNameQuery(ctx, referenceQueryName(ctx, table, params), token)) return null;
+  if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token)) return null;
   const { line, character } = params.position;
   return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames);
 }

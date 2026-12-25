@@ -7,7 +7,8 @@
  * `RXML.Type`, `list[0]`.
  */
 
-import type { Location } from "./symbolTable";
+import type { Location, Range } from "./symbolTable";
+import { NAME_CHARACTER, isNameCharacter } from "./identifierText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 
 /** Strings, characters and comments: where a bracket or an arrow means nothing. */
@@ -34,32 +35,55 @@ const CALL_CHARS_MAX = 2000;
 /** How far the end of `[a, b, c] = x` is looked for. */
 const LIST_CHARS_MAX = 300;
 
+export interface NameInString {
+  at: Location;
+  /** The string is the name and nothing else. */
+  isWhole: boolean;
+  /** Alone in brackets: `x["name"]`. */
+  isIndex: boolean;
+}
+
 export class ReceiverSource {
   private readonly code: string;
   private readonly lineStarts = [0];
 
-  constructor(private readonly text: string) {
+  constructor(readonly text: string) {
     this.code = codeOf(text);
     for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) this.lineStarts.push(at + 1);
   }
 
-  /** Where `[…]` holds only the string `name`: `x["name"]` reads the member `name` of an object. */
-  indexesOf(name: string): Location[] {
-    const places: Location[] = [];
-    for (const [line, start] of this.lineStarts.entries()) {
-      const text = this.text.slice(start, this.lineStarts[line + 1] ?? this.text.length);
-      if (!text.includes(`"${name}"`)) continue;
-      for (const match of text.matchAll(new RegExp(`\\[\\s*(?="${name}"\\s*\\])`, "g"))) {
-        const character = match.index + match[0].length;
-        if (this.code[start + match.index] === "[") places.push({ line, character });
-      }
+  /** The strings that hold `name` as a word. In `x["name"]` it is an index, and may read the member `name`. */
+  stringsWith(name: string): NameInString[] {
+    if (!this.text.includes(name)) return [];
+    const word = new RegExp(`(?<!${NAME_CHARACTER})${name}(?!${NAME_CHARACTER})`, "gu");
+    const found: NameInString[] = [];
+    for (const { 0: text, index } of this.text.matchAll(OPAQUE)) {
+      if (!text.startsWith('"') || !text.includes(name)) continue;
+      const isWhole = text === `"${name}"`;
+      const isIndex = isWhole && this.code[this.skipBack(index) - 1] === "[" && /^\s*\]/.test(this.code.slice(index + text.length));
+      for (const match of text.matchAll(word)) found.push({ at: this.locationOf(index + match.index), isWhole, isIndex });
     }
-    return places;
+    return found;
   }
 
-  /** What the member written at `member` is asked of, or null when it is more than a chain. */
+  hasCode(pattern: RegExp): boolean {
+    return pattern.test(this.code);
+  }
+
+  /** Where the pattern, which is global, matches in the code. */
+  placesOf(pattern: RegExp): Location[] {
+    return [...this.code.matchAll(pattern)].map(({ index }) => this.locationOf(index));
+  }
+
+  /** The text of a range, or all of it. */
+  textIn(range?: Range): string {
+    return range ? this.text.slice(this.offsetOf(range.start), this.offsetOf(range.end)) : this.text;
+  }
+
+  /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */
   before(member: Location): string | null {
-    const end = this.beforeOperator(this.offsetOf(member), /(?:->\??|\?->|\.|\[)$/);
+    const offset = this.offsetOf(member);
+    const end = this.beforeOperator(this.text[offset - 1] === '"' ? offset - 1 : offset, /(?:->\??|\?->|\.|\[)$/);
     if (end === null) return null;
     const start = this.chainStart(end);
     return start === null ? null : this.text.slice(start, end);
@@ -91,7 +115,7 @@ export class ReceiverSource {
       else if (depth === 0 && char === ",") argument++;
       else if (/[([{]/.test(char)) {
         const end = this.skipBack(at);
-        const name = this.code.slice(this.wordStart(end), end);
+        const name = /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
         if (char === "(" && name !== "") calls.push({ name, argument });
         argument = 0;
       }
@@ -101,6 +125,17 @@ export class ReceiverSource {
 
   private offsetOf({ line, character }: Location): number {
     return (this.lineStarts[line] ?? 0) + character;
+  }
+
+  private locationOf(offset: number): Location {
+    // The last line that starts at or before the offset.
+    let line = 0;
+    for (let high = this.lineStarts.length - 1; line < high;) {
+      const middle = Math.ceil((line + high) / 2);
+      if (this.lineStarts[middle] <= offset) line = middle;
+      else high = middle - 1;
+    }
+    return { line, character: offset - this.lineStarts[line] };
   }
 
   /** The offset an operator that ends at `offset`, space aside, starts at. */
@@ -120,7 +155,7 @@ export class ReceiverSource {
       // `.Module` and `::name` start the chain themselves. `..` is a range.
       const previous = this.code.slice(0, before).trimEnd().slice(-1);
       if (previous === ".") return start;
-      if (!/[\w)\]]/.test(previous) || this.endsInKeyword(before)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
+      if (!(/[)\]]/.test(previous) || isNameCharacter(previous)) || this.endsInKeyword(before)) return before + /^\s*/.exec(this.code.slice(before, start))![0].length;
       at = before;
     }
     return null;
@@ -159,7 +194,7 @@ export class ReceiverSource {
 
   private wordStart(end: number): number {
     let start = end;
-    while (start > 0 && /\w/.test(this.code[start - 1])) start--;
+    while (start > 0 && isNameCharacter(this.code[start - 1])) start--;
     return start;
   }
 

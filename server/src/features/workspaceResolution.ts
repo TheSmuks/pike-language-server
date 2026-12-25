@@ -280,8 +280,11 @@ export interface ProgramSearch {
   depth?: number;
 }
 
-/** Inherits followed from one program. */
-export const INHERIT_DEPTH_MAX = 10;
+/**
+ * Inherits followed above each other. Pike has no limit, and a chain of 12 is
+ * valid: this one only bounds the recursion, and rename refuses at it.
+ */
+export const INHERIT_DEPTH_MAX = 64;
 
 /** A name through what the programs around it, or the one in `search`, inherit and import. */
 export async function resolveUnresolvedReference(

@@ -7,7 +7,8 @@ import type { Node } from "web-tree-sitter";
 import type { Reference, SymbolTable } from "./symbolTable";
 import type { AccessResult } from "./accessResolver";
 import type { ResolutionContext } from "./workspaceResolution";
-import { ExpressionTyper, isAccessOperator, type ReadText, type Value } from "./expressionType";
+import { ExpressionTyper, isAccessOperator, type Value } from "./expressionType";
+import type { ReadText } from "./expressionSources";
 import { macroReceiverExpression } from "./preprocMacros";
 import { bindPath, memberOf, placeOfReference, targetOf, type Entity, type Place } from "./nameBinding";
 
@@ -21,7 +22,7 @@ export async function resolveAccessTarget(
   const place = placeOfReference(table, uri, ref);
   const typer = new ExpressionTyper(ctx, readText);
   try {
-    const tree = await typer.treeOf(uri);
+    const tree = await typer.sources.treeOf(uri);
     const node = tree?.rootNode.descendantForPosition({ row: ref.loc.line, column: ref.loc.character });
     if (!node) return null;
     const entity = await accessedEntity(ctx, typer, node, place);

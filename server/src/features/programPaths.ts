@@ -89,6 +89,11 @@ function byPosition(a: Declaration, b: Declaration): number {
   return from.line - to.line || from.character - to.character;
 }
 
+/** Is it the scope of a program, whose names are members? */
+export function isProgram(scope: Scope | undefined): boolean {
+  return scope?.kind === "class" || scope?.kind === "file";
+}
+
 /** A scope and the ones around it, from the inside out. */
 export function scopeChain(table: SymbolTable, from: number | null): Scope[] {
   const chain: Scope[] = [];

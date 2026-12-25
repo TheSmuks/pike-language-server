@@ -69,7 +69,7 @@ async function membersAt(
   const items: CompletionItem[] = [];
   try {
     // Read whole before the typer needs it: a local's value is in a function body.
-    await typer.treeOf(ctx.uri, source === ctx.source ? undefined : text => text);
+    await typer.sources.treeOf(ctx.uri, source === ctx.source ? undefined : text => text);
     const place = { table, uri: ctx.uri, scopeId: scopeAt(table, at), at };
     const seenNames = new Set<string>();
     for (const program of await typer.programsOf(await typer.written(receiver, place))) {

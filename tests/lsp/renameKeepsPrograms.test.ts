@@ -69,18 +69,18 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
   ["variants of a function", 4, {
     "main.pike": `variant string §f(int x) { return "int"; }\nvariant string f(string x) { return "str"; }\n${main("write(f(1) + f(\"\"));")}` }],
   ["a function with a prototype", 3, {
-    "main.pike": `string §f();\nstring h() { return f(); }\nstring f() { return "f"; }\n${main("write(h());")}` }],
+    "main.pike": `string §f();\nstring h() { return f(); }\nstring f() { return "ff"; }\n${main("write(h());")}` }],
   ["a member of a class that is not the first in the file", 2, {
     "main.pike": `class First { int other; }\nclass Dog { string §speak() { return "woof"; } }\n${main("Dog d = Dog(); write(d->speak());")}` }],
   ["a member with the name of a key", 2, {
-    "main.pike": `class A { string §f() { return "a"; } }\n${main("mapping m = ([ \"f\": 1 ]); /* a[\"f\"] */ write(\"%d\", m[\"f\"]); write(A()->f());")}` }],
+    "main.pike": `class A { string §f() { return "a"; } }\n${main("mapping m = ([ ]); /* a[\"f\"] */ write(\"%d\", m[\"f\"]); write(A()->f());")}` }],
   ["an argument of a macro", 2, {
     "main.pike": `#define TWICE(x) ((x) * 2)\nint §f = 3;\n${main("write(\"%d\", TWICE((1, f)));")}` }],
   ["a member used on locals that only their values describe", 4, {
     "Shapes.pmod": SHAPES.replace("grow", "§grow"),
     "main.pike": `int main() {\n  object b = Shapes.Box(3); mixed total = b->grow(1);\n  foreach (({ 1 }); int i; int by) { object c = b; total += c->grow(by); }\n  write("%d", total + ((object)b)->width + Shapes.Box(1)->grow(2));\n  return 0;\n}\n` }],
   ["a member used on a subclass", 2, {
-    "main.pike": `class Base { string §info() { return "info"; } }\nclass Leaf { inherit Base; }\n${main("Leaf leaf = Leaf(); write(leaf->info());")}` }],
+    "main.pike": `class Base { string §info() { return "base"; } }\nclass Leaf { inherit Base; }\n${main("Leaf leaf = Leaf(); write(leaf->info());")}` }],
   ["a member next to one of the same name", 2, {
     "main.pike": `class Dog { string §speak() { return "woof"; } }\nclass Cat { string speak() { return "meow"; } }\n${main("Dog d = Dog(); Cat c = Cat(); write(d->speak() + c->speak());")}` }],
   ["a parameter next to the member it is assigned to", 2, {
@@ -96,6 +96,31 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
     "main.pike": `class A { private int §tally = 1; int get() { return tally; } }\n${main("write(\"%d\", A()->get());")}` }],
   ["a function of a header", 2, {
     "lib.h": "int helper() { return 7; }\n", "main.pike": `#include "lib.h"\n${main("write(\"%d\", §helper());")}` }],
+  ["a getter and its setter, also in a subclass, from a use", 7, {
+    "main.pike": `class A { int cents = 2; int \`size() { return cents; } void \`size=(int v) { cents = v; } }\nclass B { inherit A; int \`size() { return ::cents * 2; } }\n${main("A a = A(); a->size = a->size + 4; write(\"%d%d\", a->§size, B()->size);")}` }],
+  ["a function with the name of a builtin", 3, {
+    "base.pike": "string §reverse(string s) { return predef::reverse(s) + \"!\"; }\n",
+    "main.pike": `inherit "base.pike";\nclass C { string f() { return reverse("b"); } }\n${main("write(reverse(\"ab\") + C()->f());")}` }],
+  ["a variable whose initial value is an outer one of that name", 2, {
+    "main.pike": `int x = 3;\n${main("int §x = x + 1; write(\"%d\", x);")}` }],
+  ["a member with the name of a key of mappings", 2, {
+    "main.pike": `class A { string §f() { return "a"; } }\nmixed g(mapping m) { return m["f"]; }\n${main("mapping m = ([ ]); write(\"%O%O\", m[\"f\"], g(m)); write(A()->f());")}` }],
+  ["a member of the values of a mapping, by name and by index", 3, {
+    "main.pike": `class Shape { int §side = 2; }\n${main("mapping(string:Shape) named = ([ \"a\": Shape() ]); write(\"%d%d\", named->a->side, named[\"a\"]->side);")}` }],
+  ["a member of what a typedef contains", 3, {
+    "main.pike": `class Point { int §x = 1; }\ntypedef array(Point) Spots;\ntypedef mapping(string:Point) Table;\n${main("Spots list = ({ Point() }); Table table = ([ \"a\": Point() ]); write(\"%d%d\", list[0]->x, table->a->x);")}` }],
+  ["a member of a class that a subclass replaces", 4, {
+    "main.pike": `class Base { class Row { int §width = 1; } int measure() { return Row()->width; } }\nclass Wide { inherit Base; class Row { int width = 5; } }\n${main("write(\"%d%d\", Base()->measure(), Wide()->measure() + Wide()->Row()->width);")}` }],
+  ["a private variable of a header", 3, {
+    "priv.h": "private int §hidden = 3;\nprivate int seen() { return hidden; }\n",
+    "main.pike": `#include "priv.h"\n${main("write(\"%d%d\", hidden, seen());")}` }],
+  ["a parameter next to a macro of a header that reads another of that name", 2, {
+    "log.h": "#define REPORT(msg) write(\"%s %d\", msg, id)\n",
+    "main.pike": `#include "log.h"\nvoid handle(int id) { REPORT("got"); }\nvoid other(int §id) { write("%d", id); }\n${main("handle(7); other(8);")}` }],
+  ["a member whose name has letters beyond ASCII", 3, {
+    "main.pike": `#charset utf-8\nclass Maß { int §größe = 3; int groß = 4; }\n${main("Maß m = Maß(); write(\"%d%d\", Maß()->größe, m->größe);")}` }],
+  ["a member, not a prefix that the class looks for", 2, {
+    "main.pike": `class Tags { string §plain() { return "p"; } string tag_a() { return "a"; }\n  int found() { return sizeof(glob("tag_*", indices(this_object()))); } }\n${main("write(\"%d%s\", Tags()->found(), Tags()->plain());")}` }],
 ];
 
 /** Renames that would leave a use behind, or might. */
@@ -138,12 +163,54 @@ const REFUSED: Array<[name: string, reason: RegExp, files: Files]> = [
     "main.pike": `#define G(n) get_ ## n()\nint get_a() { return 1; }\nint §a = 3;\n${main("write(\"%d%d\", G(a), a);")}` }],
   ["a macro used as a member", /a macro/, {
     "main.pike": `#define §VAL real\nclass A { int real = 3; }\n${main("A a = A(); write(\"%d\", a->VAL);")}` }],
-  ["a getter", /"size" is a getter, a setter or an operator/, {
-    "main.pike": `class A { int §\`size() { return 4; } }\n${main("A a = A(); write(\"%d\", a->size);")}` }],
   ["a function in code the parser cannot read", /main\.pike:3:\d+ .* could not be read/, {
     "main.pike": `int §tally() { return 1; }\n#if 0\n  )) = tally ( ((\n#endif\n${main("write(\"%d\", tally());")}` }],
   ["a module file", /"Shapes" is the name of a file/, {
     "Shapes.pmod": SHAPES, "main.pike": main("write(\"%d\", §Shapes.count(({ 1 })));") }],
+  ["a member that map() is told the name of", /main\.pike:2:\d+ .* in a string/, {
+    "main.pike": `class Item { int §cost() { return 3; } }\n${main("array items = ({ Item() }); write(\"%d\", map(items, \"cost\")[0]);")}` }],
+  ["a member that map() in another file is told the name of", /sum\.pike:1:\d+ .* in a string/, {
+    "sum.pike": "int total(array items) { return `+(@map(items, \"cost\")); }\n",
+    "shop.pike": "class Item { int §cost() { return 3; } }\narray stock() { return ({ Item() }); }\n",
+    "main.pike": main("write(\"%d\", ((program)\"sum.pike\")()->total(((program)\"shop.pike\")()->stock()));") }],
+  ["a member that a function form of -> is told the name of", /main\.pike:2:\d+ .* in a string/, {
+    "main.pike": `class Item { int §weight = 3; }\n${main("Item one = Item(); write(\"%d%d\", \`->(one, \"weight\"), has_index(one, \"weight\"));")}` }],
+  ["a member named in a list of strings", /main\.pike:2:\d+ .* in a string/, {
+    "main.pike": `class Item { int §cost = 3; }\n${main("Item i = Item(); foreach (({ \"cost\" }), string field) write(\"%d\", i[field]);")}` }],
+  ["a function that a string of code calls", /main\.pike:2:\d+ .* in a string/, {
+    "main.pike": `int §helper() { return 5; }\n${main("write(\"%d\", compile_string(\"inherit \\\"main.pike\\\"; int g() { return helper(); }\", \"x.pike\")()->g());").replace("inherit \\\\\\\"main.pike\\\\\\\"; int g() { return helper(); }", "int g() { return helper(); } int helper() { return 5; }")}` }],
+  ["a function in a path given to resolv()", /main\.pike:1:\d+ .* in a string/, {
+    "Shapes.pmod": "int §count() { return 4; }\n",
+    "main.pike": main("write(\"%d\", master()->resolv(\"Shapes.count\")());") }],
+  ["what foreach() calls on an iterator", /Pike itself calls "index"/, {
+    "main.pike": `class Walker { int at = 2; int \`!() { return at <= 0; } int §index() { return at; } int value() { return at * 2; } int next() { return --at > 0; } void \`+=(int n) { at -= n; } }\nclass Down { Walker _get_iterator() { return Walker(); } }\n${main("foreach (Down(); int i; int v) write(\"%d:%d \", i, v);")}` }],
+  ["what Standards.JSON.encode() calls", /Pike itself calls "encode_json"/, {
+    "main.pike": `class Coin { string §encode_json() { return "7"; } }\n${main("write(Standards.JSON.encode(Coin()));")}` }],
+  ["what a codec is asked", /Pike itself calls "nameof"/, {
+    "main.pike": `class Stamp { }\nclass Codec { string §nameof(mixed x) { return x == Stamp ? "S" : UNDEFINED; } program programof(string s) { return Stamp; } }\n${main("write(\"%d\", decode_value(encode_value(Stamp, Codec()), Codec()) == Stamp);")}` }],
+  ["what a compile handler is told", /Pike itself calls "compile_error"/, {
+    "main.pike": `class Handler { int n; void §compile_error(string f, int l, string m) { n++; } void compile_warning(string f, int l, string m) { } }\n${main("Handler h = Handler(); catch { compile_string(\"int f( {\", \"x\", h); }; write(\"%d\", h->n > 0);")}` }],
+  ["a member that the class finds by its prefix", /main\.pike:1:\d+ looks its members up by name, and "tag_a"/, {
+    "main.pike": `class Tags { array found() { return map(glob("tag_*", sort(indices(this_object()))), lambda(string n) { return this_object()[n](); }); } }\nclass Mine { inherit Tags; string §tag_a() { return "a"; } string tag_b() { return "b"; } }\n${main("write(Mine()->found() * \"\");")}` }],
+  ["a member that a subclass finds by its prefix", /main\.pike:2:\d+ looks its members up by name, and "tag_a"/, {
+    "main.pike": `class Mine { string §tag_a() { return "a"; } }\nclass Tags { inherit Mine; string found() { string all = ""; foreach (indices(this), string n) if (has_prefix(n, "tag_")) all += this[n](); return all; } }\n${main("write(Tags()->found());")}` }],
+  ["a member when the class calls any name it is given", /main\.pike:1:\d+ looks its members up by name/, {
+    "main.pike": `class Page { string §start() { return "s"; } string show(string what) { return this[what](); } }\n${main("string s = \"st\" + \"art\"; write(Page()->show(s));")}` }],
+  ["a local that a macro of a header reads", /log\.h:1:\d+ .* a macro/, {
+    "log.h": "#define REPORT(msg) write(\"%s %d\", msg, id)\n",
+    "main.pike": `#include "log.h"\nvoid handle(int §id) { REPORT("got"); }\n${main("handle(7);")}` }],
+  ["a private member that a macro of a header reads", /log\.h:1:\d+ .* a macro/, {
+    "log.h": "#define REPORT(msg) write(\"%s %d\", msg, id)\n",
+    "main.pike": `#include "log.h"\nclass A { private int §id = 4; void f() { REPORT("got"); } }\n${main("A()->f();")}` }],
+  ["a member below more inherits than are followed", /up to "C6" in .*main\.pike is too deep to follow/, {
+    "main.pike": `class C0 { int deep() { return 1; } }\n${Array.from({ length: 70 }, (_, i) => `class C${i + 1} { inherit C${i}; }\n`).join("")}class Last { inherit C70; int §deep() { return ::deep() + 1; } }\n${main("write(\"%d\", Last()->deep());")}` }],
+  ["a use of an unknown receiver", /What "speak" is a member of has a type that is not known\. Declaring the type/, {
+    "main.pike": `class Dog { string speak() { return "woof"; } }\nstring ask(mixed pet) { return pet->§speak(); }\n${main("write(ask(Dog()));")}` }],
+  ["a builtin", /"write" is a builtin of Pike/, { "main.pike": main("§write(\"x\");") }],
+  ["a keyword", /"this" is a keyword of Pike/, { "main.pike": `class A { int v = 2; int f() { return §this->v; } }\n${main("write(\"%d\", A()->f());")}` }],
+  ["a name that nothing declares", /The workspace declares no "NOWHERE"/, { "main.pike": `#ifdef NOWHERE\n#endif\n#if constant(§NOWHERE)\n#endif\n${main("write(\"x\");")}` }],
+  ["a member with doubts in many places, which are listed", new RegExp("main\\.pike:2:\\d+ .* not known\\. So may (?:main\\.pike:\\d+:\\d+(?:, )?){9} and 3 more\\. Declaring the type of that variable makes"), {
+    "main.pike": `class Dog { string §speak() { return "w"; } }\n${Array.from({ length: 13 }, (_, i) => `string ask${i}(mixed pet) { return pet->speak(); }\n`).join("")}${main("write(ask1(Dog()));")}` }],
 ];
 
 const scratch: string[] = [];
