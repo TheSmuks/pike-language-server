@@ -180,6 +180,15 @@ export function disagreements(answers: Record<ServerState, StateAnswers>): Failu
   return found;
 }
 
+/**
+ * A refusal that names a file of Pike's library, without where Pike is installed:
+ * `/usr/local/pike/8.0.1116/lib/` here, `/home/runner/.pike/pike/8.0.1116/lib/` in CI.
+ * The lists of known refusals are compared word for word on both.
+ */
+export function withoutPikeHome(refusal: string): string {
+  return refusal.replace(/ in \/.*\/lib\/(?=master\.pike|modules\/)/, " in <pike>/lib/");
+}
+
 /** Refusals by file, name and reason, at the first place they were given. */
 export function refusals(answers: Record<ServerState, StateAnswers>): { refused: Failures; unexplained: Failures } {
   const refused: Failures = {};
@@ -191,7 +200,7 @@ export function refusals(answers: Record<ServerState, StateAnswers>): { refused:
       const kind = `${key.replace(/:\d+:\d+:[^:]*$/, "")} ${name} ${refusal}`;
       if (seen.has(kind)) continue;
       seen.add(kind);
-      (isExplained(refusal) ? refused : unexplained)[state === "open" ? key : `${key} ${state}`] = refusal;
+      (isExplained(refusal) ? refused : unexplained)[state === "open" ? key : `${key} ${state}`] = withoutPikeHome(refusal);
     }
   }
   return { refused, unexplained };

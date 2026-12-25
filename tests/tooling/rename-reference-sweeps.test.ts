@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { readWorkspace, SERVER_STATES, type ServerState } from "../../tools/lsp-audit/audit-session";
 import { compareFailures, readKnownFailures, type Failures } from "../../tools/lsp-audit/known-failures";
 import { sampleOf, type InverseSweep } from "../../tools/lsp-audit/reference-inverse-sweep";
-import { disagreements, isExplained, refusals, type RenameAnswer } from "../../tools/lsp-audit/rename-answers";
+import { disagreements, isExplained, refusals, withoutPikeHome, type RenameAnswer } from "../../tools/lsp-audit/rename-answers";
 import {
   judgeRenames, programFiles, type Rename, type RenameSweep,
 } from "../../tools/lsp-audit/rename-run-sweep";
@@ -142,6 +142,17 @@ describe("the sweeps themselves", () => {
       "a.pike:1:5:f": "only in references: b.pike:2:1; only in rename: -",
       "a.pike:1:5:f later": `${pike}; with every file open: edits a.pike:1:5`,
     });
+  });
+
+  test("a refusal reads the same wherever Pike is installed", () => {
+    // CI has Pike in the runner's home, and the lists are compared word for word.
+    const refusal = (home: string): string => `"JSON" is declared outside the workspace, in ${home}/lib/modules/Standards.pmod/JSON.pmod.`;
+    expect(withoutPikeHome(refusal("/home/runner/.pike/pike/8.0.1116"))).toBe(withoutPikeHome(refusal("/usr/local/pike/8.0.1116")));
+    expect(withoutPikeHome(refusal("/usr/local/pike/8.0.1116"))).toBe(refusal("<pike>"));
+    expect(withoutPikeHome('"compile_string" is declared outside the workspace, in /opt/pike/lib/master.pike.')).toContain(" in <pike>/lib/master.pike.");
+    // A file of the workspace keeps its place.
+    const own = '"f" is declared outside the workspace, in /home/me/project/lib/helper.pike.';
+    expect(withoutPikeHome(own)).toBe(own);
   });
 
   test("a sample is spread over all declarations and always the same", () => {
