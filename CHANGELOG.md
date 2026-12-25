@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A mistake in your program no longer appears in the log as an error of the server** (#348). For an `inherit` of a program that does not exist, or a constant that cannot be computed, Pike printed a backtrace each time the file was compiled.
 - **Roxen detection follows the folder on disk** (#321). A plain file beside a Roxen module gets the hover, completion and diagnostics of Roxen names when the module is added, and loses them when it is deleted, without a restart.
 - **An unused variable with a value is a warning under `#pragma strict_types`** (#369), as it is for `pike -w`. While the file had an error, it was only faded.
 - **Completion offers the modules of an imported folder** (#352): after `import Shapes;`, `Circle` for `Shapes.pmod/Circle.pike`, also when the folder has a `module.pmod`.
