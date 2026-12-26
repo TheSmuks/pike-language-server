@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Members of what a variable holds at that place** (#313, ADR 0067). Completion, hover and Go to Definition read the code before the cursor:
+  - After `object o = Cat(); o = Dog();`, `o->` offers the members of `Dog` and no longer those of `Cat`. With `Animal o = Puppy();` the members of `Puppy` are there too. Only an assignment that every way to the cursor passes counts. Otherwise the answer is the one from before.
+  - After `if (!mappingp(x)) return;`, in `if (objectp(x)) …` and behind `objectp(x) &&`, only the types that pass the check are left. The same for `stringp`, `intp`, `floatp`, `arrayp`, `multisetp`, `functionp`, `programp` and `callablep`.
+  - After `args->` and in `args["`, completion offers the string keys that the function already uses on that mapping. Hover on such a key says how often, and links to the first use.
+  - Completion also has these answers in a half-typed statement whose brackets the editor has closed, such as `return x ? f(o->)`, and in the head of a `for`, `foreach` or `switch`.
+  - Local variables and parameters only. It needs no Pike process, so it works while the compiler is off. Rename and Find References still use declared types only.
 - **Renaming a file updates the lines that name it** (ADR 0066): `inherit "dog.pike"`, `inherit Dog`, `import .Shapes`, `#include "defs.h"`, `Shapes.count()`, `Dog()`, `Shapes.Box b`, `(program)"dog.pike"`. It works for a rename in the same folder with the same extension, in VS Code from the Explorer and in every editor that asks before it renames. What a program puts together or loads by a string (`load("dog")`) is not guessed: the sure lines are updated, and a message names the other places. When the new name is taken or the file moves to another folder, nothing is updated and a message says why. Renaming the name itself (F2) now says that the lines follow the file. See [Renaming a file](docs/other-editors.md#renaming-a-file).
 - **"Pike: Check Workspace" finds the problems of files that are not open** (ADR 0065). After a change to a base class, the Problems panel lists what broke in every folder of the workspace. The check compiles what is saved, in a process of its own, so hover and completion stay quick. It shows its progress and can be cancelled. What it listed is checked again whenever a Pike file is saved or changes on disk, and goes when it is fixed. The message says what was not checked, and why. In a workspace that is not trusted it looks at the syntax only. Other editors run `pike.checkWorkspace` with `workspace/executeCommand`: see [Commands](docs/other-editors.md#commands).
 - **An editor can ask for the diagnostics of a file** (ADR 0065): `textDocument/diagnostic`, for open files. An unchanged file is answered with `unchanged`, and the server says when a change in another file calls for asking again. A file that is asked for is no longer pushed, so no problem is listed twice. Editors that do not ask, or cannot be told to ask again, get what they got before.
@@ -63,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hover on a member of Pike's library shows the signature of its source.** `Stdio.File()->close` had `void close()` for `int close(void|string how)`, and `Standards.ASN1.Types.Integer(4)->value` was a `string`. The documentation below it is the same.
+- **Completion in deeply nested brackets no longer blocks the server.** The time grew with the square of the depth.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.
 - **A file called like a builtin of Pike does not take its name.** Beside a `write.pike` on the module path, `write("a")` is still Pike's function, and Go to Definition, references and rename took it for the file.
 - **`dog::` is no longer taken for the program of `inherit "dog.pike"`.** Pike gives only `inherit "dog"` that label. Go to Definition, hover and rename could answer with the wrong one of two inherits.

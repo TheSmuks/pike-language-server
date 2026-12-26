@@ -24,8 +24,8 @@ import {
 } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import { cSymbolDefinition } from "./cSymbolDefinition";
-import { crossFileTarget, ownDefinitionAt } from "./crossFileDefinition";
-import { resolveAccessDefinition } from "./accessResolver";
+import { crossFileTarget } from "./crossFileDefinition";
+import { boundDefinitionAt, resolveAccessDefinition } from "./accessResolver";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolveType, type TypeResolutionContext } from "./typeResolver";
@@ -157,8 +157,7 @@ async function handleDefinition(
   if (!table) return null;
 
   const { uri } = params.textDocument;
-  const decl = await ownDefinitionAt(
-    ctx.index.resolutionCtx(), table, uri, params.position.line, params.position.character);
+  const decl = await boundDefinitionAt(resolutionCtx, table, uri, params.position);
   if (decl) {
     const named = await inheritNameTarget(ctx.index.resolutionCtx(), table, uri, decl, params.position);
     if (named) return await targetLocations(named);

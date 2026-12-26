@@ -40,7 +40,8 @@ function buildCompletionProvider(): object {
     // autodoc-skeleton completion auto-popup when `//!` is typed above a
     // declaration (see completion-autodoc.ts). Outside that context it just
     // re-invokes the normal completion list.
-    triggerCharacters: ['.', '>', ':', '!'],
+    // '"' — opens the key of `args["`; for any other string the answer is empty.
+    triggerCharacters: ['.', '>', ':', '!', '"'],
     resolveProvider: true,
   };
 }

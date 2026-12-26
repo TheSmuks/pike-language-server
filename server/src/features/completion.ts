@@ -41,6 +41,7 @@ import { collectKeywordSnippets } from "./completion-keywords";
 import { buildAutodocCompletion } from "./completion-autodoc";
 import { roxenCompletionCandidates } from "./roxenIndex";
 import { collectMagicConstantItems } from "./pikeMagicConstants";
+import { completeKeys } from "./completion-keys";
 import { isNonCodePosition } from "./completionNonCode";
 import { isRelativeModulePosition, completeRelativeModule } from "./completion-relativeModule";
 
@@ -77,7 +78,13 @@ export async function getCompletions(
   if (!caretNode) {
     return { isIncomplete: false, items: [] };
   }
-  if (isNonCodePosition(caretNode)) return { isIncomplete: false, items: [] };
+  // The one string whose text is completed.
+  const offset = lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0) + character;
+  const caret = { at: { line, character }, offset, root, table };
+  const keys = await completeKeys(caret, lines[line] ?? "", ctx);
+  if (keys) return { isIncomplete: false, items: keys };
+  // Typing any other quote opens or closes a string.
+  if (ctx.triggerCharacter === '"' || isNonCodePosition(caretNode)) return { isIncomplete: false, items: [] };
 
   // `.name`: the module of the file's own directory (#219). Decided from the
   // text, since the parser does not mark a leading dot reliably.
@@ -85,10 +92,9 @@ export async function getCompletions(
     return { isIncomplete: false, items: await completeRelativeModule(ctx) };
   }
 
-  const offset = lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0) + character;
   const access = memberAccessAt(root, ctx.source, offset);
   if (access) {
-    const { items, isLate } = await completeMemberAccess({ at: { line, character }, offset, root, table }, access, ctx);
+    const { items, isLate } = await completeMemberAccess(caret, access, ctx);
     return { isIncomplete: isLate || items.length > 50, items };
   }
 

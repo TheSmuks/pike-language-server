@@ -10,8 +10,19 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator } from "./expressionType";
 import type { Value } from "./expressionValue";
 import type { ReadText } from "./expressionSources";
+import { isVague, type FlowOptions } from "./flowValues";
+import { libraryPathOf } from "./libraryPath";
 import { macroReceiverExpression } from "./preprocMacros";
-import { bindPath, memberOf, placeOfReference, targetOf, type Entity, type Place } from "./nameBinding";
+import { bindPath, memberOf, placeOfReference, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
+import { PRIMITIVE_TYPES } from "./scope-helpers";
+import { programName } from "./typeText";
+
+/**
+ * `isSettled` when the code before says what the receiver holds. If that has no
+ * such member, no guess is right. Of what a function of the library gives the
+ * typer knows no members; while that is the first value, the table can.
+ */
+export interface AccessTarget { found: AccessResult | null; isSettled: boolean }
 
 export async function resolveAccessTarget(
   ctx: ResolutionContext,
@@ -19,18 +30,60 @@ export async function resolveAccessTarget(
   uri: string,
   ref: Reference,
   readText: ReadText,
-): Promise<AccessResult | null> {
+): Promise<AccessTarget> {
   const place = placeOfReference(table, uri, ref);
-  const typer = new ExpressionTyper(ctx, readText);
+  const flow: FlowOptions = {};
+  const typer = new ExpressionTyper(ctx, readText, { flow });
   try {
     const tree = await typer.sources.treeOf(uri);
     const node = tree?.rootNode.descendantForPosition({ row: ref.loc.line, column: ref.loc.character });
-    if (!node) return null;
+    if (!node) return { found: null, isSettled: false };
     const entity = await accessedEntity(ctx, typer, node, place);
-    return entity ? targetOf(entity, ref.name) : null;
+    const { settled, given } = flow;
+    const isSettled = settled != null && settled.name === node.previousSibling?.previousSibling?.text;
+    const isUnknown = given?.isFirst === true && isVague((settled?.values ?? []).filter(({ kind }) => kind !== "library"));
+    return { found: entity && targetOf(entity, ref.name), isSettled: isSettled && !isUnknown };
   } finally {
     typer.dispose();
   }
+}
+
+/**
+ * The type of a variable where the code before says what it holds there, null
+ * when that has no name, and undefined when the code does not say: it holds
+ * what it was declared with, and that is no type but an `object` or what a
+ * function of the library gives.
+ */
+export async function settledType(
+  ctx: ResolutionContext, table: SymbolTable, uri: string, receiver: Node, readText: ReadText,
+  isFunction: (path: string) => boolean,
+): Promise<string | null | undefined> {
+  // The same text is as good as the node: each level of precedence wraps it once.
+  if (!/^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u.test(receiver.text)) return undefined;
+  const flow: FlowOptions = {};
+  const typer = new ExpressionTyper(ctx, readText, { flow });
+  try {
+    // The parser has the file of the click; without this its function would be parsed again.
+    await typer.sources.treeOf(uri);
+    const at = { line: receiver.startPosition.row, character: receiver.startPosition.column };
+    await typer.values(receiver, { table, uri, scopeId: scopeAt(table, at), at });
+    if (flow.settled?.name !== receiver.text) return undefined;
+    const { settled: { values }, given } = flow;
+    if (given?.isFirst && isVague(values.filter(value => value.kind !== "library" || !isFunction(value.path)))) return undefined;
+    return values.map(value => typeNameOf(ctx, value)).find(name => name !== null) ?? null;
+  } finally {
+    typer.dispose();
+  }
+}
+
+function typeNameOf(ctx: ResolutionContext, value: Value): string | null {
+  if (value.kind === "library") return value.path;
+  if (value.kind === "type") {
+    // To ask for the members of an `array` would read the index of what Pike implements in C, for nothing.
+    const name = programName(value.text);
+    return name === null || PRIMITIVE_TYPES.has(name) ? null : name;
+  }
+  return libraryPathOf(ctx, value.entity) ?? (value.entity.kind === "declaration" ? value.entity.decl.name : null);
 }
 
 /** What the member a reference spells can be. */

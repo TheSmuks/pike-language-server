@@ -27,13 +27,18 @@ the number was read by the named instrument, not when the code is merged.
    request body carries the closing references.
 5. **Tick the item in Progress** with the date and the measured number, in the
    same pull request.
-6. **One review per landing, blockers only, at most one fix round.** A blocker
-   is: a user loses data or a correct program (a rename changes a program, a
-   mistake `pike` reports is not shown), a crash or a hang, a security
-   regression, or a release that would break. Everything else a reviewer or an
-   agent notices goes into [Noticed, not done](#noticed-not-done), not into an
-   issue and not into another round. If blockers remain after the fix round,
-   the offending part is cut out and the rest lands.
+6. **One review per landing, blockers only, at most one fix round. The pull
+   request merges on the reviewer's verdict at the head that lands, not on green
+   checks:** after a fix round the same reviewer confirms the fixes on the final
+   head. A blocker is: a user loses data or a correct program (a rename changes
+   a program, a mistake `pike` reports is not shown), a crash or a hang, a
+   security regression, or a release that would break. Everything else a
+   reviewer or an agent notices goes into [Noticed, not
+   done](#noticed-not-done), not into an issue and not into another round. Known
+   wrong output is a bug, never a limit: a line on that list that describes one
+   gets an issue with its reproduction when the list is triaged, unless an open
+   issue covers it. If blockers remain after the fix round, the offending part
+   is cut out and the rest lands.
 7. **Issues are for user-visible defects with a reproduction that nothing open
    covers.** A landing closes more issues than it opens.
 8. **Land before starting.** No new item while a finished one waits to be
@@ -221,6 +226,7 @@ first, in this order.
 | G15 | **Quality gates.** Seeded edit fuzzer against a fresh server; CPU and memory check from `tools/perf/session-probe.mjs` in CI; a job on Pike 8.0.1956; start the Windows binary in CI; checksums and build attestations on release files. | Each: absent → present and green. | The workflows | — |
 | G16 | **Go to Definition on C-implemented symbols** opens a read-only page with the signature, the docs and the upstream source line. | Sample of 50 C symbols answered: 0 → 50. | Sweep | #228 |
 | G17 | **Seeded scheduling in the edit fuzzer.** The clock, the timers and the replies of the Pike worker sit behind one seam; in the fuzzer the seed picks which of them comes first, and the fuzzer no longer waits for a quiet period. | A failure that depends on the order of events replays from its seed: stale Find References (seed 801130) measure → 10 of 10. Timer and clock calls in `server/src` outside the seam: 24 and 28 → 0. | `audit:edit-fuzz`, and a gate that counts the calls outside the seam | — |
+| G18 | **No pattern or walk over a file's text is superlinear.** A check over `server/src` that fails on a regular expression with super-linear backtracking and names the fix, proved on the two that got through (`HIDDEN_JOINT` in `stringLiterals.ts` at 11b0b4e, `OPEN_INDEX` in `completion-keys.ts` at 882847f). Look first for an existing analyser: eslint-plugin-regexp's `no-super-linear-backtracking` and `no-super-linear-move`, `recheck`. | Patterns flagged in `server/src`: unknown → 0. | The new check; `tests/perf/requestGrowth.test.ts` for walks | — |
 
 ## Wave 2: bold
 
@@ -372,6 +378,16 @@ Asked once, when the rest is done. A recommendation is given for each.
   - The table of #228: `null` on `_Stdio` and `Fd` → a page. Operators (#323): 0 → 24 of 24, bare and after `predef::`, on every column.
   - `trust: "syntaxOnly"`: answers from the index, 0 Pike processes. `audit:references` and `audit:rename`: the numbers of `main`.
   - Cost against `main`: CPU 1.053, heap after a collection 1.008, peak RSS 1.007 (CI, limits 1.10, 1.05 and 1.08). Three runs on a busy machine gave CPU 0.995, 1.055 and 0.839; an unchanged build stays within 0.990-1.024 in CI, so about 5 % is likely real.
+- [x] 2026-12-25 **G11** flow typing in three bounded steps ([ADR 0067](../decisions/0067-flow-typing-in-three-bounded-steps.md)). It answers the first three points of #313; the issue stays open for the fourth, arithmetic on arrays, where only Go to Definition has no answer. The instrument is `bun tools/lsp-audit/flow-typing-sweep.ts`, new, beside the parity sweep of T1.
+  - Accesses that the code before them says something about, with a missing or wrong answer: corpus 8 of 72 → 0; Roxen 6.1, a sample of 2,000, 1,364 of 1,691 → 2. The two are named in the ADR.
+  - `tests/lsp/flowTyping.test.ts` and `mappingKeys.test.ts`, judged by both Pike versions: 61 of 153 cases pass on `main` → 153.
+  - Wrong answers: in 7,500 accesses of Roxen the builds differ in 789 places. 156 types were read against the source, 633 lists with 4,987 keys were checked by a script of its own, and 157 places of Pike's library against the compiler. Six defects were found and fixed, 0 are left.
+  - Completion that offers nothing, 2,000 accesses each: Roxen 775 → 317, Pike's library 555 → 271. Accesses with a miss: Roxen 9 → 9, library 56 → 50.
+  - `audit:rename`, `audit:rename-used` and `audit:references`: the numbers of `main`. They do not read flow, and rename refuses where it refused.
+  - 2026-12-25 **After a review that found two hangs `main` does not have** ([#406](https://github.com/TheSmuks/pike-language-server/pull/406)). One long word on a line: `OPEN_INDEX` tried each start of the word against the whole rest of the line. A long chain of `else if`, calls or operands: the parent of each bracket was looked for from the root of the file. Its cases, before → after (`main`), in ms: quote behind 40 KB of hex 3,891 → 5 (19); a chain of 20,000 names 2,805 → 10 (9); last arm of 800 `else if` 4,956 → 91 (17); 600 chained calls 2,981 → 31 (9). A second request waited as long, and now waits less than the first takes.
+  - `tests/perf/requestGrowth.test.ts` pins the property: 18 shapes of code, each for completion, hover and definition. Twice the code may cost less than three times the CPU, measured over two doublings, and a second request is answered during the first. On 882847f 19 of its 55 cases fail, for both hangs among others, and found two more: long white space before `->`, 170 s in the standalone binary, and nested brackets, on `main` too.
+  - The same review: 8 of 1,105 library members had lost their hover after a type check → 0. Ten had a worse signature than on `main` → 6, all methods in C for which `main` shows the global function of that name.
+  - Cost against `main`: CPU 1.020, heap after a collection 1.012, peak RSS 1.000. `library-requests.mjs`, the fastest of six alternating runs of each request: p95 of completion 6.3 → 5.8 ms, of hover 10.7 → 11.0 ms. On Roxen: the parity sweep over 1,000 accesses, both builds side by side, p95 of completion 475 → 473 ms; `session-probe.mjs`, twelve alternating pairs, p95 of completion 281 → 265 ms, of hover 194 → 196 ms.
 - [x] 2026-12-25 **G8** renaming a file updates the lines that name it ([ADR 0066](../decisions/0066-renaming-a-file-updates-the-lines-that-name-it.md), [guide](../other-editors.md#renaming-a-file)). The instrument is `bun run audit:file-rename`: every file renamed in its place, and `pike` run before and after.
   - Renames that break a program without a word: corpus 13 of 87 → 0, `tests/fixtures/rename` with the two-folder fixtures of #399 68 of 118 → 0, `tests/fixtures/file-rename` 18 of 29 → 0. Programs broken: 15, 90 and 27 → 0.
   - After the review of #403: 162 more programs, each one way to name a file or one new name in use (`audit:file-rename-programs`), 0 broken without a word on Pike 8.0.1116 and 8.0.1956. The first version broke 83 of the first 147. 50 are edited, 59 flagged, 45 declined, 8 untouched. The other 15 have the name in a string that is compiled: the round of fixes had lost the message for ten of them.
@@ -434,6 +450,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 Go to Definition gets no fallback to the only reachable class that declares a member. The rule set beforehand was 9 of 10 right; a hand-read sample gave 7 of 35 (ADR 0049).
 - 2026-12-25 **Fewer, larger landings.** After a day, 27 pull requests and 76 issues were open: each item came back as a stack of three to six pull requests, drew a review with 16 to 24 findings and a fix round, and each agent filed four to six issues. The owner called it a loop. From now on: one pull request per item, one blocker-only review, one fix round at most, observations in "Noticed, not done", two agents at most. "How to work an item" says the same.
 - 2026-12-25 The owner asked whether Lean or something like it can prove the server. Nothing proves existing TypeScript; Dafny and Quint were looked at and not taken; G17 is what was taken, and the wiring fix got a generated test. Evidence: research note `proving-or-model-checking-a-typescript-language-server-what`.
+- 2026-12-25 Until #402, a fix round merged on the author's report and green checks (#393, #396, #399, #401). From #403 on the reviewer confirms the fix round at the final head; the fix rounds of #399 and #401 are confirmed afterwards on `main`.
 - 2026-12-25 The owner asked for faster landings. From here the remaining items land in batches by dependency, one branch, one pull request and one review per batch, commits still one concern each so that a part with a blocker can be cut. This sets aside AGENTS.md rule 5 (one pull request per item) for this backlog only.
 - 2026-12-25 A blocker is something that makes a user worse off than `main`: a program lost that `main` keeps, a crash, a hang, a security regression, a broken release. Wrong output that `main` has too is tracked with its reproduction and does not stop a landing.
 
@@ -617,6 +634,24 @@ From G16 (`feat/definition-c-symbols`):
 - Go to Definition on `h["read"]` has no page for the string, only `h->read` has.
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
 - A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
+
+From G11 (`feat/flow-typing`):
+
+- **Known wrong output, on `main` too.** Members of a library class that has a C part come and go with the files a server has read before. `Tools.pmod/AutoDoc.pmod/MirarDocParser.pike:499`, `parser->parse_tag_name`: 54 members, or none. `completion-parity-sweep.ts` over a copy of Pike's `lib/modules`, `--sample 2000 --seed 280`, once with `--jobs 4` and once with `--jobs 5`: 13 of 2,000 accesses differ on `main`.
+- **Known wrong output, on `main` too.** `object a = Cat(), b; [a, b] = ({ Dog(), Cat() }); a->` offers the members of `Cat`. ADR 0067 keeps the old guess after an assignment whose value nothing here types, and the guess does not see this assignment. It does not see `foreach (cats, o)` for an `o` declared before either. In one of the review's random programs `main` offered the right class all the same, because its guess also took every value that `p` has anywhere for the `p` in `o = p`; flow knows the one `p` holds there. Seeing the two forms means more patterns in the text scan of the guess (`variableSources.ts`), not a line.
+- The guess for a half-typed line can offer a class that `main` did not offer in the same half-typed line, when both offer it once the line is finished: one of 152 places in random programs (seed 107).
+- Hover on `setxattr`, `removexattr` and `listxattr` of a `Stdio.File` leaves out arguments or the result: the bundled index has them wrong, and they are in C, so no source corrects it. The same on `main` for a declared variable.
+- Completion below 1,000 `else if` in a row takes 0.05 s on `main`, below 2,000 it takes 0.6 s, and below 4,000 it offers nothing. Here it is the same. The 0.6 s are the indexing of the file: `collectBlock` in `declarationCollector.ts` asks for `node.parent`, which searches from the root.
+- Completion on a receiver that flow reads parses the function around the caret once more, finished: 0.1 s for each 1,000 lines of that one function. `main` parses it only when it finds no members. An incremental parse from the tree there is would save most of it.
+- Definition behind 18,000 lines that name four variables costs 0.3 to 0.5 s (`main` 0.1), in proportion to the lines. One line of 190,000 characters costs a hover on a key 0.15 s (`main` 0.02).
+- In a half-typed loop the guess lacks what the loop assigns below: `object o = Cat(); while (z--) { o->| \n o = Dog(); }` offers `Cat` alone, the finished line both.
+- `foreach (({ Dog() }), object q) q->bark();` has completion, but no hover and no Go to Definition: the list is a literal, whose elements only the compiler types.
+- `Animal o = (object) Stone(); o->`: with a class that has nothing to do with the declared one, the declaration stands. Roxen's `config_interface/sites/drop_module.pike:62` does this.
+- `sscanf(o->` has no tree until its format is written: the grammar wants both.
+- `hoverHandler.ts`, `withCompilerType`: `!canAskCompiler(ctx, uri)` tests a promise, so it never stops early. The function it calls asks again and waits, so only time is lost.
+- Opening Roxen's `etc/modules/RXML.pmod/module.pmod` costs the server 9 s of CPU in some sessions of `session-probe.mjs` and 1.3 s in the others, on `main` too (5 of 12 there, 4 of 12 here). The cause was not looked for.
+- The compiler crash of #349 has one more first line in the log, `Backtrace at time of fatal:`, that `tools/edit-fuzz/known-failures.json` does not list, so the fuzzer reports it as new: seed 314153, `scope-for-catch.pike`, the same on `main`.
+- `tests/tooling/rename-reference-sweeps.test.ts` fails when another test process writes into `corpus/files/__test_tmp__` meanwhile. Not in `bun test`, which runs one file at a time.
 
 From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <cases> [filter]` in `~/work/pike-audit-prototypes/review-403/`. In the first three the program breaks as it does without a file rename in the server:
 

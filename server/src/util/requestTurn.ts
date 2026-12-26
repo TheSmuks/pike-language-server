@@ -10,9 +10,8 @@ import { LSPErrorCodes, ResponseError } from "vscode-languageserver/node";
 const TURN_MS_MAX = 20;
 
 export class RequestTurn {
-  private startedAt = -TURN_MS_MAX;
-
-  constructor(private readonly token: CancellationToken | undefined) {}
+  /** A search starts with the other requests' turn. One that is mostly short begins with its own: `performance.now()`. */
+  constructor(private readonly token: CancellationToken | undefined, private startedAt = -TURN_MS_MAX) {}
 
   /** To be asked between two pieces of work. Throws the error that answers a cancelled request. */
   async next(): Promise<void> {
