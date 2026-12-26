@@ -29,7 +29,11 @@ import { findVariable, getStaticValue } from "@eslint-community/eslint-utils";
 import { build } from "esbuild";
 import { Linter, type Rule, type SourceCode } from "eslint";
 import { check as judge } from "recheck";
-import type { CallExpression, Literal, NewExpression, Node, SpreadElement } from "estree";
+
+/** The syntax nodes, by way of eslint: the package that names them is not one of ours. */
+type Node = Parameters<SourceCode["getAncestors"]>[0];
+type Call = NodeOf<"CallExpression" | "NewExpression">;
+type NodeOf<Type extends Node["type"]> = Extract<Node, { type: Type }>;
 
 const ROOT = resolve(import.meta.dir, "..");
 const CANARIES = resolve(ROOT, "tests/quality-gates/fixtures/regexp-cost/canary");
@@ -76,12 +80,12 @@ async function join(folder: string): Promise<{ code: string; fileCount: number }
 }
 
 /** The text of an expression that a pattern is made of. */
-function textOf(node: Node | SpreadElement, source: SourceCode, depth = 0): string {
+function textOf(node: Node, source: SourceCode, depth = 0): string {
   const scope = source.getScope(node);
   const known = getStaticValue(node, scope);
   if (known) return known.value instanceof RegExp ? known.value.source : String(known.value);
   if (depth > DEPTH_MAX) return UNKNOWN;
-  const read = (part: Node | SpreadElement): string => textOf(part, source, depth + 1);
+  const read = (part: Node): string => textOf(part, source, depth + 1);
   switch (node.type) {
     case "Identifier": {
       // The only thing it is ever set to. A parameter is set by nobody here.
@@ -107,23 +111,23 @@ function textOf(node: Node | SpreadElement, source: SourceCode, depth = 0): stri
 }
 
 /** `["a", "b"].join("|")`. */
-function joinedText({ callee, arguments: [separator] }: CallExpression | NewExpression, source: SourceCode, read: (part: Node) => string): string {
+function joinedText({ callee, arguments: [separator] }: Call, source: SourceCode, read: (part: Node) => string): string {
   if (callee.type !== "MemberExpression" || callee.object.type !== "ArrayExpression" || !separator) return UNKNOWN;
   if (source.getText(callee.property) !== "join") return UNKNOWN;
   return callee.object.elements.map(element => element ? read(element) : "").join(read(separator));
 }
 
-const isRegExp = ({ callee }: CallExpression | NewExpression): boolean => callee.type === "Identifier" && callee.name === "RegExp";
+const isRegExp = ({ callee }: Call): boolean => callee.type === "Identifier" && callee.name === "RegExp";
 
 /** Collects the patterns of a script: `/…/` as it is, `RegExp(…)` written out. */
 const collector = (written: Written[]): Rule.RuleModule => ({
   create: ({ sourceCode }) => {
     const add = (node: Node, pattern: string, flags: string): void => { written.push({ line: node.loc?.start.line ?? 0, pattern, flags }); };
-    const collect = (node: CallExpression | NewExpression): void => {
+    const collect = (node: Call): void => {
       const [pattern, flags] = node.arguments;
       if (isRegExp(node) && pattern) add(node, textOf(pattern, sourceCode), flags ? textOf(flags, sourceCode) : "");
     };
-    const literal = (node: Literal): void => { if ("regex" in node && node.regex) add(node, node.regex.pattern, node.regex.flags); };
+    const literal = (node: NodeOf<"Literal">): void => { if ("regex" in node && node.regex) add(node, node.regex.pattern, node.regex.flags); };
     return { NewExpression: collect, CallExpression: collect, Literal: literal };
   },
 });
