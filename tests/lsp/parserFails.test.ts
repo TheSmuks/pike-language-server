@@ -32,11 +32,15 @@ function refusalOf(source: string, uri: string): UnreadableText {
   throw new Error("The text was not refused");
 }
 
-/** How often tree-sitter parses while `work` runs. */
-async function parsesDuring(work: () => Promise<unknown>): Promise<number> {
+/** How often tree-sitter parses a text that begins with this while `work` runs. */
+async function parsesDuring(work: () => Promise<unknown>, beginning = ""): Promise<number> {
   const { parse: original } = Parser.prototype;
   let parses = 0;
-  Parser.prototype.parse = function (...args) { parses++; return original.apply(this, args); };
+  Parser.prototype.parse = function (...args) {
+    const text = typeof args[0] === "string" ? args[0] : args[0](0, { row: 0, column: 0 });
+    if (text?.startsWith(beginning)) parses++;
+    return original.apply(this, args);
+  };
   try {
     await work();
   } finally {
@@ -126,11 +130,11 @@ test("completion parses no second time what was slow to parse", async () => {
       const before = text.slice(0, text.indexOf("x->\n") + 3).split("\n");
       const position = { line: before.length - 1, character: before[before.length - 1].length };
       await server.client.sendRequest("textDocument/hover", { textDocument: { uri }, position });
-      return await parsesDuring(() => server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position }));
+      return await parsesDuring(() => server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position }), "class Dog");
     };
-    // The word before the caret, and a finished copy of the text once.
-    expect(await parsesFor(10)).toBe(2);
-    expect(await parsesFor(2_000)).toBe(1);
+    // A finished copy of the text. The word before the caret is parsed, too, but only by the first who asks.
+    expect(await parsesFor(10)).toBe(1);
+    expect(await parsesFor(2_000)).toBe(0);
   } finally {
     await server.teardown();
   }
