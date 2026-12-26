@@ -62,6 +62,12 @@ thing you trust before pushing.
   demotes non-open files once heapUsed passes ~410 MB. A Roxen session (heap 70–190 MB, RSS ~400 MB)
   no longer triggers it; when it compared RSS it demoted mid-bench (#205). Benches should still check
   the `pike/log` notifications for "demoted", and global queries hold demotion while they run (ADR 0039).
+- **Two agents in heavy steps at once get one of them killed** (seen 2026-12-26; the day before, one agent
+  with 25 `pike` jobs at once was enough: `systemd-oomd` ends the session with the most processes when memory
+  pressure in the user session passes 50 %). A serial
+  `bun test` holds up to 190 Pike workers, and the rename sweeps start seven servers. When more than one agent
+  works on this machine, each runs a suite, a sweep or a build as `flock ~/.cache/pls-scratch/heavy.lock <command>`,
+  one step per lock, and commits before it starts one: what is not committed is all that a kill can cost.
 - **Perf bench recipe**: `bun run build`, then `node tools/perf/session-probe.mjs . /tank/projects/roxen-6.1/server <scratch>`
   replays an editing session and prints CPU, RSS, heap, idle cost and latencies. `--cpu-prof <dir>` profiles the server,
   `--answers <file>` saves every answer so two builds can be compared. Alternate old and new builds, and compare CPU ms:
