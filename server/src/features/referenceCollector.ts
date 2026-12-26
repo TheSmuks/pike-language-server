@@ -365,7 +365,10 @@ function collectScopeRef(node: Node, state: BuildState): void {
   const scopeNode = node.childForFieldName('scope');
   if (!nameNode) return;
 
-  const name = nameNode.text;
+  // `` ::`total() `` calls the inherited getter, declared as `total`.
+  const property = propertyNameOf(nameNode.text);
+  const name = property ?? nameNode.text;
+  const { line, character } = toLoc(nameNode.startPosition);
 
   // Resolve via scope specifier (e.g., A::foo, ::create)
   let declId: number | null = null;
@@ -376,7 +379,7 @@ function collectScopeRef(node: Node, state: BuildState): void {
 
   state.references.push({
     name,
-    loc: toLoc(nameNode.startPosition),
+    loc: { line, character: property ? character + 1 : character },
     // `Outer::this` leads to the class but does not spell it: renaming the
     // class must leave it alone, as it does a plain `this`.
     kind: name === 'this' ? 'this_ref' : 'scope_access',
