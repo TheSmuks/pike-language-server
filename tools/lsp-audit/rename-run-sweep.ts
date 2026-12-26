@@ -38,7 +38,8 @@ import { basename, join, resolve } from "node:path";
 import { flag, foldersIn, inParallel, readWorkspace, SERVER_STATES, useOwnCache, type Position, type ServerState, type Workspace } from "./audit-session";
 import { writeKnownFailures, type Failures } from "./known-failures";
 import {
-  askInEveryState, askInProcesses, disagreements, editedPlaces, NEW_NAME, refusals, type RenameAnswer, type StateAnswers, type TextEdit,
+  askForNewNames, askInEveryState, askInProcesses, disagreements, editedPlaces, isExplained, NEW_NAME, refusals, said,
+  type RenameAnswer, type StateAnswers, type TextEdit,
 } from "./rename-answers";
 import { initParser } from "../../server/src/parser";
 
@@ -323,6 +324,29 @@ export async function judgeRenames(workspace: Workspace, renames: Rename[], jobs
   return sweep;
 }
 
+/** The new names that a fixture lists, judged: added to the failures of its sweep. */
+async function sweepNewNames(workspace: Workspace, sweep: RenameSweep, serverPath?: string): Promise<void> {
+  const answers = await askForNewNames(workspace, serverPath);
+  const renames: Rename[] = [];
+  for (const state of SERVER_STATES) {
+    for (const [index, answer] of answers[state].entries()) {
+      const { key, name, edits, newName, refusal } = answer;
+      const open = answers.open[index];
+      if (state !== "open" && said(answer) === said(open)) continue;
+      if (state !== "open") sweep.failures.disagrees[`${key} ${state}`] = `${said(answer)}; with every file open: ${said(open)}`;
+      if (refusal === null) renames.push({ key: state === "open" ? key : `${key} ${state}`, name, edits, states: [state], newName });
+      else sweep.failures[isExplained(refusal) ? "refused" : "unexplained"][key] = refusal;
+    }
+  }
+  if (renames.length === 0) return;
+  const { failures: { broken }, ran, pikeRuns, unjudged } = await judgeRenames(workspace, renames, 1);
+  Object.assign(sweep.failures.broken, broken);
+  sweep.unjudged.push(...unjudged);
+  sweep.renames += renames.length;
+  sweep.ran += ran;
+  sweep.pikeRuns += pikeRuns;
+}
+
 function emptySweep(): RenameSweep {
   const none = (): RenameSweep["states"][ServerState] => ({ asked: 0, refused: 0, renames: 0, broken: 0 });
   return {
@@ -339,6 +363,7 @@ export async function sweepFixtures(directory: string, serverPath?: string): Pro
   await inParallel(names, FIXTURES_MAX, async (name) => {
     const workspace = readWorkspace(join(directory, name));
     const sweep = await runRenameSweep(workspace, await askInEveryState(workspace, serverPath), 1);
+    await sweepNewNames(workspace, sweep, serverPath);
     for (const count of ["programs", "renames", "ran", "compiled", "pikeRuns"] as const) total[count] += sweep[count];
     for (const list of ["unstable", "unjudged"] as const) total[list].push(...sweep[list].map(each => `${name}/${each}`));
     for (const state of SERVER_STATES) {

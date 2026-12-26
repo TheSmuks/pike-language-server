@@ -12,7 +12,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -121,6 +121,39 @@ export async function askForRenames(
   return answers;
 }
 
+/** New names that a fixture has rename asked for, by the place of the old one: `[{ "at": "main.pike:1:5", "to": "tool" }]`. */
+const NEW_NAMES_FILE = "new-names.json";
+
+export interface NewNameAnswer extends RenameAnswer { newName: string }
+
+/** What each state says to the new names of a fixture, each from a server that was asked nothing before. */
+export async function askForNewNames(workspace: Workspace, serverPath?: string): Promise<Record<ServerState, NewNameAnswer[]>> {
+  const answers: Record<ServerState, NewNameAnswer[]> = { open: [], first: [], later: [] };
+  const path = join(workspace.root, NEW_NAMES_FILE);
+  if (!existsSync(path)) return answers;
+  const wanted = (JSON.parse(readFileSync(path, "utf8")) as Array<{ at: string; to: string }>).map(({ at, to }) => {
+    const [file, line, character] = at.split(":");
+    const position = { line: Number(line) - 1, character: Number(character) - 1 };
+    const name = namesIn(workspace, file).find(({ at: place }) => place.line === position.line && place.character === position.character)?.name;
+    if (name === undefined) throw new Error(`${path}: no name at ${at}`);
+    return { file, position, name, to };
+  });
+  for (const state of SERVER_STATES) {
+    const sessions = await sessionsIn(state, workspace, serverPath);
+    try {
+      for (const { file, position, name, to } of wanted) {
+        const session = await sessions.open(file);
+        const answer = await askForRename(session, file, name, position, to);
+        await session.close();
+        answers[state].push({ ...answer, key: `${answer.key} to ${to}`, newName: to });
+      }
+    } finally {
+      await sessions.dispose();
+    }
+  }
+  return answers;
+}
+
 /** Every state, one after the other: for a small workspace. */
 export async function askInEveryState(workspace: Workspace, serverPath?: string): Promise<Record<ServerState, StateAnswers>> {
   const answers = {} as Record<ServerState, StateAnswers>;
@@ -153,7 +186,7 @@ export function editedPlaces({ edits }: RenameAnswer): string[] {
   return [...edits].flatMap(([file, list]) => list.map(edit => placeKey(file, edit.range.start))).sort();
 }
 
-const said = (answer: RenameAnswer): string => answer.refusal ?? `edits ${editedPlaces(answer).join(" ")}`;
+export const said = (answer: RenameAnswer): string => answer.refusal ?? `edits ${editedPlaces(answer).join(" ")}`;
 
 /**
  * Where two answers that should be the same are not: rename and references, two
