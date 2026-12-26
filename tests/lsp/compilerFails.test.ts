@@ -1,13 +1,16 @@
 /**
  * When Pike fails, the file does not look clean, and the same failure is not
- * asked for again (#349).
+ * asked for again (#349, #373).
  *
  * Goal: a crash, a pause, an answer that is too long and a compile that gives
  * up without a word are all said in the file. Method: texts that make the real Pike fail each time, asked of
  * the worker and of a whole server.
  */
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DiagnosticManager } from "../../server/src/features/diagnosticManager";
 import { PikeWorker, type DiagnoseResult } from "../../server/src/features/pikeWorker";
 import { initParser } from "../../server/src/parser";
@@ -18,7 +21,12 @@ import { poll, startStdioServer, type StdioServer } from "../helpers/stdioClient
 const CRASHES = ["class a h", "class b h", "class c h"];
 const WORKER = { pikeBinaryPath: PIKE_BINARY, niceValue: 0, requestTimeoutMs: 20_000 };
 
-beforeAll(() => initParser());
+let directory: string;
+beforeAll(async () => {
+  directory = mkdtempSync(join(tmpdir(), "compiler-fails-"));
+  await initParser();
+});
+afterAll(() => { rmSync(directory, { recursive: true, force: true }); });
 
 interface Shown { code: string; message: string }
 /** The last list of problems of a file that holds one with this code. */
@@ -117,3 +125,17 @@ describe("a compile without an answer", () => {
     expect(await shownFor([{ ...FAILED, notAsked: "paused", askAgainInMs: 5 }, { ...FAILED, exit_code: 0 }], 2)).toEqual([["paused"], []]);
   });
 });
+
+test("a Pike process that ignores SIGTERM is killed", async () => {
+  const pike = join(directory, "ignores");
+  writeFileSync(pike, "#!/bin/sh\ntrap '' TERM\necho ready >&2\nwhile read -r line; do :; done\nwhile :; do sleep 0.1; done\n");
+  chmodSync(pike, 0o755);
+  const worker = new PikeWorker({ ...WORKER, pikeBinaryPath: pike });
+  const waiting = worker.ping().catch(() => {});
+  const { proc } = worker as unknown as { proc: import("node:child_process").ChildProcess };
+  // Before that line the trap is not set.
+  await new Promise(resolve => proc.stderr!.once("data", resolve));
+  worker.stop();
+  await waiting;
+  expect(await poll(() => proc.signalCode)).toBe("SIGKILL");
+}, 30_000);
