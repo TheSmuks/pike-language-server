@@ -26,7 +26,7 @@ import { buildWorkspaceEdit } from "./rename";
 import { placeOfUse } from "./renameRefusal";
 import { misspelledPlace, type Spelling } from "./renameText";
 import { mayHide, stringLiterals } from "./stringLiterals";
-import { withSweepableIndex } from "./restoreLiveEntries";
+import { FILES_CHANGING, fromSteadyTables, withSweepableIndex } from "./restoreLiveEntries";
 import { RequestTurn } from "../util/requestTurn";
 import { logInfo } from "../util/errorLog";
 import { normalizeUri, uriToPath } from "../util/uri";
@@ -114,8 +114,15 @@ async function planFileRename(ctx: NavigationContext, changes: readonly PathChan
 }
 
 async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
+  return await fromSteadyTables<Plan>(
+    () => prepareNameQuery(ctx, stemOf(from), token, stemOf(to)),
+    () => planFromTables(ctx, { from, to }, token),
+    () => ({ kind: "declined", reason: FILES_CHANGING, isNamed: true }),
+  ) ?? NONE;
+}
+
+async function planFromTables(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
   const { index } = ctx;
-  if (!await prepareNameQuery(ctx, stemOf(from), token, stemOf(to))) return NONE;
   const texts = await textsOf(index);
   const mentions = await mentionsOf(index, texts, from, token);
   const places = placesOf(mentions);

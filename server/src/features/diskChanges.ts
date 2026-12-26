@@ -31,7 +31,10 @@ export async function applyDiskChanges(ctx: ServerContext, changes: DiskChanges)
   if (deleted.length > 0 || changes.created.length > 0) index.forgetResolvedNames();
 
   const changed = new Set([...changes.written, ...deleted]);
-  const naming = [...filesNaming(ctx, changes.created), ...openDocumentsNaming(ctx, [...changes.created, ...deleted])];
+  // Who found each new file already learns nothing from it: a document made just now is told of when it opens.
+  const finders = changes.created.map((uri) => index.getDependents(uri));
+  const naming = [...filesNaming(ctx, changes.created), ...openDocumentsNaming(ctx, [...changes.created, ...deleted])]
+    .filter((uri) => deleted.length > 0 || !finders.every((found) => found.has(uri)));
   const dependents = new Set([...naming, ...allDependents(ctx, [...changed, ...naming])]);
   for (const uri of changed) forgetFile(ctx, uri);
   for (const uri of deleted) {

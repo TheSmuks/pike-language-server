@@ -18,7 +18,7 @@ import type { NavigationContext } from "./navigationHandler";
 import { HEADER_EXTENSIONS, indexWorkspaceFiles, PROGRAM_EXTENSIONS } from "./backgroundIndex";
 import { findersOf } from "./foundByName";
 import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
-import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, type IsSteady, type RestoreNameFilter } from "./restoreLiveEntries";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -116,23 +116,26 @@ async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boole
  * resolve and restore the files that spell it. Without a name, every file.
  * `otherName` is one more that the query matches: a rename's new name.
  *
- * Returns false when the request was cancelled meanwhile.
+ * Null when the request was cancelled meanwhile. Else what tells whether the
+ * tables are still those that the query was prepared with: see `fromSteadyTables`.
  */
 export async function prepareNameQuery(
   ctx: NavigationContext,
   name: string | undefined,
   token: CancellationToken,
   otherName?: string,
-): Promise<boolean> {
-  if (!await prepareFor(ctx, name, token)) return false;
-  if (name === undefined || otherName === undefined) return true;
+): Promise<IsSteady | null> {
+  const isSteady = await prepareFor(ctx, name, token);
+  if (!isSteady || name === undefined || otherName === undefined) return isSteady;
   // What declares the name is known now, and with it who can look it up.
-  return await prepareFor(ctx, otherName, token, findersOf(ctx.index, name));
+  const findsIt = findersOf(ctx.index, name);
+  // The files of the first name again: what is read for the second can have emptied them.
+  return await prepareFor(ctx, otherName, token, text => text.includes(name) || findsIt(text));
 }
 
 async function prepareFor(
   ctx: NavigationContext, identifier: string | undefined, token: CancellationToken, isWantedToo: (text: string) => boolean = () => false,
-): Promise<boolean> {
+): Promise<IsSteady | null> {
   const prepare = async (): Promise<number> => await prepareGlobalQuery({
     connection: ctx.connection,
     index: ctx.index,
@@ -151,7 +154,7 @@ async function prepareFor(
   await filesOnDisk.settled();
   // Files that named them in vain lost their tables, and get them back here.
   if (filesOnDisk.takenIn !== takenIn) await prepare();
-  if (token.isCancellationRequested) return false;
+  if (token.isCancellationRequested) return null;
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files
   // and that empties their dependents again.
@@ -159,8 +162,8 @@ async function prepareFor(
     isWanted: text => text.includes(identifier) || isWantedToo(text),
     openText: uri => ctx.documents.get(uri)?.getText(),
   };
-  await restoreEmptyLiveEntries(ctx.index, filter);
-  return !token.isCancellationRequested;
+  const isSteady = await restoreEmptyLiveEntries(ctx.index, filter);
+  return token.isCancellationRequested ? null : isSteady;
 }
 
 /**
