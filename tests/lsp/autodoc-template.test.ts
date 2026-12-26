@@ -6,7 +6,8 @@
  * populated with parameter names and return type.
  */
 import { describe, test, expect, beforeAll } from "bun:test";
-import { initParser } from "../../server/src/parser";
+import { initParser, parse } from "../../server/src/parser";
+import { buildSymbolTable } from "../../server/src/features/symbolTable";
 import { produceAutodocTemplateActions } from "../../server/src/features/autodocTemplate";
 import type { CodeActionParams } from "vscode-languageserver/node";
 
@@ -27,7 +28,7 @@ describe("Autodoc template — //!! trigger", () => {
       },
       context: { diagnostics: [] },
     };
-    return produceAutodocTemplateActions(params, source);
+    return produceAutodocTemplateActions(params, source, buildSymbolTable(parse(source, uri), uri, 0, undefined, source));
   }
 
   test("generates autodoc skeleton for function with parameters", () => {

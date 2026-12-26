@@ -23,15 +23,16 @@ export interface UncompiledRegion {
  * other condition counts as compiled, so its errors stay errors.
  */
 export function uncompiledRegions(root: Node): UncompiledRegion[] {
-  const directives = root.descendantsOfType(['preproc_if', 'preproc_branch', 'preproc_endif']);
+  // One walk for both: a walk over a large file with errors takes 0.3 s.
+  const found = root.descendantsOfType(['preproc_if', 'preproc_branch', 'preproc_endif', 'preproc_define']);
   const defined = new Set(
-    root.descendantsOfType('preproc_define').map((node) => node?.childForFieldName('name')?.text),
+    found.filter((node) => node.type === 'preproc_define').map((node) => node.childForFieldName('name')?.text),
   );
   const regions: UncompiledRegion[] = [];
   const open: ({ startRow: number; macro: string | null } | undefined)[] = [];
 
-  for (const node of directives) {
-    if (!node) continue;
+  for (const node of found) {
+    if (node.type === 'preproc_define') continue;
     if (node.type === 'preproc_if') {
       const macro = uncompiledUnless(node.text, defined);
       open.push(macro === undefined ? undefined : { startRow: node.startPosition.row, macro });

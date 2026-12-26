@@ -121,10 +121,12 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
     const document = ctx.documents.get(params.textDocument.uri);
     if (!document) return [];
     const text = document.getText();
+    // Null for a text that the parser refuses.
+    const table = await ctx.getSymbolTable(document.uri);
     const insertPragma = kindRequested(params.context.only, INSERT_PRAGMA_KIND) ? ctx.diagnosticManager.insertPragmaAction(document) : null;
     return [...await produceCodeActions(params, {
       document,
-      table: await ctx.getSymbolTable(document.uri),
+      table,
       stdlibIndex: ctx.stdlibIndex,
       predefBuiltins: ctx.predefBuiltins,
       snippetEdits: ctx.clientFeatures.editSnippets,
@@ -133,8 +135,8 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       token,
     }),
       ...(insertPragma ? [insertPragma] : []),
-      ...produceAutodocTemplateActions(params, text),
-      ...produceGetterSetterActions(params, text, { stdlibModules })];
+      ...(table ? produceAutodocTemplateActions(params, text, table) : []),
+      ...(table ? produceGetterSetterActions(params, text, table, { stdlibModules }) : [])];
   });
 }
 
