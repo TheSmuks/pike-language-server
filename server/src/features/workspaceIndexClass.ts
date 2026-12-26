@@ -17,7 +17,7 @@ import { type ResolutionContext } from "./workspaceResolution";
 import type { OpenDocuments } from "./accessResolver";
 import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { warmResolverCache, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
 import { IncludePreparation } from "./includePreparation";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
@@ -138,10 +138,8 @@ export class WorkspaceIndex {
       // Pre-warm the ModuleResolver cache so buildSymbolTable can do sync cross-file wiring
       bump("depResolutionCalls");
       const nodes = listSymbolTableNodes(tree);
-      const warmCacheResult = await measureAsync("warmResolverCache", () =>
-        warmResolverCache(this.depCtx(), nodes, normalizedUri));
-
-      await this.includes.prepare(normalizedUri, includedUris(warmCacheResult));
+      const warmCacheResult = await this.includes.prepareNames(normalizedUri, () => measureAsync("warmResolverCache", () =>
+        warmResolverCache(this.depCtx(), nodes, normalizedUri)));
       const contentHash = hashContent(content);
       const adapter = createSyncIndexAdapter(this);
       // Read again after the await: a concurrent upsert may have stored a table.
@@ -428,6 +426,7 @@ export class WorkspaceIndex {
 
   /** Look names up on disk again: a file has appeared or is gone. */
   forgetResolvedNames(): void {
+    this.includes.namesForgotten++;
     this.scopedResolvers.clear();
     this.resolver.clearCache();
     forgetRealUris();

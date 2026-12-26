@@ -95,4 +95,21 @@ describe("a watched change on an included file keeps it resolvable", () => {
     // helper_a moved down by the two comment lines that were prepended.
     expect(after!.range.start.line, "must point at the NEW line, not the old one").toBe(2);
   });
+
+  test("a file that appears while the includer is read takes none of its names away", async () => {
+    const { index } = server.server;
+    const nameInHeader = (table: { references: { name: string; resolvesTo: number | null }[] } | null): unknown =>
+      table?.references.find(({ name }) => name === "helper_a")?.resolvesTo;
+    const original = index.getOrIndexSymbolTable.bind(index);
+    index.invalidate(mainUri);
+    let isForgotten = false;
+    index.getOrIndexSymbolTable = async (uri) => {
+      const table = await original(uri);
+      // What an event for a new file does, between resolving the names and the build.
+      if (uri === defsUri && !isForgotten) { isForgotten = true; index.forgetResolvedNames(); }
+      return table;
+    };
+    expect(nameInHeader(await original(mainUri))).toBeNumber();
+    expect(isForgotten).toBe(true);
+  });
 });
