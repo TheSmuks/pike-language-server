@@ -273,7 +273,7 @@ export function createHibernationHooks(
         "tree-sitter-pike.wasm",
       );
       const wasmHash = computeWasmHash(wasmPath);
-      await saveCache(indexRef.current.workspaceRoot, indexRef.current, wasmHash);
+      await saveCache(indexRef.current.cacheRoot, indexRef.current, wasmHash);
     },
     onClearIndex: () => { indexRef.current.clear(); },
     onStopWorker: () => { worker.stop(); },

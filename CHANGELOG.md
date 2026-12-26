@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was.
+- **Files and folders that are linked into the workspace are searched.** A rename and Find References left out the uses in a linked module folder.
 - **Rename no longer edits a member that a macro names far after its arrow.** With more than 500 spaces between `->` and the name, or with a comment or the end of a line there, `o->age` counted as the variable `age`. A macro of 300 KB no longer holds a rename for a minute.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.
 - **A file called like a builtin of Pike does not take its name.** Beside a `write.pike` on the module path, `write("a")` is still Pike's function, and Go to Definition, references and rename took it for the file.

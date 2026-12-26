@@ -19,6 +19,7 @@ import { isProgram, pathsInScope, programPaths, type SourceFile } from "./progra
 import { classNames, declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { isOwnToEachClass } from "./namesPikeCalls";
 import { containsRange } from "./scope-helpers";
+import { normalizeUri } from "../util/uri";
 import {
   INHERIT_DEPTH_MAX, inheritedProgramScope, resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
@@ -28,7 +29,7 @@ export interface OverrideFamily {
   declarations: Located[];
   /** A member of a library that one of them overrides. */
   library: Located | null;
-  /** The programs they are inherited from, by `keyOf` each. */
+  /** The programs they are inherited from, by `keyOfProgram` each. */
   ancestors: ReadonlyMap<string, Program>;
   /** A program with more ancestors above each other than are followed. */
   tooDeep: Located | null;
@@ -37,11 +38,14 @@ export interface OverrideFamily {
 /** A class or file, and the scope that holds its members. */
 export interface Program { file: SourceFile; scope: Scope }
 
-/** One text for one place: a declaration, or a whole file. */
+/** One text for one place: a declaration, or a whole file. A link and the file it leads to are two files to rename, with one text. */
 export function keyOf({ uri, decl }: Located): string {
   const { line, character } = decl.nameRange.start;
-  return isFile(decl) ? uri : `${uri}#${line}:${character}`;
+  return isFile(decl) ? uri : `${normalizeUri(uri)}#${line}:${character}`;
 }
+
+/** One text for one program, by whatever name it is inherited. */
+const keyOfProgram = (program: Located): string => isFile(program.decl) ? normalizeUri(program.uri) : keyOf(program);
 
 /** Does the declaration stand for a whole file? The name in an `add_constant("name", …)` is in no scope either. */
 export function isFile(decl: Declaration): boolean {
@@ -163,7 +167,7 @@ function programOf({ files }: Workspace, { uri, decl }: Located): Program | null
   return file && scope ? { file, scope } : null;
 }
 
-/** Every program that one inherits, itself apart, by `keyOf` each. */
+/** Every program that one inherits, itself apart, by `keyOfProgram` each. */
 export async function ancestorsOf(ctx: ResolutionContext, program: Program): Promise<ReadonlyMap<string, Program>> {
   const ancestors = new Map<string, Program>();
   await overriddenBy(searchFor(ctx, ""), program, ancestors, 0);
@@ -173,7 +177,7 @@ export async function ancestorsOf(ctx: ResolutionContext, program: Program): Pro
 /** The same key as the program has among the ancestors of another. */
 export function programKey(program: Program): string {
   const owner = classOf(program);
-  return owner ? keyOf(owner) : program.file.uri;
+  return owner ? keyOf(owner) : normalizeUri(program.file.uri);
 }
 
 /** The class a scope is the body of. */
@@ -253,14 +257,14 @@ async function overriddenBy(
   for (const path of pathsInScope(await programPaths(ctx, file), scope.id)) {
     if (path.decl.kind !== "inherit") continue;
     const program = await resolveInheritedProgram(ctx, file, path, programs);
-    if (!program || ancestors.has(keyOf(program))) continue;
+    if (!program || ancestors.has(keyOfProgram(program))) continue;
     // Cut short, the answer would lack an override and look complete.
     if (depth >= INHERIT_DEPTH_MAX) { search.tooDeep = program; return found; }
     const table = await liveSymbolTable(ctx, program.uri);
     const inherited = table && inheritedProgramScope(table, program.decl);
     if (!table || !inherited) continue;
-    const above: Program = { file: { table, uri: program.uri }, scope: inherited };
-    ancestors.set(keyOf(program), above);
+    const above: Program = { file: { table, uri: normalizeUri(program.uri) }, scope: inherited };
+    ancestors.set(keyOfProgram(program), above);
     const own = await membersNamed(ctx, above, name);
     found.push(...own);
     // Further up still counts as an ancestor, whoever declares the name.

@@ -42,6 +42,7 @@ import { registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
 import { registerCommandHandler } from "./serverCommands";
+import { withRealNames } from "./clientNames";
 import { fitAnswers } from "./features/fitAnswers";
 import { registerPullDiagnostics } from "./features/diagnosticDelivery";
 
@@ -60,8 +61,9 @@ export interface PikeServer {
   context: ServerContext;
 }
 
-export function createPikeServer(connection: Connection): PikeServer {
-  const ctx = createServerContext(connection);
+export function createPikeServer(toClient: Connection): PikeServer {
+  const connection = withRealNames(toClient, () => ctx.clientFolders);
+  const ctx: ServerContext = createServerContext(connection);
 
   // -- Initialization handlers --
   registerInitHandler(connection, ctx);

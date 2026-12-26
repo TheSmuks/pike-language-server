@@ -71,7 +71,7 @@ if (answer !== null) {
     try {
       const wasmPath = resolve(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), "tree-sitter-pike.wasm");
       const wasmHash = computeWasmHash(wasmPath);
-      await saveCache(server.index.workspaceRoot, server.index, wasmHash);
+      await saveCache(server.index.cacheRoot, server.index, wasmHash);
     } catch {
       // Cache save failure is non-critical — proceed to exit.
     }

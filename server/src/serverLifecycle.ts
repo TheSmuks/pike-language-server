@@ -395,7 +395,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
   // Lazy restore: prefer the lightweight manifest (stub entries, no symbol
   // tables resident) so startup stays fast and low-RAM. Fall back to the eager
   // per-file restore only for old caches written before the manifest existed.
-  const manifest = await loadManifest(index.workspaceRoot, currentWasmHash).catch(() => null);
+  const manifest = await loadManifest(index.cacheRoot, currentWasmHash).catch(() => null);
 
   if (isPikeAllowed()) warmUpPikeWorker(connection, worker, backgroundIndexEnabled);
 
@@ -405,7 +405,7 @@ export async function handleInitialized(ctx: InitializedContext): Promise<void> 
     logInfo(connection, `[init] step 7e: restored ${stubs} stubs, ${index.symbolIndex.size} resident symbols (lazy)`);
     startBackgroundIndexing(ctx);
   } else {
-    loadCache(index.workspaceRoot, currentWasmHash)
+    loadCache(index.cacheRoot, currentWasmHash)
       .catch((err) => { logError(connection, ErrorCategory.System, "[init] step 7e FAILED: cache load", err); return null; })
       .then((cached) => handleCacheLoad(connection, index, cached, ctx))
       .catch((err) => { logError(connection, ErrorCategory.System, "[init] step 7e: cache restore failed", err); });

@@ -36,7 +36,8 @@ import {
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { builtinNames } from "./builtinNames";
-import { foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
+import { folderOf, foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
+import { canonicalUri } from "../util/uri";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
 // Re-export pike detection utilities for backward compatibility
@@ -72,6 +73,14 @@ export interface ModuleResolverOptions {
 // ---------------------------------------------------------------------------
 // ModuleResolver
 // ---------------------------------------------------------------------------
+
+/**
+ * The index knows a file by its real path. One found through a linked folder
+ * would else be another file, with uses of its own (ADR 0068). A module folder
+ * keeps the slash it ends in.
+ */
+const realFolderUri = (uri: string): string => canonicalUri(uri) + (uri.endsWith("/") ? "/" : "");
+const inRealFolders = (result: ResolveResult | null): ResolveResult | null => result && { ...result, uri: realFolderUri(result.uri) };
 
 export class ModuleResolver {
   /** The paths of the workspace's folders. */
@@ -117,10 +126,10 @@ export class ModuleResolver {
     if (baseDir && isInside(baseDir, normalized)) return normalized;
     if (pikeHome && isInside(pikeHome, normalized)) return normalized;
     // Also allow any declared module/include/program paths
-    for (const allowed of [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths]) {
-      if (isInside(allowed, normalized)) return normalized;
-    }
-    return null;
+    const allowed = [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths];
+    if (allowed.some(folder => isInside(folder, normalized))) return normalized;
+    // An absolute path can be written with a link that leads into one of them.
+    return folderOf(allowed, normalized) === undefined ? null : normalized;
   }
 
   /**
@@ -157,7 +166,7 @@ export class ModuleResolver {
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const result = await this.doResolveModule(modulePath, currentFile);
+    const result = inRealFolders(await this.doResolveModule(modulePath, currentFile));
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -186,6 +195,7 @@ export class ModuleResolver {
       result = await this.resolveInheritModulePath(pathText, currentFile);
     }
 
+    result = inRealFolders(result);
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -195,7 +205,7 @@ export class ModuleResolver {
   async resolveImport(importPath: string, currentFile: string): Promise<ResolveResult | null> {
     if (importPath.startsWith('"')) {
       const uri = await resolveImportDirectory(this.includeDeps(), importPath.replace(/^"|"$/g, ""), currentFile);
-      return uri ? { uri, source: "relative" } : null;
+      return inRealFolders(uri ? { uri, source: "relative" } : null);
     }
     return this.resolveModule(importPath, currentFile);
   }
@@ -216,7 +226,8 @@ export class ModuleResolver {
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const result = await resolveIncludeUncached({ ...this.includeDeps(), includePaths: this.asSeenFrom(currentFile, this.includePaths) }, pathText, isSystem, currentFile);
+    const deps = { ...this.includeDeps(), includePaths: this.asSeenFrom(currentFile, this.includePaths) };
+    const result = inRealFolders(await resolveIncludeUncached(deps, pathText, isSystem, currentFile));
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -226,7 +237,7 @@ export class ModuleResolver {
   async resolveSubModule(parentUri: string, segment: string): Promise<string | null> {
     for (const folder of joinedModuleFolders(this.workspaceRoot, this.pikePaths.modulePaths, parentUri)) {
       const found = await resolveSubModule(folder, segment);
-      if (found) return found;
+      if (found) return realFolderUri(found);
     }
     return null;
   }

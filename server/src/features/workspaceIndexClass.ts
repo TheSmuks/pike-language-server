@@ -52,6 +52,8 @@ export class WorkspaceIndex {
 
   readonly resolver: ModuleResolver;
   readonly workspaceRoot: WorkspaceIndexOptions["workspaceRoot"];
+  /** The folders as the index cache is named after them: see `cachedFolders`. */
+  cacheRoot: WorkspaceIndexOptions["workspaceRoot"];
   readonly pikePaths: PikePaths;
   /** The detected Roxen installation, or null. Read by activation and hover. */
   readonly roxenPaths: RoxenPaths | null;
@@ -72,6 +74,7 @@ export class WorkspaceIndex {
 
   constructor(options: WorkspaceIndexOptions) {
     this.workspaceRoot = options.workspaceRoot;
+    this.cacheRoot = options.workspaceRoot;
     this.roxenPaths = options.roxenPaths ?? null;
     const built = buildResolvers(this.workspaceRoot, options.pikePaths, this.roxenPaths);
     this.pikePaths = built.pikePaths;

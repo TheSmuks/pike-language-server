@@ -13,7 +13,7 @@ import { readClientFeatures } from "./clientFeatures";
 import { DEFAULT_START_OPTIONS, readSettings } from "./settings";
 import { applySettings, effectiveSettings, pikePathOverrides } from "./applySettings";
 import { uriToPath } from "./util/uri";
-import { foldersNowhere, initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
+import { cachedFolders, foldersNowhere, initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
 import type { Tree } from "web-tree-sitter";
 import { parse, withBorrowedTree } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
@@ -109,6 +109,7 @@ export async function createWorkspaceIndex(ctx: ServerContext, workspaceRoot: Wo
     workspaceRoot, pikeBinaryPath, overrides, { mode: roxenMode, ...(roxenPath ? { explicitPath: roxenPath } : {}) },
   );
   newIndex.ignoreGlobs = [...indexIgnoreGlobs];
+  newIndex.cacheRoot = cachedFolders(ctx.clientFolders);
   ctx.index = newIndex;
   ctx.diagnosticManager.setIndex(newIndex);
   await logRoxenDetection(ctx, workspaceRoot, roxenMode, roxenPath);
@@ -208,7 +209,7 @@ async function indexFromDisk(ctx: ServerContext, targetUri: string): Promise<Fil
       logUnsupportedCharset(ctx.connection, `onDemandIndex(${filePath})`, declared),
     );
     // Fast path: hydrate a stub from cache when the source is unchanged.
-    if (await hydrateFromCache(ctx.index, ctx.index.workspaceRoot, targetUri, content)) {
+    if (await hydrateFromCache(ctx.index, ctx.index.cacheRoot, targetUri, content)) {
       return ctx.index.getFile(targetUri) ?? null;
     }
     // Parsed without a URI: the tree cache is for documents being edited, and

@@ -26,7 +26,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { scopeChain } from "./programPaths";
 import { containsRange } from "./scope-helpers";
 import { memoize } from "../util/memoize";
-import { uriToPath } from "../util/uri";
+import { normalizeUri, uriToPath } from "../util/uri";
 import type { ModuleResolver } from "./moduleResolver";
 
 /** A position whose surrounding scopes decide what a name means. */
@@ -162,8 +162,8 @@ async function inheritedMember(
 
 /** A declaration, in the table of the file that really holds it. */
 export async function entityOf(ctx: ResolutionContext, uri: string, decl: Declaration): Promise<Entity | null> {
-  const home = decl.sourceUri ?? uri;
-  if (decl.scopeId === -1) return fileEntity(home);
+  if (decl.scopeId === -1) return fileEntity(decl.sourceUri ?? uri);
+  const home = normalizeUri(decl.sourceUri ?? uri);
   const table = await liveSymbolTable(ctx, home);
   if (!table) return null;
   const { start } = decl.nameRange;

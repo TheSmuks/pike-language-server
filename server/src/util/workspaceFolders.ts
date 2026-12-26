@@ -33,12 +33,12 @@ export function isInside(folder: string, path: string): boolean {
 /** Where a path leads when links are followed, as the index names files. */
 const realPath = (path: string): string => uriToPath(normalizeUri(pathToUri(path)));
 
-/** The folder a file belongs to: the innermost, where one lies in another. */
+/** The folder a file belongs to: the innermost, where one lies in another. A path that leads into one through a link counts. */
 export function folderOf(root: WorkspaceRoot, path: string): string | undefined {
-  const folders = foldersOf(root);
-  // Several folders are real paths (`searchedFolders`), and the client may name a file through a link.
-  const real = folders.length > 1 ? realPath(path) : path;
-  return folders.filter((folder) => isInside(folder, real)).sort((a, b) => b.length - a.length)[0];
+  const holding = (at: string): string | undefined =>
+    foldersOf(root).filter((folder) => isInside(folder, at)).sort((a, b) => b.length - a.length)[0];
+  // With several, the link can lie in one and lead into another.
+  return foldersOf(root).length > 1 ? holding(realPath(path)) : holding(path) ?? holding(realPath(path));
 }
 
 /**
@@ -59,7 +59,8 @@ export function ownFolderFirst(root: WorkspaceRoot, file: string, paths: string[
 export function shownPath(root: WorkspaceRoot, path: string): string {
   const folder = hasFolder(root) ? folderOf(root, path) : undefined;
   if (folder === undefined || path === folder) return path;
-  return foldersOf(root).length > 1 ? `${basename(folder)}/${relative(folder, realPath(path))}` : relative(folder, path);
+  const below = relative(folder, isInside(folder, path) ? path : realPath(path));
+  return foldersOf(root).length > 1 ? `${basename(folder)}/${below}` : below;
 }
 
 /** Where a folder is on disk. One such as `vscode-vfs:` is nowhere, nor is `file://host/share` on Linux. */
@@ -101,12 +102,15 @@ export function changedFolders(before: readonly string[], { added, removed }: Wo
 
 /**
  * The folders to search: each once, and no more than the limit. `[""]` when
- * there is none. Of several, a link is the folder it leads to: the index names
- * files by their real path, and a file with two names has its uses in two places.
+ * there is none. A link is the folder it leads to: the index names files by
+ * their real path, and a file with two names has its uses in two places.
  */
 export function searchedFolders(ofClient: readonly string[]): string[] {
-  const once = new Map(ofClient.map((folder) => [realPath(resolve(folder)), folder]));
-  if (once.size === 0) return [""];
-  // When the client has one, it is as the client writes it.
-  return [...ofClient.length > 1 ? once.keys() : once.values()].slice(0, WORKSPACE_FOLDERS_MAX);
+  if (ofClient.length === 0) return [""];
+  return [...new Set(ofClient.map((folder) => realPath(resolve(folder))))].slice(0, WORKSPACE_FOLDERS_MAX);
+}
+
+/** The folders that the index cache is named after: a single one as the client writes it, as it always was. */
+export function cachedFolders(ofClient: readonly string[]): WorkspaceRoot {
+  return ofClient.length === 1 ? ofClient[0] : searchedFolders(ofClient);
 }
