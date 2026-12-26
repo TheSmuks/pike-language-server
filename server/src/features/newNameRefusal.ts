@@ -9,7 +9,7 @@
  */
 
 import type { CancellationToken } from "vscode-jsonrpc";
-import type { Declaration, Location, Reference } from "./symbolTable";
+import type { Declaration, Location, Reference, Scope } from "./symbolTable";
 import { resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { accessedMembers } from "./accessTarget";
@@ -31,7 +31,7 @@ import { placeOfUse } from "./renameRefusal";
 import { holds } from "./scope-helpers";
 import { inheritMatchesQualifier } from "./scopeQualifier";
 import { selfLookup } from "./selfLookup";
-import { declarationsNamed, pathDeclarations, writtenPaths } from "./tableLookup";
+import { declarationsNamed, pathDeclarations, scopeDeclarationsNamed, writtenPaths } from "./tableLookup";
 import { RequestTurn } from "../util/requestTurn";
 
 interface Check {
@@ -303,7 +303,7 @@ async function levelOfOurs(check: Check, place: Place): Promise<number | null> {
     const bound = await boundAt(ctx, { ...place, scopeId: id }, found.name);
     if (!bound) return null;
     if (family.has(bound.key)) return level + bound.level;
-    if (await isFromPath(check, { ...place, scopeId: id })) return level;
+    if (await isFromPath(check, { ...place, scopeId: id })) return levelOfPath(scopeChain(place.table, place.scopeId), level);
   }
   return null;
 }
@@ -337,12 +337,19 @@ async function boundAt(ctx: ResolutionContext, place: Place, name: string): Prom
   const entity = await bindInScopes(ctx, place, name);
   if (!entity) return null;
   const key = keyOfEntity(entity, name);
-  const [, ...outer] = scopeChain(place.table, place.scopeId);
+  const chain = scopeChain(place.table, place.scopeId);
   let level = 0;
-  for (const { id } of outer) {
+  for (const { id } of chain.slice(1)) {
     const next = await bindInScopes(ctx, { ...place, scopeId: id }, name);
     if (!next || keyOfEntity(next, name) !== key) break;
     level++;
   }
-  return { key, level };
+  const isOwn = scopeDeclarationsNamed(place.table, chain[level], name).length > 0;
+  return { key, level: isOwn ? level : levelOfPath(chain, level) };
+}
+
+/** An import in a block ranks with the program around it: what that declares comes first. */
+function levelOfPath(chain: readonly Scope[], level: number): number {
+  const isInBlock = !isProgram(chain[level]);
+  return isInBlock ? chain.findIndex((scope, outer) => outer > level && isProgram(scope)) : level;
 }

@@ -23,7 +23,7 @@ import { liveSymbolTable } from "./liveSymbolTable";
 import { isDeclaredAt } from "./localVisibility";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
-import { scopeChain } from "./programPaths";
+import { programsAround, scopeChain } from "./programPaths";
 import { containsRange } from "./scope-helpers";
 import { memoize } from "../util/memoize";
 import { normalizeUri, uriToPath } from "../util/uri";
@@ -125,13 +125,15 @@ export async function bindName(ctx: ResolutionContext, place: Place, name: strin
 export async function bindInScopes(ctx: ResolutionContext, place: Place, name: string): Promise<Entity | null> {
   const { table, uri } = place;
   const programs: ResolvedPrograms = new Map();
-  for (const scope of scopeChain(table, place.scopeId)) {
-    const own = ownDeclaration(table, scope, name, place.at);
-    if (own) return await entityOf(ctx, uri, own);
-    const included = await findInIncludes(ctx, table, uri, name, [scope]);
-    if (included) return await entityOf(ctx, included.uri, included.decl);
-    // A block has paths too: `int main() { import M; … }`.
-    const inherited = await inheritedMember(ctx, table, uri, { scope, isLexical: true }, name, programs, place.at);
+  for (const scopes of programsAround(table, place.scopeId)) {
+    for (const scope of scopes) {
+      const own = ownDeclaration(table, scope, name, place.at);
+      if (own) return await entityOf(ctx, uri, own);
+      const included = await findInIncludes(ctx, table, uri, name, [scope]);
+      if (included) return await entityOf(ctx, included.uri, included.decl);
+    }
+    const search = { scope: scopes[scopes.length - 1], blocks: scopes.slice(0, -1), isLexical: true as const };
+    const inherited = await inheritedMember(ctx, table, uri, search, name, programs, place.at);
     if (inherited) return inherited;
   }
   return null;

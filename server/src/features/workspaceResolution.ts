@@ -20,7 +20,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
 import { bindPathHead } from "./inheritPathBinding";
 import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
-import { countsAt, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
+import { countsAt, pathsInProgram, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -314,6 +314,8 @@ async function programsAbove(
 /** One program whose inherits are searched, instead of all around a reference. */
 export interface ProgramSearch {
   scope: Scope;
+  /** The blocks in it around the name, from the inside out: they can have imports. */
+  blocks?: readonly Scope[];
   /**
    * The name is written in this program, so its imports count. They are
    * lexical: after `inherit "a.pike";`, where a.pike says `import M;`, Pike
@@ -357,7 +359,7 @@ export async function resolveUnresolvedReference(
     return named && await searchPaths(ctx, ref, named.file, [named.path], programs, seen, depth);
   }
   const paths = search
-    ? pathsInScope(all, search.scope.id).filter(path => search.isLexical || path.decl.kind === "inherit")
+    ? pathsInProgram(all, [...search.blocks ?? [], search.scope]).filter(path => search.isLexical || path.decl.kind === "inherit")
     : pathsReachableBy(ref, table, scopeAt(table, ref.loc), all);
   const counting = paths.filter(path => countsAt(path, writtenAt(ref)));
   return await searchPaths(ctx, ref, file, counting, programs, seen, depth);
