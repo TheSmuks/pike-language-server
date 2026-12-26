@@ -403,7 +403,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Requests about a worst text behind which another file waits longer, or for ever: 107 of 225 → 0. The slowest wait is now 2.4 s, for a table of 200,000 numbers, and most are under 0.1 s.
   - Where the parser's time went: the lexer read each open comment and `#include <` to the end of the file, the grammar kept two readings of each comma between arguments, and tree-sitter's stack of 64 KB overflowed at 2,500 levels. The first two are fixed in [tree-sitter-pike#30](https://github.com/TheSmuks/tree-sitter-pike/pull/30), which needs a release and a new `tree-sitter-pike.wasm` here. Until then the limits of the ADR hold them.
   - States in which Pike or the parser failed and the file looked clean: 6 of 6 → 0 (a crash, the pause after three, a compile that gave up, a failed request, more than 1 MB of messages, a parser that died). `tests/lsp/compilerFails.test.ts` and `parserFails.test.ts`, 15 of 17 red on `main`. Two classes that inherit each other were fixed by 36fdc50 already: no error in seven shapes.
-  - A statement with 2,000 chained calls, keystroke and completion: 2.1 s → 1.1 s; with 4,000: 9.9 s → 2.0 s, and the file is refused.
+  - A statement with 2,000 chained calls, keystroke and completion: 2.1 s → 1.1 s; with 4,000: 9.9 s → 2.0 s, and the file is refused. With about 1,000 to 1,700 calls completion still parses a second time (1.3 s for 1,600, as before): tree-sitter-pike#30 is the cure.
   - A file of 700 imports of one module, Find References: 7.3 s → 0.8 s.
   - G18, `scripts/check-regexp-cost.ts` with `recheck`: patterns flagged in `server/src` 49 of 588 → 0 of 593. It also fails on a loop over `node.child(index)`, 16 → 0. `requestGrowth.test.ts` accepts a growth of 7 instead of 9 over two doublings: the largest measured is 5.5, and n^1.5 is 8.
   - #373 is done. #349 is done on our side and stays open for Pike's part. #342: completion no longer waits, and the hang stays, 12 of 12 fresh workers (see "Noticed, not done").
@@ -702,6 +702,7 @@ From batch 2 (`fix/nothing-hangs`).
 - Find References leaves out a closed file that the parser refuses, with a line in the log only. Rename refuses in that case.
 - The gate for slow patterns does not see a loop of `matchAll` or `indexOf` that starts again at each match.
 - `extractParamsFromStdlibSignature` finds no parameters when a type among them has brackets inside brackets.
+- A document whose URI is no path on this machine (`file://server/share/a.pike` on Linux, `a%2Fb.pike`) has no compiler messages: `uriToPath` throws in `publishFindings`, and an "unhandledRejection (fatal)" is logged. The server goes on.
 
 ## Outcomes & Retrospective
 
