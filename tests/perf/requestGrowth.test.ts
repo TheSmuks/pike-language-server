@@ -4,8 +4,10 @@
  * Goal: none of them reads the text of a file again for each part of it. Three
  * such places blocked the server for seconds on 40 KB of hex in one string, or
  * on 800 arms of `else if` (reviews of #403 and #406), and every other request
- * waited as long. Method: each shape is asked at two sizes, and twice the input
- * may cost less than three times the CPU time; quadratic work costs four times.
+ * waited as long. Method: twice the input may cost less than three times the CPU
+ * time; quadratic work costs four times. It is asked over two doublings, half
+ * the size and twice the size, so less than nine times where work in proportion
+ * costs four and quadratic work sixteen: noise does not reach that far.
  * CPU time of the process, not wall time, and the least of a few tries, so that
  * a busy machine does not fail it. A second request is sent right behind the
  * first, and what it has to wait for grows no faster either.
@@ -14,9 +16,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestServer, waitForIndexed, type TestServer } from "../lsp/helpers";
 
-const GROWTH_MAX = 3;
+/** Three for each of two doublings. */
+const GROWTH_MAX = 3 ** 2;
 /** Below this the work that does not depend on the input counts for too much. */
-const CPU_MS_MIN = 40;
+const CPU_MS_MIN = 20;
 const TRIES_MAX = 4;
 const METHODS = ["completion", "hover", "definition"] as const;
 
@@ -99,7 +102,7 @@ describe("twice the input costs less than three times the CPU", () => {
     let [small, large]: Cost[] = [{ answer: Infinity, secondAnswer: Infinity }, { answer: Infinity, secondAnswer: Infinity }];
     const grown = (): number => Math.max(growth(small.answer, large.answer), growth(small.secondAnswer, large.secondAnswer));
     for (let round = 0; round === 0 || (round < TRIES_MAX && grown() >= GROWTH_MAX); round++) {
-      small = least(small, await costOf(method, code(size)));
+      small = least(small, await costOf(method, code(size / 2)));
       large = least(large, await costOf(method, code(size * 2)));
     }
     if (process.env.GROWTH_REPORT) console.log(`${method}, ${shape}: ${small.answer.toFixed(0)} -> ${large.answer.toFixed(0)} ms, second ${small.secondAnswer.toFixed(0)} -> ${large.secondAnswer.toFixed(0)} ms`);
