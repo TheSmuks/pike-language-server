@@ -110,6 +110,17 @@ export function buildTimeoutDiagnostic(): Diagnostic {
   };
 }
 
+/** Shown when Pike has said nothing about the text, for a reason that is no mistake in it. */
+export function buildUncompiledDiagnostic(reason: string): Diagnostic {
+  return {
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+    severity: DiagnosticSeverity.Warning,
+    source: "pike-lsp",
+    code: "file-not-compiled" satisfies ServerCode,
+    message: reason,
+  };
+}
+
 /** Shown when the parser has no tree of the file. `error` is what it threw. */
 export function buildUnparsedDiagnostic(error: unknown): Diagnostic {
   return {

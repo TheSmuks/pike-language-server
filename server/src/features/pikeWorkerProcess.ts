@@ -17,6 +17,7 @@ import type {
 } from "./pikeWorkerTypes.js";
 import {
   DEFAULT_CONFIG,
+  PikeCrashedError,
   PikeUnavailableError,
 } from "./pikeWorkerTypes.js";
 import { shouldEvictIdle, shouldForceRestart as checkForceRestart } from "./pikeWorkerLifecycle.js";
@@ -199,7 +200,7 @@ export abstract class PikeWorkerProcess {
         // What was not sent yet is not to blame. After several crashes in a
         // row sendNext() gives up on that, too.
         this.proc = null;
-        this.rejectInFlight(new Error(`Pike worker exited (code=${code}, signal=${signal})`));
+        this.rejectInFlight(new PikeCrashedError(`Pike worker exited (code=${code}, signal=${signal})`));
         this.sendNext();
       }
     });

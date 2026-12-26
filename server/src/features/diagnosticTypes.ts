@@ -74,12 +74,19 @@ export type CompilerOutcome =
   | { kind: "roxen" }
   | { kind: "failed"; reason: string };
 
+const hasError = ({ diagnostics }: DiagnoseResult): boolean => diagnostics.some(({ severity }) => severity === "error");
+
+/** Did the compile fail without a message that says so? The file would look clean. */
+export function isSilent(result: DiagnoseResult): boolean {
+  return result.exit_code !== 0 && !hasError(result);
+}
+
 /** `shown`: what is left of the messages in `result` for the user. */
 export function outcomeOf(result: DiagnoseResult, shown: PikeDiagnostic[]): CompilerOutcome {
   if (result.timedOut) return { kind: "failed", reason: "Pike did not finish in time" };
   if (result.notAsked !== undefined) return { kind: "failed", reason: result.notAsked };
-  const saysWhy = result.diagnostics.some(({ severity }) => severity === "error");
-  if (result.exit_code !== 0 && !saysWhy) return { kind: "failed", reason: "Pike gave up without an error message" };
+  const saysWhy = hasError(result);
+  if (isSilent(result)) return { kind: "failed", reason: "Pike gave up without an error message" };
   if (result.has_program === false && !saysWhy) return { kind: "optedOut" };
   // Asked for, and without a word about it in what is published.
   if (result.strictTypes?.state === "skipped") return { kind: "failed", reason: "Pike took too long to compile it a second time for the strict types preview" };

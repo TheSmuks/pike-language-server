@@ -141,8 +141,8 @@ describe.skipIf(!pikeAvailable)("the exit status of check", () => {
     const reasons = Object.fromEntries(notChecked.map(({ path, reason }) => [path, reason]));
     expect(reasons).toEqual({
       // The compile's own reason. "The server failed: …" is the net below it.
-      "a_killed.pike": "Pike worker exited (code=null, signal=SIGKILL)",
-      "b_left.pike": "Pike worker exited (code=0, signal=null)",
+      "a_killed.pike": expect.stringContaining("(Pike worker exited (code=null, signal=SIGKILL))"),
+      "b_left.pike": expect.stringContaining("(Pike worker exited (code=0, signal=null))"),
       "c_slow.pike": "Pike did not finish in time",
     });
     expect({ status, exitStatus, notChecked: summary.notChecked }).toEqual({ status: 2, exitStatus: 2, notChecked: 3 });

@@ -20,7 +20,7 @@ const WHOLE_FILE = "ignore-file";
 const UNUSED = "unused-suppression" satisfies ServerCode;
 /** About the server's state, not about the code; and a comment about a comment. */
 const NOT_SUPPRESSIBLE = new Set<string>(
-  ["too-many-problems", "diagnostics-pending", "compile-timeout", "file-not-parsed", UNUSED] satisfies ServerCode[]);
+  ["too-many-problems", "diagnostics-pending", "compile-timeout", "file-not-compiled", "file-not-parsed", UNUSED] satisfies ServerCode[]);
 
 interface Suppression {
   /** What it applies to: a line, or the whole file. */
