@@ -196,7 +196,7 @@ function renderInline(text: string): string {
     .replace(/>/g, "&gt;");
 
   // @[Symbol] → `Symbol`
-  result = result.replace(/@\[([^\]]+)\]/g, (_, sym: string) => {
+  result = result.replace(/@\[((?:(?!@\[)[^\]])+)\]/g, (_, sym: string) => {
     return "`" + sym.replace(/`/g, "\\`") + "`";
   });
 

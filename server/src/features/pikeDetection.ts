@@ -124,7 +124,7 @@ export function parseShowPathsOutput(output: string): ShowPathsResult {
   const lists: Record<string, string[]> = {};
   let current: string[] | null = null;
   for (const line of output.split("\n")) {
-    const labelled = /^(master\.pike|Module path|Include path|Program path)\.+\s*:\s*(.*)$/.exec(line);
+    const labelled = /^(master\.pike|Module path|Include path|Program path)\.+\s*:(.*)$/s.exec(line);
     if (labelled) {
       current = lists[labelled[1]] = [];
       if (labelled[2].trim()) current.push(labelled[2].trim());

@@ -153,9 +153,7 @@ function findInheritInsertLine(tree: Tree): number {
   const root = tree.rootNode;
   let lastInheritLine = -1;
 
-  for (let i = 0; i < root.childCount; i++) {
-    const child = root.child(i);
-    if (!child) continue;
+  for (const child of root.children) {
     // Pike wraps inherit/import in `declaration` nodes.
     if (child.type === "declaration") {
       const inner = child.child(0);

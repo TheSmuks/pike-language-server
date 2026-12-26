@@ -17,7 +17,7 @@ const INCLUDABLE_EXTENSIONS = [".h", ".pike", ".pmod", ".inc"];
 
 /** Strip surrounding `"..."` or `<...>` delimiters from an include path. */
 export function stripIncludeDelimiters(pathText: string): string {
-  return pathText.replace(/^["<]+|[">]+$/g, "");
+  return pathText.replace(/^["<]+/, "").replace(/(?<![">])[">]+$/, "");
 }
 
 /** Whether a path ends in a Pike source / header extension. */

@@ -15,7 +15,7 @@ import { readdir } from "node:fs/promises";
 import { join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { minimatch } from "minimatch";
-import { parse } from "../parser";
+import { parseUnopened } from "../parser";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { IndexingMode } from "./resourceTypes";
 import { resolveAutoMode } from "./resourceConfiguration";
@@ -151,7 +151,11 @@ async function parseFile(
     );
     stopSpan("readFile");
     bump("fileReads");
-    const tree = parse(content);
+    const tree = parseUnopened(content, uri);
+    if (!tree) {
+      logWarn(connection, `skipping ${filepath}: the parser refuses it, because it takes too long or is nested too deeply`);
+      return null;
+    }
     return { filepath, uri, content, tree };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;

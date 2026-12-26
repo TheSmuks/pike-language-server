@@ -13,12 +13,13 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { readDocument } from "./accessResolver";
-import { canAskCompiler, compilerTypeAt } from "./compilerType";
+import { canAskCompiler, COMPILE_WAIT_MS_MAX, compilerTypeAt } from "./compilerType";
+import type { ResolveResult } from "./pikeWorker";
 import { getCompletions } from "./completion";
 import type { AskCompiler } from "./completion-compiler";
 import { findIdentifierPrefixRange } from "./completion-items";
 import { deprecatedFieldsRead, entryDeprecatedBy } from "./deprecation";
-import { parse, withBorrowedTree } from "../parser";
+import { parse, UnreadableText, withBorrowedTree } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 
 /**
@@ -66,7 +67,6 @@ export function registerCompletionHandlers(
   connection: Connection,
   ctx: NavigationContext,
 ): void {
-  const memberResolver = buildMemberResolver(ctx);
   // Getters, not value captures: registration runs before `initialize`
   // replaces ctx.index / the stdlib data with the real instances. A value
   // capture here would freeze the empty placeholders into every request.
@@ -76,7 +76,6 @@ export function registerCompletionHandlers(
     get predefBuiltins() { return ctx.predefBuiltins; },
     get predefAutodoc() { return ctx.predefAutodoc; },
     get roxenIndex() { return ctx.roxenIndex; },
-    memberResolver,
   };
 
   // -----------------------------------------------------------------------
@@ -96,19 +95,29 @@ export function registerCompletionHandlers(
   );
 }
 
-/** Build a runtime member resolver backed by PikeWorker.resolve(). */
-function buildMemberResolver(
-  ctx: NavigationContext,
-): (typeName: string) => Promise<import("./pikeWorker").ResolveResult | null> {
-  return async (typeName: string) => {
-    try {
-      const result = await ctx.worker.resolve(typeName);
-      return result.resolved ? result : null;
-    } catch {
-      // Worker unavailable or Pike not installed — degrade gracefully.
-      return null;
-    }
+/**
+ * What the running Pike knows about a path, for one completion. That waits as
+ * long for all paths together as for one compile (ADR 0051): a module can hang
+ * while it loads (#342). `isLate` when it did not wait for an answer: the
+ * worker still gets it, for the next completion.
+ */
+class MemberResolver {
+  isLate = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private limit: Promise<null> | undefined;
+  constructor(private readonly worker: NavigationContext["worker"]) {}
+
+  readonly resolve = async (path: string): Promise<ResolveResult | null> => {
+    if (this.isLate) return null;
+    this.limit ??= new Promise(resolve => {
+      this.timer = setTimeout(() => { this.isLate = true; resolve(null); }, COMPILE_WAIT_MS_MAX);
+    });
+    // Without a worker or Pike there is less to offer, and no error to show.
+    const answer = this.worker.resolve(path).then(result => result.resolved ? result : null, () => null);
+    return await Promise.race([answer, this.limit]);
   };
+
+  dispose(): void { clearTimeout(this.timer); }
 }
 
 function compilerFor(ctx: NavigationContext, uri: string, token: CancellationToken): AskCompiler {
@@ -123,7 +132,7 @@ function compilerFor(ctx: NavigationContext, uri: string, token: CancellationTok
 async function handleCompletion(
   connection: Connection,
   ctx: NavigationContext,
-  completionBase: { index: typeof ctx.index; stdlibIndex: typeof ctx.stdlibIndex; predefBuiltins: typeof ctx.predefBuiltins; predefAutodoc: typeof ctx.predefAutodoc; roxenIndex: typeof ctx.roxenIndex; memberResolver: (typeName: string) => Promise<import("./pikeWorker").ResolveResult | null> },
+  completionBase: { index: typeof ctx.index; stdlibIndex: typeof ctx.stdlibIndex; predefBuiltins: typeof ctx.predefBuiltins; predefAutodoc: typeof ctx.predefAutodoc; roxenIndex: typeof ctx.roxenIndex },
   params: CompletionParams,
   token: CancellationToken,
 ): Promise<{ isIncomplete: boolean; items: CompletionItem[] }> {
@@ -143,6 +152,7 @@ async function handleCompletion(
     // getCompletions walks the tree after awaiting other files, so the
     // tree must outlive the parser cache's next eviction of this URI.
     return await withBorrowedTree(parse(source, params.textDocument.uri), async (tree) => {
+      const members = new MemberResolver(ctx.worker);
       const prefixRange = findIdentifierPrefixRange(
         tree, params.position.line, params.position.character,
       );
@@ -151,6 +161,7 @@ async function handleCompletion(
         table, tree, params.position.line, params.position.character,
         {
           ...completionBase,
+          memberResolver: members.resolve,
           uri: params.textDocument.uri,
           source,
           triggerCharacter: params.context?.triggerCharacter,
@@ -160,13 +171,14 @@ async function handleCompletion(
           readText: uri => readDocument(ctx, uri),
           askCompiler: compilerFor(ctx, params.textDocument.uri, token),
         },
-      );
+      ).finally(() => members.dispose());
 
       markDeprecatedItems(ctx, result.items);
       if (prefixRange) attachPrefixTextEdits(result.items, prefixRange);
-      return result;
+      return { ...result, isIncomplete: result.isIncomplete || members.isLate };
     });
   } catch (err) {
+    if (err instanceof UnreadableText) throw err;
     logError(connection, ErrorCategory.Diagnostics, "navigationHandler.handleCompletion", err);
     return { isIncomplete: false, items: [] };
   }

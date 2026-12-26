@@ -9,7 +9,7 @@ import type { TextDocuments } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { Connection } from "vscode-languageserver/node";
 import type { Tree } from "web-tree-sitter";
-import { initParser, isParserReady, parse, deleteTree, withBorrowedTree } from "./parser";
+import { initParser, isParserReady, parse, deleteTree, UnreadableText, withBorrowedTree } from "./parser";
 import { ModificationSource } from "./features/workspaceIndex";
 import { keepIdentityIfEquivalent } from "./features/buildInputs";
 import { hashContent } from "./features/cacheHash";
@@ -232,7 +232,9 @@ async function handleOpenedOrChangedContent(
       ctx, doc, content, source, isOpenEvent ? prepareOpened : undefined,
     );
   } catch (err) {
-    logError(ctx.connection, ErrorCategory.Parse, `onDidChangeContent(${doc.uri})`, err);
+    // The diagnostics say so in the file.
+    if (err instanceof UnreadableText) triggerDiagnostics(ctx, doc.uri);
+    else logError(ctx.connection, ErrorCategory.Parse, `onDidChangeContent(${doc.uri})`, err);
     return;
   }
 

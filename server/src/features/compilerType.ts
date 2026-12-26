@@ -75,7 +75,7 @@ export async function canAskCompiler(ctx: CompilerTypeContext, uri: string): Pro
  * How long a request waits for the compiler. What it was asked goes on, and the
  * answer is kept: whoever asks again has it.
  */
-const COMPILE_WAIT_MS_MAX = 500;
+export const COMPILE_WAIT_MS_MAX = 500;
 
 /**
  * Longest text to compile. Without its function bodies a file is far shorter;

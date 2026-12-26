@@ -145,7 +145,7 @@ async function takenAsLabel(check: Check, token?: CancellationToken): Promise<st
       await turn.next();
       const place = { uri, ...source.locationOf(offset) };
       if (/^\s*::/.test(after(code, offset, name))) return usedAlready(index, to, place);
-      if (/^\s*;/.test(after(code, offset, name)) && /\binherit\b[^;{}]*$/.test(code.slice(Math.max(0, offset - INHERIT_CHARS_MAX), offset))) other ??= place;
+      if (/^\s*;/.test(after(code, offset, name)) && /\binherit\b(?:(?!\binherit\b)[^;{}])*$/.test(code.slice(Math.max(0, offset - INHERIT_CHARS_MAX), offset))) other ??= place;
     }
   }
   return isAsked && other ? `"${name}" is the name of another inherit already, at ${placeOfUse(index, other.uri, other)}.` : null;

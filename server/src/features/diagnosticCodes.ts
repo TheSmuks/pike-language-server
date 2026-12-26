@@ -48,7 +48,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "callback-type-mismatch": /^Type mismatch for callback function /,
   "prototype-mismatch": /^Prototype doesn't match for function /,
   "multi-assignment-count": /^Argument count mismatch for multi-assignment\.$/,
-  "invalid-soft-cast": /^Soft cast of .+ to .+ isn't a valid cast\.$/s,
+  "invalid-soft-cast": /^Soft cast of (?=.+ to ).+ isn't a valid cast\.$/s,
   "redundant-soft-cast": /^Soft cast .*is a noop\.$/s,
   "unequal-replace": /^(?:Optimizer failure in replace\(\)|Replace must have equal-sized from and to arrays)\.$/,
   "bad-format-string": /^(?:Error in (?:sscanf )?format string|Unknown sscanf token|Expected \] in format string)/,
@@ -126,7 +126,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 /** What the server itself says: its lint rules and its notices. */
 export const SERVER_CODES = [
   "unused-parameter", "unreachable-code", "missing-return",
-  "roxen-name", "too-many-problems", "diagnostics-pending", "compile-timeout", "unused-suppression",
+  "roxen-name", "too-many-problems", "diagnostics-pending", "compile-timeout", "file-not-compiled", "file-not-parsed", "unused-suppression",
 ] as const;
 
 /** Messages of no known family. */

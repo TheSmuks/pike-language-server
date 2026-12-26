@@ -3,7 +3,7 @@
  */
 
 import type { Node, Tree } from "web-tree-sitter";
-import { parse } from "../parser";
+import { parse, unlessUnreadable } from "../parser";
 import { LRUCache } from "../util/lruCache";
 import type { DeclarationEntity } from "./nameBinding";
 import { onlyLines, outlineText } from "./outlineText";
@@ -53,7 +53,8 @@ export class ExpressionSources {
   /** An expression given as text. */
   expression(text: string): Node | null {
     const key = `text:${text}`;
-    const tree = this.trees.get(key) ?? keptTree(key, `mixed value = ${text}\n;`);
+    const tree = this.trees.get(key) ?? unlessUnreadable(() => keptTree(key, `mixed value = ${text}\n;`));
+    if (!tree) return null;
     this.trees.set(key, tree);
     return tree.rootNode.descendantsOfType("=")[0]?.nextSibling ?? null;
   }
@@ -69,7 +70,8 @@ export class ExpressionSources {
     if (text === null) return null;
     // The parser caches documents being edited, and frees the tree it evicts:
     // take a copy of those, and keep other files out of it.
-    const tree = read ? read(text) : parse(text, uri).copy();
+    const tree = unlessUnreadable(() => read ? read(text) : parse(text, uri).copy());
+    if (!tree) return null;
     this.trees.set(key, tree);
     return tree;
   }

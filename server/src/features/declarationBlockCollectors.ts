@@ -69,14 +69,7 @@ export function collectForeachStatement(node: Node, state: BuildState): void {
   pushScope(state, 'foreach', toRange(node));
 
   // foreach_lvalues is an unnamed child — find it by type, not by field name
-  let lvals: Node | null = null;
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (child && child.type === 'foreach_lvalues') {
-      lvals = child;
-      break;
-    }
-  }
+  const lvals = node.children.find(child => child.type === 'foreach_lvalues');
   if (lvals) collectDeclarations(lvals, state);
 
   const iterator = node.childForFieldName('iterator');

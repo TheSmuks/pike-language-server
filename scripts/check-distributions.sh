@@ -15,7 +15,7 @@ set -euo pipefail
 # the moment it was copied anywhere else.
 #
 # The feature sweep is scripts/check-helix-lsp.mjs, pointed at each artifact via
-# PIKE_LSP_SERVER_CMD, so all four are held to the same 14-feature bar.
+# PIKE_LSP_SERVER_CMD, so all four are held to the same bar.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$SCRIPT_DIR")"

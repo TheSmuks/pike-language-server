@@ -13,6 +13,7 @@ import { programName, typeAlternatives } from "./typeText";
 import { hasSignOfFlow, variableFlow, type Flow } from "./variableFlow";
 import type { Assignment } from "./variableWrites";
 import type { ResolutionContext } from "./workspaceResolution";
+import { isSlowToParse } from "../parser";
 
 export interface FlowOptions {
   /** What to read instead of the file while something is typed in it: a copy where that is finished. */
@@ -74,6 +75,8 @@ async function flowOf(
 ): Promise<Flow | null> {
   const { decl, uri } = entity;
   if ((decl.kind !== "variable" && decl.kind !== "parameter") || decl.varargs || uri !== use.uri) return null;
+  // The function would be parsed again: 1 s for a chain of 2,000 calls.
+  if (isSlowToParse(uri)) return null;
   const source = await typer.sources.sourceOf(uri);
   // Nothing before what is typed differs in the finished copy.
   if (!source || !hasSignOfFlow(source, decl, use.at)) return null;

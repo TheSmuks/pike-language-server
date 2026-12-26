@@ -46,6 +46,7 @@ import type {
   QueueItem,
 } from "./pikeWorkerTypes.js";
 import {
+  PikeCrashedError,
   PikeUnavailableError,
   PikePriority,
 } from "./pikeWorkerTypes.js";
@@ -74,6 +75,14 @@ export {
 
 /** Symbols that did not resolve, kept at most. */
 const FAILURES_MAX = 2_000;
+/** Texts that crashed Pike, kept at most. */
+const CRASHES_MAX = 100;
+
+const crashed = (how: string): string =>
+  `The Pike compiler crashed on this text, so its messages about the file are missing. It is asked again when the text changes. (${how})`;
+const PAUSED = "The Pike compiler crashed several times in a row and is paused for a moment, so its messages about the file are missing.";
+
+const notAsked = (why: string): DiagnoseResult => ({ diagnostics: [], exit_code: 1, timedOut: false, notAsked: why });
 
 // ---------------------------------------------------------------------------
 // PikeWorker class
@@ -121,6 +130,13 @@ export class PikeWorker extends PikeWorkerProcess {
 
   /** Symbols that did not resolve. */
   private readonly failures = new Set<string>();
+  /**
+   * Symbols that hung the worker, and hashes of texts that crashed it, with all
+   * else that was said about them. A compile does not change what they do, so
+   * they are not asked again before a file on disk has changed (#342, #349).
+   */
+  private readonly hanging = new Set<string>();
+  private readonly crashing = new Map<string, string>();
 
   /** Counts the changes of files on disk: the worker keeps what it compiled of them until the next. */
   private filesVersion = 1;
@@ -144,6 +160,13 @@ export class PikeWorker extends PikeWorkerProcess {
 
   /** Ask again what module paths or other files decide: they have changed. */
   forgetAnswers(): void {
+    this.forgetCompiled();
+    this.hanging.clear();
+    this.crashing.clear();
+  }
+
+  /** What a compile may have changed. */
+  private forgetCompiled(): void {
     this.filesVersion++;
     this.types.clear();
     this.failures.clear();
@@ -155,9 +178,9 @@ export class PikeWorker extends PikeWorkerProcess {
     this.forgetAnswers();
   }
 
-  private rememberFailure(symbol: string): void {
-    if (this.failures.size >= FAILURES_MAX) this.failures.clear();
-    this.failures.add(symbol);
+  private remember(what: string, among: Set<string>, max: number): void {
+    if (among.size >= max) among.clear();
+    among.add(what);
   }
 
   /**
@@ -223,20 +246,24 @@ export class PikeWorker extends PikeWorkerProcess {
     options?: CompileEnvironment & { strictTypes?: boolean },
     token?: CancellationToken,
   ): Promise<DiagnoseResult> {
+    const params = {
+      ...(this.compilesFilesOnDisk ? { from_disk: true } : { source }),
+      file: filepath,
+      // Half the time is left for the second compile, less some for the answer.
+      strict_types_start_ms_max: options?.strictTypes ? Math.floor(this.config.requestTimeoutMs * 0.4) : 0,
+      ...this.environmentParams(filepath, options),
+    };
+    const key = computeContentHash(JSON.stringify([source, params]));
+    const known = this.crashing.get(key);
+    if (known !== undefined) return notAsked(known);
     try {
-      const response = await this.enqueue("diagnose", {
-        ...(this.compilesFilesOnDisk ? { from_disk: true } : { source }),
-        file: filepath,
-        // Half the time is left for the second compile, less some for the answer.
-        strict_types_start_ms_max: options?.strictTypes ? Math.floor(this.config.requestTimeoutMs * 0.4) : 0,
-        ...this.environmentParams(filepath, options),
-      }, token, PikePriority.background);
+      const response = await this.enqueue("diagnose", params, token, PikePriority.background);
 
       if (response.error) {
         throw new Error(`Pike diagnose failed: ${response.error.message}`);
       }
 
-      this.forgetAnswers();
+      this.forgetCompiled();
       return validateDiagnoseResult(response.result);
     } catch (err) {
       // Check if this was a timeout — surface as a special result
@@ -247,15 +274,16 @@ export class PikeWorker extends PikeWorkerProcess {
           timedOut: true,
         };
       }
+      if (err instanceof PikeCrashedError) {
+        if (this.crashing.size >= CRASHES_MAX) this.crashing.clear();
+        this.crashing.set(key, crashed(err.message));
+        this.onWarning?.("worker.crashed", `Pike crashed while it compiled ${filepath}: ${err.message}`);
+        return notAsked(crashed(err.message));
+      }
       // Crash-loop backoff — surface as a special result so the caller
       // can show a user-friendly diagnostic instead of logging an error.
       if ((err as Error).message?.includes("crash-loop backoff")) {
-        return {
-          diagnostics: [],
-          exit_code: 1,
-          timedOut: false,
-          notAsked: (err as Error).message,
-        };
+        return { ...notAsked(PAUSED), askAgainInMs: this.health.backoffRemainingMs };
       }
       throw err;
     }
@@ -299,8 +327,8 @@ export class PikeWorker extends PikeWorkerProcess {
       response = await this.enqueue(
         "typeAt", { ...params, files_version: this.filesVersion }, needed, PikePriority.interactive);
     } catch (err) {
-      if (!(err as Error).message?.startsWith("TIMEOUT:")) throw err;
-      // Of the compile alone. To ask again would hang again, and end another process.
+      if (!(err as Error).message?.startsWith("TIMEOUT:") && !(err instanceof PikeCrashedError)) throw err;
+      // Of the compile alone. To ask again would hang or crash again, and end another process.
       types.set(key, { status: "timedOut" });
       return { status: "timedOut" };
     }
@@ -317,6 +345,7 @@ export class PikeWorker extends PikeWorkerProcess {
     const cached = this.resolveCache.get(symbol);
     if (cached) return cached;
     if (this.failures.has(symbol)) return { resolved: false };
+    if (this.hanging.has(symbol)) return { resolved: false, error: "Timeout" };
 
     try {
       const response = await this.enqueue("resolve", { symbol }, token, PikePriority.interactive);
@@ -325,10 +354,11 @@ export class PikeWorker extends PikeWorkerProcess {
       }
       const result = validateResolveResult(response.result);
       if (result.resolved) this.resolveCache.set(symbol, result);
-      else this.rememberFailure(symbol);
+      else this.remember(symbol, this.failures, FAILURES_MAX);
       return result;
     } catch (err) {
       if ((err as Error).message?.startsWith("TIMEOUT:")) {
+        this.remember(symbol, this.hanging, FAILURES_MAX);
         return { resolved: false, error: "Timeout" };
       }
       throw err;

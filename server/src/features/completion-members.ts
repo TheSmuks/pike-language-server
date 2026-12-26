@@ -28,7 +28,7 @@ import { scopeAt } from "./nameBinding";
 import { outlineText } from "./outlineText";
 import { membersOf } from "./programMembers";
 import type { ResolutionContext } from "./workspaceResolution";
-import { parse } from "../parser";
+import { isSlowToParse, parse } from "../parser";
 
 /** Members of a module come first, before those the bundled index documents (10). */
 const MODULE_MEMBER_PRIORITY = 0;
@@ -103,10 +103,10 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   let { items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow);
   if (items.length === 0 && isTyping) {
     file = repair.file();
-    ({ items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow));
+    ({ items, valueType } = await membersAt(file, caret.at, receiver.text, ctx, flow, () => repair.tree().copy()));
   }
   if (valueType !== null) {
-    const root = isTyping ? repair.tree().rootNode : caret.root;
+    const root = isTyping && !isSlowToParse(ctx.uri) ? repair.tree().rootNode : caret.root;
     // Of `mapping|Dog`, `x->bark` can be the method: that one says more.
     const members = new Set(items.map(({ label }) => label));
     items.push(...keyItems({ root, table: file.table }, receiver, caret.at, valueType).filter(({ label }) => isIdentifier(label) && !members.has(label)));
@@ -118,16 +118,16 @@ async function membersOrAsk(caret: Caret, receiver: Receiver, ctx: CompletionCon
   return await compilerMembers(file, receiver, caret.at, resolutionFor(file.table, ctx), ctx.askCompiler, { given, isArray: can === "array" });
 }
 
-/** The members of what `receiver` can be in the file that has this source and table, and what it holds when it can be a mapping. */
+/** The members of what `receiver` can be in the file that has this source and table, and what it holds when it can be a mapping. `read` gives the tree of a source that is not the document's. */
 async function membersAt(
-  { source, table }: CompletedFile, at: Location, receiver: string, ctx: CompletionContext, flow: FlowOptions,
+  { source, table }: CompletedFile, at: Location, receiver: string, ctx: CompletionContext, flow: FlowOptions, read?: () => Tree,
 ): Promise<{ items: CompletionItem[]; valueType: string | null }> {
   const resolution = resolutionFor(table, ctx);
   const typer = new ExpressionTyper(resolution, async uri => uri === ctx.uri ? source : await readText(ctx, uri), { flow });
   const items: CompletionItem[] = [];
   try {
     // Read whole before the typer needs it: a local's value is in a function body.
-    await typer.sources.treeOf(ctx.uri, ctx.uri, source === ctx.source ? undefined : text => parse(text));
+    await typer.sources.treeOf(ctx.uri, ctx.uri, read);
     const place = { table, uri: ctx.uri, scopeId: scopeAt(table, at), at };
     const seenNames = new Set<string>();
     const values = await typer.written(receiver, place);

@@ -100,7 +100,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Cache bun install
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+      - run: bash scripts/retry.sh bun install --frozen-lockfile
       - run: bash scripts/quality-gates.sh --all
+      - run: bun run check:regexp-cost
 
   smoke-test:
     runs-on: ubuntu-latest

@@ -44,7 +44,7 @@ function fitMarkup(content: MarkupContent, markup: MarkupKind): MarkupContent {
 /** `${1:text}` as its text and `$0` as nothing. */
 function withoutPlaceholders(snippet: string): string {
   return snippet
-    .replace(/\$\{\d+:((?:\\.|[^}\\])*)\}/g, "$1")
+    .replace(/\\.|\$\{\d+:((?:\\.|(?!\$\{)[^}\\])*)\}/g, (all, text?: string) => text ?? all)
     .replace(/\$\d+|\$\{\d+\}/g, "")
     .replace(/\\([$}\\])/g, "$1");
 }

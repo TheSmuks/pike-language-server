@@ -232,9 +232,7 @@ async function collectCallExpressions(
   tree: Tree,
   resolution?: ResolutionContext,
 ): Promise<void> {
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
+  for (const child of node.children) {
     if (child.endPosition.row < startLine) continue;
     if (child.startPosition.row > endLine) break;
 
@@ -315,10 +313,7 @@ async function tryPushOutgoingCall(
  * When there are no arguments, `(` and `)` are the only bracketing children.
  */
 function isCallPostfixExpr(node: Node): boolean {
-  for (let i = 0; i < node.childCount; i++) {
-    if (node.child(i)?.type === "(") return true;
-  }
-  return false;
+  return node.children.some(child => child.type === "(");
 }
 
 /**
@@ -365,10 +360,9 @@ function extractCalleeName(node: Node): string | null {
  */
 function extractCalleeFromChain(node: Node): string | null {
   // If this node has "->" or ".", the callee is the identifier after it.
-  for (let i = 0; i < node.childCount - 1; i++) {
-    const child = node.child(i);
-    if (child?.type === "->" || child?.type === ".") {
-      const next = node.child(i + 1);
+  for (const [i, child] of node.children.entries()) {
+    if (child.type === "->" || child.type === ".") {
+      const next = node.children[i + 1];
       if (next?.type === "identifier") return next.text;
     }
   }
@@ -416,10 +410,9 @@ function findCalleeIdentifierNode(node: Node): Node | null {
  */
 function findCalleeIdNodeInChain(node: Node): Node | null {
   // Method call: identifier after "->" or "."
-  for (let i = 0; i < node.childCount - 1; i++) {
-    const child = node.child(i);
-    if (child?.type === "->" || child?.type === ".") {
-      const next = node.child(i + 1);
+  for (const [i, child] of node.children.entries()) {
+    if (child.type === "->" || child.type === ".") {
+      const next = node.children[i + 1];
       if (next?.type === "identifier") return next;
     }
   }

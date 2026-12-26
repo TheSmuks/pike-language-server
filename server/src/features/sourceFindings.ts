@@ -5,24 +5,26 @@
 
 import type { Connection, Diagnostic } from "vscode-languageserver/node";
 import { getParseDiagnostics } from "./diagnostics";
+import { buildUnparsedDiagnostic } from "./diagnosticUtils";
 import { runLintRules } from "./lintRules";
-import { parse, type Tree } from "../parser";
+import { parse, UnreadableText, type Tree } from "../parser";
 import { buildSymbolTable, type SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 
 /** Parse the source and extract parse diagnostics. Returns both to avoid double-parsing.
- *  When uri is provided, the parser cache is used instead of re-parsing from scratch. */
+ *  When uri is provided, the parser cache is used instead of re-parsing from scratch.
+ *  Of a text that cannot be parsed, a diagnostic says so: without one the file looks clean. */
 export function safeParse(
   connection: Connection, source: string, uri?: string,
 ): { tree: Tree | null; diagnostics: Diagnostic[]; lines: string[] } {
+  const lines = source.split('\n');
   try {
-    const lines = source.split('\n');
     const tree = parse(source, uri);
     return { tree, diagnostics: getParseDiagnostics(tree), lines };
   } catch (err) {
-    logError(connection, ErrorCategory.Parse, `safeParse(${uri ?? "unknown"})`, err);
-    return { tree: null, diagnostics: [], lines: [] };
+    if (!(err instanceof UnreadableText)) logError(connection, ErrorCategory.Parse, `safeParse(${uri ?? "unknown"})`, err);
+    return { tree: null, diagnostics: [buildUnparsedDiagnostic(err)], lines };
   }
 }
 

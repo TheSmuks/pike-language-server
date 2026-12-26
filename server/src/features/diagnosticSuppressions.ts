@@ -13,14 +13,14 @@ import { parse, type Tree } from "../parser";
 import { DIAGNOSTIC_CODES, type ServerCode } from "./diagnosticCodes";
 import { changeMessages, type Finding } from "./diagnosticFindings";
 
-const COMMENT = /^\s*\/\/\s*pike-lsp:\s*([\w-]*)\s*(.*)$/;
+const COMMENT = /^\s*\/\/\s*pike-lsp:\s*([\w-]*)(.*)$/s;
 const LINE_END = /\r?\n/;
 const NEXT_LINE = "ignore-next-line";
 const WHOLE_FILE = "ignore-file";
 const UNUSED = "unused-suppression" satisfies ServerCode;
 /** About the server's state, not about the code; and a comment about a comment. */
 const NOT_SUPPRESSIBLE = new Set<string>(
-  ["too-many-problems", "diagnostics-pending", "compile-timeout", UNUSED] satisfies ServerCode[]);
+  ["too-many-problems", "diagnostics-pending", "compile-timeout", "file-not-compiled", "file-not-parsed", UNUSED] satisfies ServerCode[]);
 
 interface Suppression {
   /** What it applies to: a line, or the whole file. */

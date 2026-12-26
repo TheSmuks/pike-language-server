@@ -108,6 +108,8 @@ export interface DiagnoseResult {
   has_program?: boolean;
   /** Pike was not asked, and why. The list above is empty then, which says nothing about the file. */
   notAsked?: string;
+  /** Pike is asked again after this long, although nothing has changed. */
+  askAgainInMs?: number;
   /** When it was asked for. */
   strictTypes?: StrictTypesAnswer;
 }
@@ -196,6 +198,9 @@ export class PikeUnavailableError extends Error {
     Object.setPrototypeOf(this, PikeUnavailableError.prototype);
   }
 }
+
+/** The Pike process ended by itself while it had the request. */
+export class PikeCrashedError extends Error {}
 
 // ---------------------------------------------------------------------------
 // Priority queue types

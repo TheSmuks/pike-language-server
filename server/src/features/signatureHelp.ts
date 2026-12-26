@@ -352,9 +352,7 @@ function countActiveParameter(openParen: Node, line: number, character: number):
  */
 function countCommasInNode(node: Node, line: number, character: number): number {
   let count = 0;
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
+  for (const child of node.children) {
     if (child.type === ",") {
       const pos = child.startPosition;
       if (pos.row < line || (pos.row === line && pos.column < character)) {

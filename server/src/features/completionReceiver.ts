@@ -61,8 +61,8 @@ const BODYLESS = /^(?:$|[}#]|(?:case|default|else)\b)/;
 /** An operator or comma on a later line, which goes on with the expression above. */
 const CONTINUATION = /^(?:[,?*%&|^=<>]|!=|\/(?![/*])|\+(?!\+)|-(?!-)|:(?!:))/;
 
-/** Strings and comments, then the characters that open, close or end something. */
-const BRACKETS = /"(?:[^"\\]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\/[^\n]*|\/\*[^]*?\*\/|>(?=\))|[()[\]{};]/g;
+/** Strings and comments, also those without an end, then the characters that open, close or end something. */
+const BRACKETS = /"(?:[^"\\]|\\[^])*"?|'(?:[^'\\\n]|\\[^])*'?|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|>(?=\))|[()[\]{};]/g;
 
 /** Characters read below the caret for the brackets that end there. */
 const BELOW_CHARS_MAX = 20_000;

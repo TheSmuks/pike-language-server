@@ -26,4 +26,4 @@ daily run reports issues that were closed by hand
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)
 - "Extract to variable" declares `mixed` when it does not know the type, which draws warnings under `#pragma strict_types`: [#308](https://github.com/TheSmuks/pike-language-server/issues/308)
 - "Extract to variable" can change a program in which the extracted call replaces the object it is called on, or the variable it is assigned into: [#309](https://github.com/TheSmuks/pike-language-server/issues/309)
-- Unfinished text such as `class a h` can crash the Pike compiler. The server starts it again, and the messages of that moment are missing: [#349](https://github.com/TheSmuks/pike-language-server/issues/349)
+- Unfinished text such as `class a h` can crash the Pike compiler. The compiler's messages about that text are then missing, and a notice in the file says so (`file-not-compiled`): [#349](https://github.com/TheSmuks/pike-language-server/issues/349)

@@ -43,7 +43,7 @@ export function isRelativeModulePosition(lineText: string, character: number): b
 
 /** The trailing identifier-like word of `text`. */
 function lastWord(text: string): string {
-  return /\w+$/.exec(text)?.[0] ?? "";
+  return /(?<!\w)\w+$/.exec(text)?.[0] ?? "";
 }
 
 /** `module.pmod`'s top-level names first, then the sibling modules. */

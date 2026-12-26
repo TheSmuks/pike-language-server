@@ -17,6 +17,7 @@ import type {
 } from "./pikeWorkerTypes.js";
 import {
   DEFAULT_CONFIG,
+  PikeCrashedError,
   PikeUnavailableError,
 } from "./pikeWorkerTypes.js";
 import { shouldEvictIdle, shouldForceRestart as checkForceRestart } from "./pikeWorkerLifecycle.js";
@@ -199,7 +200,9 @@ export abstract class PikeWorkerProcess {
         // What was not sent yet is not to blame. After several crashes in a
         // row sendNext() gives up on that, too.
         this.proc = null;
-        this.rejectInFlight(new Error(`Pike worker exited (code=${code}, signal=${signal})`));
+        // Pike does not kill itself: the kernel does when memory runs out, or a user, and the text is not to blame.
+        const Exited = signal === "SIGKILL" ? Error : PikeCrashedError;
+        this.rejectInFlight(new Exited(`Pike worker exited (code=${code}, signal=${signal})`));
         this.sendNext();
       }
     });
@@ -240,16 +243,17 @@ export abstract class PikeWorkerProcess {
   }
 
   /**
-   * End the process and leave the queue as it is. SIGTERM then SIGKILL after 3s
-   * to prevent zombies.
+   * End the process and leave the queue as it is. SIGTERM, then SIGKILL when it
+   * still runs after 3s.
    */
   protected endProcess(): void {
     if (this.proc && !this.proc.killed) {
       const dying = this.proc;
       dying.kill("SIGTERM");
       // Force-kill after grace period. kill() is idempotent on dead processes.
+      // `killed` only says that a signal was sent.
       const forceTimer = setTimeout(() => {
-        if (!dying.killed) dying.kill("SIGKILL");
+        if (dying.exitCode === null && dying.signalCode === null) dying.kill("SIGKILL");
       }, 3000);
       forceTimer.unref();
     }

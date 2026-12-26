@@ -33,7 +33,7 @@ into `main`. `gh workflow run ci.yml --ref <branch>` starts a run by hand.
 | `typecheck` | no | `bun run typecheck` on Linux, macOS and Windows |
 | `pike-fmt` | no | The Pike sources are formatted |
 | `unit-tests` | no | `bun run test:non-pike` on Linux, macOS and Windows |
-| `quality-gates` | no | `scripts/quality-gates.sh --all` |
+| `quality-gates` | no | `scripts/quality-gates.sh --all`, and no regular expression in `server/src` takes longer than its text is long (`scripts/check-regexp-cost.ts`) |
 | `smoke-test` | yes | The built server and the standalone bundle answer real requests |
 | `distributions` | yes | Each artifact (`tarball`, `npm`, `binary`, `vsix`) serves LSP outside the checkout, and its `check` command finds a mistake |
 | `release-binaries` | yes | All five release binaries can be built |

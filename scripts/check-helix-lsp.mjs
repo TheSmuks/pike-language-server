@@ -212,6 +212,18 @@ await check("codeAction", async () => {
   const r = await request("textDocument/codeAction", { ...doc, range: { start: pos, end: pos }, context: { diagnostics: [] } });
   return Array.isArray(r) ? `${r.length} actions` : false;
 });
+// The artifacts run on V8 and the test suite does not: each has its own limit
+// for calls, and the parser must outlive it in both (ADR 0069).
+await check("a file that is too deep", async () => {
+  const uri = `file://${join(DIR, "deep.pike")}`;
+  const text = "int a;\n" + "write(".repeat(40_000);
+  send({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "pike", version: 1, text } } });
+  await request("textDocument/documentSymbol", { textDocument: { uri } }).catch(() => null);
+  const contentChanges = [{ text: `${SRC}int added_later;\n` }];
+  send({ jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri: URI, version: 2 }, contentChanges } });
+  const r = JSON.stringify((await request("textDocument/documentSymbol", doc)) ?? []);
+  return r.includes("added_later") ? "the other file keeps its answers" : false;
+});
 
 for (const { ok, name, detail } of results) console.log(`  ${ok ? "PASS" : "FAIL"}  ${name.padEnd(26)} ${detail}`);
 const failed = results.filter((r) => !r.ok);

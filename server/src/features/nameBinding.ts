@@ -260,7 +260,7 @@ export async function bindPath(ctx: ResolutionContext, place: Place, path: strin
 export async function bindModulePath(
   ctx: ResolutionContext, path: string, fromUri: string, programs: ResolvedPrograms,
 ): Promise<Entity | null> {
-  const [, head, tail] = /^(\.?[^.]*)(.*)$/.exec(path) ?? [];
+  const [, head, tail] = /^(\.?[^.]*)(.*)$/s.exec(path) ?? [];
   if (!head) return null;
   return await followPath(ctx, await bindModule(ctx, head, fromUri), tail.split(".").slice(1), programs);
 }

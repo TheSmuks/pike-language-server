@@ -76,11 +76,6 @@ const TEXTS: Record<string, string> = {
   "an include of brackets": `#include ${many("<")}`,
 };
 
-/** What the parser reads again and again or not at all, for any request: a file that names the module has none of these. */
-const NOT_FOR_THE_PARSER = new Set([
-  "comments without an end", "comments without an end after quotes", "includes without an end", "calls that are open", "open brackets", "many macros",
-]);
-
 let editor: RenamingEditor;
 let other: string;
 beforeAll(async () => { await initParser(); });
@@ -118,7 +113,7 @@ test.each(Object.keys(TEXTS))("%s", async (what) => {
   const text = TEXTS[what];
   await start({
     [`Zoo.pmod/${MODULE}.pike`]: "int age = 4;\n", "main.pike": `int main() { return Zoo.${MODULE}()->age; }\n`, "pad.pike": text,
-    ...(NOT_FOR_THE_PARSER.has(what) ? {} : { "named.pike": `Zoo.${MODULE} first;\n${text}\n` }),
+    "named.pike": `Zoo.${MODULE} first;\n${text}\n`,
   });
   editor.open("main.pike");
   // The rename is asked for without the client, and must not overtake what the client has sent.

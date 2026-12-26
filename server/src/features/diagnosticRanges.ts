@@ -210,7 +210,7 @@ function findIdentifierColumn(tree: Tree, lspLine: number, identifier: string): 
 
     if (childIdx < node.childCount) {
       stack[stack.length - 1] = childIdx + 1;
-      const child = node.child(childIdx);
+      const child = node.children[childIdx];
 
       if (child.startPosition.row > lspLine) continue;
       if (child.endPosition.row < lspLine) continue;

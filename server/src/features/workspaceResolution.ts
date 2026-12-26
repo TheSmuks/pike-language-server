@@ -20,7 +20,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
 import { bindPathHead } from "./inheritPathBinding";
 import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
-import { countsAt, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
+import { countsAt, PATHS_MAX, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -95,12 +95,19 @@ export type ResolvedPrograms = Map<string, Target | null>;
 export async function resolveInheritedProgram(
   ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
 ): Promise<Target | null> {
+  if (path.order >= PATHS_MAX) return null;
+  // Under the URIs as they are first: each import asks for all those above it,
+  // and to normalize a URI reads the disk. 500 imports did that 250,000 times.
+  const asWritten = `${file.uri}#${path.uri}#${path.decl.id}`;
+  const found = programs.get(asWritten);
+  if (found !== undefined) return found;
   const key = `${normalizeUri(file.uri)}#${normalizeUri(path.uri)}#${path.decl.id}`;
   const known = programs.get(key);
   if (known !== undefined) return known;
   programs.set(key, null);
   const target = await findInheritedProgram(ctx, file, path, programs);
   programs.set(key, target);
+  programs.set(asWritten, target);
   return target;
 }
 

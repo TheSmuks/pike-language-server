@@ -80,25 +80,28 @@ const INCLUDE_MARKER = new RegExp(
 /** `inherit "module";` — the Roxen module prototype, unless the project has a program of that name. */
 const INHERIT_MARKER = /^[ \t]*inherit[ \t]+"module"[ \t]*;/m;
 
-/** `constant module_type = MODULE_LOCATION;` and the rest of the taxonomy. */
-const MODULE_TYPE_MARKER = /^[ \t]*constant[ \t]+module_type[ \t]*=[^;]*\bMODULE_[A-Z_]+/m;
+/** `constant module_type = MODULE_LOCATION;` and the rest of the taxonomy: the statement, which must name one of it. */
+const MODULE_TYPE_MARKER = /^[ \t]*constant[ \t]+module_type[ \t]*=[^;]*/m;
+const MODULE_TYPE = /\bMODULE_[A-Z_]/;
 
 /**
  * True when `marker` matches code. A commented-out `#include <module.h>` says
  * what the file was, not what it is, and must not switch its compiler off.
  */
-function marks(marker: RegExp, source: string): boolean {
-  for (const match of source.matchAll(new RegExp(marker, "gm"))) {
-    const end = match.index + match[0].length;
+function marks(marker: RegExp, source: string, named = /(?:)/): boolean {
+  let masked: string | undefined;
+  for (const { index, 0: text } of source.matchAll(new RegExp(marker, "gm"))) {
+    if (!named.test(text)) continue;
     // Masked, a comment or a string is blank where its text was.
-    if (maskLiteralsAndComments(source.slice(0, end)).slice(match.index).trim() !== "") return true;
+    masked ??= maskLiteralsAndComments(source);
+    if (masked.slice(index, index + text.length).trim() !== "") return true;
   }
   return false;
 }
 
 /** True when the source carries a marker that needs no look at other files. */
 function hasDirectMarker(source: string): boolean {
-  return marks(INCLUDE_MARKER, source) || marks(MODULE_TYPE_MARKER, source);
+  return marks(INCLUDE_MARKER, source) || marks(MODULE_TYPE_MARKER, source, MODULE_TYPE);
 }
 
 /** True when the source carries one of the measured Roxen markers. */

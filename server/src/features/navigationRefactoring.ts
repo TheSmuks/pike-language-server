@@ -31,6 +31,9 @@ import { kindRequested } from "../util/codeActionKinds.js";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
 import { builtinNames } from "./builtinNames";
 import { prepareNameQuery } from "./globalQueryPrep";
+import { hasWord } from "./identifierText";
+import { parse, unreadableFiles } from "../parser";
+import { uriToPath } from "../util/uri";
 import * as bundledData from "../bundledData";
 import {
   validateStdlibAutodocIndexOrEmpty,
@@ -118,10 +121,12 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
     const document = ctx.documents.get(params.textDocument.uri);
     if (!document) return [];
     const text = document.getText();
+    // Null for a text that the parser refuses.
+    const table = await ctx.getSymbolTable(document.uri);
     const insertPragma = kindRequested(params.context.only, INSERT_PRAGMA_KIND) ? ctx.diagnosticManager.insertPragmaAction(document) : null;
     return [...await produceCodeActions(params, {
       document,
-      table: await ctx.getSymbolTable(document.uri),
+      table,
       stdlibIndex: ctx.stdlibIndex,
       predefBuiltins: ctx.predefBuiltins,
       snippetEdits: ctx.clientFeatures.editSnippets,
@@ -130,8 +135,8 @@ function registerCodeActionHandler(connection: Connection, ctx: NavigationContex
       token,
     }),
       ...(insertPragma ? [insertPragma] : []),
-      ...produceAutodocTemplateActions(params, text),
-      ...produceGetterSetterActions(params, text, { stdlibModules })];
+      ...(table ? produceAutodocTemplateActions(params, text, table) : []),
+      ...(table ? produceGetterSetterActions(params, text, table, { stdlibModules }) : [])];
   });
 }
 
@@ -171,6 +176,16 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
   }));
 }
 
+/** Why a rename could leave a use out: a file with one of the names that the parser refuses. */
+async function unreadMention(ctx: NavigationContext, names: (string | undefined)[]): Promise<string | null> {
+  for (const uri of unreadableFiles()) {
+    const text = await readDocument(ctx, uri) ?? "";
+    const name = names.find(each => each !== undefined && hasWord(text, each));
+    if (name !== undefined) return `"${uriToPath(uri)}" has the name "${name}", and the server cannot read that file: it takes too long or is nested too deeply.`;
+  }
+  return null;
+}
+
 /**
  * The same plan for both requests, so that the editor hears of a refusal
  * before it asks for a name. Null when cancelled.
@@ -183,11 +198,16 @@ async function planAt(
 ): Promise<RenamePlan | null> {
   if (token.isCancellationRequested) return null;
   const table = await ctx.getSymbolTable(params.textDocument.uri);
+  // Without a table the parser refused the text, and says why again.
+  if (!table) parse(ctx.documents.get(params.textDocument.uri)?.getText() ?? "", params.textDocument.uri);
   if (!table) return null;
   // Rename edits only what is spelled like the target, so indexing every file
   // that spells the name is complete; the others are skipped.
   // The new name matters where it is in use already.
-  if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token, newName)) return null;
+  const { name } = nameQueryAt(ctx, table, params);
+  if (!await prepareNameQuery(ctx, name, token, newName)) return null;
+  const unread = await unreadMention(ctx, [name, newName]);
+  if (unread !== null) return { kind: "refused", reason: unread };
   const { line, character } = params.position;
   return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
     newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,

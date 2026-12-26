@@ -24,12 +24,10 @@ import { CompilerChecks } from "./compilerChecks";
 
 import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
-import { getParseDiagnostics } from "./diagnostics";
 import { safeLintDiagnostics, safeParse } from "./sourceFindings";
 import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
 import { DiagnosticRules } from "./diagnosticRules";
 import { suppress } from "./diagnosticSuppressions";
-import { parse } from "../parser";
 import { readClientFeatures } from "../clientFeatures";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
@@ -37,9 +35,9 @@ import { uriToPath } from "../util/uri";
 import { isConnectionClosed } from "../util/connectionClosed";
 import {
   computeContentHash, publishable,
-  buildStaleDiagnostic, buildTimeoutDiagnostic, type PublishOptions,
+  buildStaleDiagnostic, buildTimeoutDiagnostic, buildUncompiledDiagnostic, type PublishOptions,
 } from "./diagnosticUtils";
-import { newFileState, outcomeOf, type CompilerOutcome, type DiagnosticRun, type FileDiagnosticState } from "./diagnosticTypes";
+import { isSilent, newFileState, outcomeOf, type CompilerOutcome, type DiagnosticRun, type FileDiagnosticState } from "./diagnosticTypes";
 import { insertPragmaAction, mergeWithPreview, type CompilerAnswer, type StrictTypesPreview } from "./strictTypesPreview";
 import { propagateToDependents, collectDependencyOverlays } from "./diagnosticPropagation";
 
@@ -148,11 +146,9 @@ export class DiagnosticManager {
     // Merged with Pike's last ones, which are not cleared while a run is pending or skipped.
     try {
       const source = doc.getText();
-      const tree = parse(source, uri);
+      const { tree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
       if (!this.disposed) {
-        const lines = source.split('\n');
-        const parseDiags = getParseDiagnostics(tree);
-        const merged = mergeWithPreview(this.strictTypesPreview, this.pikeCache.get(uri), parseDiags, tree, [], lines, uriToPath(uri), uri);
+        const merged = mergeWithPreview(this.strictTypesPreview, this.pikeCache.get(uri), parseDiags, tree ?? undefined, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
           diagnostics: publishable(uri, suppress(merged, uri, source, "nobody"), this.publishing),
@@ -165,7 +161,7 @@ export class DiagnosticManager {
         this.disposed = true;
         return;
       }
-      // Parse failure — log but don't crash the manager
+      // Log but don't crash the manager
       logError(this.connection, ErrorCategory.Parse, `diagnosticManager.publishParseDiags(${uri})`, err);
     }
 
@@ -175,17 +171,10 @@ export class DiagnosticManager {
     const state = this.getOrCreateState(uri);
     this.clearDebounceTimer(state);
 
-    state.version = doc.version;
     state.contentHash = computeContentHash(doc.getText());
     state.propagationChain = null; // a real edit starts a new wave
 
-    state.timer = setTimeout(() => {
-      state.timer = null;
-      this.dispatchDiagnose(uri);
-    }, this.debounceMs);
-
-    // Don't prevent process exit
-    if (state.timer.unref) state.timer.unref();
+    this.diagnoseLater({ uri, version: doc.version, state }, this.debounceMs);
   }
 
   /** Called on didSave. Fires immediate diagnose regardless of mode. In "off" mode, only parse diagnostics are published. */
@@ -266,8 +255,10 @@ export class DiagnosticManager {
     void this.runDiagnose(uri, "compile");
   }
 
-  private async publishParseAndLintDiagnostics(run: DiagnosticRun, answer?: CompilerAnswer): Promise<void> {
-    this.publishFindings(run, await this.findDeprecatedElsewhere(run.uri), answer);
+  /** `uncompiled` says why there is no answer, and is shown: without it the file looks clean. */
+  private async publishParseAndLintDiagnostics(run: DiagnosticRun, answer?: CompilerAnswer, uncompiled?: string): Promise<void> {
+    const elsewhere = await this.findDeprecatedElsewhere(run.uri);
+    this.publishFindings(run, uncompiled === undefined ? elsewhere : [...elsewhere, buildUncompiledDiagnostic(uncompiled)], answer);
   }
 
   private publishFindings(run: DiagnosticRun, elsewhere: Diagnostic[], answer?: CompilerAnswer): void {
@@ -386,12 +377,13 @@ export class DiagnosticManager {
     try {
       await this.diagnoseWithPike(run, origin);
     } catch (err) {
-      state.outcome = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
+      const reason = err instanceof Error ? err.message : String(err);
+      state.outcome = { kind: "failed", reason };
       this.clearStaleTimer(state);
-      if (!this.disposed && !isPikeUnavailable(err)) {
-        logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.diagnoseText(${uri})`, err);
-      }
-      await this.publishParseAndLintDiagnostics(run);
+      // That there is no Pike is said once, not in each file.
+      if (isPikeUnavailable(err)) return await this.publishParseAndLintDiagnostics(run);
+      if (!this.disposed) logError(this.connection, ErrorCategory.Diagnostics, `diagnosticManager.diagnoseText(${uri})`, err);
+      await this.publishParseAndLintDiagnostics(run, undefined, `The Pike compiler gave no answer, so its messages about the file are missing: ${reason}`);
     }
   }
 
@@ -407,6 +399,11 @@ export class DiagnosticManager {
       const { diagnostics: parseDiags } = safeParse(this.connection, source, uri);
       this.publishDiagnostics(run, suppress([...parseDiags, buildTimeoutDiagnostic()], uri, source, "nobody"));
       return;
+    }
+
+    if (run.state.outcome.kind === "failed" && isSilent(result)) {
+      if (result.askAgainInMs !== undefined) this.diagnoseLater(run, result.askAgainInMs);
+      return await this.publishParseAndLintDiagnostics(run, undefined, run.state.outcome.reason);
     }
 
     const { strictTypes } = result;
@@ -439,10 +436,6 @@ export class DiagnosticManager {
     }, this.fileStates);
   }
 
-  // -----------------------------------------------------------------------
-  // Internal: helpers
-  // -----------------------------------------------------------------------
-
   private getOrCreateState(uri: string): FileDiagnosticState {
     let state = this.fileStates.get(uri);
     if (!state) {
@@ -450,6 +443,13 @@ export class DiagnosticManager {
       this.fileStates.set(uri, state);
     }
     return state;
+  }
+
+  private diagnoseLater({ uri, version, state }: Pick<DiagnosticRun, "uri" | "version" | "state">, waitMs: number): void {
+    if (state.timer) return; // An edit has set it.
+    state.version = version;
+    state.timer = setTimeout(() => { state.timer = null; this.dispatchDiagnose(uri); }, waitMs);
+    state.timer.unref?.();
   }
 
   private clearDebounceTimer(state: FileDiagnosticState): void {

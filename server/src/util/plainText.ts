@@ -29,7 +29,7 @@ function proseToPlainText(line: string): string {
     .replace(/^#+ /, "")
     .replace(/(?<!\\)\*\*(?=\S)(.+?)(?<!\\)\*\*/g, "$1")
     .replace(/(^|[\s(])\*(?=[^\s*])([^*]+?)\*(?=[\s).,:;!?]|$)/g, "$1$2")
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)")
+    .replace(/\[([^[\]]+)\]\((https?:(?:(?!\]\()[^)\s])+)\)/g, "$1 ($2)")
     .replace(/\\([*_`])/g, "$1")
     .replace(/&(?:lt|gt|amp);/g, (entity) => ENTITIES[entity])
     .replace(CODE_HELD, (_, index: string) => code[Number(index)]);

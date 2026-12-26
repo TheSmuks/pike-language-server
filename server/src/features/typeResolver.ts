@@ -161,11 +161,8 @@ export async function resolveMemberAccess(
  * yields an int rather than an element — has no usable element type.
  */
 export function elementTypeOf(typeName: string): string | null {
-  const mapping = /^mapping\(\s*[^:]+:\s*(.+?)\s*\)$/.exec(typeName);
-  if (mapping) return mapping[1];
-  const array = /^array\(\s*(.+?)\s*\)$/.exec(typeName);
-  if (array) return array[1];
-  return null;
+  const [, element] = /^mapping\([^:]+:(.+)\)$/s.exec(typeName) ?? /^array\((.+)\)$/s.exec(typeName) ?? [];
+  return element?.trim() || null;
 }
 
 export function resolveLhsTypeName(

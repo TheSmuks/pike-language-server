@@ -48,7 +48,7 @@ export async function hoverFromModulePath(
   // Workspace module (including Pike's relative `.Util` form).
   const moduleUri = await ctx.index.resolveModule(path, params.textDocument.uri);
   if (moduleUri) {
-    const basename = moduleUri.replace(/\/+$/, "").split("/").pop() ?? moduleUri;
+    const basename = moduleUri.replace(/(?<!\/)\/+$/, "").split("/").pop() ?? moduleUri;
     return formatHover({
       name: path,
       signature: `module ${path}`,

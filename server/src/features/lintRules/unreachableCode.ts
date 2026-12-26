@@ -106,7 +106,7 @@ function checkBlock(
   const isSwitchBody = block.parent?.type === "switch_statement";
   let terminator: import("web-tree-sitter").Node | null = null;
 
-  for (const child of namedChildren(block)) {
+  for (const child of block.namedChildren) {
     if (COMMENT_TYPES.has(child.type)) continue;
     if (PREPROCESSOR_INERT_TYPES.has(child.type)) continue;
     if (PREPROCESSOR_BOUNDARY_TYPES.has(child.type) || CASE_ENTRY_TYPES.has(child.type)) {
@@ -166,16 +166,4 @@ function terminatorLabel(nodeType: string): string {
     case "continue_statement": return "continue";
     default: return "statement";
   }
-}
-
-/** Get named children of a node (skip anonymous tokens like `{`, `}`). */
-function namedChildren(node: import("web-tree-sitter").Node): import("web-tree-sitter").Node[] {
-  const result: import("web-tree-sitter").Node[] = [];
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (child && child.isNamed) {
-      result.push(child);
-    }
-  }
-  return result;
 }

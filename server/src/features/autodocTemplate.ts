@@ -10,8 +10,7 @@
  */
 
 import type { CodeAction, CodeActionParams, TextEdit } from "vscode-languageserver/node";
-import { parse, isParserReady } from "../parser";
-import { buildSymbolTable, type Declaration, type SymbolTable } from "./symbolTable";
+import type { Declaration, SymbolTable } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import { CodeActionKindRefactorRewrite, kindRequested } from "../util/codeActionKinds.js";
 
@@ -29,19 +28,14 @@ import { CodeActionKindRefactorRewrite, kindRequested } from "../util/codeAction
 export function produceAutodocTemplateActions(
   params: CodeActionParams,
   text: string,
+  table: SymbolTable,
 ): CodeAction[] {
   if (!kindRequested(params.context.only, CodeActionKindRefactorRewrite)) return [];
-  if (!isParserReady()) return [];
 
   const uri = params.textDocument.uri;
   const startLine = params.range.start.line;
   const endLine = params.range.end.line;
   const lines = text.split("\n");
-
-  const tree = parse(text, uri);
-  if (!tree) return [];
-
-  const table = buildSymbolTable(tree, uri, 0, undefined, text);
 
   const actions: CodeAction[] = [];
 

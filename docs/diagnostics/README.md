@@ -41,6 +41,8 @@ the two "Suppress" quick fixes, which write it:
 | [duplicate-definition](./duplicate-definition.md) | `` Identifier count defined twice. `` | The name, or the label, is defined twice in one scope. |
 | [else-without-if](./else-without-if.md) | `` else without if. `` | An `else` has no `if` directly before it. |
 | [empty-character-constant](./empty-character-constant.md) | `` Zero-length character constant. `` | `''` holds no character. |
+| [file-not-compiled](./file-not-compiled.md) |  | Pike said nothing about this text, so mistakes that only the compiler finds are not shown. |
+| [file-not-parsed](./file-not-parsed.md) |  | The server cannot read the file, so completion, hover, the outline and the like have no answers for it. |
 | [final-redefined](./final-redefined.md) | `` Illegal to redefine 'final' function size. `` | A class defines a symbol that the class it inherits marks `final`. |
 | [foreach-maybe-array](./foreach-maybe-array.md) | `` Argument 1 to foreach() is not always an array. `` | Under `#pragma strict_types`: the value may be something else than an array when the loop starts. |
 | [foreach-type-mismatch](./foreach-type-mismatch.md) | `` Type mismatch for index in foreach(). `` | The loop variable cannot hold the index or the value it is given. |

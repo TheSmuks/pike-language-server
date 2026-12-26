@@ -265,9 +265,8 @@ function prefixRangeInErrorNode(
   line: number,
   character: number,
 ): { start: { line: number; character: number }; end: { line: number; character: number } } | null {
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (!child || child.type !== "identifier") continue;
+  for (const child of node.children) {
+    if (child.type !== "identifier") continue;
     if (child.startPosition.row !== line || child.endPosition.row !== line) continue;
     if (child.startPosition.column > character) continue;
     if (child.endPosition.column < character) continue;

@@ -86,10 +86,9 @@ function resolveOperatorNode(
 /** Walk ERROR node children to find the last valid identifier or expression. */
 function resolveErrorNode(node: Node): Node | null {
   let best: Node | null = null;
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (child && (child.type === "identifier" || child.type === "identifier_expr" ||
-        child.type === "postfix_expr")) {
+  for (const child of node.children) {
+    if (child.type === "identifier" || child.type === "identifier_expr" ||
+        child.type === "postfix_expr") {
       best = child;
     }
   }

@@ -6,7 +6,8 @@
  * dedup when methods already exist, and no action outside classes.
  */
 import { describe, test, expect, beforeAll } from "bun:test";
-import { initParser } from "../../server/src/parser";
+import { initParser, parse } from "../../server/src/parser";
+import { buildSymbolTable } from "../../server/src/features/symbolTable";
 import { produceGetterSetterActions } from "../../server/src/features/getterSetter";
 import type { CodeActionParams } from "vscode-languageserver/node";
 
@@ -27,7 +28,7 @@ describe("Getters/setters generation", () => {
       },
       context: { diagnostics: [] },
     };
-    return produceGetterSetterActions(params, source, { stdlibModules: new Set() });
+    return produceGetterSetterActions(params, source, buildSymbolTable(parse(source, uri), uri, 0, undefined, source), { stdlibModules: new Set() });
   }
 
   function getEditNewText(action: any): string {

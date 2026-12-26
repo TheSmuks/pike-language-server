@@ -37,6 +37,13 @@ export interface ProgramPath {
 /** Nested `#include` depth followed when collecting paths. */
 const INCLUDE_DEPTH_MAX = 8;
 
+/**
+ * Inherits and imports of one program that are followed. The first name of each
+ * is looked up through all those above it, so 3,000 imports held the server for
+ * 14 s. The most in one file of Roxen 6.1 and Pike's library is 224.
+ */
+export const PATHS_MAX = 500;
+
 /** Collected once per request: every name of a query asks for the same few files. */
 const collected = new WeakMap<ResolutionContext, Map<SymbolTable, Promise<ProgramPath[]>>>();
 
@@ -62,6 +69,7 @@ async function collectInto(
 ): Promise<void> {
   const { table, uri } = file;
   for (const decl of writtenPaths(table)) {
+    if (out.length >= PATHS_MAX) return;
     // A path inside a class of the header takes effect only in that class.
     const isTopLevel = table.scopeById.get(decl.scopeId)?.kind === "file";
     if (includedIn !== null && !isTopLevel) continue;

@@ -137,7 +137,7 @@ function placesOf(code: string, name: string): number[] {
 }
 
 const GIVEN_AFTER = /\s*(?:=(?!=)|\))/y;
-const CHECK_BEFORE = /\w+p\s*\(\s*$/;
+const CHECK_BEFORE = /\wp\s*\(\s*$/;
 const FOREACH = /\bforeach\b/;
 
 /** Where the first sign of flow of a variable is, by where it is declared: the text does not change. */

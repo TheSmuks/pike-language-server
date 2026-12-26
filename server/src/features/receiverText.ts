@@ -59,7 +59,7 @@ export function codeOf(text: string): string {
 const BEFORE_CONDITION: ReadonlySet<string> = new Set(["if", "while", "for", "foreach", "switch"]);
 
 /** After a name: `= x`, `+= x`, or `, y] = x`. A subscript `list[name] = x` looks the same. */
-const ASSIGNMENT = /^\s*(?:(?:[-+*/%&|^]|<<|>>)?=(?!=)|[^;(){}]*\]\s*=(?!=))/;
+const ASSIGNMENT = /^(?:\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)|[^;(){}]*\]\s*=(?!=))/;
 
 /** Keywords that can stand before `::`. */
 const SCOPE_KEYWORDS: ReadonlySet<string> = new Set(["predef", "global", "local"]);

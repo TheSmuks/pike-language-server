@@ -69,6 +69,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One file can no longer stop the server for all others** (ADR 0069).
+  - An open `/*` above many comments, or a statement with thousands of chained calls, held every answer for up to 26 s. Such a text is now refused after 2 s of work at most. The file then says `file-not-parsed`, with the reason, and the other files keep their answers. No file of Pike's library or of Roxen 6.1 comes near the limits.
+  - Some 2,500 `#define` lines in a row, or as many calls inside each other, broke the parser for every file until the server was restarted.
+  - Rename is refused, with the name of the file, when a file that the server could not read has the name in it.
+  - Completion in a statement with 2,000 chained calls took 1 s longer than the keystroke before it.
+  - Completion below thousands of open brackets, and the outline and code actions of a file of 400 KB with an open comment, took up to twice as long as reading the file, or did not end.
+  - A rename of a file says when a file that the server could not read may name it.
+  - With 3,000 `import` lines in one file, Find References and Go to Definition held the server for up to 14 s. The first 500 `inherit` and `import` lines of a program are followed. The most in one file of Pike or Roxen is 224.
+- **A file on which the Pike compiler failed no longer looks clean** (#349). The new notice `file-not-compiled` says that the compiler's messages are missing, and why. Unfinished code such as `class a h` crashes Pike: such a text is not compiled again until it changes, and after several crashes in a row the server asks again by itself when the pause of 30 s is over.
+- **A file with thousands of compiler messages shows them.** The answer was longer than the server takes, so every message was lost and Pike was started again. Now the first 400 KB are shown, errors before warnings.
+- **A Pike process that ignores SIGTERM is ended after 3 s** (#373). It outlived the server before.
+- **Completion no longer waits 5 s for a module that hangs while Pike loads it** (#342), such as `Sql.pgsql_util`, in every request again. It waits for half a second and offers what it has. The module is asked for again when a file on disk changes.
 - **Hover on a member of Pike's library shows the signature of its source.** `Stdio.File()->close` had `void close()` for `int close(void|string how)`, and `Standards.ASN1.Types.Integer(4)->value` was a `string`. The documentation below it is the same.
 - **Completion in deeply nested brackets no longer blocks the server.** The time grew with the square of the depth.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.

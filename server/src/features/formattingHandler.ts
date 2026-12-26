@@ -18,8 +18,11 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import type { TextDocuments } from "vscode-languageserver/node";
 
 import { format as pikeFormat } from "pike-fmt/src/formatter";
-import { parserInstance } from "../parser";
+import { parse } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
+
+/** The formatter only parses, and its texts have the limits of all others. */
+const WITHIN_LIMITS = { parse: (text: string) => parse(text) } as unknown as Parameters<typeof pikeFormat>[2];
 
 interface FormattingContext {
   documents: TextDocuments<TextDocument>;
@@ -159,16 +162,12 @@ async function handleRangeFormatting(
   const options = params.options;
 
   try {
-    if (!parserInstance) {
-      logError(connection, ErrorCategory.System, "formattingHandler.handleRangeFormatting", new Error("parser not initialized"));
-      return null;
-    }
     const formatted = pikeFormat(source, {
       tabSize: options.tabSize ?? 4,
       useTabs: options.insertSpaces === false,
       insertFinalNewline: ctx.formattingConfig.insertFinalNewline,
       operatorSpacing: ctx.formattingConfig.operatorSpacing,
-    }, parserInstance);
+    }, WITHIN_LIMITS);
 
     // LSP: a range-formatting edit must stay inside the requested range. The
     // range is treated as whole lines, which is what clients send for Format
@@ -200,16 +199,12 @@ async function handleFormatting(
   const options = params.options;
 
   try {
-    if (!parserInstance) {
-      logError(connection, ErrorCategory.System, "formattingHandler.handleFormatting", new Error("parser not initialized"));
-      return null;
-    }
     const formatted = pikeFormat(source, {
       tabSize: options.tabSize ?? 4,
       useTabs: options.insertSpaces === false,
       insertFinalNewline: ctx.formattingConfig.insertFinalNewline,
       operatorSpacing: ctx.formattingConfig.operatorSpacing,
-    }, parserInstance);
+    }, WITHIN_LIMITS);
 
     return computeEdits(source, formatted);
   } catch (err) {
@@ -242,14 +237,12 @@ async function handleOnTypeFormatting(
   const triggerLine = params.position.line;
 
   try {
-    if (!parserInstance) return null;
-
     const formatted = pikeFormat(source, {
       tabSize: options.tabSize ?? 4,
       useTabs: options.insertSpaces === false,
       insertFinalNewline: ctx.formattingConfig.insertFinalNewline,
       operatorSpacing: ctx.formattingConfig.operatorSpacing,
-    }, parserInstance);
+    }, WITHIN_LIMITS);
 
     return computeOnTypeEdits(source, formatted, params.ch, triggerLine);
   } catch (err) {

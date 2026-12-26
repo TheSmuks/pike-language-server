@@ -399,6 +399,15 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Rename and references: the numbers of `main`. In VS Code: 35 → 38 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.988, heap after a collection 1.008, peak RSS 1.014.
   - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart; and a bare `write` beside a `write.pike` was taken for the file; and `dog::` was taken for the program of `inherit "dog.pike"`, which Pike gives no such label.
   - The last replay of `--used` found one more kind that broke without a word, in neither set of programs: a new name that is the label of another inherit (`inherit A : cat; inherit "dog"; cat::f()`). 36 programs about labels cover it, of which 11 broke.
+- [x] 2026-12-26 **Batch 2, nothing hangs, and G18** ([ADR 0069](../decisions/0069-a-text-that-costs-too-much-is-refused.md)). The instrument is `tests/perf/worstTexts.test.ts`: 25 worst texts, nine kinds of request about each, and a hover in another file behind each request. It counts the server's CPU, and 2.5 s is the limit.
+  - Requests about a worst text behind which another file waits longer, or for ever: 107 of 225 → 0. The slowest wait is now 2.4 s, for a table of 200,000 numbers, and most are under 0.1 s.
+  - Where the parser's time went: the lexer read each open comment and `#include <` to the end of the file, the grammar kept two readings of each comma between arguments, and tree-sitter's stack of 64 KB overflowed at 2,500 levels. The first two are fixed in [tree-sitter-pike#30](https://github.com/TheSmuks/tree-sitter-pike/pull/30), which needs a release and a new `tree-sitter-pike.wasm` here. Until then the limits of the ADR hold them.
+  - States in which Pike or the parser failed and the file looked clean: 6 of 6 → 0 (a crash, the pause after three, a compile that gave up, a failed request, more than 1 MB of messages, a parser that died). `tests/lsp/compilerFails.test.ts` and `parserFails.test.ts`, 15 of 17 red on `main`. Two classes that inherit each other were fixed by 36fdc50 already: no error in seven shapes.
+  - A statement with 2,000 chained calls, keystroke and completion: 2.1 s → 1.1 s; with 4,000: 9.9 s → 2.0 s, and the file is refused. With about 1,000 to 1,700 calls completion still parses a second time (1.3 s for 1,600, as before): tree-sitter-pike#30 is the cure.
+  - A file of 700 imports of one module, Find References: 7.3 s → 0.8 s.
+  - G18, `scripts/check-regexp-cost.ts` with `recheck`: patterns flagged in `server/src` 49 of 588 → 0 of 593. It also fails on a loop over `node.child(index)`, 16 → 0. `requestGrowth.test.ts` accepts a growth of 7 instead of 9 over two doublings: the largest measured is 5.5, and n^1.5 is 8.
+  - #373 is done. #349 is done on our side and stays open for Pike's part. #342: completion no longer waits, and the hang stays, 12 of 12 fresh workers (see "Noticed, not done").
+  - Cost against `main`: CPU 1.018, heap after a collection 1.008, peak RSS 0.993. `audit:rename` and `audit:references`: 0 broken, 0 missing.
 
 ## Surprises & Discoveries
 
@@ -515,7 +524,7 @@ From G1/G2 (`feat/land-diagnostics`):
   - A module that changes on disk from good to broken is not noticed by the open file that uses it.
   - After quick changes on disk, the old errors of a parent can stay.
   - A missing Roxen name in an inherited file is a plain "Undefined identifier Roxen." under "Compilation failed". `main` showed the note about Roxen.
-  - An unclosed `/*` before 20,000 lines that each contain `/*` blocks for more than 20 s, on `main` too.
+  - ~~An unclosed `/*` before 20,000 lines that each contain `/*` blocks for more than 20 s, on `main` too.~~ Fixed in batch 2.
   - 3,000 unused private variables block for 3.8 s (`main`: more than 20 s).
   - `#line` directives give two "Parse error" entries, although Pike accepts them.
   - With a code set to `hint`, what is beyond 1,000 hints is cut without a notice.
@@ -539,7 +548,7 @@ From the eight small fixes (`fix/small-fixes`):
 
 From G6 (`feat/strict-types-preview`):
 
-- A file that really has the pragma and thousands of messages overflows the worker's answer of 1 MB: all of the compiler's messages are lost and the worker restarts (`Tools.pmod/Standalone.pmod/autodoc_to_html.pike` of Pike's library with the pragma inserted; the preview has a limit, the plain compile has none).
+- ~~A file that really has the pragma and thousands of messages overflows the worker's answer of 1 MB: all of the compiler's messages are lost and the worker restarts (`Tools.pmod/Standalone.pmod/autodoc_to_html.pike` of Pike's library with the pragma inserted; the preview has a limit, the plain compile has none).~~ Fixed in batch 2.
 - Pike sometimes calls the file it compiles `-` in a message at the end of a class. The server takes that for another file, so the message stands on the first line as `-:207: Missing identifier get_n.` (`Standards.pmod/X509.pmod`).
 - 1,298 of 2,883 preview messages on every eighth library file have the generic code `pike-warning`: "Missing identifier _.", "Type of identifier _ is not strictly compatible." and "Ranging mixed." have no code of their own.
 - In a Roxen file, a line with a name that only Roxen provides has the note "This line is not checked", and the compiler's other messages there are taken out. The preview's are not (`diagnoseWithPike` in `diagnosticManager.ts`). Read in the code, not seen.
@@ -557,7 +566,7 @@ From G3 (`feat/check-command`):
 - **Worth an issue.** What one file loads stays for the next: with `Globals.pmod` calling `add_constant("leaked", 1)` in `create()`, `b.pike` (`return leaked;`) is clean after a file that uses `Globals`, and wrong alone. Modules in a circle depend on the order too (2 of 266 pairs in generated trees).
 - **Worth an issue.** `void g(int unusedp) { return nope; }` with `undefined-identifier` off and `unused-parameter` as an error reports nothing; with a line break before `return` it reports the parameter (`withoutCompilerFindings` runs before the severities).
 - **Worth an issue.** A line that names `Roxen` or `RXML` loses all its errors in the editor, also in a project without Roxen code: `int n = "text"; RXML.bar(); return undefined_name;` shows one note (`withoutRoxenNames` in `compilerChecks.ts`). `check` reports the file as not checked.
-- **Worth an issue.** An unclosed `/*` before 8,000 lines with `/*` keeps the parser busy for 13 s, past the limit of `check`, which then ends with status 2.
+- ~~**Worth an issue.** An unclosed `/*` before 8,000 lines with `/*` keeps the parser busy for 13 s, past the limit of `check`, which then ends with status 2.~~ Fixed in batch 2.
 - **Worth an issue.** A program that uses a good submodule of a broken directory module is clean when it is checked or opened alone.
 - **Worth an issue.** The root is also an include and program path, so `inherit "lib/util"` from `src/` passes where `pike src/c.pike` fails.
 - **Worth an issue.** The server's parser reports syntax errors in some files that `pike` accepts, and for some identifiers outside ASCII, so valid code can fail a check.
@@ -592,7 +601,7 @@ From the wiring loop fix (`fix/inheritance-wiring-loop`):
 - In Pike's `lib/7.6`, `inherit Parser.XML.Simple;` in `Parser.pmod/XML.pmod/module.pmod` names the class of the newer version (`pike -V7.6` says `Parser._parser.XML.Simple`). The server takes it for the class the line is in, so that class shows no inherited members.
 - The copies of inherited classes double with each file of a chain, because a copy has the `inherit` clauses of everything the class inherits, and each is followed again: 355 ids for 6 modules with ten members each, 5,635 for 10, 22,531 for 12, as on `main`. The largest table in Pike's library uses 489.
 - What a copied class inherits is looked up from the file that has the copy, and only among paths the resolver was asked for before. So a table can depend on the order in which files were opened.
-- The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures.
+- The `bounded-loops` gate now sees a list that its own file grows while it is walked. It does not see one that grows under another name or in another file, nor recursion without an end: `findDeclInScope` and `findMethodInClassScope` rely on `inheritedScopes` having no circle, which only `wireInheritance` ensures. A circle among the classes of one file is refused by `inheritsFrom` in `scopeBuilder.ts` since 36fdc50.
 - The rename sweeps count a `pike` process that their own time limit kills as a program that changed ("exit null: other output"). `tests/tooling/rename-reference-sweeps.test.ts` failed so once in a full run at load 30 to 40, and passed alone.
 
 From G5 (`feat/editor-commands`):
@@ -662,11 +671,11 @@ From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <c
 - `##` of three parts (`D##X##gBig`) and of two arguments that are not next to each other is silent. Replay: `cases4.ts "paste"`.
 - Files read by name (`Stdio.read_file("plugins/" + n + ".pike")`, a template `n + ".h"`, a process) are silent. Replay: `cases4.ts "read_file"` and `cases4.ts "process"`.
 - A macro of 300 KB took 10 s, continued over many lines, and 24 s on one line, most of it without answering. Fixed with the hang in this branch: under 1 s. Replay: a `#define M` with `a \` on each line, in a file that names the module.
-- 60 KB of import lines in one file that names the module, or 12,000 files that name it, end at the 15 s limit with its message. With 40 KB of imports the server did not answer anything else for up to 14 s: `resolveInheritedProgram` looks each import up through all those above it. Find References on `main` has the same.
+- ~~60 KB of import lines in one file that names the module, or 12,000 files that name it, end at the 15 s limit with its message. With 40 KB of imports the server did not answer anything else for up to 14 s: `resolveInheritedProgram` looks each import up through all those above it. Find References on `main` has the same.~~ The imports are fixed in batch 2. 12,000 files that name it still end at the 15 s limit.
 - On Roxen the first question after the start reached the limit once (`module.pike`, 18 s, with two other test runs on the machine); asked again it took 2.4 s.
 - `willRenameFiles` with `file:///%zz.pike` answers with the error "URI malformed", not `null`; the server lives. No editor is known to send one.
-- The parser needs 26 s for 60 KB of `/* a /* a`, of `"/*` or of `#include <` lines without an end, for any request that reads the file, also on `main`. Each one is read to the end of the file.
-- The parser fails with "memory access out of bounds" on 2,500 `#define` lines after a declaration, or on 2,500 calls inside each other, also on `main`. After that it fails for every file until the server is restarted, and a file rename answers with that error.
+- ~~The parser needs 26 s for 60 KB of `/* a /* a`, of `"/*` or of `#include <` lines without an end, for any request that reads the file, also on `main`. Each one is read to the end of the file.~~ Refused after 0.1 s since batch 2.
+- ~~The parser fails with "memory access out of bounds" on 2,500 `#define` lines after a declaration, or on 2,500 calls inside each other, also on `main`. After that it fails for every file until the server is restarted, and a file rename answers with that error.~~ Fixed in batch 2.
 - A move to another folder, another extension and a rename of a module folder are declined with a message. Each needs its own search: the file's own relative lines change too, and a module can leave the module path.
 - F2 on the name of a module could rename the file (`RenameFile` in the edit), on the same search. Today it says to rename the file.
 - A folder that is not a module, `lib/` in `inherit "lib/dog.pike"`, can be renamed without a word: the server asks to be told of Pike files, headers and `.pmod` folders only.
@@ -684,6 +693,16 @@ From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <c
 - A name with letters outside ASCII is always declined. With `#charset utf-8` in every file that names it, all but a cast would work.
 - A header or a `#string` text with another extension than `.pike`, `.pmod`, `.h` and `.inc` is renamed without the server being asked.
 - When a file that is closed and excluded by the settings names the renamed file, nothing is said: such files are not searched, and the guide says so.
+
+From batch 2 (`fix/nothing-hangs`).
+
+- **The cause of #342 is two lines of Pike:** `object o = Sql.pgsql_util.proxy(); destruct(o);` waits for a mutex for ever, on 8.0.1116 and 8.0.1956. `describe_program()` of pike-introspect does that with each class that it describes. It should not make an instance, or not destroy it.
+- A chain of `else if` is quadratic in the grammar: 1,000 take 0.33 s, 2,400 are refused. No file of Roxen 6.1 or Pike's library has more than 81 in all.
+- Twelve classes or more that all inherit each other cost 0.4 to 1.4 s for each request. It ends, and no real code is like it.
+- Find References leaves out a closed file that the parser refuses, with a line in the log only. Rename refuses in that case.
+- The gate for slow patterns does not see a loop of `matchAll` or `indexOf` that starts again at each match.
+- `extractParamsFromStdlibSignature` finds no parameters when a type among them has brackets inside brackets.
+- A document whose URI is no path on this machine (`file://server/share/a.pike` on Linux, `a%2Fb.pike`) has no compiler messages: `uriToPath` throws in `publishFindings`, and an "unhandledRejection (fatal)" is logged. The server goes on.
 
 ## Outcomes & Retrospective
 

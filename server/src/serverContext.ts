@@ -23,7 +23,7 @@ import type { SymbolTable } from "./features/symbolTable";
 import { WorkspaceCheck } from "./workspaceCheck/workspaceCheck";
 import { loadStaticIndices } from "./staticIndices";
 import { logError, logInfo, logWarn, ErrorCategory } from "./util/errorLog.js";
-import { parse } from "./parser";
+import { parse, UnreadableText } from "./parser";
 import { DiagnosticManager } from "./features/diagnosticManager";
 import { defaultResourceConfig } from "./features/resourceConfiguration";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -465,7 +465,7 @@ export async function getSymbolTable(
     if (updatedTable?.version !== currentDoc.version) return null;
     return updatedTable;
   } catch (err) {
-    logError(ctx.connection, ErrorCategory.Index, `getSymbolTable(${uri})`, err);
+    if (!(err instanceof UnreadableText)) logError(ctx.connection, ErrorCategory.Index, `getSymbolTable(${uri})`, err);
     return null;
   }
 }

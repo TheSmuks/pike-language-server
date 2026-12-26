@@ -6,12 +6,15 @@
  * made the click that followed a name into it wait for 300 ms.
  */
 
+/** Matches at the end of the text, where a string or comment without an end stops. */
+const UNENDED = "((?![^]))";
+
 /** What can hold a brace that is no brace, then words and the marks between statements. */
 const TOKEN = new RegExp([
   // A directive, with its continuation lines and a comment that runs over its end.
-  String.raw`^[ \t]*#(?!")(?:"(?:[^"\\\n]|\\[^])*"|//[^\n]*|/\*[^]*?\*/|[^\\\n]|\\[^])*`,
-  String.raw`//[^\n]*`, String.raw`/\*[^]*?\*/`,
-  String.raw`"(?:[^"\\]|\\[^])*"`, String.raw`'(?:[^'\\\n]|\\.)+'`,
+  String.raw`^[ \t]*#(?!")(?:"(?:[^"\\\n]|\\[^])*"|//[^\n]*|/\*[^]*?(?:\*/|${UNENDED})|[^\\\n]|\\[^])*`,
+  String.raw`//[^\n]*`, String.raw`/\*[^]*?(?:\*/|${UNENDED})`,
+  String.raw`"(?:[^"\\]|\\[^])*(?:"|${UNENDED})`, String.raw`'(?:[^'\\\n]|\\.)+'`,
   String.raw`\bclass\b`, String.raw`[{}();]`,
 ].join("|"), "gm");
 
@@ -19,7 +22,8 @@ const TOKEN = new RegExp([
  * `text` without comments, and with every `{…}` that follows a `)` outside a
  * class head emptied. What stays keeps its line and column. Returns `text`
  * itself when its braces do not balance, as with one `#if` branch opening what
- * another closes: then they say nothing about where a body ends.
+ * another closes: then they say nothing about where a body ends. Nor does what
+ * follows a string or comment without an end.
  *
  * Directives stay, also in an emptied body: the preprocessor does not know
  * bodies, and what one defines holds for all that follows.
@@ -41,7 +45,8 @@ export function outlineText(text: string, keptAt = -1): string {
     blankUntil(bodyEnd);
   };
   for (const match of text.matchAll(TOKEN)) {
-    const [token] = match;
+    const [token, ...unended] = match;
+    if (unended.some(end => end !== undefined)) return text;
     if (token.startsWith("/")) {
       if (bodyDepth !== null) continue;
       keepUntil(match.index);
