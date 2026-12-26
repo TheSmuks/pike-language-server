@@ -23,21 +23,14 @@ export function isNameCharacter(character: string): boolean {
 
 /** Does the text have the name, not as a part of a longer one? */
 export function hasWord(text: string, name: string): boolean {
-  return wordFrom(text, name, 0) >= 0;
+  return wordsIn(text, name).next().done === false;
 }
 
-/** Where the text has the name. */
-export function wordsAt(text: string, name: string): number[] {
-  const places: number[] = [];
-  for (let at = wordFrom(text, name, 0); at >= 0; at = wordFrom(text, name, at + name.length)) places.push(at);
-  return places;
-}
-
-function wordFrom(text: string, name: string, from: number): number {
-  for (let start = text.indexOf(name, from); start >= 0; start = text.indexOf(name, start + 1)) {
-    if (!isNameCharacter(text[start - 1] ?? " ") && !isNameCharacter(text[start + name.length] ?? " ")) return start;
+/** Where a name stands as a word. */
+export function* wordsIn(text: string, name: string): Generator<number> {
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    if (!isNameCharacter(text[at - 1] ?? " ") && !isNameCharacter(text[at + name.length] ?? " ")) yield at;
   }
-  return -1;
 }
 
 /** The names in a text, and where each starts. */

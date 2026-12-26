@@ -12,7 +12,7 @@ import type { Node, Tree } from "web-tree-sitter";
 import { checksOf, type Check } from "./typeChecks";
 import type { Declaration, Location } from "./symbolTable";
 import { assignmentAt, isAlwaysRun, isClosure, leavesBlock, Parents, type Assignment } from "./variableWrites";
-import { wordsAt } from "./identifierText";
+import { wordsIn } from "./identifierText";
 import { codeOf, type ReceiverSource } from "./receiverText";
 import { offsetAt } from "./typeProbe";
 import { firstIndexAtOrAfter } from "../util/sortedSearch";
@@ -130,7 +130,7 @@ function scopeOf(declaration: Node): Node | null {
 
 /** Where the name stands in the code, a member of that name (`x->name`) apart. */
 function placesOf(code: string, name: string): number[] {
-  return wordsAt(code, name).filter(at => {
+  return [...wordsIn(code, name)].filter(at => {
     const before = code.slice(Math.max(0, at - 8), at);
     return !/(?:->\??|\?->|\.|::)\s*$/.test(before) || /\.\.\s*$/.test(before);
   });
@@ -162,7 +162,7 @@ export function hasSignOfFlow(source: ReceiverSource, declaration: Declaration, 
 /** Infinity without one. The `foreach` of `foreach (list, T x)` stands before the text, as its `)` tells. */
 function firstSign(code: string, { name, kind }: Declaration): number {
   const foreachAt = code.search(FOREACH);
-  return wordsAt(code, name).find(at => {
+  return [...wordsIn(code, name)].find(at => {
     GIVEN_AFTER.lastIndex = at + name.length;
     const [after] = GIVEN_AFTER.exec(code) ?? [];
     if (after === undefined) return false;

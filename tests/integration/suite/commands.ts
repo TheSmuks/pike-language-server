@@ -24,7 +24,7 @@ const TRAP = "a b;'q' \"$(touch pwned)\" `touch pwned` & | > c";
 
 let scratch = "";
 
-async function until<T>(what: string, ask: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
+export async function until<T>(what: string, ask: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
   for (const end = Date.now() + WAIT_MS_MAX; Date.now() < end; await new Promise((next) => setTimeout(next, 50))) {
     const answer = await ask();
     if (answer) return answer;
@@ -53,7 +53,7 @@ async function replacing<T extends object>(target: T, key: keyof T, value: unkno
 }
 
 /** Answer every message of one kind with `answer`, and keep what was said. */
-async function answering(kind: "showWarningMessage" | "showErrorMessage", answer: string | undefined, use: (said: string[]) => Promise<void>): Promise<void> {
+export async function answering(kind: "showWarningMessage" | "showErrorMessage", answer: string | undefined, use: (said: string[]) => Promise<void>): Promise<void> {
   const said: string[] = [];
   await replacing(vscode.window, kind, async (message: string) => { said.push(message); return answer; }, () => use(said));
 }

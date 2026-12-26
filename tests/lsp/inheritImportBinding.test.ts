@@ -98,6 +98,11 @@ const FILES: Record<string, string> = {
   // The part before \`::\`, with another Klass on the module path.
   "Klass.pike": hello("root-klass"),
   "qualifier.pike": `inherit Some.Path.Klass;\nint main() { write(Klass::hello() + "\\n"); return 0; }\n`,
+  // A string is the label as it stands, so only \`"lib"\` would take \`lib::\` from the first inherit.
+  "labelled.pike": hello("labelled"),
+  "lib.pike": hello("lib"),
+  "string_label.pike": `inherit "labelled.pike" : lib;\ninherit "lib.pike";\nint main() { write(lib::hello() + "\\n"); return 0; }\n`,
+  "string_label_short.pike": `inherit "labelled.pike" : lib;\ninherit "lib";\nint main() { write(lib::hello() + "\\n"); return 0; }\n`,
   "spaces.pike": `import Some . Path;\ninherit Klass;\n${MAIN}`,
   // Only a file called module.pmod has the files beside it as members.
   "Some.pmod/mymodule.pmod": klass("Unused", "unused"),
@@ -183,6 +188,8 @@ const FILES: Record<string, string> = {
 
 /** token → where its declaration is: the class line, or the top of a program file. */
 const TOKEN_TARGETS: Record<string, [file: string, line: number]> = {
+  "labelled": ["labelled.pike", 0],
+  "lib": ["lib.pike", 0],
   "root-thing": ["Thing.pike", 0],
   "root-path-thing": ["Path.pmod/Thing.pike", 0],
   "some-path-thing": ["Some.pmod/Path.pmod/Thing.pike", 0],
@@ -266,6 +273,8 @@ const CASES: Case[] = [
   { title: "the last import wins for a member after ::", file: "last_import_member.pike", line: 4, name: "hello" },
   { title: "the last import wins for a member of an object", file: "last_import_object.pike", line: 3, name: "hello" },
   { title: "`Klass::` is the class of the dotted inherit", file: "qualifier.pike", line: 1, name: "Klass" },
+  { title: 'inherit "lib.pike" does not give the label lib', file: "string_label.pike", line: 2, name: "hello" },
+  { title: 'inherit "lib" gives the label lib', file: "string_label_short.pike", line: 2, name: "hello" },
   { title: "a path may have spaces around its dots", file: "spaces.pike", line: 1, name: "Klass" },
   { title: "a file module has no files beside it as members", file: "file_module.pike", line: 1, name: "Thing" },
   { title: "the module path comes before the file's directory", file: "nested/beside.pike", line: 0, name: "Thing" },

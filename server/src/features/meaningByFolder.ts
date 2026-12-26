@@ -14,6 +14,7 @@
  * path has counts as that module, whatever it is there.
  */
 
+import type { CancellationToken } from "vscode-jsonrpc";
 import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Occurrences } from "./occurrences";
@@ -23,19 +24,16 @@ import { readDocument } from "./accessResolver";
 import { NAME_CHARACTER } from "./identifierText";
 import { isLibraryFile } from "./libraryFiles";
 import { isHeader } from "./nameReach";
-import { receiverSourceOf, type ReceiverSource } from "./receiverText";
+import { BEFORE_PATH, BEFORE_PATH_CHARS_MAX, INCLUDE, stringsOf } from "./pathsInText";
+import { receiverSourceOf } from "./receiverText";
 import type { ResolutionContext } from "./workspaceResolution";
 import { memoize } from "../util/memoize";
+import { RequestTurn } from "../util/requestTurn";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { folderOf, foldersOf, isInside, shownPath } from "../util/workspaceFolders";
 
 /** A module path in code: `Util.Box`, `.Near`. Not what stands after `->`, `.` or `::`. */
-const MODULE_PATH = /(?<![\p{L}\p{M}\p{N}_.:]|->\s*)\.?[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\s*\.\s*[\p{L}_][\p{L}\p{M}\p{N}_]*)*/gu;
-const INCLUDE = /^[ \t]*#[ \t]*include[ \t]+(?:<([^>\n]+)>|"([^"\n]+)")/gm;
-const STRING = /"((?:\\.|[^"\\])*)"/g;
-/** What makes the string after it the path of a program or folder, whatever its extension. */
-const BEFORE_PATH = /(?:\binherit|\bimport|\(\s*program\s*\))\s*$/;
-const BEFORE_PATH_CHARS_MAX = 40;
+const MODULE_PATH = /(?=[.\p{L}_])(?<![\p{L}\p{M}\p{N}_.:]|->\s*)\.?[\p{L}_][\p{L}\p{M}\p{N}_]*(?:\s*\.\s*[\p{L}_][\p{L}\p{M}\p{N}_]*)*/gu;
 
 /** A name in `file` that leads to a file for programs of the file's own folder, and to a file for those of `folder`. */
 interface Meaning { file: string; inOwnFolder: string | null; forOthers: string | null; folder: string }
@@ -43,7 +41,7 @@ interface Meaning { file: string; inOwnFolder: string | null; forOthers: string 
 /** Why programs of another folder could take the renamed name for something else, or null. */
 export async function otherFolderRefusal(index: WorkspaceIndex, found: Occurrences, newName?: string): Promise<string | null> {
   if (foldersOf(index.workspaceRoot).length < 2) return null;
-  const reader = new FolderReader(index, await moduleNames(index));
+  const reader = new FolderReader(index, await moduleNames(index), new RequestTurn(undefined));
   const words = new RegExp(`(?<!${NAME_CHARACTER})(?:${[found.name, newName ?? found.name].join("|")})(?!${NAME_CHARACTER})`, "u");
   for (const folder of await reader.folders()) {
     for (const [meaning, users] of await reader.ambiguousFor(folder)) {
@@ -57,18 +55,27 @@ export async function otherFolderRefusal(index: WorkspaceIndex, found: Occurrenc
   return null;
 }
 
-function messageFor({ workspaceRoot }: WorkspaceIndex, name: string, { file, inOwnFolder, forOthers, folder }: Meaning): string {
+/** Why programs of two folders take a name for two files of which `uri` is one, or null. */
+export async function fileOfOneFolder(index: WorkspaceIndex, uri: string, token?: CancellationToken): Promise<string | null> {
+  if (foldersOf(index.workspaceRoot).length < 2) return null;
+  const reader = new FolderReader(index, await moduleNames(index), new RequestTurn(token));
+  for (const folder of await reader.folders()) {
+    for (const meaning of (await reader.ambiguousFor(folder)).keys()) {
+      if (meaning.inOwnFolder === uri || meaning.forOthers === uri) return twoMeanings(index, meaning);
+    }
+  }
+  return null;
+}
+
+function messageFor(index: WorkspaceIndex, name: string, meaning: Meaning): string {
+  return `${twoMeanings(index, meaning)} "${name}" can be the one or the other there, so nothing was changed. Rename one of these files first.`;
+}
+
+function twoMeanings({ workspaceRoot }: WorkspaceIndex, { file, inOwnFolder, forOthers, folder }: Meaning): string {
   const shown = (uri: string | null): string => uri === null ? "nothing" : shownPath(workspaceRoot, uriToPath(uri));
   const programs = (of: string): string => of === "" ? "programs outside the workspace" : `programs in ${basename(of)}`;
   return `Folders of the workspace have files of the same name: what ${shown(file)} names is ${shown(inOwnFolder)} for ` +
-    `${programs(folderOf(workspaceRoot, uriToPath(file)) ?? "")}, and ${shown(forOthers)} for ${programs(folder)}. ` +
-    `"${name}" can be the one or the other there, so nothing was changed. Rename one of these files first.`;
-}
-
-/** Every string on one line, with its quotes, and where it starts. The masked code tells it from quotes in a comment. */
-function stringsOf({ text, code }: ReceiverSource): Array<{ at: number; quoted: string; string: string }> {
-  return [...code.matchAll(/0+/g)].flatMap(({ index: start, 0: { length } }) =>
-    [...text.slice(start, start + length).matchAll(STRING)].map(({ index, 0: quoted, 1: string }) => ({ at: start + index, quoted, string })));
+    `${programs(folderOf(workspaceRoot, uriToPath(file)) ?? "")}, and ${shown(forOthers)} for ${programs(folder)}.`;
 }
 
 /** The first part of every module that is not Pike's own. */
@@ -90,7 +97,7 @@ async function moduleNames({ pikePaths: { pikeHome, modulePaths } }: WorkspaceIn
 class FolderReader {
   private readonly ctx: ResolutionContext;
 
-  constructor(private readonly index: WorkspaceIndex, private readonly modules: ReadonlySet<string>) {
+  constructor(private readonly index: WorkspaceIndex, private readonly modules: ReadonlySet<string>, private readonly turn: RequestTurn) {
     this.ctx = index.resolutionCtx();
   }
 
@@ -114,6 +121,7 @@ class FolderReader {
   /** Does the code or a string of one of the files have one of the words? */
   async anySpells(uris: Iterable<string>, words: RegExp): Promise<boolean> {
     for (const uri of uris) {
+      await this.turn.next();
       const source = await this.source(uri);
       if (!words.test(source.text)) continue;
       if (words.test(source.code) || stringsOf(source).some(({ string }) => words.test(string))) return true;
@@ -123,6 +131,7 @@ class FolderReader {
 
   /** What a file names, for programs of a folder. */
   private readonly named = memoize(async (uri: string, folder: string): Promise<Meaning[]> => {
+    await this.turn.next();
     const { resolver } = this.ctx;
     const path = uriToPath(uri);
     // A file of that folder, which has the folder's own paths first.

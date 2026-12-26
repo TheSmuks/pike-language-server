@@ -27,15 +27,16 @@ import { definitionText, takesName } from "./macroArguments";
 import { indexedSymbolTable } from "./liveSymbolTable";
 import { isHeader, isMacroUsedAround, reachOf } from "./nameReach";
 import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
+import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { inheritNameTarget } from "./navigationInheritTarget";
-import { keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
+import { isFile, keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
 import { selfLookup, type Lookup } from "./selfLookup";
 import { isProgram, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
 import { RequestTurn } from "../util/requestTurn";
-import { normalizeUri } from "../util/uri";
+import { canonicalUri, normalizeUri } from "../util/uri";
 
 /** A place that spells the name. */
 export interface Use { uri: string; ref: Reference }
@@ -57,7 +58,11 @@ export type Doubt =
   /** Written in a macro; what it names is decided where that expands. */
   | "macro"
   /** Nothing declares the name, in a file with an inherit or import that leads nowhere. */
-  | "path";
+  | "path"
+  /** Nothing declares the name, and what is asked about is a file, which a program started with another module path finds. */
+  | "undeclared"
+  /** It leads to a symbolic link to the file that is asked about, or to what that links to. */
+  | "link";
 
 export interface Occurrences extends OverrideFamily {
   /** The name as it is written everywhere. */
@@ -88,7 +93,11 @@ interface Query {
   within: string | undefined;
   /** Rename must know of `x["name"]` and `MACRO(name)`, for which it reads the text. References does without. */
   inText: boolean;
+  /** What is asked about is a whole file, which only a module path makes a name of. */
+  isForFile?: boolean;
 }
+
+interface Search { inText?: boolean; within?: string; token?: CancellationToken }
 
 /**
  * What the name at a position means and where else it stands, or null when it
@@ -97,22 +106,36 @@ interface Query {
  * list cut short looks like all of it.
  */
 export async function occurrencesAt(
-  index: WorkspaceIndex, uri: string, at: Location,
-  { inText = false, within, token }: { inText?: boolean; within?: string; token?: CancellationToken } = {},
+  index: WorkspaceIndex, uri: string, at: Location, search: Search = {},
 ): Promise<Occurrences | null> {
+  return await searching(index, search, async (query) => {
+    const home = normalizeUri(uri);
+    const known = query.files.find(file => file.uri === home);
+    const table = known?.table ?? await indexedSymbolTable(query.ctx, home);
+    const target = table && await targetAt(query, { table, uri: home }, at);
+    return target ? await occurrencesOf(query, target.name, target.located) : null;
+  });
+}
+
+/** Every place in code that names a whole file `name`, with those that could where a rename has to know. */
+export async function occurrencesOfFile(
+  index: WorkspaceIndex, uri: string, name: string, token?: CancellationToken,
+): Promise<Occurrences> {
+  return await searching(index, { inText: true, token }, async (query) =>
+    await occurrencesOf({ ...query, isForFile: true }, name, { uri, decl: synthesizeFileClassDecl(name, uri).decl }));
+}
+
+async function searching<T>(
+  index: WorkspaceIndex, { inText = false, within, token }: Search, run: (query: Query) => Promise<T>,
+): Promise<T> {
   const ctx = index.resolutionCtx();
   // By name: the index has them in the order in which reading them ended, and
   // the same question would list the same places in another order.
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []).sort((a, b) => a.uri < b.uri ? -1 : 1);
   const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
-  const query: Query = { index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within };
   try {
-    const home = normalizeUri(uri);
-    const known = files.find(file => file.uri === home);
-    const table = known?.table ?? await indexedSymbolTable(ctx, home);
-    const target = table && await targetAt(query, { table, uri: home }, at);
-    return target ? await occurrencesOf(query, target.name, target.located) : null;
+    return await run({ index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });
   } finally {
     typer.dispose();
   }
@@ -163,6 +186,8 @@ async function addStrings(query: Query, found: Occurrences, file: SourceFile): P
     const verdict = await verdictOnMember(query, file, ref, family);
     if (verdict !== "no") doubts.push({ uri: file.uri, ref, doubt: "string" });
   }
+  // A string has the path of a file, which is not only its name: see `pathsTo`.
+  if (query.isForFile) return;
   for (const loc of await namesInStrings({ ...query, name, declarations }, file)) {
     const ref: Reference = { name, loc, kind: "identifier", resolvesTo: null, confidence: "low" };
     doubts.push({ uri: file.uri, ref, doubt: "string" });
@@ -318,7 +343,7 @@ async function verdictOn(
   if (ref.kind === "inherit_ref" && !file.table.references.includes(ref)) {
     const target = await pathTarget(query, file, ref);
     if (!target && isHeader(file.uri)) return "header";
-    return target && family.has(keyOf(target)) ? "yes" : "no";
+    return target ? reached(query, target, family) : "no";
   }
   if (!isAccess(ref)) {
     if (query.inText && await isNameForMacro(query, file, ref)) return "macro";
@@ -340,11 +365,12 @@ async function verdictOnBare(
   query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
 ): Promise<Verdict> {
   const target = await definitionOf(query, file, ref);
-  if (target) return family.has(keyOf(target)) ? "yes" : "no";
+  if (target) return reached(query, target, family);
   if (ref.inMacro) return "macro";
   if (!BARE_KINDS.has(ref.kind) && ref.kind !== "inherit_ref") return "no";
   if (isHeader(file.uri)) return "header";
-  return await isBesideUnknownPath(query, file, ref) ? "path" : "no";
+  if (await isBesideUnknownPath(query, file, ref)) return "path";
+  return query.isForFile ? "undeclared" : "no";
 }
 
 /**
@@ -394,10 +420,15 @@ async function isNameForMacro({ typer }: Query, { table, uri }: SourceFile, ref:
 }
 
 async function verdictOnMember(
-  { ctx, typer }: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
+  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>,
 ): Promise<Verdict> {
-  const { found, lacking, isComplete } = await accessedMembers(ctx, typer, file.table, file.uri, ref);
-  const isOurs = (entity: Entity): boolean => family.has(entityKey(entity, ref.name));
+  const { found, lacking, isComplete } = await accessedMembers(query.ctx, query.typer, file.table, file.uri, ref);
+  const verdictOf = (entity: Entity): Verdict => {
+    const target = targetOf(entity, ref.name);
+    return target ? reached(query, target, family) : "no";
+  };
+  const isOurs = (entity: Entity): boolean => verdictOf(entity) === "yes";
+  if (found.some(entity => verdictOf(entity) === "link")) return "link";
   if (found.some(isOurs) && !isComplete) return "guessed";
   if (found.some(isOurs)) return found.every(isOurs) ? "yes" : "shared";
   if (found.length > 0) return isComplete ? "no" : "elsewhere";
@@ -407,7 +438,10 @@ async function verdictOnMember(
   return "no";
 }
 
-function entityKey(entity: Entity, name: string): string {
-  const target = targetOf(entity, name);
-  return target ? keyOf(target) : "";
+/** Is what a place leads to one of the declarations? Two names of one file on disk are not the same file to rename. */
+function reached({ isForFile }: Query, { uri, decl }: Located, family: ReadonlySet<string>): Verdict {
+  if (family.has(keyOf({ uri, decl }))) return "yes";
+  if (isForFile !== true || !isFile(decl)) return "no";
+  if (family.has(canonicalUri(uri))) return "yes";
+  return [...family].some(ours => normalizeUri(ours) === normalizeUri(uri)) ? "link" : "no";
 }

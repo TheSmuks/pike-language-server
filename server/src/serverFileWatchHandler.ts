@@ -24,7 +24,8 @@ export function registerFileWatchHandlers(
 ): void {
   connection.onDidChangeWatchedFiles((params) => {
     forgetRealUris();
-    ctx.worker.forgetAnswers();
+    if (params.changes.some(({ type }) => type !== FileChangeType.Changed)) ctx.worker.forgetFolders();
+    else ctx.worker.forgetAnswers();
     ctx.outlines.forget();
     handleWatchedFilesChange(ctx, params.changes).catch((err: unknown) => {
       logError(ctx.connection, ErrorCategory.Index, "workspace/didChangeWatchedFiles", err);
@@ -37,7 +38,7 @@ export function registerFileWatchHandlers(
   // connection.workspace, not onto connection itself.
   connection.workspace.onDidRenameFiles(async (params) => {
     forgetRealUris();
-    ctx.worker.forgetAnswers();
+    ctx.worker.forgetFolders();
     ctx.outlines.forget();
     await waitForEdits(ctx);
     const newUris = params.files.map(({ newUri }) => newUri);

@@ -81,7 +81,7 @@ export type RenamePlan =
  */
 export async function planRename(
   index: WorkspaceIndex, uri: string, line: number, character: number,
-  protectedNames: ProtectedNames = new Set(), { newName, token }: { newName?: string; token?: CancellationToken } = {},
+  protectedNames: ProtectedNames = new Set(), { newName, token, linesFollowFile = false }: { newName?: string; token?: CancellationToken; linesFollowFile?: boolean } = {},
 ): Promise<RenamePlan> {
   const written = nameAtCaret((await readDocument(index, uri))?.split("\n")[line] ?? "", character);
   if (!written) return { kind: "none" };
@@ -93,7 +93,7 @@ export async function planRename(
     return reason === null ? { kind: "none" } : { kind: "refused", reason };
   }
   const locations = renameLocations(found);
-  const reason = await refusal(index, found, locations, protectedNames) ??
+  const reason = await refusal(index, found, locations, protectedNames, linesFollowFile) ??
     await otherFolderRefusal(index, found, newName) ??
     (newName === undefined || newName === found.name ? null : await newNameRefusal(index, found, newName, token));
   return reason === null ? { kind: "edits", name: found.name, ...at, locations } : { kind: "refused", reason };

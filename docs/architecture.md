@@ -165,6 +165,9 @@ Definition follows Pike's own binding order (ADR 0044, ADR 0045). A name never r
 - `mappingKeys.ts` — the string keys a function uses on one mapping, for completion and hover. A key is no declaration: definition and references know none
 - `nameBinding.ts` — one name in one place: each scope from the inside out (its own names and its headers', inherits, imports) → globals → module path
 - `occurrences.ts` — every use of a name, for references, rename, code lens and call hierarchy (ADR 0049); `overrideFamily.ts` finds the members that replace one another, `receiverText.ts` reads the receiver of an access without parsing the file
+- `fileRename.ts` — the edits for the lines that name a file, before the editor renames it, and a message for what is in doubt or cannot be done (ADR 0066). `fileMentions.ts` finds what names the file, in code through `occurrences.ts` and in strings through `pathsInText.ts` and in names that a macro puts together through `macroPastes.ts`; `newFileNameRefusal.ts` says whether the new name is free
+- `stringLiterals.ts` — the strings of a text with the value Pike gives them, and where each character of it is written
+- `builtinNames.ts` — the names that Pike gives every program, which a module of that name does not hide
 - `programPaths.ts` — the inherits and imports of a file in textual order, with its headers expanded; every search goes through this list
 - `inheritPathBinding.ts` — the program an `inherit` path names: its first name bound through that list, the rest as members
 - `workspaceResolution.ts` — the search itself, and the members that come through an inherit

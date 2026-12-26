@@ -62,6 +62,26 @@ void refresh_module_directory(string dir) {
   };
 }
 
+//! List the module folders of the workspace again, and the folders in them. The
+//! master lists each once, so a module that came since is "undefined", and the
+//! old name of a renamed one still found.
+void forget_module_folders(array(string) module_paths) {
+  object m = master();
+  // Pike's own modules do not change, and there are many.
+  module_paths -= m->system_module_path;
+  array(string) below = map(module_paths, lambda(string path) { return combine_path(path, ""); });
+  foreach (indices(m->fc), string path) {
+    if (!Array.any(below, lambda(string folder) { return has_prefix(path + "/", folder); })) continue;
+    mixed node = m->fc[path];
+    // A module may have a `->` of its own that throws.
+    catch { if (objectp(node) && object_program(node) == m->dirnode) m_delete(m->fc, path); };
+  }
+  foreach (module_paths, string path) m->remove_module_path(path);
+}
+
+//! The files that came or went, as the server counts them.
+int folders_version;
+
 //! Whether `dep` carries a usable dependency path.
 int(0..1) is_dependency(mixed dep) {
   return mappingp(dep) && stringp(dep["file"]) && sizeof(dep["file"]);
@@ -144,6 +164,10 @@ int(0..1) is_directory_module(program p) {
 //! Without `files_version` nothing says whether the files on disk changed, so
 //! every dependency is refreshed.
 void prepare_environment(mapping params) {
+  if (params["module_paths"] && params["folders_version"] != folders_version) {
+    forget_module_folders(params["module_paths"]);
+    folders_version = params["folders_version"];
+  }
   // Add module paths if provided. Reversed so the first listed path ends up
   // frontmost in the search order, matching `pike -M` semantics.
   if (params["module_paths"]) {

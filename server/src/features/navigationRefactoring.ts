@@ -29,18 +29,16 @@ import { produceGetterSetterActions } from "./getterSetter";
 import { INSERT_PRAGMA_KIND } from "./strictTypesPreview";
 import { kindRequested } from "../util/codeActionKinds.js";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
+import { builtinNames } from "./builtinNames";
 import { prepareNameQuery } from "./globalQueryPrep";
 import * as bundledData from "../bundledData";
 import {
   validateStdlibAutodocIndexOrEmpty,
-  validatePredefBuiltinIndexOrEmpty,
 } from "../util/staticDataValidation.js";
 
 // ---------------------------------------------------------------------------
 // Protected names (rename guard)
 // ---------------------------------------------------------------------------
-
-const predefBuiltins = validatePredefBuiltinIndexOrEmpty(bundledData.predefBuiltins);
 
 /**
  * Build the set of protected symbol names that cannot be renamed.
@@ -54,13 +52,8 @@ const predefBuiltins = validatePredefBuiltinIndexOrEmpty(bundledData.predefBuilt
  */
 function buildProtectedNames(
   stdlibAutodoc: Record<string, unknown>,
-  predef: Record<string, string>,
 ): Set<string> {
-  const names = new Set<string>();
-  // Predef builtins: keys are short names (write, search, etc.)
-  for (const name of Object.keys(predef)) {
-    names.add(name);
-  }
+  const names = new Set<string>(builtinNames);
   // Stdlib: keys are FQNs (predef.Array.diff). Only the module segment is a
   // bare name.
   for (const fqn of Object.keys(stdlibAutodoc)) {
@@ -76,7 +69,6 @@ const stdlibAutodocValidated = validateStdlibAutodocIndexOrEmpty(bundledData.std
 
 export const protectedNames: Set<string> = buildProtectedNames(
   stdlibAutodocValidated,
-  predefBuiltins,
 );
 
 /**
@@ -98,7 +90,7 @@ function buildStdlibModules(
   return modules;
 }
 
-const stdlibModules: Set<string> = buildStdlibModules(
+export const stdlibModules: Set<string> = buildStdlibModules(
   stdlibAutodocValidated,
 );
 
@@ -197,5 +189,7 @@ async function planAt(
   // The new name matters where it is in use already.
   if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token, newName)) return null;
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, { newName, token });
+  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
+    newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,
+  });
 }

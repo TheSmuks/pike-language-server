@@ -19,7 +19,7 @@ import {
   createMessageConnection,
   MessageConnection,
 } from "vscode-jsonrpc/node";
-import type { ClientCapabilities, PublishDiagnosticsClientCapabilities } from "vscode-languageserver-protocol";
+import type { ClientCapabilities, InitializeResult, PublishDiagnosticsClientCapabilities, ServerCapabilities } from "vscode-languageserver-protocol";
 import {
   Connection,
   createConnection,
@@ -100,6 +100,8 @@ export interface TestServer {
   client: MessageConnection;
   /** Server-side LSP connection and documents. */
   server: PikeServer;
+  /** What the server said it offers. */
+  capabilities: ServerCapabilities;
   /** Open a text document on the server, returning the URI. */
   openDoc(uri: string, text: string, languageId?: string): string;
   /** Client-to-server stream for raw message injection. */
@@ -207,7 +209,7 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
   client.listen();
 
   // Perform LSP initialization handshake
-  await client.sendRequest("initialize", {
+  const { capabilities } = await client.sendRequest<InitializeResult>("initialize", {
     processId: null,
     rootUri: options?.rootUri ?? null,
     ...(options?.workspaceFolders && { workspaceFolders: options.workspaceFolders.map(asWorkspaceFolder) }),
@@ -226,6 +228,7 @@ export async function createTestServer(options?: TestServerOptions): Promise<Tes
   return {
     client,
     server,
+    capabilities,
     c2s,
     s2c,
     progressEvents,

@@ -53,6 +53,8 @@ export interface ClientFeatures {
   fileWatcherRegistration: boolean;
   /** Tells which folders are added and removed. */
   workspaceFolders: boolean;
+  /** Asks before it renames a file, and applies the edits of the answer. */
+  fileWillRename: boolean;
   codeLensRefresh: boolean;
   semanticTokensRefresh: boolean;
 }
@@ -132,6 +134,7 @@ export function readClientFeatures(capabilities: ClientCapabilities = {}): Clien
     configurationRegistration: workspace?.didChangeConfiguration?.dynamicRegistration === true,
     fileWatcherRegistration: workspace?.didChangeWatchedFiles?.dynamicRegistration === true,
     workspaceFolders: workspace?.workspaceFolders === true,
+    fileWillRename: workspace?.fileOperations?.willRename === true,
     codeLensRefresh: workspace?.codeLens?.refreshSupport === true,
     semanticTokensRefresh: workspace?.semanticTokens?.refreshSupport === true,
   };
