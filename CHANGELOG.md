@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Rename no longer edits a member that a macro names far after its arrow.** With more than 500 spaces between `->` and the name, or with a comment or the end of a line there, `o->age` counted as the variable `age`. A macro of 300 KB no longer holds a rename for a minute.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.
 - **A file called like a builtin of Pike does not take its name.** Beside a `write.pike` on the module path, `write("a")` is still Pike's function, and Go to Definition, references and rename took it for the file.
 - **`dog::` is no longer taken for the program of `inherit "dog.pike"`.** Pike gives only `inherit "dog"` that label. Go to Definition, hover and rename could answer with the wrong one of two inherits.

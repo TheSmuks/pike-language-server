@@ -13,7 +13,8 @@ import type { TypedNode } from './typedDescendants';
 import { collectPostfixRef } from './postfixRefs';
 import { resolveScoped, collectScopeQualifierRef } from './scopeRefs';
 import { scopeQualifierText } from './scopeQualifier';
-import { macroReceiver, namesOwnMember } from './preprocMacros';
+import { beforeName, macroReceiver, namesOwnMember } from './preprocMacros';
+import { codeOf } from './receiverText';
 import { PIKE_KEYWORDS } from './pikeKeywords';
 import { propertyNameOf } from './identifierText';
 
@@ -222,7 +223,7 @@ function collectIdTypeRefs(idType: Node, state: BuildState): void {
 function collectPreprocDefineRefs(node: Node, state: BuildState): void {
   const body = node.childForFieldName('body');
   if (!body) return;
-  const bodyText = body.text;
+  const code = codeOf(body.text);
 
   for (const child of body.children) {
     if (child.type !== 'identifier') continue;
@@ -233,7 +234,7 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
     // exactly as Pike's textual substitution does.
     if (PIKE_KEYWORDS.has(name)) continue;
 
-    const before = textBefore(bodyText, child.startIndex - body.startIndex);
+    const before = beforeName(code, child.startIndex - body.startIndex);
     const bound = resolveName(name, child, state);
     // The preprocessor puts the argument in place of a parameter anywhere,
     // `args->X` included.
@@ -251,11 +252,6 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
     });
   }
 }
-
-/** How far before a name in a macro its receiver is read. All that stands before it took seconds in a body of 60 KB. */
-const RECEIVER_CHARS_MAX = 500;
-
-const textBefore = (body: string, offset: number): string => body.slice(Math.max(0, offset - RECEIVER_CHARS_MAX), offset);
 
 /**
  * Names a `#if` condition can contain that are not Pike symbols.
@@ -282,7 +278,7 @@ const PREPROC_OPERATORS = new Set(['defined', 'constant', 'efun']);
 function collectPreprocConditionRefs(node: Node, state: BuildState): void {
   for (const child of node.children) {
     const isBody = child.type === 'preproc_body';
-    const bodyText = isBody ? child.text : '';
+    const code = isBody ? codeOf(child.text) : '';
     const identifiers = child.type === 'identifier' ? [child]
       : isBody ? child.children.filter(c => c.type === 'identifier')
       : [];
@@ -290,7 +286,7 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
       const name = id.text;
       if (PIKE_KEYWORDS.has(name) || PREPROC_OPERATORS.has(name)) continue;
 
-      const before = textBefore(bodyText, Math.max(0, id.startIndex - child.startIndex));
+      const before = beforeName(code, Math.max(0, id.startIndex - child.startIndex));
       // `this::name` names this class's own member, which scopes already find.
       const receiver = isBody && !namesOwnMember(before) ? macroReceiver(before) : null;
       const declId = receiver === null ? resolveName(name, id, state) : null;

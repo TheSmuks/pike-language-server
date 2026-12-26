@@ -47,6 +47,8 @@ export class ExpressionTyper {
   private steps = 0;
   /** The variables whose assignments are being read. */
   private readonly following = new Set<Declaration>();
+  /** What is passed for each macro parameter asked about: a long macro asks for the same one at every use. */
+  private readonly passedFor = new Map<Declaration, ReturnType<typeof macroArguments>>();
 
   /**
    * `declaredOnly` keeps to what a declaration guarantees. Finding a member may
@@ -340,7 +342,9 @@ export class ExpressionTyper {
   private async passed(parameter: DeclarationEntity, depth: number): Promise<Value[]> {
     const { table, uri, decl } = parameter;
     const values: Value[] = [];
-    for (const { text, at } of macroArguments(table, await this.sources.linesOf(uri), decl)) {
+    const passed = this.passedFor.get(decl) ?? macroArguments(table, await this.sources.linesOf(uri), decl);
+    this.passedFor.set(decl, passed);
+    for (const { text, at } of passed) {
       values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
     }
     return values;

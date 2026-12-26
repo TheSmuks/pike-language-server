@@ -10,7 +10,8 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { ExpressionTyper, isAccessOperator } from "./expressionType";
 import type { Value } from "./expressionValue";
 import type { ReadText } from "./expressionSources";
-import { macroReceiverExpression } from "./preprocMacros";
+import { beforeName, macroReceiverExpression } from "./preprocMacros";
+import { codeOf } from "./receiverText";
 import { bindPath, memberOf, placeOfReference, targetOf, type Entity, type Place } from "./nameBinding";
 
 export async function resolveAccessTarget(
@@ -67,7 +68,7 @@ export async function accessedMembers(
 async function receiverValues(typer: ExpressionTyper, node: Node, place: Place): Promise<Value[]> {
   const parent = node.parent;
   if (parent?.type === "preproc_body") {
-    const receiver = macroReceiverExpression(parent.text.slice(0, node.startIndex - parent.startIndex));
+    const receiver = macroReceiverExpression(beforeName(codeOf(parent.text), node.startIndex - parent.startIndex));
     return receiver === null ? [] : await typer.written(receiver, place);
   }
   if (parent?.type !== "postfix_expr" || !isAccessOperator(node.previousSibling)) return [];

@@ -40,7 +40,7 @@ export function* opaqueParts(text: string): Generator<{ token: string; index: nu
   }
 }
 
-/** The text with a filler for what is opaque, every offset and line kept. */
+/** The text with a filler for what is opaque, every offset and line kept. Outside strings a backslash only continues a line. */
 export function codeOf(text: string): string {
   const parts: string[] = [];
   let end = 0;
@@ -52,7 +52,7 @@ export function codeOf(text: string): string {
     end = index + token.length;
   }
   parts.push(text.slice(end));
-  return parts.join("");
+  return parts.join("").replaceAll("\\", " ");
 }
 
 /** Keywords whose parentheses hold a condition, not an operand. */
@@ -125,7 +125,7 @@ export class ReceiverSource {
     let { line } = this.locationOf(offset);
     for (let back = 0; back < LINKS_MAX && line > 0 && /\\\r?\n$/.test(this.text.slice(Math.max(0, this.lineStarts[line] - 3), this.lineStarts[line])); back++) line--;
     const start = this.lineStarts[line];
-    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\\\r?\n/g, " ");
+    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\r?\n/g, " ");
   }
 
   /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */

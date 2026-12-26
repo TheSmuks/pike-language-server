@@ -170,6 +170,8 @@
     "latin1-file/main.pike:3:5:main": "Pike itself calls \"main\" by this name, and would no longer find it.",
     "latin1-file/main.pike:3:31:write": "\"write\" is a builtin of Pike.",
     "latin1-file/main.pike:3:63:sizeof": "\"sizeof\" is a builtin of Pike.",
+    "macro-member-far-away/main.pike:11:5:main": "Pike itself calls \"main\" by this name, and would no longer find it.",
+    "macro-member-far-away/main.pike:13:3:write": "\"write\" is a builtin of Pike.",
     "macros/main.pike:9:17:width": "main.pike:12:52 may name this \"width\" too: it is written in or for a macro, and what it names depends on that. Renaming could break that place, so nothing was changed.",
     "macros/main.pike:10:5:main": "Pike itself calls \"main\" by this name, and would no longer find it.",
     "macros/main.pike:12:3:write": "\"write\" is a builtin of Pike.",
