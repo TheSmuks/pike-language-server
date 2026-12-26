@@ -83,7 +83,7 @@ export function createPikeServer(toClient: Connection): PikeServer {
   registerDocumentHandlers(ctx.documents, ctx);
 
   ctx.documents.listen(connection);
-  return buildReturn(ctx);
+  return buildReturn(ctx, toClient);
 }
 
 // ---------------------------------------------------------------------------
@@ -187,9 +187,9 @@ function registerFeatureHandlers(
   });
 }
 
-function buildReturn(ctx: ServerContext): PikeServer {
+function buildReturn(ctx: ServerContext, connection: Connection): PikeServer {
   return {
-    connection: ctx.connection,
+    connection,
     documents: ctx.documents,
     get index() { return ctx.index; },
     worker: ctx.worker,

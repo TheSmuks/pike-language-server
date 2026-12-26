@@ -34,8 +34,19 @@ function withUris(message: unknown, rename: Rename, key = ""): unknown {
 /** The same path in another spelling, such as `%28` for `(`, is no other name. */
 const unlessSamePath = (uri: string, real: string): string => uriToPath(real) === uriToPath(uri) ? uri : real;
 
+/** `file://server/x.pike` and a name with `%2F` have no path on this machine. */
+function namesFileHere(uri: string): boolean {
+  try {
+    uriToPath(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The real name of a file, or of a link to one, below folders that may be links. */
 function realName(uri: string, isLinkItself: boolean): string {
+  if (!namesFileHere(uri)) return uri;
   const inRealFolder = canonicalUri(uri);
   return unlessSamePath(uri, isLinkItself ? inRealFolder : normalizeUri(inRealFolder));
 }
