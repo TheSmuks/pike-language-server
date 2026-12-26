@@ -1,20 +1,16 @@
 /**
  * ModuleResolver: resolves Pike module paths to file URIs.
  *
- * Implements a simplified version of Pike's master.pike resolution algorithm
- * (decision 0010). Supports:
+ * A simplified version of Pike's master.pike resolution (decision 0010):
  * - Module resolution: "Stdio.File" → URI
  * - Inherit resolution: "file.pike", Foo.Bar, .Foo → URI
  * - Import resolution: "Stdio" → URI (module root)
  * - #pike version-aware paths
  *
- * Resolution order matches Pike:
- * 1. Relative to current file (for inherit string paths)
- * 2. Workspace module/program paths
- * 3. System Pike module paths
+ * In Pike's order: relative to the current file (for inherit string paths),
+ * the module and program paths of the workspace, those of Pike.
  *
- * Priority per Pike's prio_from_filename: .pmod (3) > .pike (1)
- * (.so skipped — not parseable by tree-sitter)
+ * Priority per Pike's prio_from_filename: .pmod (3) > .pike (1), no .so.
  */
 
 import { existsSync } from "node:fs";
@@ -38,6 +34,7 @@ import {
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { builtinNames } from "./builtinNames";
+import { hasWord } from "./identifierText";
 import { folderOf, foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
@@ -97,7 +94,11 @@ export class ModuleResolver {
   /** The Pike installation's root, the directory above `lib/master.pike`. */
   get pikeHome(): string { return this.pikePaths.pikeHome; }
 
-  clearCache(): void { this.cache.clear(); }
+  /** Forget what every path leads to, or those that spell one of `names`. A key ends with the file that asked. */
+  clearCache(names?: readonly string[]): void {
+    const isMeant = (key: string): boolean => !names || names.some(name => hasWord(key.slice(0, key.lastIndexOf(":")), name));
+    for (const key of [...this.cache.keys()].filter(isMeant)) this.cache.delete(key);
+  }
 
   /**
    * Security boundary check: reject paths outside the workspace and Pike system paths.

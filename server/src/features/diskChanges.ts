@@ -27,8 +27,10 @@ export async function applyDiskChanges(ctx: ServerContext, changes: DiskChanges)
   const { index } = ctx;
   // Written and deleted in one batch: a program that saves by replacing the file.
   const deleted = withFilesInFolders(ctx, changes.deleted).filter((uri) => !changes.written.includes(uri));
-  // Which file a name leads to is remembered, also that it leads nowhere.
-  if (deleted.length > 0 || changes.created.length > 0) index.forgetResolvedNames();
+  // Which file a name leads to is remembered, also that it leads nowhere. Files that only appeared can be meant by
+  // their names alone. A table whose names are forgotten counts as changed, so the next key would rebuild every one.
+  const isOnlyNew = deleted.length === 0 && changes.written.length === 0;
+  if (deleted.length > 0 || changes.created.length > 0) index.forgetResolvedNames(isOnlyNew ? changes.created.flatMap(namesOfPath) : undefined);
 
   const changed = new Set([...changes.written, ...deleted]);
   // Who found each new file already learns nothing from it: a document made just now is told of when it opens.

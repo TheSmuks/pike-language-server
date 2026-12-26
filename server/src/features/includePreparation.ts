@@ -36,12 +36,14 @@ export class IncludePreparation {
    * finds none, and the names of every header stay unknown in its table.
    */
   async prepareNames(file: string, resolve: () => Promise<Map<string, string | null>>): Promise<Map<string, string | null>> {
-    for (let round = 1; ; round++) {
+    let names = new Map<string, string | null>();
+    for (let round = 0; round < RESOLVE_ROUNDS_MAX; round++) {
       const { namesForgotten } = this;
-      const names = await resolve();
+      names = await resolve();
       await this.prepare(file, includedUris(names));
-      if (namesForgotten === this.namesForgotten || round === RESOLVE_ROUNDS_MAX) return names;
+      if (namesForgotten === this.namesForgotten) break;
     }
+    return names;
   }
 
   /** Give every header of `file` a symbol table, except where headers form a cycle. */

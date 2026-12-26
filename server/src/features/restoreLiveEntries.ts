@@ -108,13 +108,14 @@ export const FILES_CHANGING = "The files were changing while the server looked f
 export async function fromSteadyTables<T>(
   prepare: () => Promise<IsSteady | null>, answer: () => Promise<T>, whenUnsteady: (last: T) => T,
 ): Promise<T | null> {
-  for (let round = 1; ; round++) {
+  let last: { found: T } | null = null;
+  for (let round = 0; round < STEADY_ROUNDS_MAX; round++) {
     const isSteady = await prepare();
     if (!isSteady) return null;
-    const found = await answer();
-    if (isSteady()) return found;
-    if (round === STEADY_ROUNDS_MAX) return whenUnsteady(found);
+    last = { found: await answer() };
+    if (isSteady()) return last.found;
   }
+  return last && whenUnsteady(last.found);
 }
 
 async function isRestored(index: WorkspaceIndex, uri: string): Promise<boolean> {

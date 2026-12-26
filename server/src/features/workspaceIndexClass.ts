@@ -424,11 +424,11 @@ export class WorkspaceIndex {
     this.forgetResolvedNames();
   }
 
-  /** Look names up on disk again: a file has appeared or is gone. */
-  forgetResolvedNames(): void {
+  /** Look names up on disk again, a file has appeared or is gone: all, or those that spell one of `names`. */
+  forgetResolvedNames(names?: readonly string[]): void {
     this.includes.namesForgotten++;
     this.scopedResolvers.clear();
-    this.resolver.clearCache();
+    this.resolver.clearCache(names);
     forgetRealUris();
   }
 
