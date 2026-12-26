@@ -20,6 +20,7 @@ import { includedHeaders, PATH_KINDS } from "./includedName";
 import {
   bindInScopes, entityOf, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
 } from "./nameBinding";
+import { charsetRefusal } from "./nameInCharset";
 import { hasProgram } from "./nameInStrings";
 import { lookupPlaces, parameterAround } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
@@ -59,7 +60,7 @@ export async function newNameRefusal(
   const family = new Set(found.declarations.map(keyOf));
   const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
-    return calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
+    return await charsetRefusal(index, found, newName) ?? calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
       await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundAsNew(check) ?? await passedAsName(check);
   } finally {
     typer.dispose();
