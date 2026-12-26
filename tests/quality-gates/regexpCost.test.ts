@@ -4,7 +4,8 @@
  * Goal: the check cannot pass because it looked at nothing. Method: the two
  * patterns that were found by hand, HIDDEN_JOINT (commit 11b0b4e) and OPEN_INDEX
  * (882847f), stand in the fixture as they were, the second put together from
- * parts in two files. CI runs the check on server/src itself.
+ * parts in two files, and so does the loop over `child(index)` in completion.ts
+ * (e95e981). CI runs the check on server/src itself.
  */
 
 import { expect, test } from "bun:test";
@@ -23,6 +24,7 @@ test("names each slow pattern, its file and the way out", () => {
   expect(status).toBe(1);
   expect(output).toContain("[FAIL] regexp-cost: stringLiterals.ts\n");
   expect(output).toContain("[FAIL] regexp-cost: completion-keys.ts\n");
+  expect(output).toContain("[FAIL] regexp-cost: completion.ts\n    const child = root.child(i);\n");
   expect(output).toContain("Each start of a match must be ruled out at once");
 }, 60_000);
 

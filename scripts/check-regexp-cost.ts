@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Fail on a regular expression in server/src whose cost grows faster than the
- * text it reads.
+ * text it reads, and on a loop that asks a syntax node for `child(index)`:
+ * tree-sitter counts from the first child each time, so completion below 120,000
+ * open brackets never ended.
  *
  * The server is one thread: a pattern that tries every start of a long word
  * against the rest of the line stops the answers to everything else. Two such
@@ -16,8 +18,8 @@
  * eslint-plugin-regexp was tried first. It reads only what is one constant, and
  * looks only at the start of a pattern: a comment that never ends is new to it.
  *
- * Every run first reads the two patterns, as they were, and fails when they are
- * not both named: finding nothing must mean that there is nothing.
+ * Every run first reads the two patterns and such a loop, as they were, and
+ * fails when they are not all named: finding nothing must mean that there is nothing.
  *
  * Usage: bun scripts/check-regexp-cost.ts [folder]   (default: server/src)
  */
@@ -37,8 +39,8 @@ type NodeOf<Type extends Node["type"]> = Extract<Node, { type: Type }>;
 
 const ROOT = resolve(import.meta.dir, "..");
 const CANARIES = resolve(ROOT, "tests/quality-gates/fixtures/regexp-cost/canary");
-/** Each of them in its own way: white space between optional parts, and a chain of names imported from another file. */
-const CANARIES_FOUND = ["stringLiterals.ts", "completion-keys.ts"];
+/** Each in its own way: white space between optional parts, a chain of names imported from another file, and the loop. */
+const CANARIES_FOUND = ["stringLiterals.ts", "completion-keys.ts", "completion.ts"];
 /** Constants made of constants. */
 const DEPTH_MAX = 20;
 const PATTERN_CHARS_SHOWN = 220;
@@ -58,8 +60,12 @@ Each start of a match must be ruled out at once, and no two neighbours may match
   /^a\\s*(.+?)\\s*$/  →  /^a(.+)$/ and trim()
 Or read the text once with a loop, as server/src/util/plainText.ts does.`;
 
+/** In a loop, with an index: `for (…) node.child(i)`. */
+const CHILD_BY_INDEX = ":matches(ForStatement, WhileStatement) CallExpression[callee.property.name=/^(child|namedChild)$/][arguments.0.type='Identifier']";
+const CHILD_ADVICE = "tree-sitter counts from the first child for each index: write `for (const child of node.children)`";
+
 interface Written { line: number; pattern: string; flags: string }
-interface Finding extends Written { file: string; why: string }
+interface Finding { line: number; file: string; shown: string; why: string }
 
 class CheckError extends Error {}
 
@@ -119,8 +125,8 @@ function joinedText({ callee, arguments: [separator] }: Call, source: SourceCode
 
 const isRegExp = ({ callee }: Call): boolean => callee.type === "Identifier" && callee.name === "RegExp";
 
-/** Collects the patterns of a script: `/…/` as it is, `RegExp(…)` written out. */
-const collector = (written: Written[]): Rule.RuleModule => ({
+/** Collects the patterns of a script, `/…/` as it is and `RegExp(…)` written out, and the lines of the loops. */
+const collector = (written: Written[], childLoops: number[]): Rule.RuleModule => ({
   create: ({ sourceCode }) => {
     const add = (node: Node, pattern: string, flags: string): void => { written.push({ line: node.loc?.start.line ?? 0, pattern, flags }); };
     const collect = (node: Call): void => {
@@ -128,20 +134,22 @@ const collector = (written: Written[]): Rule.RuleModule => ({
       if (isRegExp(node) && pattern) add(node, textOf(pattern, sourceCode), flags ? textOf(flags, sourceCode) : "");
     };
     const literal = (node: NodeOf<"Literal">): void => { if ("regex" in node && node.regex) add(node, node.regex.pattern, node.regex.flags); };
-    return { NewExpression: collect, CallExpression: collect, Literal: literal };
+    const loop = (node: Node): void => { childLoops.push(node.loc?.start.line ?? 0); };
+    return { NewExpression: collect, CallExpression: collect, Literal: literal, [CHILD_BY_INDEX]: loop };
   },
 });
 
-function patternsOf(code: string): Written[] {
+function readScript(code: string): { written: Written[]; childLoops: number[] } {
   const written: Written[] = [];
+  const childLoops: number[] = [];
   const [message] = new Linter().verify(code, [{
     languageOptions: { ecmaVersion: "latest", sourceType: "module" },
     // No comment switches the check off.
     linterOptions: { noInlineConfig: true },
-    plugins: { own: { rules: { collect: collector(written) } } }, rules: { "own/collect": "error" },
+    plugins: { own: { rules: { collect: collector(written, childLoops) } } }, rules: { "own/collect": "error" },
   }]);
   if (message) throw new CheckError(`The joined files cannot be read, line ${message.line}: ${message.message}`);
-  return written;
+  return { written, childLoops };
 }
 
 /** Why the pattern is slow, or null when it is not. What cannot be judged is a finding too. */
@@ -162,17 +170,23 @@ function fileAt(lines: readonly string[], line: number): string {
   return "?";
 }
 
+function shortened({ pattern, flags }: Written): string {
+  const shown = pattern.length > PATTERN_CHARS_SHOWN ? `${pattern.slice(0, PATTERN_CHARS_SHOWN)} …` : pattern;
+  return `/${shown}/${flags}`;
+}
+
 async function check(folder: string): Promise<{ findings: Finding[]; fileCount: number; patternCount: number }> {
   const { code, fileCount } = await join(folder);
   const lines = code.split("\n");
-  const patterns = [...new Map(patternsOf(code).map(written => [`/${written.pattern}/${written.flags}`, written])).values()];
-  const findings: Finding[] = [];
+  const { written, childLoops } = readScript(code);
+  const patterns = [...new Map(written.map(each => [`/${each.pattern}/${each.flags}`, each])).values()];
+  const findings: Finding[] = childLoops.map(line => ({ line, file: fileAt(lines, line), shown: lines[line - 1].trim(), why: CHILD_ADVICE }));
   const queue = patterns.values();
   // They share one queue, so each pattern is taken once.
   const work = async (): Promise<void> => {
-    for (const written of queue) {
-      const why = await reasonAgainst(written);
-      if (why) findings.push({ ...written, file: fileAt(lines, written.line), why });
+    for (const pattern of queue) {
+      const why = await reasonAgainst(pattern);
+      if (why) findings.push({ line: pattern.line, file: fileAt(lines, pattern.line), shown: shortened(pattern), why });
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE_MAX, availableParallelism()) }, work));
@@ -182,19 +196,16 @@ async function check(folder: string): Promise<{ findings: Finding[]; fileCount: 
 async function main(folder: string): Promise<number> {
   const canaries = await check(CANARIES);
   const missed = CANARIES_FOUND.filter(name => !canaries.findings.some(({ file }) => file === name));
-  if (missed.length > 0) throw new CheckError(`The slow pattern of ${missed.join(" and ")} is no longer found (${CANARIES}). No other would be either.`);
+  if (missed.length > 0) throw new CheckError(`The slow code of ${missed.join(" and ")} is no longer found (${CANARIES}). No other would be either.`);
 
   const { findings, fileCount, patternCount } = await check(folder);
   if (patternCount === 0) throw new CheckError(`${folder} has no regular expressions: nothing was checked.`);
-  for (const { file, pattern, flags, why } of findings) {
-    const shown = pattern.length > PATTERN_CHARS_SHOWN ? `${pattern.slice(0, PATTERN_CHARS_SHOWN)} …` : pattern;
-    console.error(`[FAIL] regexp-cost: ${file}\n    /${shown}/${flags}\n    ${why}`);
-  }
+  for (const { file, shown, why } of findings) console.error(`[FAIL] regexp-cost: ${file}\n    ${shown}\n    ${why}`);
   if (findings.length > 0) {
-    console.error(`\n${findings.length} of ${patternCount} regular expressions take longer than their text is long.${ADVICE}`);
+    console.error(`\n${findings.length} findings in ${patternCount} regular expressions and the loops of ${fileCount} files take longer than their text is long.${ADVICE}`);
     return 1;
   }
-  console.log(`[PASS] No regular expression takes longer than its text is long: ${patternCount} patterns in ${fileCount} files.`);
+  console.log(`[PASS] No regular expression and no loop over children takes longer than its text is long: ${patternCount} patterns in ${fileCount} files.`);
   return 0;
 }
 

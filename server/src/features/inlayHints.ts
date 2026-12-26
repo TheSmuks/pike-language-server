@@ -95,11 +95,8 @@ function collectParameterHints(
     }
   }
 
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (child) {
-      collectParameterHints(child, table, rangeStartLine, rangeEndLine, hints);
-    }
+  for (const child of node.children) {
+    collectParameterHints(child, table, rangeStartLine, rangeEndLine, hints);
   }
 }
 
@@ -391,9 +388,7 @@ function collectParamsFromFunctionScope(
  */
 function collectArguments(argListNode: Node): Node[] {
   const args: Node[] = [];
-  for (let i = 0; i < argListNode.childCount; i++) {
-    const child = argListNode.child(i);
-    if (!child) continue;
+  for (const child of argListNode.children) {
     // Skip punctuation (parentheses, commas).
     if (child.type === "(" || child.type === ")" || child.type === ",") continue;
     // Unwrap top-level comma_expr into individual arguments.
@@ -419,9 +414,7 @@ function flattenCommaExpr(node: Node, out: Node[]): void {
     out.push(node);
     return;
   }
-  for (let i = 0; i < node.childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
+  for (const child of node.children) {
     if (child.type === ",") continue;
     if (child.type === "comma_expr") {
       flattenCommaExpr(child, out);

@@ -56,9 +56,7 @@ function narrowErrorRange(node: Node): Range {
   }
 
   // Multiple children: find the first non-padding token.
-  for (let i = 0; i < childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
+  for (const child of node.children) {
     const type = child.type;
     // Skip whitespace-only and padding nodes.
     if (type === 'ERROR') continue; // Don't nest.
@@ -69,9 +67,7 @@ function narrowErrorRange(node: Node): Range {
   }
 
   // Fallback: look at the first token that has content.
-  for (let i = 0; i < childCount; i++) {
-    const child = node.child(i);
-    if (!child) continue;
+  for (const child of node.children) {
     if (child.type !== 'ERROR' && child.type !== 'missing') {
       return Range.create(toPosition(child.startPosition), toPosition(child.endPosition));
     }
