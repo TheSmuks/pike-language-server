@@ -79,12 +79,12 @@ VS Code test window with 14 restarts: #298 (0 "Server crashed") and #375 (0
 
 | Rank | Issue | What a user loses | Who meets it | Batch |
 |---|---|---|---|---|
-| 1 | #407 | A rename leaves a use out without a message; the program no longer compiles. | Anyone whose project folder is a symbolic link. 5 of 5 renames. | 1 |
-| 2 | #394 | An accepted rename changes what the program does, in seven shapes; three of the first four give no error. | Nested classes, `extern`, macros, getters: ordinary Pike. | 1 |
-| 3 | #372 | Find References and rename miss the uses in a file that named a path before it existed. | Clients that report no file events (Neovim on Linux without `dynamicRegistration`). With a "created" event it was right on 2026-12-25; try again first. | 1 |
-| 4 | #377 | A rename leaves a member that other code finds by a string; the program does something else without an error. | Code that passes member names on as strings. | 1 |
-| 5 | not filed | A rename of a method of the class behind `constant Alias = Second; inherit Alias;` is accepted and the program no longer compiles (Noticed, R1 to R3). | Rare. | 1 |
-| 6 | #386 | A rename to a name such as `größe` is accepted in a file without `#charset`; Pike then rejects the file. | Rare, and Pike says so at once. | 1 |
+| 1 | #407 | A rename leaves a use out without a message; the program no longer compiles. | Anyone whose project folder is a symbolic link. 5 of 5 renames. | 1, done |
+| 2 | #394 | An accepted rename changes what the program does, in seven shapes; three of the first four give no error. | Nested classes, `extern`, macros, getters: ordinary Pike. | 1, done |
+| 3 | #372 | Find References and rename miss the uses in a file that named a path before it existed. | Clients that report no file events (Neovim on Linux without `dynamicRegistration`). With a "created" event it was right on 2026-12-25; try again first. | 1, done |
+| 4 | #377 | A rename leaves a member that other code finds by a string; the program does something else without an error. | Code that passes member names on as strings. | 1, done |
+| 5 | not filed | A rename of a method of the class behind `constant Alias = Second; inherit Alias;` is accepted and the program no longer compiles (Noticed, R1 to R3). | Rare. | 1, done |
+| 6 | #386 | A rename to a name such as `größe` is accepted in a file without `#charset`; Pike then rejects the file. | Rare, and Pike says so at once. | 1, done |
 | 7 | not filed | An unclosed `/*` before thousands of lines that hold `/*` blocks the server for more than 20 s (13 s at 8,000 lines). | Anyone who opens a comment at the top of a long file with block comments. | 2 |
 | 8 | #349 | Unfinished text crashes the Pike compiler and the worker with it; after three crashes the file looks clean for 30 s. | Anyone, while typing: 14 of 2,194 fuzzer seeds. The cause is in Pike. Ours: do not compile a text again that has just crashed the worker, and show that the answer is missing. | 2 |
 | 9 | not filed | `class A { inherit B; } class B { inherit A; }` with an unknown member overflows the stack: no diagnostics, and code actions answer with an internal error. | While typing an `inherit`. | 2 |
@@ -92,7 +92,7 @@ VS Code test window with 14 restarts: #298 (0 "Server crashed") and #375 (0
 | 11 | #373 | A Pike process that ignores SIGTERM is never killed and outlives the server. | Rare: Pike ends on SIGTERM unless the compiled code handles it. One line. | 2 |
 | 12 | #325 | `format.operatorSpacing` damages programs (`return 1` becomes `return1`). | Off by default. Fixed in pike-fmt; waits for the owner's release of pike-fmt 0.2.0. | owner |
 | 13 | #309 | "Extract to variable" changes a program whose extracted call replaces its own receiver or target. | Rare, and offered on purpose (#277). | 5, first commit |
-| 14 | from #403 | C3 (names that exist only at run time), C4 (a module folder linked in from outside the workspace), C5 (only the first ten doubtful places are named), once the file rename is on `main`. | Users of the file rename. | 1 |
+| 14 | from #403 | C3 (names that exist only at run time), C4 (a module folder linked in from outside the workspace), C5 (only the first ten doubtful places are named), once the file rename is on `main`. | Users of the file rename. | 1; what is left is #409 |
 
 Three search patterns with quadratic backtracking were found on 2026-12-25,
 among them `HIDDEN_JOINT` in #403 and `OPEN_INDEX` in #406. That is why G18, a
@@ -128,7 +128,7 @@ with the features. Whether the comment of rank 7 is a fourth is not known.
 | 6 | #342 | Completion waits 5 s when `Sql.pgsql_util.proxy` hangs the worker, and again on each request. Not reproduced on 2026-12-25 in 2 of 2 tries at line 217 (65 ms, 73 items); it depends on the worker. | 2 |
 | 7 | #229 | A module that exists in two module directories resolves to the first one only. Roxen's `local/etc/modules`. | 4 |
 | 8 | #253 | A `#define` inside a function body is not found outside that block: 26 clicks in Roxen. | 4 |
-| 9 | #264 | Members through an inherited constant have no answer: 31 of 1,499 clicks. | 4 |
+| 9 | #264 | Members through an inherited constant have no answer: 31 of 1,499 clicks. | 1, done |
 | 10 | #269 | A macro in an import or inherit path is not expanded. Large. | 4 |
 | 11 | #378 | Rename offers doubtful places for confirmation instead of refusing: 150 of 226 refused renames in the Roxen sample. A feature. | 7 |
 | 12 | #339 | Inferred types of `mixed` variables as inlay hints. A feature; needs several probes in one compile, as #384 does. | 7, with B6 |
@@ -157,7 +157,7 @@ defect on `main`, and closes its issues in the pull request's body.
 | 1 | **Rename keeps programs** (class 1): #407, #394, #372, #377, #386, the alias line, and C3 to C5 of #403. Each shape is fixed or refused with its reason, and is a fixture of the rename sweeps. | #403 is merged or closed: same code. |
 | 2 | **Nothing hangs, nothing dies without a word** (class 1): G18, the unclosed comment, #349 on our side, the inherit circle, the 1 MB answer, #373, #342. | #406 is merged or closed. |
 | 3 | **Completion and hover answer as Pike does** (class 2): #265, #319, #293, with #307, #313 and #315. | Batch 1 or 2 is merged. |
-| 4 | **Names bind as Pike binds them** (class 2): #324, #310, #271, with #229, #253, #264 and #269. | Batch 1 is merged: it shares the binding with rename. |
+| 4 | **Names bind as Pike binds them** (class 2): #324, #310, #271, with #229, #253 and #269 (#264 came with batch 1). | Batch 1 is merged: it shares the binding with rename. |
 | 5 | **Refactorings**: #309 first, then G12 with #308. | After 3. |
 | 6 | **Diagnostics are Pike's** (class 2): #359, #350, #328, #347, and from "Noticed, not done": an open file that keeps an error after the module it names was fixed on disk, and a line that names `Roxen` and loses its other errors. | After 2: same worker and diagnostic code. |
 | 7 | **Editor features**: G14 with #316, B6 with #384 and #339, #378. | After 4 and 5. |
@@ -451,8 +451,6 @@ From R1 to R3 and #301 (rename and references):
 - 68 of the 664 refusals of a name in use in the corpus sample were needless: `this` names as locals, a member named like a class that its class inherits, names of macros that are never expanded (`bun run audit:rename-used`).
 - The first rename to a common name in the default `openFiles` mode indexes every file that spells the new name; that time is not measured.
 - Go to Definition on the type in `void f(Box Box)` changed with the fix in `localVisibility.ts` and has no test of its own; rename has one.
-- **Filed as #394.** Seven shapes where an accepted rename still changes the program, on `main` after #391 (d0fb62f): a nested class whose name also exists outside, `extern` filled in by a sibling parent, a macro that reads different variables where it expands, a getter that calls the inherited getter, `#include` through a macro, a new name that an `import` inside a block provides, and a new name the program looks for in a string. Found by the review of #391 with 47 programs of its own; four more of its shapes (a member of another parent in one file, an inherit label used from below, a header in a function body, a label renamed to a class name) are refused or renamed correctly now.
-- Renaming a method of the class behind `constant Alias = Second; inherit Alias;` is accepted and the program no longer compiles; #264 names only Go to Definition for that shape.
 - Find References on `this->code` for a private member does not list the place it was asked at (`class Glass { private int code = 5; mixed raw() { return this->code; } }`).
 - Go to Definition on the label in `inherit low::Part` leads to `Part`, not to the label.
 - The first question of a fresh session took up to 5.9 s on a loaded machine; the median request took 5 ms.
@@ -618,14 +616,10 @@ From G16 (`feat/definition-c-symbols`):
 - `Parser.HTML` leads to line 1 of `Parser.pmod/module.pmod`, which passes the C class on, and not to the page of the class.
 - A Pike release newer than the index gets the line of the nearest release it knows, and the file without a line for its own. `scripts/build-c-symbols-index.ts` has to be run by hand for a new release.
 
-From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <cases> [filter]` in `~/work/pike-audit-prototypes/review-403/`. In the first three the program breaks as it does without a file rename in the server:
+From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <cases> [filter]` in `~/work/pike-audit-prototypes/review-403/`. In the first two the program breaks as it does without a file rename in the server:
 
-- **C3, issue after the landing.** A rename says nothing of a name that only exists while the program runs: `registry["dog"]` filled from `get_dir`, `compile(cpp(Stdio.read_file("plugins/" + n + ".pike")))`, a list such as `constant PLUGINS = "cow dog"`, `low_cast_to_program("dog")`, `root_module["Dog"]`. Replay: `cases4.ts`, 22 of 72 cases.
-- **C4, issue after the landing.** A module folder linked in from outside the workspace: `w/m.pmod` leads to `../real`, and `real/kid.pike` has `inherit "Dog.pike"`, which keeps the old name without a word. Issue #407, one file known under two paths, may have the same cause. Replay: `cases7.ts "linked module folder"`.
-- **C5, issue after the landing.** From the eleventh doubtful place on the message only counts, so the one line that breaks can sit in "and 2 more". Replay: `cases8.ts`.
+- **C3 is what is left of #409.** A rename says nothing of a name that is compared with what `get_dir()` lists in another file (`registry["dog"]`, `if (n == "dog")`), or of which only a part is written (`"plug_" + n`, `n + "_mod"`, `lower_case("DOG")`). Replay: `cases4.ts`.
 - `write("dog.pike")` and `report_plugin("dog.pike")` are silent when the workspace inherits its own function of that name that loads the argument. The check for an own declaration looks in the same file only. Replay: `cases4.ts "own write() elsewhere"`.
-- `##` of three parts (`D##X##gBig`) and of two arguments that are not next to each other is silent. Replay: `cases4.ts "paste"`.
-- Files read by name (`Stdio.read_file("plugins/" + n + ".pike")`, a template `n + ".h"`, a process) are silent. Replay: `cases4.ts "read_file"` and `cases4.ts "process"`.
 - A macro of 300 KB took 10 s, continued over many lines, and 24 s on one line, most of it without answering. Fixed with the hang in this branch: under 1 s. Replay: a `#define M` with `a \` on each line, in a file that names the module.
 - 60 KB of import lines in one file that names the module, or 12,000 files that name it, end at the 15 s limit with its message. With 40 KB of imports the server did not answer anything else for up to 14 s: `resolveInheritedProgram` looks each import up through all those above it. Find References on `main` has the same.
 - On Roxen the first question after the start reached the limit once (`module.pike`, 18 s, with two other test runs on the machine); asked again it took 2.4 s.
@@ -649,6 +643,15 @@ From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <c
 - A name with letters outside ASCII is always declined. With `#charset utf-8` in every file that names it, all but a cast would work.
 - A header or a `#string` text with another extension than `.pike`, `.pmod`, `.h` and `.inc` is renamed without the server being asked.
 - When a file that is closed and excluded by the settings names the renamed file, nothing is said: such files are not searched, and the guide says so.
+
+From batch 1 (`fix/rename-keeps-programs`):
+
+- tree-sitter-pike gives no path for `#include HEAD` with a macro: the word is in no node of its own. `macroIncludes.ts` reads it from the text.
+- `indices(x)` of an `object` that nothing says the origin of is not a doubt. Counted, it refused 61 of 141 renames of the Roxen sample; `mkmapping(indices(from), values(from))` in a debug line is the usual case.
+- A file made while the editor reports no file events is found by the next query by name, when it is opened, and when it is first saved. Hover and Go to Definition in a file that named it, before any of these, still have no answer.
+- A changed or deleted file is not noticed at all without file events, unless it is open.
+- A nested `constant Own = Second; class K { inherit Own; }` inside a class crashes Pike 8.0.1116 and 8.0.1956 (segmentation fault).
+- `tools/lsp-audit/rename-run-sweep.ts` starts up to 8 servers at once and `tests/tooling/rename-reference-sweeps.test.ts` about seven sweeps side by side. Under one lock that is one heavy step, but not a small one.
 
 ## Outcomes & Retrospective
 

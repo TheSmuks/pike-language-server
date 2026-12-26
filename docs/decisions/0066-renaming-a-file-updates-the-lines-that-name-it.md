@@ -82,14 +82,14 @@ Since 2026-12-26 these are said: a file that is read, asked for or run by a name
 
 ## Measured
 
-`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 162 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
+`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 172 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
 
 | Workspace | Renames | Broken without the server | Broken without a word | Edited, flagged, declined, untouched |
 |---|---|---|---|---|
 | `corpus/files` | 87 | 13 | 0 | 11, 0, 2, 74 |
 | `tests/fixtures/rename`, two folders among them | 118 | 68 | 0 | 55, 6, 7, 50 |
 | `tests/fixtures/file-rename` | 29 | 18 | 0 | 15, 6, 1, 7 |
-| `tests/fixtures/file-rename-programs` | 162 | 152 | 0 (first version: 83 of 147) | 50, 59, 45, 8 |
+| `tests/fixtures/file-rename-programs` | 172 | 162 | 0 (first version: 83 of 147) | 50, 69, 45, 8 |
 
 The flagged and declined ones can break programs all the same, since the editor renames the file; the user has been told. Each rename of the workspaces is asked in four states, with every file open, one open without a cache, one open with a cache, and none open, and the answers are the same.
 
