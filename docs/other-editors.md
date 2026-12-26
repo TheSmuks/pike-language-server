@@ -490,20 +490,16 @@ comment that only contains the name stays as it is.
 program runs: `compile_file(dir + "/dog.pike")`, `load("dog")`, `resolv("Dog")`, or
 an undeclared `Dog` in `#if constant(Dog)`. The server edits the lines that it is
 sure of and shows one message with `window/showMessage`: "Lines that may name
-dog.pike too were not updated.", with file and line of the first ten places. Look at
-them by hand. A name without its extension counts only when the workspace makes
+dog.pike too were not updated.", with file and line of up to a hundred others; the
+server's log lists every one. Look at them by hand. A name without its extension counts only when the workspace makes
 programs of strings somewhere. What is only printed, and comments, never count.
 
 **Some names are missed, without a message.** These are known defects. After the
 rename of a file that a program loads in one of these ways, search for its name:
 
-- the name is looked up or put together while the program runs: `registry["dog"]`,
-  filled from `get_dir()`; `Stdio.read_file("plugins/" + n + ".pike")`; one string
-  with several names, `"cow dog"`; `low_cast_to_program("dog")`;
-  `master()->root_module["Dog"]`;
-- the file is in a module folder that is a link to a folder outside the workspace;
-- a macro joins the name from three parts, `D##X##g`, or from two arguments that are
-  not next to each other;
+- the name is looked up in a list of the folder: `registry["dog"]`, filled from
+  `get_dir()`;
+- only a part of the name is written: `"plug_" + n`, `n + "_mod"`;
 - `write("dog.pike")`, where `write` is an inherited function of your own that loads it.
 
 **No edits at all** when the new name, or the kind of rename, is the problem: "The lines

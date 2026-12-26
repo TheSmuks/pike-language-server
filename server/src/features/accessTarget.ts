@@ -12,8 +12,9 @@ import type { Value } from "./expressionValue";
 import type { ReadText } from "./expressionSources";
 import { isVague, type FlowOptions } from "./flowValues";
 import { libraryPathOf } from "./libraryPath";
-import { macroReceiverExpression } from "./preprocMacros";
+import { beforeName, macroReceiverExpression } from "./preprocMacros";
 import { bindPath, memberOf, placeOfReference, scopeAt, targetOf, type Entity, type Place } from "./nameBinding";
+import { codeOf } from "./receiverText";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { programName } from "./typeText";
 
@@ -120,7 +121,7 @@ export async function accessedMembers(
 async function receiverValues(typer: ExpressionTyper, node: Node, place: Place): Promise<Value[]> {
   const parent = node.parent;
   if (parent?.type === "preproc_body") {
-    const receiver = macroReceiverExpression(parent.text.slice(0, node.startIndex - parent.startIndex));
+    const receiver = macroReceiverExpression(beforeName(codeOf(parent.text), node.startIndex - parent.startIndex));
     return receiver === null ? [] : await typer.written(receiver, place);
   }
   if (parent?.type !== "postfix_expr" || !isAccessOperator(node.previousSibling)) return [];

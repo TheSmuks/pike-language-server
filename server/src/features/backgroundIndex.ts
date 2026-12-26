@@ -11,8 +11,8 @@
 
 import type { Connection, WorkDoneProgressReporter } from "vscode-languageserver/node";
 import type { CancellationToken } from "vscode-jsonrpc";
-import { readdir } from "node:fs/promises";
-import { join, extname, relative } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { join, extname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { minimatch } from "minimatch";
 import { parse } from "../parser";
@@ -23,7 +23,7 @@ import { logError, logInfo, logWarn, ErrorCategory, logUnsupportedCharset } from
 import { readSource } from "../util/sourceDecoder.js";
 import { filterByContent, filterByFileSize } from "./indexFileFilters";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
-import { foldersOf, hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
+import { foldersOf, hasFolder, isInside, type WorkspaceRoot } from "../util/workspaceFolders";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -61,6 +61,8 @@ export interface BackgroundIndexOptions {
    * name cannot hold one, and building its symbol table is wasted work.
    */
   contentMustInclude?: string;
+  /** Files without that text to index all the same: those that can find the name in another way. */
+  isWantedToo?: (text: string) => boolean;
   /** The files to look at. Default: programs, without headers. */
   extensions?: readonly string[];
 }
@@ -270,11 +272,11 @@ async function processBatches(
 
 /** Leave out what is too large, or does not spell the name that is asked about. */
 async function withoutUnwanted(
-  files: string[], { connection, maxFileSizeBytes = 0, contentMustInclude }: BackgroundIndexOptions,
+  files: string[], { connection, maxFileSizeBytes = 0, contentMustInclude, isWantedToo = () => false }: BackgroundIndexOptions,
 ): Promise<string[]> {
   const small = maxFileSizeBytes > 0 ? await filterByFileSize(files, maxFileSizeBytes, connection) : files;
   if (contentMustInclude === undefined) return small;
-  const wanted = await filterByContent(small, contentMustInclude, connection);
+  const wanted = await filterByContent(small, contentMustInclude, isWantedToo, connection);
   logInfo(connection, `${wanted.length} of ${small.length} unindexed files mention "${contentMustInclude}"`);
   return wanted;
 }
@@ -363,7 +365,7 @@ async function discoverAndFilterFiles(
   try {
     // One after the other into one list: the limit below is on all folders together.
     for (const folder of foldersOf(workspaceRoot)) {
-      await measureAsync("discoverFiles", () => discoverFiles(folder, discovered, folder, ignoreGlobs, extensions));
+      await measureAsync("discoverFiles", () => discoverFiles(folder, discovered, ignoreGlobs, extensions));
     }
   } catch (err) {
     logError(connection, ErrorCategory.Index, `indexWorkspaceFiles:discoverFiles(${foldersOf(workspaceRoot).join(", ")})`, err);
@@ -403,22 +405,33 @@ export async function workspaceFiles({ workspaceRoot, ignoreGlobs, filesOnDisk }
   const extensions = [...PROGRAM_EXTENSIONS, ...HEADER_EXTENSIONS];
   return await filesOnDisk.list(["all", ...extensions, ...ignoreGlobs].join("\n"), async () => {
     const files: string[] = [];
-    for (const folder of foldersOf(workspaceRoot)) await discoverFiles(folder, files, folder, ignoreGlobs, extensions);
+    for (const folder of foldersOf(workspaceRoot)) await discoverFiles(folder, files, ignoreGlobs, extensions);
     return [...new Set(files)];
   }) ?? [];
 }
 
-/**
- * Recursively discover the files with one of the extensions in a directory.
- * Skip dot-files, dot-directories, and paths matching ignoreGlobs.
- */
+/** The files with one of the extensions below a folder, added to `results`. */
 async function discoverFiles(
-  dir: string,
-  results: string[],
-  workspaceRoot: string,
-  ignoreGlobs: string[] | undefined,
-  extensions: readonly string[],
+  folder: string, results: string[], ignoreGlobs: string[] | undefined, extensions: readonly string[],
 ): Promise<void> {
+  await walk({ folder, results, ignoreGlobs, extensions, followed: new Set() }, folder, "");
+}
+
+interface Walk {
+  folder: string;
+  results: string[];
+  ignoreGlobs: string[] | undefined;
+  extensions: readonly string[];
+  /** The folders outside that a link led to: each is walked once. */
+  followed: Set<string>;
+}
+
+/**
+ * `name` is the path below the workspace's folder, which a linked folder is not
+ * in. Skips dot-files, dot-directories, and what matches the globs.
+ */
+async function walk(search: Walk, dir: string, name: string): Promise<void> {
+  const { results, ignoreGlobs, extensions } = search;
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -429,17 +442,32 @@ async function discoverFiles(
 
   for (const entry of entries) {
     if (entry.name.startsWith(".")) continue;
+    const below = join(name, entry.name);
+    const linked = entry.isSymbolicLink() ? await linkedFrom(search, join(dir, entry.name)) : null;
+    const path = linked?.path ?? join(dir, entry.name);
 
-    const fullPath = join(dir, entry.name);
-    const relPath = relative(workspaceRoot, fullPath);
-
-    if (entry.isDirectory()) {
-      if (isIgnored(relPath, ignoreGlobs)) continue;
-      await discoverFiles(fullPath, results, workspaceRoot, ignoreGlobs, extensions);
-    } else if (entry.isFile()) {
-      if (!extensions.includes(extname(entry.name))) continue;
-      if (isIgnored(relPath, ignoreGlobs)) continue;
-      results.push(fullPath);
+    if (linked ? linked.isFolder : entry.isDirectory()) {
+      if (!isIgnored(below, ignoreGlobs)) await walk(search, path, below);
+    } else if (linked || entry.isFile()) {
+      if (extensions.includes(extname(path)) && !isIgnored(below, ignoreGlobs)) results.push(path);
     }
+  }
+}
+
+/**
+ * What a link leads to, by its real path, or null when the walk comes there
+ * anyway or must not: a module can be linked into a project from beside it
+ * (#409), but a link to a folder around the project is a circle.
+ */
+async function linkedFrom({ folder, followed }: Walk, link: string): Promise<{ path: string; isFolder: boolean } | null> {
+  try {
+    const path = await realpath(link);
+    const isFolder = (await stat(path)).isDirectory();
+    if ([folder, ...followed].some(walked => isInside(walked, path)) || (isFolder && isInside(path, folder))) return null;
+    if (isFolder) followed.add(path);
+    return { path, isFolder };
+  } catch {
+    // It leads nowhere.
+    return null;
   }
 }

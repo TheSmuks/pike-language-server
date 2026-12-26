@@ -10,7 +10,7 @@ import {
   type Location as LspLocation,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
-import { withSweepableIndex } from "./restoreLiveEntries";
+import { fromSteadyTables, withSweepableIndex } from "./restoreLiveEntries";
 import type { ResolutionContext } from "./accessResolver";
 import { parse, withBorrowedTree } from "../parser";
 import {
@@ -257,10 +257,14 @@ async function handleReferences(
 
   // In openFiles mode this scans the workspace with progress and cancellation
   // support (contracts/lsp-resource-state.md).
-  if (!await prepareNameQuery(ctx, name, token)) return [];
-
+  const found = await fromSteadyTables(
+    token,
+    () => prepareNameQuery(ctx, name, token),
+    steady => occurrencesAt(ctx.index, params.textDocument.uri, at, { token: steady }),
+    last => last,
+  );
+  if (token.isCancellationRequested) return [];
   const includeDeclaration = params.context?.includeDeclaration === true;
-  const found = await occurrencesAt(ctx.index, params.textDocument.uri, at, { token });
   if (!found) return buildSameFileRefResults(table, { position: at }, includeDeclaration);
   const uses = listedUses(ctx.index, found).map(({ uri, ref }) => ({
     uri,

@@ -13,7 +13,8 @@
 import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 
 interface TableIndex {
-  referencesByLine: Map<number, Reference[]>;
+  /** By line, and in a long line by the part of it: see `partOf`. */
+  referencesByPart: Map<number, Reference[]>;
   referencesByName: Map<string, Reference[]>;
   declarationsByLine: Map<number, Declaration[]>;
   declarationsByName: Map<string, Declaration[]>;
@@ -36,14 +37,21 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else map.set(key, [value]);
 }
 
+/** A macro of 300 KB on one line has 40,000 names, and each one asked about looked at them all. Most lines are one part. */
+const partOf = (line: number, character: number): number => line * PARTS_OF_LINE_MAX + Math.floor(character / PART_CHARS);
+const PART_CHARS = 256;
+const PARTS_OF_LINE_MAX = 2 ** 24;
+
 function indexOf(table: SymbolTable): TableIndex {
   const known = tableIndexes.get(table);
   if (known) return known;
   const index: TableIndex = {
-    referencesByLine: new Map(), referencesByName: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [], writtenPaths: [], classNames: [],
+    referencesByPart: new Map(), referencesByName: new Map(), declarationsByLine: new Map(), declarationsByName: new Map(), paths: [], writtenPaths: [], classNames: [],
   };
   for (const ref of table.references) {
-    push(index.referencesByLine, ref.loc.line, ref);
+    const { line, character } = ref.loc;
+    const last = partOf(line, character + Math.max(0, ref.name.length - 1));
+    for (let part = partOf(line, character); part <= last; part++) push(index.referencesByPart, part, ref);
     push(index.referencesByName, ref.name, ref);
   }
   for (const decl of table.declarations) {
@@ -64,11 +72,6 @@ function indexOf(table: SymbolTable): TableIndex {
   return index;
 }
 
-/** The references whose name starts on a line, in table order. */
-function referencesOnLine(table: SymbolTable, line: number): readonly Reference[] {
-  return indexOf(table).referencesByLine.get(line) ?? NONE;
-}
-
 /** The references that spell `name`, in table order. */
 export function referencesNamed(table: SymbolTable, name: string): readonly Reference[] {
   return indexOf(table).referencesByName.get(name) ?? NONE;
@@ -76,7 +79,7 @@ export function referencesNamed(table: SymbolTable, name: string): readonly Refe
 
 /** The references whose name covers a position, in table order. */
 export function referencesAt(table: SymbolTable, line: number, character: number): Reference[] {
-  return referencesOnLine(table, line).filter(({ loc, name }) =>
+  return (indexOf(table).referencesByPart.get(partOf(line, character)) ?? NONE).filter(({ loc, name }) =>
     character >= loc.character && character < loc.character + name.length);
 }
 

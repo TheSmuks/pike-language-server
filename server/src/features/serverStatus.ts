@@ -63,7 +63,7 @@ export async function serverStatus(ctx: ServerContext, redact: boolean): Promise
     ["Roxen", roxenLine(ctx, show)],
     ["Indexing", resourceConfig.indexing.mode],
     ["Index", `${files.length} files, ${files.filter(({ symbolTable }) => symbolTable).length} of them in memory`],
-    ["Cache", folders.length > 0 ? show(getCachePath(index.workspaceRoot)) : NONE],
+    ["Cache", folders.length > 0 ? show(getCachePath(index.cacheRoot)) : NONE],
     ["Memory", `heap ${megabytes(heapUsed)} of ${resourceConfig.memory.budgetMb} MB, process ${megabytes(rss)}`],
   ];
   const width = Math.max(...lines.map(([name]) => name.length)) + 2;

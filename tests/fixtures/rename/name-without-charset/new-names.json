@@ -1,0 +1,7 @@
+[
+  { "at": "main.pike:1:5", "to": "größe" },
+  { "at": "main.pike:1:5", "to": "länge" },
+  { "at": "main.pike:1:5", "to": "日本" },
+  { "at": "declared.pike:2:5", "to": "größe" },
+  { "at": "parent.pike:1:5", "to": "größe" }
+]

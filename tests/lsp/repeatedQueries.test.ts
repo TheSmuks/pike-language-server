@@ -25,6 +25,9 @@ beforeAll(() => initParser());
 
 interface Place { uri: string; range: { start: { line: number; character: number } } }
 
+const shown = (places: Place[]): string[] => places.map(({ uri, range: { start } }) =>
+  `${uri.slice(uri.lastIndexOf("/") + 1)}:${start.line + 1}:${start.character + 1}`).sort();
+
 /** A workspace in the default mode, and Find References on it as `file:line:column`, counted from 1. */
 class Workspace {
   readonly root = mkdtempSync(join(tmpdir(), "pike-lsp-repeated-"));
@@ -55,8 +58,14 @@ class Workspace {
     const places = await this.server.client.sendRequest("textDocument/references", {
       textDocument: { uri: this.uriOf(file) }, position: { line: line - 1, character: column - 1 }, context: { includeDeclaration: false },
     }) as Place[];
-    return places.map(({ uri, range: { start } }) =>
-      `${uri.slice(uri.lastIndexOf("/") + 1)}:${start.line + 1}:${start.character + 1}`).sort();
+    return shown(places);
+  }
+
+  async definition(file: string, line: number, column: number): Promise<string[]> {
+    const answer = await this.server.client.sendRequest("textDocument/definition", {
+      textDocument: { uri: this.uriOf(file) }, position: { line: line - 1, character: column - 1 },
+    }) as Place | Place[] | null;
+    return shown(answer === null ? [] : [answer].flat());
   }
 }
 
@@ -88,6 +97,74 @@ describe("a file that appears between two queries", () => {
     expect(await workspace.references("base.pike", 1, 5)).toEqual(["extra.h:2:18", "main.pike:2:18"]);
     expect(workspace.server.watchedGlobs).toEqual(PIKE_FILE_GLOBS);
   });
+});
+
+/** #372. Pike compiles each of these once the file is there, and `spark` is the one of base.pike. */
+describe("a file that others named before it was there", () => {
+  const LATE = 'inherit "base.pike";\n';
+  const namings: Array<[way: string, main: string, late: string]> = [
+    ["inherit", 'inherit "late.pike";\nint a() { return spark(); }\n', "late.pike"],
+    ["#include", '#include "late.h"\nint a() { return spark(); }\n', "late.h"],
+  ];
+
+  /** main.pike names a file that is not there, and somebody has asked about it. */
+  async function namedInVain(main: string, watchedFiles = false): Promise<Workspace> {
+    const workspace = new Workspace(watchedFiles);
+    workspace.write("main.pike", main);
+    await workspace.start();
+    workspace.open("base.pike", "int spark() { return 1; }\n");
+    expect(await workspace.references("base.pike", 1, 5)).toEqual([]);
+    return workspace;
+  }
+
+  for (const [way, main, late] of namings) {
+    for (const watchedFiles of [true, false]) {
+      test(`is followed by the next query: ${way}, ${watchedFiles ? "watched" : "watched by nobody"}`, async () => {
+        const workspace = await namedInVain(main, watchedFiles);
+        workspace.write(late, LATE);
+        if (watchedFiles) workspace.tell(late, FileChangeType.Created);
+        expect(await workspace.references("base.pike", 1, 5)).toEqual(["main.pike:2:18"]);
+      });
+    }
+  }
+
+  test("is followed when it came before the first query", async () => {
+    const workspace = new Workspace(false);
+    await workspace.start();
+    workspace.open("base.pike", "int spark() { return 1; }\n");
+    workspace.open("main.pike", namings[0][1]);
+    expect(await workspace.definition("main.pike", 2, 18)).toEqual([]);
+    workspace.write("late.pike", LATE);
+    expect(await workspace.references("base.pike", 1, 5)).toEqual(["main.pike:2:18"]);
+  });
+
+  test("is followed after a search has read every file", async () => {
+    const workspace = await namedInVain(namings[0][1]);
+    await workspace.server.client.sendRequest("workspace/symbol", { query: "spark" });
+    workspace.write("late.pike", LATE);
+    expect(await workspace.references("base.pike", 1, 5)).toEqual(["main.pike:2:18"]);
+  });
+
+  for (const isSavedLater of [false, true]) {
+    test(`is followed by Go to Definition once it is ${isSavedLater ? "saved from a new buffer" : "opened"}`, async () => {
+      const workspace = await namedInVain(namings[0][1]);
+      workspace.server.openDoc(workspace.uriOf("main.pike"), namings[0][1]);
+      expect(await workspace.definition("main.pike", 2, 18)).toEqual([]);
+      if (!isSavedLater) workspace.write("late.pike", LATE);
+      workspace.server.openDoc(workspace.uriOf("late.pike"), LATE);
+      if (isSavedLater) {
+        workspace.write("late.pike", LATE);
+        workspace.server.client.sendNotification("textDocument/didSave", { textDocument: { uri: workspace.uriOf("late.pike") } });
+      }
+      // Looking at the disk ends after the notification does; asked like a user who asks again.
+      let found: string[] = [];
+      for (let attempt = 0; attempt < 50 && found.length === 0; attempt++) {
+        found = await workspace.definition("main.pike", 2, 18);
+        if (found.length === 0) await Bun.sleep(20);
+      }
+      expect(found).toEqual(["base.pike:1:5"]);
+    });
+  }
 });
 
 test("an edit counts in the next query, for the receivers of a name too", async () => {

@@ -194,7 +194,7 @@ async function readDependency(walk: Walk, uri: string): Promise<FoundFile | null
   }
 
   // Cheaper than a parse and a build when the source is unchanged.
-  if (await hydrateFromCache(ctx.index, ctx.index.workspaceRoot, uri, content)) {
+  if (await hydrateFromCache(ctx.index, ctx.index.cacheRoot, uri, content)) {
     // Which of them are includes is not cached; indexing one too many is harmless.
     const dependencies = ctx.index.getFile(uri)?.dependencies ?? new Set<string>();
     return { content, tree: null, dependencies: { all: dependencies, includes: dependencies } };

@@ -143,6 +143,8 @@ export interface ServerContext {
    * on the first content event and on close.
    */
   justOpenedDocuments: Set<string>;
+  /** Open documents that were in no file when they opened, for a client that watches none. */
+  unsavedDocuments: Set<string>;
   /**
    * Coalescing state for the open-document index repair.
    *
@@ -273,7 +275,7 @@ export function createHibernationHooks(
         "tree-sitter-pike.wasm",
       );
       const wasmHash = computeWasmHash(wasmPath);
-      await saveCache(indexRef.current.workspaceRoot, indexRef.current, wasmHash);
+      await saveCache(indexRef.current.cacheRoot, indexRef.current, wasmHash);
     },
     onClearIndex: () => { indexRef.current.clear(); },
     onStopWorker: () => { worker.stop(); },
@@ -395,6 +397,7 @@ function mutableContextDefaults() {
     roxenActive: new Map<string, boolean>(),
     pendingParserDocuments: new Map<string, TextDocument>(),
     justOpenedDocuments: new Set<string>(),
+    unsavedDocuments: new Set<string>(),
     indexRepair: { inFlight: null as Promise<void> | null, rerun: false, requestedAt: 0 },
     settings: createSettingsState(),
     resourceConfig: defaultResourceConfig(),

@@ -51,8 +51,10 @@ export interface Declaration {
    * when it takes one or more.
    */
   varargs?: boolean;
-  /** For functions: declared without a body, as in `mixed query(string name);`. */
+  /** Declared for another program to define: `mixed query(string name);`, `extern int count;`. */
   isPrototype?: true;
+  /** For constants: the class or file it is another name of, as an inherit would name it: `Second`, `.Shapes.Circle`, `"piece.pike"`. */
+  programPath?: string;
   /** Its author wants you to use something else, see deprecation.ts. */
   deprecated?: DeprecatedBy;
 }
@@ -219,6 +221,7 @@ import { toRange, resolveTypeName } from './scope-helpers';
 import { pushScope, popScope } from './scope-helpers-state';
 import { wireInheritance } from './scopeBuilder';
 import { wireIncludes } from './includeWiring';
+import { collectMacroIncludes } from './macroIncludes';
 import { markDeprecated, type DeprecatedBy } from './deprecation';
 import { collectTreeDeclarations, DISPATCHED_DECL_TYPES } from './declarationCollector';
 import { collectReferences } from './referenceCollector';
@@ -282,6 +285,7 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
 
     startSpan("declarationPass");
     runDeclarationPass(root, nodes, state);
+    const macroIncludes = collectMacroIncludes(root, state);
     stopSpan("declarationPass");
 
     startSpan("buildTable");
@@ -312,6 +316,7 @@ export function buildSymbolTable(tree: Tree, uri: string, version: number, optio
     if (declarationsOnly) return table;
     startSpan("referencePass");
     runReferencePass(nodes, state, table);
+    table.references.push(...macroIncludes);
     stopSpan("referencePass");
 
     return table;

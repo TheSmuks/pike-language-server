@@ -19,7 +19,7 @@ type Run = (ctx: ServerContext, options: Record<string, unknown>, token: Cancell
 const RUN: Record<ServerCommand, Run> = {
   "pike.serverStatus": (ctx, { redactPaths }) => serverStatus(ctx, redactPaths === true),
   "pike.clearCache": async (ctx) => {
-    const directory = await clearIndexCache(ctx.index.workspaceRoot);
+    const directory = await clearIndexCache(ctx.index.cacheRoot);
     logInfo(ctx.connection, `[cache] cleared, and not written again before a restart: ${directory ?? "(no workspace)"}`);
     return { directory };
   },

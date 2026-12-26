@@ -160,6 +160,11 @@ function stripBom(buf: Uint8Array): Uint8Array {
   return buf;
 }
 
+/** The `#charset` label of a text that is decoded already, as an editor holds it. */
+export function declaredCharset(text: string): string | null {
+  return findCharset(Buffer.from(text.slice(0, 4096), "utf-8"));
+}
+
 /**
  * Read the `#charset` label, if any. Scans only the first 4KB (as raw
  * byte-identity text, cheap and avoids decoding the file twice) — real pike

@@ -2,6 +2,7 @@
   "broken": {},
   "flagged": {
     "if-constant-of-module/Feat.pmod": "Lines that may name Feat.pmod too were not updated. main.pike:15:16 spells \"Feat\" in code that could not be read. [breaks 1]",
+    "include-by-macro/names.h": "Lines that may name names.h were not updated. main.pike:1:15 has \"names.h\" in a string, and what the program does with it is not known. [breaks 1]",
     "inherit-by-macro/base.pike": "Lines that may name base.pike were not updated. main.pike:1:15 has \"base.pike\" in a string, and what the program does with it is not known. [breaks 1]",
     "name-in-compiled-string/lib.pike": "Lines that may name lib.pike too were not updated. main.pike:2:44 has \"lib.pike\" in a string, and what the program does with it is not known. [breaks 1]",
     "name-in-resolved-path/Reg.pmod": "Lines that may name Reg.pmod too were not updated. main.pike:2:37 has \"Reg\" in a string that becomes a program or a path when the program runs. Look at main.pike:3:35 too. [breaks 1]",

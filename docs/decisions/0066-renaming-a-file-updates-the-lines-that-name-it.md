@@ -51,14 +51,13 @@ The second rule asks the whole workspace, because the string and the cast can be
 - what is printed in the call itself: `write`, `werror`, `error`, `report_error` and its kind, unless the file declares such a function;
 - of a name without extension, also what is only compared, looked up or searched for: `x == "log"`, `case "log":`, `m["log"]`, `has_value(a, "log")`. In a file that lists files (`get_dir`, `basename`, `glob`, `__FILE__`) or a folder that is indexed by strings, these are doubts too, since there the other side can be the file's name.
 
-**Some names are not followed, and nothing is said of them.** Each of these breaks the program without a word. They are defects of the server, not limits of this decision, and `docs/plans/2026-12-24-production-backlog.md` keeps a program for each. Without the server's answer to a rename, as before this decision, the same programs break in the same way.
+**Some names are not followed, and nothing is said of them.** Each of these breaks the program without a word, as it did before this decision. They are defects of the server, not limits of this decision ([#409](https://github.com/TheSmuks/pike-language-server/issues/409)).
 
-- *The program finds the file by a name that it makes or looks up while it runs:* `registry["dog"]`, filled from `get_dir()`; `compile(cpp(Stdio.read_file("plugins/" + n + ".pike")))`; one string with several names, `constant PLUGINS = "cow dog"`; `low_cast_to_program("dog")`; `master()->root_module["Dog"]`; a file that is read, or a process that is started, by such a name.
-- *The module folder is a link to a folder outside the workspace.* `w/m.pmod` leads to `../real`, and `real/kid.pike` has `inherit "Dog.pike";`.
-- *A macro joins three parts* (`D##X##gBig`), or two arguments that do not stand next to each other.
+- *The program lists the folder and compares:* `registry["dog"]`, filled from `get_dir()` in another file, or `if (n == "dog")` there. Roxen lists folders, so each word that is compared or looked up would be a doubt.
+- *Only a part of the name is written:* `"plug_" + n`, `n + "_mod"`, `lower_case("DOG")`.
 - *What looks printed is loaded:* `write("dog.pike")`, where the file inherits a `write` of the workspace that loads its argument. One that the file declares itself is seen.
 
-And one that is said, but not well: from the eleventh doubtful place on the message only counts, so the line that breaks can be one of "and 2 more".
+Since 2026-12-26 these are said: a file that is read, asked for or run by a name (`file_stat("plugins/" + n + ".pike")`), `low_cast_to_program("dog")`, `root_module["Dog"]`, a list of names in one string that is split elsewhere in the file, and a macro that joins its argument between two parts. A module folder that is a link to one outside the workspace is searched (ADR 0068). The message names a hundred places, and the log has every one.
 
 **An undeclared name in code is a doubt.** `#if constant(Shapes)` and a name that only a running program provides are spelled like the file, and nothing shows where they lead.
 
@@ -83,14 +82,14 @@ And one that is said, but not well: from the eleventh doubtful place on the mess
 
 ## Measured
 
-`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 162 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
+`bun run audit:file-rename` renames every file to a new name in its place and compares what the programs do. `bun run audit:file-rename-programs` does it for 172 small programs, each with one way to name a file or one new name that is in use, and an outcome that it must have. Pike 8.0.1116 and 8.0.1956.
 
 | Workspace | Renames | Broken without the server | Broken without a word | Edited, flagged, declined, untouched |
 |---|---|---|---|---|
 | `corpus/files` | 87 | 13 | 0 | 11, 0, 2, 74 |
 | `tests/fixtures/rename`, two folders among them | 118 | 68 | 0 | 55, 6, 7, 50 |
 | `tests/fixtures/file-rename` | 29 | 18 | 0 | 15, 6, 1, 7 |
-| `tests/fixtures/file-rename-programs` | 162 | 152 | 0 (first version: 83 of 147) | 50, 59, 45, 8 |
+| `tests/fixtures/file-rename-programs` | 172 | 162 | 0 (first version: 83 of 147) | 50, 69, 45, 8 |
 
 The flagged and declined ones can break programs all the same, since the editor renames the file; the user has been told. Each rename of the workspaces is asked in four states, with every file open, one open without a cache, one open with a cache, and none open, and the answers are the same.
 

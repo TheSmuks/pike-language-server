@@ -21,7 +21,7 @@ A client sends the folders it has open as `workspaceFolders`, and says when one 
 
 **A path belongs to the innermost folder that holds it.** With `W/sub` and `W` both open, in either order, the paths in `W/sub` are not `W`'s own. Paths are compared by whole names: `/x/ws2` is not in `/x/ws`.
 
-**Of several folders, a link is the folder it leads to.** The index names files by their real path. A folder kept under the link's name gave a file two names, and a rename edited the uses of one. One folder alone stays as the client writes it, as before.
+**Of several folders, a link is the folder it leads to.** The index names files by their real path. A folder kept under the link's name gave a file two names, and a rename edited the uses of one. One folder alone stayed as the client writes it until [ADR 0068](0068-one-real-name-inside-the-clients-name-outside.md).
 
 **A folder without a path is left out**, with a line in the log: `file://host/share` on Linux, or `vscode-vfs:`.
 

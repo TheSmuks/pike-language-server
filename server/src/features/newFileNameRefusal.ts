@@ -38,7 +38,7 @@ const AROUND_CHARS_MAX = 40;
 /** How far before a label its `inherit` stands. */
 const INHERIT_CHARS_MAX = 500;
 /** Only what a string says where it is: `resolv("Lynx")`. */
-const NO_REACH: Reach = { loads: false, indexesFolder: false, includesMacro: false };
+const NO_REACH: Reach = { loads: false, readsFiles: false, indexesFolder: false, includesMacro: false };
 const isMember = (path: string): boolean => dirname(path).endsWith(".pmod");
 const isOnModulePath = ({ pikePaths }: WorkspaceIndex, path: string): boolean => pikePaths.modulePaths.some(each => resolve(each) === dirname(path));
 const stemOf = (path: string): string => basename(path, extname(path));

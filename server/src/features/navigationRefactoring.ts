@@ -12,7 +12,7 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { nameQueryAt } from "./navigationGoTo";
-import { withSweepableIndex } from "./restoreLiveEntries";
+import { FILES_CHANGING, fromSteadyTables, withSweepableIndex } from "./restoreLiveEntries";
 import {
   buildWorkspaceEdit,
   planRename,
@@ -187,9 +187,14 @@ async function planAt(
   // Rename edits only what is spelled like the target, so indexing every file
   // that spells the name is complete; the others are skipped.
   // The new name matters where it is in use already.
-  if (!await prepareNameQuery(ctx, nameQueryAt(ctx, table, params).name, token, newName)) return null;
+  const { name } = nameQueryAt(ctx, table, params);
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
-    newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,
-  });
+  return await fromSteadyTables<RenamePlan>(
+    token,
+    () => prepareNameQuery(ctx, name, token, newName),
+    steady => planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
+      newName, token: steady, linesFollowFile: ctx.clientFeatures.fileWillRename,
+    }),
+    () => ({ kind: "refused", reason: `${FILES_CHANGING} Nothing was changed.` }),
+  );
 }

@@ -107,6 +107,12 @@ export function collectPreprocInclude(node: Node, state: BuildState): void {
   });
 }
 
+/** How far before a name in a macro its receiver is read. All that stands before it took seconds in a body of 60 KB. */
+const RECEIVER_CHARS_MAX = 500;
+
+/** The code before a name of a macro, up to its operator. However much space follows the arrow, the arrow is in it. */
+export const beforeName = (code: string, offset: number): string => code.slice(0, offset).trimEnd().slice(-RECEIVER_CHARS_MAX);
+
 /** `this::name` and `this->name` name this class's own member, which scopes find. */
 export function namesOwnMember(before: string): boolean {
   return /(?:::|\bthis(?:_object\(\))?\s*->)\s*$/.test(before);
@@ -128,7 +134,6 @@ export function macroReceiver(before: string): string | null {
  * `misc` in `f(ctx->id->misc)`. Null when it is more than a chain of names.
  */
 export function macroReceiverExpression(before: string): string | null {
-  const text = before.replace(/\\\r?\n/g, " ");
-  const chain = /(?<!\w|(?:->|\.|::)\s*)([A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*(?:->|\.)\s*$/.exec(text);
+  const chain = /(?<!\w|(?:->|\.|::)\s*)([A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*(?:->|\.)\s*$/.exec(before);
   return chain ? chain[1] : null;
 }

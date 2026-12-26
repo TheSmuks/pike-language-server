@@ -1,20 +1,16 @@
 /**
  * ModuleResolver: resolves Pike module paths to file URIs.
  *
- * Implements a simplified version of Pike's master.pike resolution algorithm
- * (decision 0010). Supports:
+ * A simplified version of Pike's master.pike resolution (decision 0010):
  * - Module resolution: "Stdio.File" → URI
  * - Inherit resolution: "file.pike", Foo.Bar, .Foo → URI
  * - Import resolution: "Stdio" → URI (module root)
  * - #pike version-aware paths
  *
- * Resolution order matches Pike:
- * 1. Relative to current file (for inherit string paths)
- * 2. Workspace module/program paths
- * 3. System Pike module paths
+ * In Pike's order: relative to the current file (for inherit string paths),
+ * the module and program paths of the workspace, those of Pike.
  *
- * Priority per Pike's prio_from_filename: .pmod (3) > .pike (1)
- * (.so skipped — not parseable by tree-sitter)
+ * Priority per Pike's prio_from_filename: .pmod (3) > .pike (1), no .so.
  */
 
 import { existsSync } from "node:fs";
@@ -33,10 +29,13 @@ import {
   resolveDirectoryModulePmod,
   resolveImportDirectory,
   moduleTreeRoot,
+  inRealFolders,
+  realFolderUri,
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { builtinNames } from "./builtinNames";
-import { foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
+import { hasWord } from "./identifierText";
+import { folderOf, foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
 // Re-export pike detection utilities for backward compatibility
@@ -95,7 +94,11 @@ export class ModuleResolver {
   /** The Pike installation's root, the directory above `lib/master.pike`. */
   get pikeHome(): string { return this.pikePaths.pikeHome; }
 
-  clearCache(): void { this.cache.clear(); }
+  /** Forget what every path leads to, or those that spell one of `names`. A key ends with the file that asked. */
+  clearCache(names?: readonly string[]): void {
+    const isMeant = (key: string): boolean => !names || names.some(name => hasWord(key.slice(0, key.lastIndexOf(":")), name));
+    for (const key of [...this.cache.keys()].filter(isMeant)) this.cache.delete(key);
+  }
 
   /**
    * Security boundary check: reject paths outside the workspace and Pike system paths.
@@ -117,10 +120,10 @@ export class ModuleResolver {
     if (baseDir && isInside(baseDir, normalized)) return normalized;
     if (pikeHome && isInside(pikeHome, normalized)) return normalized;
     // Also allow any declared module/include/program paths
-    for (const allowed of [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths]) {
-      if (isInside(allowed, normalized)) return normalized;
-    }
-    return null;
+    const allowed = [...this.workspaceRoot, ...modulePaths, ...includePaths, ...programPaths];
+    if (allowed.some(folder => isInside(folder, normalized))) return normalized;
+    // An absolute path can be written with a link that leads into one of them.
+    return folderOf(allowed, normalized) === undefined ? null : normalized;
   }
 
   /**
@@ -157,7 +160,7 @@ export class ModuleResolver {
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const result = await this.doResolveModule(modulePath, currentFile);
+    const result = inRealFolders(await this.doResolveModule(modulePath, currentFile));
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -186,6 +189,7 @@ export class ModuleResolver {
       result = await this.resolveInheritModulePath(pathText, currentFile);
     }
 
+    result = inRealFolders(result);
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -195,7 +199,7 @@ export class ModuleResolver {
   async resolveImport(importPath: string, currentFile: string): Promise<ResolveResult | null> {
     if (importPath.startsWith('"')) {
       const uri = await resolveImportDirectory(this.includeDeps(), importPath.replace(/^"|"$/g, ""), currentFile);
-      return uri ? { uri, source: "relative" } : null;
+      return inRealFolders(uri ? { uri, source: "relative" } : null);
     }
     return this.resolveModule(importPath, currentFile);
   }
@@ -216,7 +220,8 @@ export class ModuleResolver {
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined) return cached;
 
-    const result = await resolveIncludeUncached({ ...this.includeDeps(), includePaths: this.asSeenFrom(currentFile, this.includePaths) }, pathText, isSystem, currentFile);
+    const deps = { ...this.includeDeps(), includePaths: this.asSeenFrom(currentFile, this.includePaths) };
+    const result = inRealFolders(await resolveIncludeUncached(deps, pathText, isSystem, currentFile));
     this.cache.set(cacheKey, result);
     this.evictIfNeeded();
     return result;
@@ -226,7 +231,7 @@ export class ModuleResolver {
   async resolveSubModule(parentUri: string, segment: string): Promise<string | null> {
     for (const folder of joinedModuleFolders(this.workspaceRoot, this.pikePaths.modulePaths, parentUri)) {
       const found = await resolveSubModule(folder, segment);
-      if (found) return found;
+      if (found) return realFolderUri(found);
     }
     return null;
   }
@@ -490,11 +495,6 @@ export class ModuleResolver {
 
     const evictCount = Math.ceil(ModuleResolver.CACHE_MAX_ENTRIES * 0.25);
     // Map iteration order is insertion order — oldest entries come first.
-    let evicted = 0;
-    for (const key of this.cache.keys()) {
-      if (evicted >= evictCount) break;
-      this.cache.delete(key);
-      evicted++;
-    }
+    for (const key of [...this.cache.keys()].slice(0, evictCount)) this.cache.delete(key);
   }
 }

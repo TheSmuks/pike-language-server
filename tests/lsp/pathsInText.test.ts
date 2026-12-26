@@ -56,7 +56,7 @@ test("the path that ends in a name, over spaces and lines, and not past a keywor
 });
 
 describe("the strings that can be a path of dog.pike", () => {
-  const LOADS: Reach = { loads: true, indexesFolder: false, includesMacro: false };
+  const LOADS: Reach = { loads: true, readsFiles: false, indexesFolder: false, includesMacro: false };
   const found = (text: string, reach: Reach = LOADS): string[] =>
     [...pathsTo(new ReceiverSource(text), new FileName("dog", ".pike"), reach)].flatMap(each => each ? [`${each.use} ${each.path} at ${each.at.character}`] : []);
 

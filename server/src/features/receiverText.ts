@@ -40,7 +40,7 @@ export function* opaqueParts(text: string): Generator<{ token: string; index: nu
   }
 }
 
-/** The text with a filler for what is opaque, every offset and line kept. */
+/** The text with a filler for what is opaque, every offset and line kept. Outside strings a backslash only continues a line. */
 export function codeOf(text: string): string {
   const parts: string[] = [];
   let end = 0;
@@ -52,7 +52,7 @@ export function codeOf(text: string): string {
     end = index + token.length;
   }
   parts.push(text.slice(end));
-  return parts.join("");
+  return parts.join("").replaceAll("\\", " ");
 }
 
 /** Keywords whose parentheses hold a condition, not an operand. */
@@ -79,6 +79,9 @@ export interface NameInString {
   isIndex: boolean;
 }
 
+/** One argument of a call, and where the name that is called stands. */
+export interface CallArgument { name: string; argument: number; at: Location }
+
 export class ReceiverSource {
   readonly code: string;
   private readonly lineStarts = [0];
@@ -98,10 +101,38 @@ export class ReceiverSource {
       const end = start + name.length;
       if (code[start] !== "0" || isNameCharacter(text[start - 1] ?? " ") || isNameCharacter(text[end] ?? " ")) continue;
       const isWhole = text[start - 1] === '"' && text[start - 2] !== "\\" && text[end] === '"';
-      const isIndex = isWhole && code[this.skipBack(start - 1) - 1] === "[" && /^\s*\]/.test(code.slice(end + 1));
-      found.push({ at: this.locationOf(start), isWhole, isIndex });
+      const at = this.locationOf(start);
+      found.push({ at, isWhole, isIndex: isWhole && this.isIndex(at, name.length) });
     }
     return found;
+  }
+
+  /** Is the name at the place, or the string that is it, all that stands in brackets: `x[name]`, `x["name"]`? */
+  isIndex(place: Location, length: number): boolean {
+    return this.isBetween(place, length, /\[/, /^\s*\]/);
+  }
+
+  /** The call that the name at the place, or the string that is it, is an argument of, and nothing with it. */
+  argumentAt(place: Location, length: number): CallArgument | null {
+    if (!this.isBetween(place, length, /[(,]/, /^\s*[,)]/)) return null;
+    const open = this.openBefore(this.offsetOf(place));
+    return open !== null && this.code[open] === "(" ? this.callsAround(place)[0] ?? null : null;
+  }
+
+  private isBetween(place: Location, length: number, before: RegExp, after: RegExp): boolean {
+    const offset = this.offsetOf(place);
+    const quote = this.text[offset - 1] === '"' ? 1 : 0;
+    return before.test(this.code[this.skipBack(offset - quote) - 1] ?? "") && after.test(this.code.slice(offset + length + quote));
+  }
+
+  /** The offset of the bracket that a place is in. */
+  openBefore(offset: number): number | null {
+    let depth = 0;
+    for (let at = offset - 1; at >= Math.max(0, offset - CALL_CHARS_MAX); at--) {
+      if (/[)\]}]/.test(this.code[at])) depth++;
+      else if (/[([{]/.test(this.code[at]) && depth-- === 0) return at;
+    }
+    return null;
   }
 
   hasCode(pattern: RegExp): boolean {
@@ -125,7 +156,7 @@ export class ReceiverSource {
     let { line } = this.locationOf(offset);
     for (let back = 0; back < LINKS_MAX && line > 0 && /\\\r?\n$/.test(this.text.slice(Math.max(0, this.lineStarts[line] - 3), this.lineStarts[line])); back++) line--;
     const start = this.lineStarts[line];
-    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\\\r?\n/g, " ");
+    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\r?\n/g, " ");
   }
 
   /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */
@@ -167,8 +198,8 @@ export class ReceiverSource {
   }
 
   /** The calls whose parentheses hold a place, from the inside out, and which argument it is in. */
-  callsAround(place: Location): Array<{ name: string; argument: number }> {
-    const calls: Array<{ name: string; argument: number }> = [];
+  callsAround(place: Location): CallArgument[] {
+    const calls: CallArgument[] = [];
     let depth = 0;
     let argument = 0;
     const offset = this.offsetOf(place);
@@ -180,7 +211,7 @@ export class ReceiverSource {
       else if (char === ",") argument++;
       else if (isOpening) {
         const name = char === "(" ? this.calledBefore(at) : "";
-        if (name !== "") calls.push({ name, argument });
+        if (name !== "") calls.push({ name, argument, at: this.locationOf(this.skipBack(at) - name.length) });
         argument = 0;
       }
     }

@@ -95,7 +95,7 @@ async function savePersistentCacheWithDeadline(
     const wasmHash = computeWasmHash(wasmPath);
 
     await Promise.race([
-      saveCache(ctx.index.workspaceRoot, ctx.index, wasmHash),
+      saveCache(ctx.index.cacheRoot, ctx.index, wasmHash),
       new Promise<never>((_, reject) => {
         controller.signal.addEventListener("abort", () => {
           reject(new Error("Cache save timed out"));

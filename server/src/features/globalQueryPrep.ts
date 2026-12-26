@@ -16,8 +16,9 @@ import type { SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { NavigationContext } from "./navigationHandler";
 import { HEADER_EXTENSIONS, indexWorkspaceFiles, PROGRAM_EXTENSIONS } from "./backgroundIndex";
+import { findersOf } from "./foundByName";
 import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
-import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
+import { restoreEmptyLiveEntries, type IsSteady, type RestoreNameFilter } from "./restoreLiveEntries";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -43,6 +44,8 @@ export interface GlobalQueryPrepOptions {
    * then not a full one, so it is not recorded as done.
    */
   identifier?: string;
+  /** Files that do not spell it and are needed all the same (see BackgroundIndexOptions). */
+  isWantedToo?: (text: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -89,8 +92,9 @@ export async function prepareGlobalQuery(
 /** Index the files the query needs and nobody read yet. False when it was cancelled. */
 async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boolean> {
   const { index, identifier, cancellationToken } = options;
-  const isScanned = index.isGlobalPrepDone();
-  if (isScanned && identifier === undefined) return true;
+  if (index.isGlobalPrepDone() && identifier === undefined) return true;
+  // Nobody says when a file appears that a scan would have to find.
+  const isScanned = index.isGlobalPrepDone() && index.filesOnDisk.isWatched;
   // A header is indexed with the files that include it, and those need not
   // spell the name. A full scan reads none, so a name still needs them.
   const extensions = identifier === undefined ? PROGRAM_EXTENSIONS
@@ -112,32 +116,54 @@ async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boole
  * resolve and restore the files that spell it. Without a name, every file.
  * `otherName` is one more that the query matches: a rename's new name.
  *
- * Returns false when the request was cancelled meanwhile.
+ * Null when the request was cancelled meanwhile. Else what tells whether the
+ * tables are still those that the query was prepared with: see `fromSteadyTables`.
  */
 export async function prepareNameQuery(
   ctx: NavigationContext,
   name: string | undefined,
   token: CancellationToken,
   otherName?: string,
-): Promise<boolean> {
-  for (const identifier of otherName === undefined ? [name] : [name, otherName]) {
-    await prepareGlobalQuery({
-      connection: ctx.connection,
-      index: ctx.index,
-      workspaceRoot: ctx.index.workspaceRoot,
-      cancellationToken: token,
-      identifier,
-    });
-    if (token.isCancellationRequested) return false;
-  }
+): Promise<IsSteady | null> {
+  const isSteady = await prepareFor(ctx, name, token);
+  if (!isSteady || name === undefined || otherName === undefined) return isSteady;
+  // What declares the name is known now, and with it who can look it up.
+  const findsIt = findersOf(ctx.index, name);
+  // The files of the first name again: what is read for the second can have emptied them.
+  return await prepareFor(ctx, otherName, token, text => text.includes(name) || findsIt(text));
+}
+
+async function prepareFor(
+  ctx: NavigationContext, identifier: string | undefined, token: CancellationToken, isWantedToo: (text: string) => boolean = () => false,
+): Promise<IsSteady | null> {
+  const prepare = async (): Promise<number> => await prepareGlobalQuery({
+    connection: ctx.connection,
+    index: ctx.index,
+    workspaceRoot: ctx.index.workspaceRoot,
+    cancellationToken: token,
+    identifier,
+    isWantedToo,
+  });
+  const { filesOnDisk } = ctx.index;
+  await filesOnDisk.settled();
+  const { takenIn } = filesOnDisk;
+  await prepare();
+  const appeared = filesOnDisk.takeAppeared();
+  if (appeared.length > 0) await ctx.filesAppeared(appeared);
+  // Another request, or a document that was opened, can have begun with them.
+  await filesOnDisk.settled();
+  // Files that named them in vain lost their tables, and get them back here.
+  if (filesOnDisk.takenIn !== takenIn) await prepare();
+  if (token.isCancellationRequested) return null;
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files
   // and that empties their dependents again.
-  const filter: RestoreNameFilter | undefined = name === undefined
-    ? undefined
-    : { names: otherName === undefined ? [name] : [name, otherName], openText: (uri) => ctx.documents.get(uri)?.getText() };
-  await restoreEmptyLiveEntries(ctx.index, filter);
-  return !token.isCancellationRequested;
+  const filter: RestoreNameFilter | undefined = identifier === undefined ? undefined : {
+    isWanted: text => text.includes(identifier) || isWantedToo(text),
+    openText: uri => ctx.documents.get(uri)?.getText(),
+  };
+  const isSteady = await restoreEmptyLiveEntries(ctx.index, filter);
+  return token.isCancellationRequested ? null : isSteady;
 }
 
 /**

@@ -13,15 +13,38 @@
  * Inherited names need no such step: they are looked up when asked for.
  */
 
+import { includedUris } from "./workspaceDependencies";
+
+/** How often names are resolved for one build. They are forgotten when a file comes or goes, which is rare. */
+const RESOLVE_ROUNDS_MAX = 4;
+
 /** A file waiting for a header, so that include cycles can be recognized. */
 interface Wait { file: string; header: string }
 
 export class IncludePreparation {
+  /** How often the index forgot what the names in its files lead to. */
+  namesForgotten = 0;
   /** Waits in progress, over every file being indexed right now. */
   private readonly waits = new Set<Wait>();
 
   /** `getOrIndex` indexes a header that has no table. */
   constructor(private readonly getOrIndex: (uri: string) => Promise<unknown>) {}
+
+  /**
+   * Resolve what `file` names, and make its headers readable. Again when the
+   * names were forgotten meanwhile: the build looks them up without waiting,
+   * finds none, and the names of every header stay unknown in its table.
+   */
+  async prepareNames(file: string, resolve: () => Promise<Map<string, string | null>>): Promise<Map<string, string | null>> {
+    let names = new Map<string, string | null>();
+    for (let round = 0; round < RESOLVE_ROUNDS_MAX; round++) {
+      const { namesForgotten } = this;
+      names = await resolve();
+      await this.prepare(file, includedUris(names));
+      if (namesForgotten === this.namesForgotten) break;
+    }
+    return names;
+  }
 
   /** Give every header of `file` a symbol table, except where headers form a cycle. */
   async prepare(file: string, headers: Iterable<string>): Promise<void> {

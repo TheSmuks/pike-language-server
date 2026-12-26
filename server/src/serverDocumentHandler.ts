@@ -367,6 +367,7 @@ function handleDidClose(
   ctx.autodocCache.delete(uri);
   ctx.pendingParserDocuments.delete(uri);
   ctx.justOpenedDocuments.delete(uri);
+  ctx.unsavedDocuments.delete(uri);
   ctx.roxenActive.delete(uri);
   const hadProblems = ctx.diagnosticDelivery.closed(uri);
   ctx.diagnosticManager.onDidClose(uri);

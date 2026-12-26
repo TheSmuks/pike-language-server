@@ -18,6 +18,8 @@ import { accessedMembers } from "./accessTarget";
 import {
   aliasDeclaration, ownDefinitionAt, qualifiedProgram, targetInTable, type Located,
 } from "./crossFileDefinition";
+import { includedHeaders } from "./includedName";
+import { leadsNowhere } from "./macroIncludes";
 import { ExpressionTyper } from "./expressionType";
 import { registeredGlobal } from "./globalNames";
 import { isLibraryFile } from "./libraryFiles";
@@ -25,16 +27,19 @@ import { namesOf } from "./identifierText";
 import { namesInStrings } from "./nameInStrings";
 import { definitionText, takesName } from "./macroArguments";
 import { indexedSymbolTable } from "./liveSymbolTable";
-import { isHeader, isMacroUsedAround, reachOf } from "./nameReach";
-import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
+import { isHeader, isMacroUsedAround, lookupPlaces, parameterAround, reachOf } from "./nameReach";
+import { bindInScopes, bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { inheritNameTarget } from "./navigationInheritTarget";
 import { isFile, keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
+import { foundByName } from "./foundByName";
+import { PassedNames } from "./passedNames";
 import { selfLookup, type Lookup } from "./selfLookup";
 import { isProgram, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
+import { readOnce } from "./expressionSources";
 import { RequestTurn } from "../util/requestTurn";
 import { canonicalUri, normalizeUri } from "../util/uri";
 
@@ -57,7 +62,7 @@ export type Doubt =
   | "header"
   /** Written in a macro; what it names is decided where that expands. */
   | "macro"
-  /** Nothing declares the name, in a file with an inherit or import that leads nowhere. */
+  /** Nothing declares the name, in a file with an inherit, import or include that leads nowhere. */
   | "path"
   /** Nothing declares the name, and what is asked about is a file, which a program started with another module path finds. */
   | "undeclared"
@@ -74,15 +79,20 @@ export interface Occurrences extends OverrideFamily {
   lookup: Lookup | null;
   /** The files that were searched. */
   files: SourceFile[];
+  /** Their texts, each read once for all that a rename asks of it. */
+  read: (uri: string) => Promise<string | null>;
   /** Only bare names in the text of one file can mean it: it is a local or private. */
   isOwnText: boolean;
 }
+
+/** A place that is asked about as if it said `x->name`. */
+export const accessAt = (name: string, loc: Location): Reference => ({ name, loc, kind: "arrow_access", resolvesTo: null, confidence: "low" });
 
 type Verdict = "yes" | "no" | Doubt;
 
 /** One query: tables taken once, since resolving a name can empty them in the index. */
 interface Query {
-  index: WorkspaceIndex;
+  read: Occurrences["read"];
   ctx: ResolutionContext;
   typer: ExpressionTyper;
   files: SourceFile[];
@@ -133,9 +143,10 @@ async function searching<T>(
   // the same question would list the same places in another order.
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []).sort((a, b) => a.uri < b.uri ? -1 : 1);
-  const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
+  const read = readOnce(file => readDocument(index, file));
+  const typer = new ExpressionTyper(ctx, read);
   try {
-    return await run({ index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });
+    return await run({ read, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });
   } finally {
     typer.dispose();
   }
@@ -149,18 +160,21 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   // A library cannot name what only a workspace declares.
   const reachable = query.files.filter(({ uri }) => !isLibrary(uri) || isLibrary(target.uri));
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
-  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, isOwnText };
+  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, read: query.read, isOwnText };
+  const passed = new PassedNames({
+    ...query, files, canReach: async (file, at) => await verdictOnMember(query, file, accessAt(name, at), new Set(family.declarations.map(keyOf))) !== "no",
+  });
   for (const file of files) {
     if (query.within !== undefined && file.uri !== query.within) continue;
     await addNames(query, found, file, isOwnText);
-    if (query.inText && !isOwnText) await addStrings(query, found, file);
+    if (query.inText && !isOwnText) await addStrings(query, found, file, passed);
   }
   const reads = found.doubts.filter(({ doubt }) => doubt === "macro").map(({ uri, ref }) => (
     { file: files.find(file => file.uri === uri)!, ref }));
   if (reads.length > 0 && !isMacroUsedAround(files, family.declarations, reads)) {
     found.doubts = found.doubts.filter(({ doubt }) => doubt !== "macro");
   }
-  if (query.inText && !isOwnText) found.lookup = await selfLookup(query, files, name, family);
+  if (query.inText && !isOwnText) found.lookup = await selfLookup(query, files, name, family) ?? await foundByName(query, files, name, family);
   return found;
 }
 
@@ -178,7 +192,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
 }
 
 /** The strings of a file that can name one of the declarations. */
-async function addStrings(query: Query, found: Occurrences, file: SourceFile): Promise<void> {
+async function addStrings(query: Query, found: Occurrences, file: SourceFile, passed: PassedNames): Promise<void> {
   const { name, declarations, doubts } = found;
   await query.turn.next();
   const family = new Set(declarations.map(keyOf));
@@ -188,9 +202,8 @@ async function addStrings(query: Query, found: Occurrences, file: SourceFile): P
   }
   // A string has the path of a file, which is not only its name: see `pathsTo`.
   if (query.isForFile) return;
-  for (const loc of await namesInStrings({ ...query, name, declarations }, file)) {
-    const ref: Reference = { name, loc, kind: "identifier", resolvesTo: null, confidence: "low" };
-    doubts.push({ uri: file.uri, ref, doubt: "string" });
+  for (const loc of await namesInStrings({ ...query, name, declarations, passed }, file)) {
+    doubts.push({ uri: file.uri, ref: { ...accessAt(name, loc), kind: "identifier" }, doubt: "string" });
   }
 }
 
@@ -215,9 +228,9 @@ async function targetAt(
 
 /** The global whose name stands at the position, in `add_constant("name", …)` of Roxen's loader. */
 async function registeredAt(
-  { ctx, index }: Query, { uri }: SourceFile, at: Location,
+  { ctx, read }: Query, { uri }: SourceFile, at: Location,
 ): Promise<{ name: string; located: Located } | null> {
-  const line = (await readDocument(index, uri))?.split("\n")[at.line] ?? "";
+  const line = (await read(uri))?.split("\n")[at.line] ?? "";
   for (const { 1: before, 2: name, index: start } of line.matchAll(/(\badd_constant\s*\(\s*")(\w+)"/g)) {
     const character = start + before.length;
     if (at.character < character || at.character >= character + name.length) continue;
@@ -262,7 +275,7 @@ async function inItsOwnFile(ctx: ResolutionContext, target: Located): Promise<Lo
 // ---------------------------------------------------------------------------
 
 /** The references called `name` in a file, those in `inherit` and `import` paths included. */
-export async function spelled(query: Pick<Query, "index">, file: SourceFile, name: string): Promise<Reference[]> {
+export async function spelled(query: Pick<Query, "read">, file: SourceFile, name: string): Promise<Reference[]> {
   const places = new Set<string>();
   const found: Reference[] = [];
   for (const ref of referencesNamed(file.table, name)) {
@@ -280,7 +293,7 @@ export async function spelled(query: Pick<Query, "index">, file: SourceFile, nam
 }
 
 /** The names in the path of an inherit or import, as references. */
-async function pathNames(query: Pick<Query, "index">, file: SourceFile, decl: Declaration): Promise<Reference[]> {
+async function pathNames(query: Pick<Query, "read">, file: SourceFile, decl: Declaration): Promise<Reference[]> {
   if (decl.name.startsWith('"')) return [];
   const { start, end } = decl.nameRange;
   const isPlain = start.line === end.line && end.character - start.character === decl.name.length;
@@ -298,16 +311,16 @@ async function pathNames(query: Pick<Query, "index">, file: SourceFile, decl: De
 }
 
 /** What one name of a path leads to; `parent` of `inherit parent::Frame` is an earlier inherit. */
-async function pathTarget({ ctx, index }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
+async function pathTarget({ ctx, read }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
   // `#define BASE "base.pike"`, then `inherit BASE;`.
   const macro = declarationsNamed(table, ref.name).find(({ kind }) => kind === "macro");
   if (macro) return { uri: macro.sourceUri ?? uri, decl: macro };
   if (ref.scopeQualifier !== undefined) return await qualifiedProgram(ctx, ref, table, uri);
-  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ index }, uri));
+  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ read }, uri));
 }
 
-async function sourceOf({ index }: Pick<Query, "index">, uri: string): Promise<TextDocument | undefined> {
-  const text = await readDocument(index, uri);
+async function sourceOf({ read }: Pick<Query, "read">, uri: string): Promise<TextDocument | undefined> {
+  const text = await read(uri);
   return text === null ? undefined : TextDocument.create(uri, "pike", 0, text);
 }
 
@@ -350,7 +363,8 @@ async function verdictOn(
     const place = await placeOfUndeclared(query, file, ref);
     const known = place === null ? undefined : query.undeclared.get(place);
     if (known) return known;
-    const verdict = await verdictOnBare(query, file, ref, family);
+    const bound = await verdictOnBare(query, file, ref, family);
+    const verdict = ref.inMacro ? await verdictWhereUsed(query, file, ref, family, bound) : bound;
     if (place !== null) query.undeclared.set(place, verdict);
     return verdict;
   }
@@ -374,6 +388,29 @@ async function verdictOnBare(
 }
 
 /**
+ * A name in a macro is looked up where the macro is used: with `#define ADD(a)
+ * (a + bias)` and a global `bias`, `ADD(1)` in a function with a `bias` of its
+ * own reads that one. The one text cannot follow both.
+ */
+async function verdictWhereUsed(
+  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>, bound: Verdict,
+): Promise<Verdict> {
+  if (bound !== "yes" && bound !== "no") return bound;
+  if (parameterAround(file, ref, ref.name) || declarationsNamed(file.table, ref.name).some(({ kind }) => kind === "macro")) return bound;
+  // A file that uses a header's macro need not spell the name, and then nobody has read it.
+  let common: Verdict | null = isHeader(file.uri) ? bound : null;
+  for await (const place of lookupPlaces(query.ctx, query.files, file, ref)) {
+    await query.turn.next();
+    const entity = await bindInScopes(query.ctx, place, ref.name);
+    const target = entity && targetOf(entity, ref.name);
+    const verdict = target ? reached(query, target, family) : bound;
+    if (common !== null && verdict !== common) return "macro";
+    common = verdict;
+  }
+  return common ?? bound;
+}
+
+/**
  * The program a bare name is looked up from, when each use there means the
  * same: `destruct(x)` stands in some files a hundred times. Null when it
  * matters where in the program it is: something in the file declares the name,
@@ -392,13 +429,20 @@ function isMacroOf(family: ReadonlySet<string>, { table, uri }: SourceFile, { na
     decl.kind === "macro" && family.has(keyOf({ uri: decl.sourceUri ?? uri, decl })));
 }
 
-/** Does an inherit or import around the place lead nowhere? The name can be from there. */
+const NAMES_OF_PROGRAMS: ReadonlySet<string> = new Set(["constant", "typedef"]);
+
+/** Does an inherit, import or include around the place lead nowhere? The name can be from there. */
 async function isBesideUnknownPath({ ctx }: Query, file: SourceFile, ref: Reference): Promise<boolean> {
   const programs: ResolvedPrograms = new Map();
   const place = placeOfReference(file.table, file.uri, ref);
   const around = new Set(scopeChain(file.table, place.scopeId).map(({ id }) => id));
+  const texts = [file, ...await includedHeaders(ctx, file.table, file.uri)];
+  if (texts.some(({ table }) => pathDeclarations(table).some(leadsNowhere))) return true;
   for (const path of await programPaths(ctx, file)) {
-    if (!around.has(path.scopeId) || await resolveInheritedProgram(ctx, file, path, programs)) continue;
+    if (!around.has(path.scopeId)) continue;
+    // A constant is here when its value does not say which program it is: `constant Base = old ? One : Two;`.
+    const program = await resolveInheritedProgram(ctx, file, path, programs);
+    if (program && !NAMES_OF_PROGRAMS.has(program.decl.kind)) continue;
     // A class written in C has no source: `inherit Stdio.Port`.
     const module = await bindName(ctx, place, path.decl.name.split(".")[0]);
     if (module?.kind !== "file" || !isLibraryFile(ctx, module.uri)) return true;

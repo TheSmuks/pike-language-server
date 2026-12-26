@@ -287,6 +287,7 @@ function collectNamedDecl(decl: Node, actualKind: DeclKind, state: BuildState, s
   const assignedType = (actualKind === 'variable' && (!typeText || typeText === 'mixed'))
     ? extractInitializerType(decl) : undefined;
   const modifiers = collectModifiers(decl);
+  const programPath = actualKind === 'constant' ? programPathIn(decl.text) : undefined;
 
   const targets = nameNodes.length > 0 ? nameNodes : [decl.childForFieldName('name')];
   for (const nameNode of targets) {
@@ -296,8 +297,17 @@ function collectNamedDecl(decl: Node, actualKind: DeclKind, state: BuildState, s
       nameRange: toRange(nameNode),
       range: rangeWithoutAbsorbedStatement(decl),
       scopeId, declaredType: typeText, assignedType, modifiers,
+      ...(modifiers?.includes('extern') ? { isPrototype: true } : {}),
+      ...(programPath !== undefined ? { programPath } : {}),
     });
   }
+}
+
+/** The path in `constant Alias = Second;`, `= .Shapes.Circle;` and `= (program)"piece.pike";`. */
+function programPathIn(constant: string): string | undefined {
+  // Most values are longer: a table of a constant can be a whole file.
+  const value = /^[^=]*=\s*(?:\(\s*program\s*\)\s*("[^"\\\n]*")|(\.?[A-Za-z_]\w*(?:\.\w+)*))\s*;?$/.exec(constant);
+  return value?.[1] ?? value?.[2];
 }
 
 /**

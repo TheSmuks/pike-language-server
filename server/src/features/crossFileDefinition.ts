@@ -6,13 +6,13 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
 import { isAccess, getDefinitionAt, isWrittenInFile } from "./query";
 import {
-  qualifiedPath, resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
+  qualifiedPath, pathDeclaration, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
 import { indexedSymbolTable } from "./liveSymbolTable";
 import { declarationsOnLine, referencesAt } from "./tableLookup";
-import { programPathOf, scopeChain } from "./programPaths";
+import { isProgram, programPathOf, scopeChain } from "./programPaths";
 import { findInIncludes } from "./includedName";
 import { bindInScopes, bindPath, placeOfReference, scopeAt, targetOf } from "./nameBinding";
 
@@ -62,7 +62,7 @@ export async function targetInTable(
     const programs: ResolvedPrograms = new Map();
     const path = await programPathOf(ctx, { table, uri }, inheritDecl);
     const decl = pathUpTo(inheritDecl, { line, character }, source);
-    return await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
+    return await pathDeclaration(ctx, { table, uri }, { ...path, decl }, programs);
   }
 
   const inherited = await inheritedBeforeOuter(ctx, table, uri, line, character);
@@ -99,14 +99,28 @@ export async function ownDefinitionAt(
   // order also counts what it has not.
   if (inheritOrImportAt(table, line, character)) return null;
   const decl = getDefinitionAt(table, line, character);
+  if (decl && isMemberOfHidden(table, uri, decl, { line, character })) return null;
   if (!decl || await inheritedBeforeOuter(ctx, table, uri, line, character)) return null;
   return decl;
 }
 
 /**
- * What a class inherits hides the same name outside the class. The table is
+ * The table binds the `n` of `row->n` to the class that the type of `row`
+ * spells outside. A class around the place that inherits can have another
+ * `Row`: then only the type of `row`, bound where it is written, says whose
+ * member it is.
+ */
+function isMemberOfHidden(table: SymbolTable, uri: string, decl: Declaration, at: Location): boolean {
+  const ref = referencesAt(table, at.line, at.character).find(r => r.resolvesTo === decl.id && isAccess(r));
+  const outside = table.scopeById.get(decl.scopeId)?.parentId;
+  return ref !== undefined && typeof outside === "number"
+    && crossesPath(table, placeOfReference(table, uri, ref).scopeId, outside);
+}
+
+/**
+ * What a class inherits or imports hides the same name outside the class. The table is
  * built before the inherited file may be read, and binds the name outside; so
- * when a class with an inherit lies between a name and its declaration, ask
+ * when a class with an inherit or import lies between a name and its declaration, ask
  * again. Ask too when the table took the name from a class it inherits: it
  * knows only the files read by then, and may have picked another one's class.
  */
@@ -122,7 +136,7 @@ async function inheritedBeforeOuter(
   const place = placeOfReference(table, uri, ref);
   let target: { uri: string; decl: Declaration } | null = null;
   if (BARE_KINDS.has(ref.kind)) {
-    if (!isFromInherit && !crossesInheritingClass(table, place.scopeId, decl.scopeId)) return null;
+    if (!isFromInherit && !crossesPath(table, place.scopeId, decl.scopeId)) return null;
     const entity = await bindInScopes(ctx, place, ref.name);
     target = entity && targetOf(entity, ref.name);
   } else if (isFromInherit && ref.kind === "scope_access") {
@@ -166,7 +180,7 @@ export async function qualifiedProgram(
   const named = await qualifiedPath(ctx, file, scopeAt(table, ref.loc), ref.name, programs);
   if (!named) return null;
   const { path } = named;
-  return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, named.file, path, programs);
+  return aliasDeclaration(path.uri, path.decl) ?? await pathDeclaration(ctx, named.file, path, programs);
 }
 
 /** The name a renamed inherit declares: `doc` of `inherit Doc : doc;`. */
@@ -176,16 +190,19 @@ export function aliasDeclaration(uri: string, decl: Declaration): Located | null
 }
 
 /**
- * Is there a class that inherits between a scope and the one a name was bound
- * in: one around it, or one that a class around it inherits?
+ * Is there a class that inherits or imports between a scope and the one a name
+ * was bound in: one around it, or one that a class around it inherits?
  */
-function crossesInheritingClass(table: SymbolTable, from: number | null, to: number): boolean {
+function crossesPath(table: SymbolTable, from: number | null, to: number): boolean {
   let crosses = false;
+  // A block's import counts after what the program around the block declares.
+  let hasPath = false;
   let scope = from === null ? undefined : table.scopeById.get(from);
   // Bounded: each step moves to the parent in a finite scope tree.
   for (let depth = 0; scope && depth <= table.scopes.length; depth++) {
     if (scope.id === to || scope.inheritedScopes.includes(to)) return crosses;
-    crosses ||= scope.kind === "class" && scope.declarations.some(id => table.declById.get(id)?.kind === "inherit");
+    hasPath ||= scope.declarations.some(id => ["inherit", "import"].includes(table.declById.get(id)?.kind ?? ""));
+    if (isProgram(scope)) crosses = hasPath;
     scope = scope.parentId === null ? undefined : table.scopeById.get(scope.parentId);
   }
   return crosses;

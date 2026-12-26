@@ -5,12 +5,16 @@
 import type { Node, Tree } from "web-tree-sitter";
 import { parse } from "../parser";
 import { LRUCache } from "../util/lruCache";
+import { macroArguments } from "./macroArguments";
 import type { DeclarationEntity } from "./nameBinding";
 import { onlyLines, outlineText } from "./outlineText";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
+import type { Declaration } from "./symbolTable";
 
 /** Source text of a file: the open buffer when there is one, else the disk. */
 export type ReadText = (uri: string) => Promise<string | null>;
+
+type MacroArguments = ReturnType<typeof macroArguments>;
 
 /** The same text each time, whatever happens to the file meanwhile. */
 export function readOnce(readText: ReadText): ReadText {
@@ -41,6 +45,7 @@ export class ExpressionSources {
   private readonly trees = new Map<string, Tree>();
   private readonly receiverSources = new Map<string, ReceiverSource>();
   private readonly lines = new Map<string, readonly string[]>();
+  private readonly passed = new Map<Declaration, MacroArguments>();
 
   constructor(readonly readText: ReadText) {}
 
@@ -95,6 +100,13 @@ export class ExpressionSources {
     const lines = (await this.readText(uri))?.split("\n") ?? [];
     this.lines.set(uri, lines);
     return lines;
+  }
+
+  /** What is passed for a macro's parameter. A long macro asks for the same one at every use. */
+  async passedFor({ table, uri, decl }: DeclarationEntity): Promise<MacroArguments> {
+    const passed = this.passed.get(decl) ?? macroArguments(table, await this.linesOf(uri), decl);
+    this.passed.set(decl, passed);
+    return passed;
   }
 
   async sourceOf(uri: string): Promise<ReceiverSource | null> {

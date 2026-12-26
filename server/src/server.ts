@@ -38,10 +38,11 @@ import type { WorkspaceIndex } from "./features/workspaceIndex";
 import type { DiagnosticManager } from "./features/diagnosticManager";
 import { registerInitHandler } from "./serverInitHandler";
 import { listenForFolderChanges } from "./folderChanges";
-import { registerFileWatchHandlers } from "./serverFileWatchHandler";
+import { filesAppeared, registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
 import { registerCommandHandler } from "./serverCommands";
+import { withRealNames } from "./clientNames";
 import { fitAnswers } from "./features/fitAnswers";
 import { registerPullDiagnostics } from "./features/diagnosticDelivery";
 
@@ -60,8 +61,9 @@ export interface PikeServer {
   context: ServerContext;
 }
 
-export function createPikeServer(connection: Connection): PikeServer {
-  const ctx = createServerContext(connection);
+export function createPikeServer(toClient: Connection): PikeServer {
+  const connection = withRealNames(toClient, () => ctx.clientFolders);
+  const ctx: ServerContext = createServerContext(connection);
 
   // -- Initialization handlers --
   registerInitHandler(connection, ctx);
@@ -81,7 +83,7 @@ export function createPikeServer(connection: Connection): PikeServer {
   registerDocumentHandlers(ctx.documents, ctx);
 
   ctx.documents.listen(connection);
-  return buildReturn(ctx);
+  return buildReturn(ctx, toClient);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +171,7 @@ function registerFeatureHandlers(
     get clientFeatures() { return ctx.clientFeatures; },
     get clientOpensReferences() { return ctx.clientOpensReferences; },
     connection: ctx.connection,
+    filesAppeared: (uris: string[]) => filesAppeared(ctx, uris),
     beforeRequest,
   };
 
@@ -185,9 +188,9 @@ function registerFeatureHandlers(
   });
 }
 
-function buildReturn(ctx: ServerContext): PikeServer {
+function buildReturn(ctx: ServerContext, connection: Connection): PikeServer {
   return {
-    connection: ctx.connection,
+    connection,
     documents: ctx.documents,
     get index() { return ctx.index; },
     worker: ctx.worker,

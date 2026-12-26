@@ -26,8 +26,9 @@ import { buildWorkspaceEdit } from "./rename";
 import { placeOfUse } from "./renameRefusal";
 import { misspelledPlace, type Spelling } from "./renameText";
 import { mayHide, stringLiterals } from "./stringLiterals";
-import { withSweepableIndex } from "./restoreLiveEntries";
+import { FILES_CHANGING, fromSteadyTables, withSweepableIndex } from "./restoreLiveEntries";
 import { RequestTurn } from "../util/requestTurn";
+import { logInfo } from "../util/errorLog";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { isInside } from "../util/workspaceFolders";
 
@@ -113,8 +114,16 @@ async function planFileRename(ctx: NavigationContext, changes: readonly PathChan
 }
 
 async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
+  return await fromSteadyTables<Plan>(
+    token,
+    () => prepareNameQuery(ctx, stemOf(from), token, stemOf(to)),
+    steady => planFromTables(ctx, { from, to }, steady),
+    () => ({ kind: "declined", reason: FILES_CHANGING, isNamed: true }),
+  ) ?? NONE;
+}
+
+async function planFromTables(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
   const { index } = ctx;
-  if (!await prepareNameQuery(ctx, stemOf(from), token, stemOf(to))) return NONE;
   const texts = await textsOf(index);
   const mentions = await mentionsOf(index, texts, from, token);
   const places = placesOf(mentions);
@@ -124,7 +133,8 @@ async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange,
   if (reason !== null) return { kind: "declined", reason, isNamed };
   if (!isNamed) return NONE;
   const doubt = mentions.doubts.length > 0 ? shownDoubts(index, mentions.doubts) : null;
-  return { kind: "edits", places, doubt };
+  if (doubt?.all) logInfo(ctx.connection, `Lines that may name ${basename(from)}: ${doubt.all}`);
+  return { kind: "edits", places, doubt: doubt?.message ?? null };
 }
 
 /** A place that is not the server's to edit: in a file outside the workspace, or one that the settings leave out. */

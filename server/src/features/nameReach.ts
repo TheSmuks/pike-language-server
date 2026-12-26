@@ -17,9 +17,10 @@ import type { ResolutionContext } from "./workspaceResolution";
 import type { Located } from "./crossFileDefinition";
 import { PATH_KINDS, includedHeaders } from "./includedName";
 import { indexedSymbolTable } from "./liveSymbolTable";
+import { placeOfReference, type Place } from "./nameBinding";
 import { isProgram, type SourceFile } from "./programPaths";
 import { holds } from "./scope-helpers";
-import { pathDeclarations, referencesNamed } from "./tableLookup";
+import { declarationsNamed, pathDeclarations, referencesNamed } from "./tableLookup";
 
 export interface NameReach {
   files: SourceFile[];
@@ -89,7 +90,7 @@ export function isMacroUsedAround(files: readonly SourceFile[], declarations: re
 }
 
 /** Where the macros that hold these references are used, also from within another macro. */
-export function usesOfMacros(files: readonly SourceFile[], reads: readonly MacroRead[]): MacroRead[] {
+function usesOfMacros(files: readonly SourceFile[], reads: readonly MacroRead[]): MacroRead[] {
   const macros = new Set(reads.flatMap(({ file, ref }) => macroAround(file, ref)?.name ?? []));
   const uses: MacroRead[] = [];
   // A Set iterates over what is added on the way, and holds each macro once.
@@ -105,9 +106,52 @@ export function usesOfMacros(files: readonly SourceFile[], reads: readonly Macro
   return uses;
 }
 
-export interface MacroRead { file: SourceFile; ref: Reference }
+interface MacroRead { file: SourceFile; ref: Reference }
 
 function macroAround({ table }: SourceFile, ref: Reference): Declaration | undefined {
   if (!ref.inMacro) return undefined;
   return table.declarations.find(decl => decl.kind === "macro" && decl.sourceUri === undefined && holds(decl.range, ref.loc));
+}
+
+/** The places at which the name of a place is looked up: one in a macro is, where the macro is used. */
+export async function* lookupPlaces(
+  ctx: ResolutionContext, files: readonly SourceFile[], file: SourceFile, ref: Reference,
+): AsyncGenerator<Place> {
+  if (!ref.inMacro) return yield placeOfReference(file.table, file.uri, ref);
+  // An argument is what the use of the macro says.
+  if (parameterAround(file, ref, ref.name)) return;
+  const macros = new Map<string, MacroHome>();
+  const add = (home: SourceFile, name: string | undefined): void => {
+    if (name !== undefined) macros.set(`${name}@${home.uri}`, { home, name });
+  };
+  add(file, macroAround(file, ref)?.name);
+  // A Map iterates over what is added on the way, and holds each macro of a file once.
+  for (const macro of macros.values()) {
+    for (const user of files) {
+      const uses = referencesNamed(user.table, macro.name);
+      if (uses.length === 0 || !await sees(ctx, user, macro)) continue;
+      for (const use of uses) {
+        if (use.inMacro) add(user, macroAround(user, use)?.name);
+        else yield placeOfReference(user.table, user.uri, use);
+      }
+    }
+  }
+}
+
+interface MacroHome { home: SourceFile; name: string }
+
+/** Can a file mean the macro of another one? Many files have a macro of their own by the same name. */
+async function sees(ctx: ResolutionContext, user: SourceFile, { home, name }: MacroHome): Promise<boolean> {
+  if (user.uri === home.uri || await includesOneOf(ctx, user, [home]) || await includesOneOf(ctx, home, [user])) return true;
+  // Two headers of one program: neither says so, only what includes both.
+  return isHeader(user.uri) && isHeader(home.uri) &&
+    !declarationsNamed(user.table, name).some(({ kind, sourceUri }) => kind === "macro" && sourceUri === undefined);
+}
+
+/** The parameter of that name of the macro that holds a reference. */
+export function parameterAround({ table }: SourceFile, ref: Reference, name: string): Declaration | undefined {
+  return declarationsNamed(table, name).find(({ kind, scopeId }) => {
+    const text = kind === "macro_parameter" ? table.scopeById.get(scopeId)?.range : undefined;
+    return text !== undefined && holds(text, ref.loc);
+  });
 }

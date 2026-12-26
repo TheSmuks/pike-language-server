@@ -129,6 +129,8 @@ const KEPT: Array<[name: string, places: number, files: Files]> = [
     "main.pike": `#charset utf-8\nclass Maß { int §größe = 3; int groß = 4; }\n${main("Maß m = Maß(); write(\"%d%d\", Maß()->größe, m->größe);")}` }],
   ["a member, not a prefix that the class looks for", 2, {
     "main.pike": `class Tags { string §plain() { return "p"; } string tag_a() { return "a"; }\n  int found() { return sizeof(glob("tag_*", indices(this_object()))); } }\n${main("write(\"%d%s\", Tags()->found(), Tags()->plain());")}` }],
+  ["a variable, spelled like a member that a macro names far after its arrow", 3, {
+    "main.pike": `class Box { int age = 7; }\nint §age = 4;\n#define SPACES(o) o->${" ".repeat(600)}age\n#define LINES(o) o-> \\\n  age\n#define COMMENTS(o) o /* a */ -> /* b */ \\\n /* c */ age\n#define OWN(n) (n + /* no arrow -> */ age)\n${main("Box b = Box(); write(\"%d%d%d%d%d\", SPACES(b), LINES(b), COMMENTS(b), OWN(1), age);")}` }],
 ];
 
 /** Renames that would leave a use behind, or might. */

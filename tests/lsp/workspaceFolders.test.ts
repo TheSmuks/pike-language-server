@@ -91,10 +91,10 @@ describe("the list", () => {
     const searched = searchedFolders([join(root, "ws"), link]);
     expect(searched).toEqual(folders("ws", "third"));
     for (const name of ["link", "third"]) expect(folderOf(searched, join(root, name, "Gamma.pmod"))).toBe(join(root, "third"));
-    // Of a folder and a link to it, both open, one is left. One folder alone is as the client has it.
+    // Of a folder and a link to it, both open, one is left.
     expect(searchedFolders([join(root, "third"), link, join(root, "ws")])).toEqual(folders("third", "ws"));
     for (const twice of [[join(root, "third"), link], [link, join(root, "third")]]) expect(searchedFolders(twice)).toEqual(folders("third"));
-    expect(searchedFolders([link])).toEqual([link]);
+    expect(searchedFolders([link])).toEqual(folders("third"));
     // With and without the slash it is one folder, and has the cache directory of one.
     expect(searchedFolders([join(root, "third"), `${join(root, "third")}/`])).toEqual(folders("third"));
     rmSync(link);

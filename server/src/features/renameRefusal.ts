@@ -31,7 +31,7 @@ export type ProtectedNames = ReadonlySet<string>;
 const NOTHING_CHANGED = "so nothing was changed.";
 const DECLARE_TYPE = "Declaring the type of that variable makes the rename possible.";
 /** Doubtful places that one message names. */
-export const PLACES_MAX = 10;
+const PLACES_MAX = 10;
 
 export const DOUBTS: Record<Doubt, string> = {
   receiver: "the type of what it is a member of is not known",
@@ -40,7 +40,7 @@ export const DOUBTS: Record<Doubt, string> = {
   shared: "it can also reach a member of another class",
   string: "it is written in a string",
   header: "a header can use names of the file that includes it",
-  path: "nothing declares it, and an inherit or import there leads nowhere",
+  path: "nothing declares it, and an inherit, import or include there leads nowhere",
   undeclared: "nothing the server finds declares it, and a program with another module path can find the file",
   link: "it leads to a symbolic link to the file, or to the file that the link leads to",
   macro: "it is written in or for a macro, and what it names depends on that",
@@ -146,7 +146,7 @@ async function textRefusal(
   if (await misspelledPlace(index, found.name, places)) {
     return `"${found.name}" is a getter, a setter or an operator, which is written differently where it is used.`;
   }
-  const spelling = await unrecordedSpelling(index, found);
+  const spelling = await unrecordedSpelling(found);
   return spelling && `${placeOfUse(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
     `Renaming could break that place, ${NOTHING_CHANGED}`;
 }

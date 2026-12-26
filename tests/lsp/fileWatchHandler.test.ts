@@ -37,7 +37,7 @@ describe("registerFileWatchHandlers — registration", () => {
   test("registers the rename handler on connection.workspace", () => {
     const { connection, renameRegistrations } = mockConnection();
 
-    registerFileWatchHandlers(connection, {} as unknown as ServerContext);
+    registerFileWatchHandlers(connection, { documents: { onDidOpen() {}, onDidSave() {} } } as unknown as ServerContext);
 
     expect(renameRegistrations()).toBe(1);
   });

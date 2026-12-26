@@ -13,6 +13,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { filesAppeared } from "../../server/src/serverFileWatchHandler";
 import type { WorkspaceIndex } from "../../server/src/features/workspaceIndex";
 import { treeBytes } from "../../server/src/parser";
 import { createTestServer, waitForIndexed, type TestServer } from "../lsp/helpers";
@@ -137,6 +138,15 @@ describe("a keystroke", () => {
 
     expect(index.getSymbolTable(baseUri)?.version).toBe(100);
     expect(index.isStale(userUri)).toBe(false);
+    expect(index.getSymbolTable(userUri) === before).toBe(true);
+  });
+
+  test("comes after a file is told of that others found already: their tables stay", async () => {
+    const { baseUri, userUri } = await openPair();
+    const { index, context } = server!.server;
+    const before = index.getSymbolTable(userUri);
+    expect(before).not.toBeNull();
+    await filesAppeared(context, [baseUri]);
     expect(index.getSymbolTable(userUri) === before).toBe(true);
   });
 

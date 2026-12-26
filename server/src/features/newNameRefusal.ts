@@ -9,21 +9,23 @@
  */
 
 import type { CancellationToken } from "vscode-jsonrpc";
-import type { Declaration, Location, Reference } from "./symbolTable";
+import type { Declaration, Location, Reference, Scope } from "./symbolTable";
 import { resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { accessedMembers } from "./accessTarget";
-import { readDocument } from "./accessResolver";
 import type { Located } from "./crossFileDefinition";
 import { ExpressionTyper } from "./expressionType";
 import { includedHeaders, PATH_KINDS } from "./includedName";
 import {
   bindInScopes, entityOf, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
 } from "./nameBinding";
+import { charsetRefusal } from "./nameInCharset";
 import { hasProgram } from "./nameInStrings";
-import { usesOfMacros } from "./nameReach";
+import { lookupPlaces, parameterAround } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
-import { spelled, type Occurrences } from "./occurrences";
+import { foundByName } from "./foundByName";
+import { accessAt, spelled, type Occurrences } from "./occurrences";
+import { INDEXERS, PassedNames } from "./passedNames";
 import { includedNamed, keyOf } from "./overrideFamily";
 import { countsAt, isProgram, pathsInScope, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, isWrittenInFile } from "./query";
@@ -31,7 +33,7 @@ import { placeOfUse } from "./renameRefusal";
 import { holds } from "./scope-helpers";
 import { inheritMatchesQualifier } from "./scopeQualifier";
 import { selfLookup } from "./selfLookup";
-import { declarationsNamed, pathDeclarations, writtenPaths } from "./tableLookup";
+import { declarationsNamed, pathDeclarations, scopeDeclarationsNamed, writtenPaths } from "./tableLookup";
 import { RequestTurn } from "../util/requestTurn";
 
 interface Check {
@@ -53,12 +55,12 @@ export async function newNameRefusal(
   index: WorkspaceIndex, found: Occurrences, newName: string, token?: CancellationToken,
 ): Promise<string | null> {
   const ctx = index.resolutionCtx();
-  const typer = new ExpressionTyper(ctx, uri => readDocument(index, uri));
+  const typer = new ExpressionTyper(ctx, found.read);
   const family = new Set(found.declarations.map(keyOf));
   const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
-    return calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
-      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundByName(check);
+    return await charsetRefusal(index, found, newName) ?? calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
+      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundAsNew(check) ?? await passedAsName(check);
   } finally {
     typer.dispose();
   }
@@ -97,7 +99,7 @@ async function replacedByMacro(check: Check): Promise<string | null> {
     for (const file of decl.kind === "macro" ? await filesAround(check, uri) : files.filter(each => each.uri === uri)) {
       const text = decl.kind === "macro" ? undefined : file.table.scopeById.get(decl.scopeId)?.range;
       const places = [
-        ...(await spelled(check, file, newName)).map(({ loc }) => loc),
+        ...(await spelled(check.found, file, newName)).map(({ loc }) => loc),
         ...declarationsNamed(file.table, newName).filter(other => isWrittenInFile(file.table, other)).map(({ nameRange }) => nameRange.start),
       ];
       const at = places.find(place => text === undefined || holds(text, place));
@@ -124,9 +126,36 @@ const declaredAt = ({ index, newName }: Check, uri: string, { nameRange }: Decla
   `"${newName}" is already declared at ${placeOfUse(index, uri, nameRange.start)}. ${CHOOSE}`;
 
 /** Would a class that finds its members by name find this one now, or no longer? */
-async function foundByName({ index, ctx, typer, found, newName }: Check): Promise<string | null> {
-  const lookup = await selfLookup({ ctx, typer }, found.files, newName, found);
-  return lookup && `${placeOfUse(index, lookup.uri, lookup.loc)} looks members up by name, and would find this one as "${newName}". ${CHOOSE}`;
+async function foundAsNew(check: Check): Promise<string | null> {
+  const { found, newName } = check;
+  // What lists every member finds it by the old name too: a file, since any other rename is refused for that.
+  if (found.lookup) return null;
+  const lookup = await selfLookup(check, found.files, newName, found) ?? (found.isOwnText ? null : await foundByName(check, found.files, newName, found));
+  return lookup && looksUpAt(check, lookup.uri, lookup.loc);
+}
+
+const looksUpAt = ({ index, newName }: Check, uri: string, at: Location): string =>
+  `${placeOfUse(index, uri, at)} looks members up by name, and would find this one as "${newName}". ${CHOOSE}`;
+
+/** Does a string that is the new name go to a function that looks up a member by it, and would find this one? */
+async function passedAsName(check: Check): Promise<string | null> {
+  const { ctx, typer, turn, newName, found: { files, name, declarations, isOwnText }, family } = check;
+  if (isOwnText) return null;
+  const passed = new PassedNames({ ctx, typer, turn, files, canReach: async ({ table, uri }, at) => {
+    const members = await accessedMembers(ctx, typer, table, uri, accessAt(name, at));
+    return members.found.some(entity => family.has(keyOfEntity(entity, name))) || (!members.isComplete && members.found.length === 0);
+  } });
+  for (const file of files) {
+    if (!(await typer.sources.readText(file.uri))?.includes(`"${newName}"`)) continue;
+    const source = await typer.sources.sourceOf(file.uri);
+    for (const { at, isWhole, isIndex } of source?.stringsWith(newName) ?? []) {
+      await turn.next();
+      const call = isWhole && !isIndex ? source!.argumentAt(at, newName.length) : null;
+      if (!call) continue;
+      if (INDEXERS.has(call.name) ? await hasProgram({ ctx, declarations }, file) : await passed.areLookedUpBy(file, call)) return looksUpAt(check, file.uri, at);
+    }
+  }
+  return null;
 }
 
 /** Another declaration in the same block or program, in what that inherits, or in what inherits it. */
@@ -208,24 +237,6 @@ function keyOfEntity(entity: Entity, name: string): string {
   return target ? keyOf(target) : "";
 }
 
-/** The places at which the name of a place is looked up: one in a macro is, where the macro is used. */
-function* lookupPlaces({ found: { files } }: Check, file: SourceFile, ref: Reference): Generator<Place> {
-  if (!ref.inMacro) return yield placeOfReference(file.table, file.uri, ref);
-  // An argument is what the use of the macro says.
-  if (parameterAround(file, ref, ref.name)) return;
-  for (const use of usesOfMacros(files, [{ file, ref }])) {
-    if (!use.ref.inMacro) yield placeOfReference(use.file.table, use.file.uri, use.ref);
-  }
-}
-
-/** The parameter of that name of the macro that holds a reference. */
-function parameterAround({ table }: SourceFile, ref: Reference, name: string): Declaration | undefined {
-  return declarationsNamed(table, name).find(({ kind, scopeId }) => {
-    const text = kind === "macro_parameter" ? table.scopeById.get(scopeId)?.range : undefined;
-    return text !== undefined && holds(text, ref.loc);
-  });
-}
-
 /** A place of the old name at which the new one would find something nearer. */
 async function otherwiseBound(check: Check): Promise<string | null> {
   const { index, ctx, found, newName, family, turn } = check;
@@ -236,7 +247,7 @@ async function otherwiseBound(check: Check): Promise<string | null> {
     const parameter = ref.inMacro ? parameterAround(file, ref, newName) : undefined;
     if (parameter) return declaredAt(check, uri, parameter);
     if (!isBare(ref)) continue;
-    for (const place of lookupPlaces(check, file, ref)) {
+    for await (const place of lookupPlaces(ctx, found.files, file, ref)) {
       await turn.next();
       const taken = await boundAt(ctx, place, newName);
       const ours = taken && await boundAt(ctx, place, found.name);
@@ -253,7 +264,7 @@ async function usedAlready(check: Check): Promise<string | null> {
   const { found, newName, typer, turn } = check;
   for (const file of found.files) {
     const strings = await typer.stringIndexes(file.uri, newName);
-    for (const ref of [...await spelled(check, file, newName), ...strings]) {
+    for (const ref of [...await spelled(found, file, newName), ...strings]) {
       await turn.next();
       const refusal = isAccess(ref) ? await reachesMember(check, file, ref) : await comesToMeanOurs(check, file, ref);
       if (refusal) return refusal === "unknown" ? unknownAt(check, file.uri, ref.loc) : usedAt(check, file.uri, ref.loc);
@@ -281,11 +292,11 @@ async function reachesMember(check: Check, { table, uri }: SourceFile, ref: Refe
 }
 
 async function comesToMeanOurs(check: Check, file: SourceFile, ref: Reference): Promise<boolean> {
-  const { ctx, newName } = check;
+  const { ctx, found, newName } = check;
   const { table, uri } = file;
   if (ref.kind === "scope_access") return await hasOurs(check, programAround(placeOfReference(table, uri, ref)));
   if (!isBare(ref)) return false;
-  for (const place of lookupPlaces(check, file, ref)) {
+  for await (const place of lookupPlaces(ctx, found.files, file, ref)) {
     const taken = await boundAt(ctx, place, newName);
     const level = await levelOfOurs(check, place);
     if (level === null ? !taken && await isInHeaderOfOurs(check, file) : !taken || level <= taken.level) return true;
@@ -303,7 +314,7 @@ async function levelOfOurs(check: Check, place: Place): Promise<number | null> {
     const bound = await boundAt(ctx, { ...place, scopeId: id }, found.name);
     if (!bound) return null;
     if (family.has(bound.key)) return level + bound.level;
-    if (await isFromPath(check, { ...place, scopeId: id })) return level;
+    if (await isFromPath(check, { ...place, scopeId: id })) return levelOfPath(scopeChain(place.table, place.scopeId), level);
   }
   return null;
 }
@@ -337,12 +348,19 @@ async function boundAt(ctx: ResolutionContext, place: Place, name: string): Prom
   const entity = await bindInScopes(ctx, place, name);
   if (!entity) return null;
   const key = keyOfEntity(entity, name);
-  const [, ...outer] = scopeChain(place.table, place.scopeId);
+  const chain = scopeChain(place.table, place.scopeId);
   let level = 0;
-  for (const { id } of outer) {
+  for (const { id } of chain.slice(1)) {
     const next = await bindInScopes(ctx, { ...place, scopeId: id }, name);
     if (!next || keyOfEntity(next, name) !== key) break;
     level++;
   }
-  return { key, level };
+  const isOwn = scopeDeclarationsNamed(place.table, chain[level], name).length > 0;
+  return { key, level: isOwn ? level : levelOfPath(chain, level) };
+}
+
+/** An import in a block ranks with the program around it: what that declares comes first. */
+function levelOfPath(chain: readonly Scope[], level: number): number {
+  const isInBlock = !isProgram(chain[level]);
+  return isInBlock ? chain.findIndex((scope, outer) => outer > level && isProgram(scope)) : level;
 }

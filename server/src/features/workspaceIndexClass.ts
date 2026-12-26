@@ -17,7 +17,7 @@ import { type ResolutionContext } from "./workspaceResolution";
 import type { OpenDocuments } from "./accessResolver";
 import { resolveCrossFileDefinition as resolveCrossFileDefinitionFn } from "./crossFileDefinition";
 import { getCrossFileReferences as getCrossFileReferencesFn } from "./crossFileReferences";
-import { warmResolverCache, includedUris, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
+import { warmResolverCache, extractDependencies, resolveTreeDependencies, resolveTreeIncludes, type DependencyContext, type TreeDependencies } from "./workspaceDependencies";
 import { IncludePreparation } from "./includePreparation";
 import { startSpan, stopSpan, bump, measureAsync } from "./profiler";
 import { hashContent } from "./cacheHash";
@@ -38,10 +38,6 @@ import {
 import { ModificationSource, type FileEntry, type WorkspaceIndexOptions,
   type OnDemandIndexFn, type OutlineFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
 
-// ---------------------------------------------------------------------------
-// WorkspaceIndex
-// ---------------------------------------------------------------------------
-
 export class WorkspaceIndex {
   private readonly files = new Map<string, FileEntry>();
   private readonly dependents = new Map<string, Set<string>>();
@@ -52,6 +48,8 @@ export class WorkspaceIndex {
 
   readonly resolver: ModuleResolver;
   readonly workspaceRoot: WorkspaceIndexOptions["workspaceRoot"];
+  /** The folders as the index cache is named after them: see `cachedFolders`. */
+  cacheRoot: WorkspaceIndexOptions["workspaceRoot"];
   readonly pikePaths: PikePaths;
   /** The detected Roxen installation, or null. Read by activation and hover. */
   readonly roxenPaths: RoxenPaths | null;
@@ -72,6 +70,7 @@ export class WorkspaceIndex {
 
   constructor(options: WorkspaceIndexOptions) {
     this.workspaceRoot = options.workspaceRoot;
+    this.cacheRoot = options.workspaceRoot;
     this.roxenPaths = options.roxenPaths ?? null;
     const built = buildResolvers(this.workspaceRoot, options.pikePaths, this.roxenPaths);
     this.pikePaths = built.pikePaths;
@@ -139,10 +138,8 @@ export class WorkspaceIndex {
       // Pre-warm the ModuleResolver cache so buildSymbolTable can do sync cross-file wiring
       bump("depResolutionCalls");
       const nodes = listSymbolTableNodes(tree);
-      const warmCacheResult = await measureAsync("warmResolverCache", () =>
-        warmResolverCache(this.depCtx(), nodes, normalizedUri));
-
-      await this.includes.prepare(normalizedUri, includedUris(warmCacheResult));
+      const warmCacheResult = await this.includes.prepareNames(normalizedUri, () => measureAsync("warmResolverCache", () =>
+        warmResolverCache(this.depCtx(), nodes, normalizedUri)));
       const contentHash = hashContent(content);
       const adapter = createSyncIndexAdapter(this);
       // Read again after the await: a concurrent upsert may have stored a table.
@@ -427,10 +424,11 @@ export class WorkspaceIndex {
     this.forgetResolvedNames();
   }
 
-  /** Look names up on disk again: a file has appeared or is gone. */
-  forgetResolvedNames(): void {
+  /** Look names up on disk again, a file has appeared or is gone: all, or those that spell one of `names`. */
+  forgetResolvedNames(names?: readonly string[]): void {
+    this.includes.namesForgotten++;
     this.scopedResolvers.clear();
-    this.resolver.clearCache();
+    this.resolver.clearCache(names);
     forgetRealUris();
   }
 

@@ -5,13 +5,14 @@
  * TigerStyle function limit.
  */
 
+import { existsSync } from "node:fs";
 import type { Connection } from "vscode-languageserver/node";
 import { FileChangeType } from "vscode-languageserver/node";
 import type { ServerContext } from "./serverContext";
 import { applyDiskChanges } from "./features/diskChanges";
 import { waitForEdits } from "./features/requestPriority";
 import { ErrorCategory, logError } from "./util/errorLog";
-import { forgetRealUris } from "./util/uri";
+import { forgetRealUris, uriToPath } from "./util/uri";
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -22,6 +23,14 @@ export function registerFileWatchHandlers(
   connection: Connection,
   ctx: ServerContext,
 ): void {
+  const notice = (event: "open" | "save") => ({ document: { uri } }: { document: { uri: string } }): void => {
+    noticeNewDocument(ctx, uri, event).catch((err: unknown) => {
+      logError(ctx.connection, ErrorCategory.Index, `noticeNewDocument(${uri})`, err);
+    });
+  };
+  ctx.documents.onDidOpen(notice("open"));
+  ctx.documents.onDidSave(notice("save"));
+
   connection.onDidChangeWatchedFiles((params) => {
     forgetRealUris();
     if (params.changes.some(({ type }) => type !== FileChangeType.Changed)) ctx.worker.forgetFolders();
@@ -44,6 +53,30 @@ export function registerFileWatchHandlers(
     const newUris = params.files.map(({ newUri }) => newUri);
     await applyDiskChanges(ctx, { written: newUris, created: newUris, deleted: params.files.map(({ oldUri }) => oldUri) });
   });
+}
+
+/** For a client that watches no files: some are there now that were not, as a query or an open document shows. */
+export function filesAppeared(ctx: ServerContext, uris: string[]): Promise<void> {
+  return ctx.index.filesOnDisk.inTurn(() => takeIn(ctx, uris));
+}
+
+async function takeIn(ctx: ServerContext, uris: string[]): Promise<void> {
+  ctx.index.filesOnDisk.takenIn++;
+  forgetRealUris();
+  ctx.worker.forgetFolders();
+  ctx.outlines.forget();
+  await waitForEdits(ctx);
+  await applyDiskChanges(ctx, { written: [], created: uris, deleted: [] });
+}
+
+/** Tell of a document that nobody has seen on disk, when it opens there and when it is first saved. */
+async function noticeNewDocument(ctx: ServerContext, uri: string, event: "open" | "save"): Promise<void> {
+  const { filesOnDisk } = ctx.index;
+  if (filesOnDisk.isWatched || !uri.startsWith("file:")) return;
+  if (event === "open" ? ctx.index.getFile(uri) : !ctx.unsavedDocuments.delete(uri)) return;
+  const path = uriToPath(uri);
+  if (!existsSync(path)) ctx.unsavedDocuments.add(uri);
+  else await filesOnDisk.inTurn(async () => { if (await filesOnDisk.isNew(path)) await takeIn(ctx, [uri]); });
 }
 
 // ---------------------------------------------------------------------------

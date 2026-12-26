@@ -24,7 +24,7 @@ import { valuesAt, type FlowOptions } from "./flowValues";
 import { RequestTurn } from "../util/requestTurn";
 import { libraryPathOf } from "./libraryPath";
 import { masterProgramUris } from "./globalNames";
-import { definitionText, macroArguments } from "./macroArguments";
+import { definitionText } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 import { declarationsNamed, referencesNamed } from "./tableLookup";
 import { assignedNear, documentedType } from "./variableSources";
@@ -355,9 +355,9 @@ export class ExpressionTyper {
 
   /** The values this file passes for a macro's parameter. */
   private async passed(parameter: DeclarationEntity, depth: number): Promise<Value[]> {
-    const { table, uri, decl } = parameter;
+    const { table, uri } = parameter;
     const values: Value[] = [];
-    for (const { text, at } of macroArguments(table, await this.sources.linesOf(uri), decl)) {
+    for (const { text, at } of await this.sources.passedFor(parameter)) {
       values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
     }
     return values;

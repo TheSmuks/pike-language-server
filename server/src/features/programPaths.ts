@@ -108,6 +108,29 @@ export function pathsInScope(paths: readonly ProgramPath[], scopeId: number): Pr
     .sort((a, b) => isImport(a) - isImport(b) || b.order - a.order);
 }
 
+/** The scopes around a place, program by program: the blocks in one, then the program itself. */
+export function programsAround(table: SymbolTable, from: number | null): Scope[][] {
+  const programs: Scope[][] = [[]];
+  for (const scope of scopeChain(table, from)) {
+    programs[programs.length - 1].push(scope);
+    if (isProgram(scope)) programs.push([]);
+  }
+  return programs.filter(scopes => scopes.length > 0);
+}
+
+/**
+ * The paths of a program and of the blocks in it around a place, in the order
+ * Pike searches them. An import in a block counts after what the program
+ * inherits, and before its own imports: with a `tool()` in Kit.pmod and one in
+ * the file or in what that inherits, `{ import .Kit; return tool(); }` calls
+ * the file's under Pike 8.0.1116.
+ */
+export function pathsInProgram(paths: readonly ProgramPath[], scopes: readonly Scope[]): ProgramPath[] {
+  const found = scopes.flatMap(({ id }) => pathsInScope(paths, id));
+  const isImport = ({ decl }: ProgramPath): boolean => decl.kind === "import";
+  return [...found.filter(path => !isImport(path)), ...found.filter(isImport)];
+}
+
 /**
  * Whether a name written at `at` can come through a path. An inherit gives its
  * names to the whole program, an import only to what follows it: with `Y` in X
@@ -135,7 +158,7 @@ export function pathsReachableBy(
 ): ProgramPath[] {
   const search = inheritSearchScope(ref);
   if (search === "none") return [];
-  const reachable = scopeChain(table, scopeId).flatMap(scope => pathsInScope(paths, scope.id));
+  const reachable = programsAround(table, scopeId).flatMap(scopes => pathsInProgram(paths, scopes));
   if (ref.kind !== "scope_access") return reachable;
   const inherits = reachable.filter(path => path.decl.kind === "inherit");
   if (search === "all") return inherits;

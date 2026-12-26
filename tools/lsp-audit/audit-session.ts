@@ -12,9 +12,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { InitializeResult } from "vscode-languageserver-protocol";
 import { createClient } from "./lsp-stdio.mjs";
@@ -35,8 +35,9 @@ export interface Workspace {
   root: string;
   /** What the client opens: the folders of `foldersIn`. */
   folders: readonly string[];
-  /** Text by path relative to the root. */
+  /** Text by path relative to the root, each file once and by its real name. */
   texts: ReadonlyMap<string, string>;
+  /** As the client names it: through a link, when only that leads from a folder of the workspace to the file. */
   uriOf(file: string): string;
   /** The file a location is in, relative to the root; null outside it. */
   fileOf(uri: string): string | null;
@@ -73,20 +74,37 @@ export function foldersIn(root: string): string[] {
   const file = readdirSync(root).find(name => name.endsWith(".code-workspace"));
   if (file === undefined) return [root];
   const { folders } = JSON.parse(readFileSync(join(root, file), "utf8")) as { folders: { path: string }[] };
-  if (folders.length < 2) throw new Error(`${file} has fewer than two folders`);
+  if (folders.length === 0) throw new Error(`${file} has no folder`);
   return folders.map(({ path }) => join(root, path));
 }
 
+/** The links to folders below a directory, with where each leads. */
+function linkedFolders(root: string): Array<{ link: string; real: string }> {
+  return readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isSymbolicLink())
+    .map(({ parentPath, name }) => ({ link: join(parentPath, name), real: realpathSync(join(parentPath, name)) }));
+}
+
 export function readWorkspace(root: string): Workspace {
-  const texts = new Map(pikeFiles(root).map(path =>
-    [relative(root, path), decodeSource(readFileSync(path)).text]));
+  const realRoot = realpathSync(root);
+  const nameOf = (path: string): string => relative(realRoot, existsSync(path) ? realpathSync(path) : path);
+  const texts = new Map(pikeFiles(root).map(path => [nameOf(path), decodeSource(readFileSync(path)).text]));
+  const folders = foldersIn(root);
+  const links = linkedFolders(root);
+  const asClientNames = (file: string): string => {
+    const path = join(root, file);
+    if (folders.some(folder => path.startsWith(`${folder}/`))) return path;
+    const real = join(realRoot, file);
+    const through = links.find(({ link, real: to }) => real.startsWith(`${to}/`) &&
+      folders.some(folder => folder === link || dirname(link).startsWith(folder)));
+    return through ? join(through.link, relative(through.real, real)) : path;
+  };
   return {
     root,
-    folders: foldersIn(root),
+    folders,
     texts,
-    uriOf: file => pathToFileURL(join(root, file)).href,
+    uriOf: file => pathToFileURL(asClientNames(file)).href,
     fileOf: (uri) => {
-      const file = relative(root, fileURLToPath(uri));
+      const file = nameOf(fileURLToPath(uri));
       return file.startsWith("..") ? null : file;
     },
   };
@@ -153,7 +171,7 @@ async function builtServer(folders: ClientFolders, initializationOptions: object
 export async function openSession(workspace: Workspace, options: { serverPath?: string; file?: string | null } = {}): Promise<AuditSession> {
   const { serverPath, file } = options;
   const folders = workspace.folders.length > 1
-    ? { workspaceFolders: [...workspace.folders] } : { rootUri: pathToFileURL(workspace.root).href };
+    ? { workspaceFolders: [...workspace.folders] } : { rootUri: pathToFileURL(workspace.folders[0]).href };
   const initialization = file === undefined ? ALL_OPEN : ONE_OPEN;
   const transport = serverPath
     ? await builtServer(folders, initialization, serverPath) : await inProcess(folders, initialization);
