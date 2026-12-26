@@ -13,7 +13,6 @@ import type { Declaration, Location, Reference, Scope } from "./symbolTable";
 import { resolveInheritedProgram, type ResolutionContext, type ResolvedPrograms } from "./workspaceResolution";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { accessedMembers } from "./accessTarget";
-import { readDocument } from "./accessResolver";
 import type { Located } from "./crossFileDefinition";
 import { ExpressionTyper } from "./expressionType";
 import { includedHeaders, PATH_KINDS } from "./includedName";
@@ -56,7 +55,7 @@ export async function newNameRefusal(
   index: WorkspaceIndex, found: Occurrences, newName: string, token?: CancellationToken,
 ): Promise<string | null> {
   const ctx = index.resolutionCtx();
-  const typer = new ExpressionTyper(ctx, uri => readDocument(index, uri));
+  const typer = new ExpressionTyper(ctx, found.read);
   const family = new Set(found.declarations.map(keyOf));
   const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
@@ -100,7 +99,7 @@ async function replacedByMacro(check: Check): Promise<string | null> {
     for (const file of decl.kind === "macro" ? await filesAround(check, uri) : files.filter(each => each.uri === uri)) {
       const text = decl.kind === "macro" ? undefined : file.table.scopeById.get(decl.scopeId)?.range;
       const places = [
-        ...(await spelled(check, file, newName)).map(({ loc }) => loc),
+        ...(await spelled(check.found, file, newName)).map(({ loc }) => loc),
         ...declarationsNamed(file.table, newName).filter(other => isWrittenInFile(file.table, other)).map(({ nameRange }) => nameRange.start),
       ];
       const at = places.find(place => text === undefined || holds(text, place));
@@ -265,7 +264,7 @@ async function usedAlready(check: Check): Promise<string | null> {
   const { found, newName, typer, turn } = check;
   for (const file of found.files) {
     const strings = await typer.stringIndexes(file.uri, newName);
-    for (const ref of [...await spelled(check, file, newName), ...strings]) {
+    for (const ref of [...await spelled(found, file, newName), ...strings]) {
       await turn.next();
       const refusal = isAccess(ref) ? await reachesMember(check, file, ref) : await comesToMeanOurs(check, file, ref);
       if (refusal) return refusal === "unknown" ? unknownAt(check, file.uri, ref.loc) : usedAt(check, file.uri, ref.loc);

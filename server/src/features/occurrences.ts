@@ -39,6 +39,7 @@ import { isProgram, programPaths, scopeChain, type SourceFile } from "./programP
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
+import { memoize } from "../util/memoize";
 import { RequestTurn } from "../util/requestTurn";
 import { canonicalUri, normalizeUri } from "../util/uri";
 
@@ -78,6 +79,8 @@ export interface Occurrences extends OverrideFamily {
   lookup: Lookup | null;
   /** The files that were searched. */
   files: SourceFile[];
+  /** Their texts, each read once for all that a rename asks of it. */
+  read: (uri: string) => Promise<string | null>;
   /** Only bare names in the text of one file can mean it: it is a local or private. */
   isOwnText: boolean;
 }
@@ -89,7 +92,7 @@ type Verdict = "yes" | "no" | Doubt;
 
 /** One query: tables taken once, since resolving a name can empty them in the index. */
 interface Query {
-  index: WorkspaceIndex;
+  read: Occurrences["read"];
   ctx: ResolutionContext;
   typer: ExpressionTyper;
   files: SourceFile[];
@@ -140,9 +143,10 @@ async function searching<T>(
   // the same question would list the same places in another order.
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []).sort((a, b) => a.uri < b.uri ? -1 : 1);
-  const typer = new ExpressionTyper(ctx, file => readDocument(index, file));
+  const read = memoize((file: string) => readDocument(index, file));
+  const typer = new ExpressionTyper(ctx, read);
   try {
-    return await run({ index, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });
+    return await run({ read, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });
   } finally {
     typer.dispose();
   }
@@ -156,7 +160,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   // A library cannot name what only a workspace declares.
   const reachable = query.files.filter(({ uri }) => !isLibrary(uri) || isLibrary(target.uri));
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
-  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, isOwnText };
+  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, read: query.read, isOwnText };
   const passed = new PassedNames({
     ...query, files, canReach: async (file, at) => await verdictOnMember(query, file, accessAt(name, at), new Set(family.declarations.map(keyOf))) !== "no",
   });
@@ -224,9 +228,9 @@ async function targetAt(
 
 /** The global whose name stands at the position, in `add_constant("name", …)` of Roxen's loader. */
 async function registeredAt(
-  { ctx, index }: Query, { uri }: SourceFile, at: Location,
+  { ctx, read }: Query, { uri }: SourceFile, at: Location,
 ): Promise<{ name: string; located: Located } | null> {
-  const line = (await readDocument(index, uri))?.split("\n")[at.line] ?? "";
+  const line = (await read(uri))?.split("\n")[at.line] ?? "";
   for (const { 1: before, 2: name, index: start } of line.matchAll(/(\badd_constant\s*\(\s*")(\w+)"/g)) {
     const character = start + before.length;
     if (at.character < character || at.character >= character + name.length) continue;
@@ -271,7 +275,7 @@ async function inItsOwnFile(ctx: ResolutionContext, target: Located): Promise<Lo
 // ---------------------------------------------------------------------------
 
 /** The references called `name` in a file, those in `inherit` and `import` paths included. */
-export async function spelled(query: Pick<Query, "index">, file: SourceFile, name: string): Promise<Reference[]> {
+export async function spelled(query: Pick<Query, "read">, file: SourceFile, name: string): Promise<Reference[]> {
   const places = new Set<string>();
   const found: Reference[] = [];
   for (const ref of referencesNamed(file.table, name)) {
@@ -289,7 +293,7 @@ export async function spelled(query: Pick<Query, "index">, file: SourceFile, nam
 }
 
 /** The names in the path of an inherit or import, as references. */
-async function pathNames(query: Pick<Query, "index">, file: SourceFile, decl: Declaration): Promise<Reference[]> {
+async function pathNames(query: Pick<Query, "read">, file: SourceFile, decl: Declaration): Promise<Reference[]> {
   if (decl.name.startsWith('"')) return [];
   const { start, end } = decl.nameRange;
   const isPlain = start.line === end.line && end.character - start.character === decl.name.length;
@@ -307,16 +311,16 @@ async function pathNames(query: Pick<Query, "index">, file: SourceFile, decl: De
 }
 
 /** What one name of a path leads to; `parent` of `inherit parent::Frame` is an earlier inherit. */
-async function pathTarget({ ctx, index }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
+async function pathTarget({ ctx, read }: Query, { table, uri }: SourceFile, ref: Reference): Promise<Located | null> {
   // `#define BASE "base.pike"`, then `inherit BASE;`.
   const macro = declarationsNamed(table, ref.name).find(({ kind }) => kind === "macro");
   if (macro) return { uri: macro.sourceUri ?? uri, decl: macro };
   if (ref.scopeQualifier !== undefined) return await qualifiedProgram(ctx, ref, table, uri);
-  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ index }, uri));
+  return await targetInTable(ctx, table, uri, ref.loc.line, ref.loc.character, await sourceOf({ read }, uri));
 }
 
-async function sourceOf({ index }: Pick<Query, "index">, uri: string): Promise<TextDocument | undefined> {
-  const text = await readDocument(index, uri);
+async function sourceOf({ read }: Pick<Query, "read">, uri: string): Promise<TextDocument | undefined> {
+  const text = await read(uri);
   return text === null ? undefined : TextDocument.create(uri, "pike", 0, text);
 }
 

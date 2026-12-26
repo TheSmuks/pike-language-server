@@ -127,7 +127,7 @@ export async function usesInCode(index: WorkspaceIndex, uri: string, path: strin
       ...relatives.filter(({ leads }) => leads === "yes")],
     doubts: [...doubts, ...relatives.filter(({ leads }) => leads === "link").map(use => ({ ...use, doubt: "link" as const }))],
   };
-  return { found, unread: await unrecordedSpelling(index, found, place => relative.has(keyOf(place.uri, place))) };
+  return { found, unread: await unrecordedSpelling(found, place => relative.has(keyOf(place.uri, place))) };
 }
 
 function doubtsInCode({ found: { name, doubts }, unread }: UsesInCode): PlaceInDoubt[] {

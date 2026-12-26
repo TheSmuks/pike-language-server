@@ -146,7 +146,7 @@ async function textRefusal(
   if (await misspelledPlace(index, found.name, places)) {
     return `"${found.name}" is a getter, a setter or an operator, which is written differently where it is used.`;
   }
-  const spelling = await unrecordedSpelling(index, found);
+  const spelling = await unrecordedSpelling(found);
   return spelling && `${placeOfUse(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
     `Renaming could break that place, ${NOTHING_CHANGED}`;
 }

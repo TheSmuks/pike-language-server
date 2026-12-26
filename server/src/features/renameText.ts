@@ -34,13 +34,13 @@ export function writtenName(decl: Declaration): Range {
 
 /** A place that spells the name and is in no table, or null. `isKnown` tells of those that something else has read. */
 export async function unrecordedSpelling(
-  index: WorkspaceIndex, found: Occurrences, isKnown: (place: Spelling) => boolean = () => false,
+  found: Occurrences, isKnown: (place: Spelling) => boolean = () => false,
 ): Promise<Spelling | null> {
   // `` `total `` is the getter's own name, or another class's.
   const before = found.declarations.some(({ decl }) => isAccessor(decl)) ? "" : "`";
   const word = new RegExp(`(?<![${before}\\p{L}\\p{M}\\p{N}_])${found.name}(?!${NAME_CHARACTER})`, "gu");
   for (const { table, uri } of found.files) {
-    const text = await readDocument(index, uri);
+    const text = await found.read(uri);
     if (!text?.includes(found.name)) continue;
     const recorded = recordedPlaces(table, found.name);
     const lines = receiverSourceOf(uri, text).code.split("\n");
