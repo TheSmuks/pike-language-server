@@ -69,6 +69,7 @@ Completion parses a finished copy of the text to know types in a half-typed stat
 ## Consequences
 
 - A file over the limits had answers before, after seconds. Now it has none. No file of Roxen or Pike comes near.
+- Nor does one in which something is being typed: with an unfinished comment, string, bracket, `#include`, `#if` or `#define` put near the top and in the middle of each of those 1,112 files, 0 of 27,813 texts are refused. The slowest takes 358 ms.
 - On a machine five times slower than the one that was measured, `FIPS10_4.pmod` would be refused.
 - A statement with 2,000 chained calls still costs 1.0 s on each keystroke until a grammar without the two readings is vendored.
 
