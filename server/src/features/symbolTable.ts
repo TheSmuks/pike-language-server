@@ -53,6 +53,8 @@ export interface Declaration {
   varargs?: boolean;
   /** Declared for another program to define: `mixed query(string name);`, `extern int count;`. */
   isPrototype?: true;
+  /** For constants: the class or file it is another name of, as an inherit would name it: `Second`, `.Shapes.Circle`, `"piece.pike"`. */
+  programPath?: string;
   /** Its author wants you to use something else, see deprecation.ts. */
   deprecated?: DeprecatedBy;
 }

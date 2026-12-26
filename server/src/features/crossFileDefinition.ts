@@ -6,7 +6,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Declaration, Location, Reference, SymbolTable } from "./symbolTable";
 import { isAccess, getDefinitionAt, isWrittenInFile } from "./query";
 import {
-  qualifiedPath, resolveInheritedProgram, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
+  qualifiedPath, pathDeclaration, resolveUnresolvedReference, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { resolveGlobalName } from "./globalNames";
@@ -62,7 +62,7 @@ export async function targetInTable(
     const programs: ResolvedPrograms = new Map();
     const path = await programPathOf(ctx, { table, uri }, inheritDecl);
     const decl = pathUpTo(inheritDecl, { line, character }, source);
-    return await resolveInheritedProgram(ctx, { table, uri }, { ...path, decl }, programs);
+    return await pathDeclaration(ctx, { table, uri }, { ...path, decl }, programs);
   }
 
   const inherited = await inheritedBeforeOuter(ctx, table, uri, line, character);
@@ -180,7 +180,7 @@ export async function qualifiedProgram(
   const named = await qualifiedPath(ctx, file, scopeAt(table, ref.loc), ref.name, programs);
   if (!named) return null;
   const { path } = named;
-  return aliasDeclaration(path.uri, path.decl) ?? await resolveInheritedProgram(ctx, named.file, path, programs);
+  return aliasDeclaration(path.uri, path.decl) ?? await pathDeclaration(ctx, named.file, path, programs);
 }
 
 /** The name a renamed inherit declares: `doc` of `inherit Doc : doc;`. */

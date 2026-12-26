@@ -27,7 +27,7 @@ const PATH = /^(?:(\w*)::)?(\w+)((?:\.\w+)*)$/;
 
 /**
  * What an inherit can name. `constant Alias = Klass; inherit Alias;` inherits
- * Klass; the target is the constant, whose value is not followed.
+ * Klass; the target is the constant, which `resolveInheritedProgram` follows.
  */
 const PROGRAM_KINDS: ReadonlySet<DeclKind> = new Set<DeclKind>(["class", "constant", "typedef"]);
 
