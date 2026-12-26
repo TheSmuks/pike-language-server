@@ -81,7 +81,7 @@ async function buildOutline(uri: string, text: string): Promise<SymbolTable | nu
 }
 
 /** Does `name` stand in `text` as a word of its own, unlike `sprintf` in `_sprintf`? */
-export function mentions(text: string, name: string): boolean {
+function mentions(text: string, name: string): boolean {
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
     if (!/\w/.test(text[at - 1] ?? "") && !/\w/.test(text[at + name.length] ?? "")) return true;
   }

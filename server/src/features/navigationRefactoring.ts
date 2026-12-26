@@ -31,7 +31,7 @@ import { kindRequested } from "../util/codeActionKinds.js";
 import { searchWorkspaceSymbolsLazy } from "./workspaceSymbol";
 import { builtinNames } from "./builtinNames";
 import { prepareNameQuery } from "./globalQueryPrep";
-import { mentions } from "./fileOutline";
+import { hasWord } from "./identifierText";
 import { parse, unreadableFiles } from "../parser";
 import { uriToPath } from "../util/uri";
 import * as bundledData from "../bundledData";
@@ -178,7 +178,7 @@ function registerRenameHandlers(connection: Connection, ctx: NavigationContext):
 async function unreadMention(ctx: NavigationContext, names: (string | undefined)[]): Promise<string | null> {
   for (const uri of unreadableFiles()) {
     const text = await readDocument(ctx, uri) ?? "";
-    const name = names.find(each => each !== undefined && mentions(text, each));
+    const name = names.find(each => each !== undefined && hasWord(text, each));
     if (name !== undefined) return `"${uriToPath(uri)}" has the name "${name}", and the server cannot read that file: it takes too long or is nested too deeply.`;
   }
   return null;

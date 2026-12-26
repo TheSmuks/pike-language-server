@@ -25,7 +25,7 @@ import { addReach, FileName, pathsTo, type PathUse, type Reach, type WrittenPath
 import type { SourceFile } from "./programPaths";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 import { DOUBTS, PLACES_MAX, placeOfUse } from "./renameRefusal";
-import { unrecordedSpelling, type Spelling } from "./renameText";
+import { refusedSpelling, unrecordedSpelling, type Spelling } from "./renameText";
 import { mayHide } from "./stringLiterals";
 import { memoize } from "../util/memoize";
 import { RequestTurn } from "../util/requestTurn";
@@ -109,7 +109,8 @@ export async function usesInCode(index: WorkspaceIndex, uri: string, path: strin
       ...relatives.filter(({ leads }) => leads === "yes")],
     doubts: [...doubts, ...relatives.filter(({ leads }) => leads === "link").map(use => ({ ...use, doubt: "link" as const }))],
   };
-  return { found, unread: await unrecordedSpelling(index, found, place => relative.has(keyOf(place.uri, place))) };
+  const unrecorded = await unrecordedSpelling(index, found, place => relative.has(keyOf(place.uri, place)));
+  return { found, unread: unrecorded ?? await refusedSpelling(index, name) };
 }
 
 function doubtsInCode({ found: { name, doubts }, unread }: UsesInCode): PlaceInDoubt[] {

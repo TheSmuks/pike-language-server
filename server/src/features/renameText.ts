@@ -10,7 +10,8 @@ import type { Occurrences } from "./occurrences";
 import type { Declaration, Range, SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { readDocument } from "./accessResolver";
-import { NAME_CHARACTER } from "./identifierText";
+import { NAME_CHARACTER, wordsIn } from "./identifierText";
+import { unreadableFiles } from "../parser";
 import { isWrittenInFile } from "./query";
 import { receiverSourceOf } from "./receiverText";
 import { declarationsNamed, pathDeclarations, referencesNamed } from "./tableLookup";
@@ -50,6 +51,18 @@ export async function unrecordedSpelling(
         if (!recorded(line, character) && !isKnown({ uri, line, character })) return { uri, line, character };
       }
     }
+  }
+  return null;
+}
+
+/** The first place that spells the name in a file that the parser refuses, which no table tells of. */
+export async function refusedSpelling(index: WorkspaceIndex, name: string): Promise<Spelling | null> {
+  for (const uri of unreadableFiles()) {
+    const text = await readDocument(index, uri) ?? "";
+    const [offset] = wordsIn(text, name);
+    if (offset === undefined) continue;
+    const before = text.slice(0, offset).split("\n");
+    return { uri, line: before.length - 1, character: before[before.length - 1].length };
   }
   return null;
 }

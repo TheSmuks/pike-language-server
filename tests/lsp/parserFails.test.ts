@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 import { Parser } from "web-tree-sitter";
 import { initParser, parse, UnreadableText } from "../../server/src/parser";
 import { createTestServer } from "./helpers";
+import { renamingEditor } from "../helpers/fileRename";
 import { startStdioServer, type Message } from "../helpers/stdioClient";
 
 beforeAll(() => initParser());
@@ -134,3 +135,26 @@ test("completion parses no second time what was slow to parse", async () => {
     await server.teardown();
   }
 }, 60_000);
+
+test("a tree still has its text after it was read a thousand times", () => {
+  // The tree reads the text where the parser did, whose reading has a limit.
+  const text = `string word = "${"a".repeat(8_000)}";\n`;
+  const { rootNode } = parse(text);
+  for (let reading = 0; reading < 1_000; reading++) void rootNode.text;
+  expect(rootNode.text).toBe(text);
+});
+
+test("the rename of a file says that a file which cannot be read names it too", async () => {
+  const editor = await renamingEditor({
+    "Zoo.pmod/Lab.pike": "int age = 4;\n",
+    "main.pike": "int main() { return Zoo.Lab()->age; }\n",
+    "worst.pike": `Zoo.Lab first;\n${'"/*'.repeat(20_000)}\n`,
+  });
+  try {
+    editor.open("main.pike");
+    expect(await editor.ask(["Zoo.pmod/Lab.pike", "Zoo.pmod/Lynx.pike"])).toEqual({ "main.pike": ["int main() { return Zoo.Lynx()->age; }"] });
+    expect(editor.messages.join()).toMatch(/worst\.pike.* spells "Lab" in code that could not be read/);
+  } finally {
+    await editor.stop();
+  }
+}, 30_000);
