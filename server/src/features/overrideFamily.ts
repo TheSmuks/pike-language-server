@@ -211,7 +211,7 @@ export function programKey(program: Program): string {
 }
 
 /** The class a scope is the body of. */
-function classOf({ file, scope }: Program): Located | null {
+export function classOf({ file, scope }: Program): Located | null {
   if (scope.kind !== "class") return null;
   const decl = file.table.declarations.find(({ kind, sourceUri, scopeId, range }) =>
     kind === "class" && sourceUri === undefined && scopeId === scope.parentId && containsRange(range, scope.range));

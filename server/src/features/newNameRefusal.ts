@@ -23,7 +23,9 @@ import {
 import { hasProgram } from "./nameInStrings";
 import { lookupPlaces, parameterAround } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
-import { spelled, type Occurrences } from "./occurrences";
+import { foundByName } from "./foundByName";
+import { accessAt, spelled, type Occurrences } from "./occurrences";
+import { INDEXERS, PassedNames } from "./passedNames";
 import { includedNamed, keyOf } from "./overrideFamily";
 import { countsAt, isProgram, pathsInScope, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, isWrittenInFile } from "./query";
@@ -58,7 +60,7 @@ export async function newNameRefusal(
   const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
     return calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
-      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundByName(check);
+      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundAsNew(check) ?? await passedAsName(check);
   } finally {
     typer.dispose();
   }
@@ -124,9 +126,34 @@ const declaredAt = ({ index, newName }: Check, uri: string, { nameRange }: Decla
   `"${newName}" is already declared at ${placeOfUse(index, uri, nameRange.start)}. ${CHOOSE}`;
 
 /** Would a class that finds its members by name find this one now, or no longer? */
-async function foundByName({ index, ctx, typer, found, newName }: Check): Promise<string | null> {
-  const lookup = await selfLookup({ ctx, typer }, found.files, newName, found);
-  return lookup && `${placeOfUse(index, lookup.uri, lookup.loc)} looks members up by name, and would find this one as "${newName}". ${CHOOSE}`;
+async function foundAsNew(check: Check): Promise<string | null> {
+  const { found, newName } = check;
+  const lookup = await selfLookup(check, found.files, newName, found) ?? (found.isOwnText ? null : await foundByName(check, found.files, newName, found));
+  return lookup && looksUpAt(check, lookup.uri, lookup.loc);
+}
+
+const looksUpAt = ({ index, newName }: Check, uri: string, at: Location): string =>
+  `${placeOfUse(index, uri, at)} looks members up by name, and would find this one as "${newName}". ${CHOOSE}`;
+
+/** Does a string that is the new name go to a function that looks up a member by it, and would find this one? */
+async function passedAsName(check: Check): Promise<string | null> {
+  const { ctx, typer, turn, newName, found: { files, name, declarations, isOwnText }, family } = check;
+  if (isOwnText) return null;
+  const passed = new PassedNames({ ctx, typer, turn, files, canReach: async ({ table, uri }, at) => {
+    const members = await accessedMembers(ctx, typer, table, uri, accessAt(name, at));
+    return members.found.some(entity => family.has(keyOfEntity(entity, name))) || (!members.isComplete && members.found.length === 0);
+  } });
+  for (const file of files) {
+    if (!(await typer.sources.readText(file.uri))?.includes(`"${newName}"`)) continue;
+    const source = await typer.sources.sourceOf(file.uri);
+    for (const { at, isWhole, isIndex } of source?.stringsWith(newName) ?? []) {
+      await turn.next();
+      const call = isWhole && !isIndex ? source!.argumentAt(at, newName.length) : null;
+      if (!call) continue;
+      if (INDEXERS.has(call.name) ? await hasProgram({ ctx, declarations }, file) : await passed.areLookedUpBy(file, call)) return looksUpAt(check, file.uri, at);
+    }
+  }
+  return null;
 }
 
 /** Another declaration in the same block or program, in what that inherits, or in what inherits it. */

@@ -3,15 +3,16 @@ import { readSource } from "../util/sourceDecoder.js";
 import { uriToPath } from "../util/uri";
 
 /**
- * Restricts a restore to the entries that spell `name`. A name-based sweep
- * (references, rename) matches only references named like its target, so an
+ * Restricts a restore to the entries a query needs: those that spell its name,
+ * and for a rename those that find a member without it (`findersOf`). A sweep
+ * matches only references named like its target, so an
  * emptied entry without the name cannot contribute, and rebuilding it was
  * most of the cost of a references query on Roxen (stdlib modules such as
  * Standards.pmod/X509.pmod, rewired by an unrelated upsert, rebuilt every
  * time). It stays empty and stale; the on-demand path rebuilds it when asked.
  */
 export interface RestoreNameFilter {
-  names: readonly string[];
+  isWanted: (text: string) => boolean;
   /** The open buffer's text, which wins over the disk copy. */
   openText: (uri: string) => string | undefined;
 }
@@ -21,10 +22,9 @@ const RESTORE_ROUNDS_MAX = 5;
 
 async function mentions(uri: string, filter: RestoreNameFilter): Promise<boolean> {
   const open = filter.openText(uri);
-  if (open !== undefined) return filter.names.some(name => open.includes(name));
+  if (open !== undefined) return filter.isWanted(open);
   try {
-    const text = await readSource(uriToPath(uri));
-    return filter.names.some(name => text.includes(name));
+    return filter.isWanted(await readSource(uriToPath(uri)));
   } catch {
     // Unreadable: keep it, so the rebuild reports the failure as it always has.
     return true;

@@ -32,6 +32,8 @@ import { bindInScopes, bindName, entityOf, placeOfReference, targetOf, type Enti
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { inheritNameTarget } from "./navigationInheritTarget";
 import { isFile, keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
+import { foundByName } from "./foundByName";
+import { PassedNames } from "./passedNames";
 import { selfLookup, type Lookup } from "./selfLookup";
 import { isProgram, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
@@ -79,6 +81,9 @@ export interface Occurrences extends OverrideFamily {
   /** Only bare names in the text of one file can mean it: it is a local or private. */
   isOwnText: boolean;
 }
+
+/** A place that is asked about as if it said `x->name`. */
+export const accessAt = (name: string, loc: Location): Reference => ({ name, loc, kind: "arrow_access", resolvesTo: null, confidence: "low" });
 
 type Verdict = "yes" | "no" | Doubt;
 
@@ -152,17 +157,20 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   const reachable = query.files.filter(({ uri }) => !isLibrary(uri) || isLibrary(target.uri));
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
   const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, isOwnText };
+  const passed = new PassedNames({
+    ...query, files, canReach: async (file, at) => await verdictOnMember(query, file, accessAt(name, at), new Set(family.declarations.map(keyOf))) !== "no",
+  });
   for (const file of files) {
     if (query.within !== undefined && file.uri !== query.within) continue;
     await addNames(query, found, file, isOwnText);
-    if (query.inText && !isOwnText) await addStrings(query, found, file);
+    if (query.inText && !isOwnText) await addStrings(query, found, file, passed);
   }
   const reads = found.doubts.filter(({ doubt }) => doubt === "macro").map(({ uri, ref }) => (
     { file: files.find(file => file.uri === uri)!, ref }));
   if (reads.length > 0 && !isMacroUsedAround(files, family.declarations, reads)) {
     found.doubts = found.doubts.filter(({ doubt }) => doubt !== "macro");
   }
-  if (query.inText && !isOwnText) found.lookup = await selfLookup(query, files, name, family);
+  if (query.inText && !isOwnText) found.lookup = await selfLookup(query, files, name, family) ?? await foundByName(query, files, name, family);
   return found;
 }
 
@@ -180,7 +188,7 @@ async function addNames(query: Query, found: Occurrences, file: SourceFile, isOw
 }
 
 /** The strings of a file that can name one of the declarations. */
-async function addStrings(query: Query, found: Occurrences, file: SourceFile): Promise<void> {
+async function addStrings(query: Query, found: Occurrences, file: SourceFile, passed: PassedNames): Promise<void> {
   const { name, declarations, doubts } = found;
   await query.turn.next();
   const family = new Set(declarations.map(keyOf));
@@ -190,9 +198,8 @@ async function addStrings(query: Query, found: Occurrences, file: SourceFile): P
   }
   // A string has the path of a file, which is not only its name: see `pathsTo`.
   if (query.isForFile) return;
-  for (const loc of await namesInStrings({ ...query, name, declarations }, file)) {
-    const ref: Reference = { name, loc, kind: "identifier", resolvesTo: null, confidence: "low" };
-    doubts.push({ uri: file.uri, ref, doubt: "string" });
+  for (const loc of await namesInStrings({ ...query, name, declarations, passed }, file)) {
+    doubts.push({ uri: file.uri, ref: { ...accessAt(name, loc), kind: "identifier" }, doubt: "string" });
   }
 }
 

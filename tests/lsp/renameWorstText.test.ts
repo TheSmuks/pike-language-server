@@ -30,6 +30,14 @@ const TEXTS: Record<string, string> = {
   "one word before a member in a macro": `#define M ${many("a")}->age`,
   "a chain before a member in a macro": `#define M a${many("->a")}->age`,
   "members in a macro": `#define M(o) ${many("o->age ")}`,
+  "uses of a macro that reads the name": `#define M age\nint sum() { return ${many("M + ")}0; }`,
+  "includes of a macro": `#define M "none.h"\n${many("#include M\n")}`,
+  "includes of a macro that nothing defines": many("#include M\n"),
+  "strings passed to a function that looks a name up": `mixed get(object o, string key) { return o[key]; }\nint f(object o) { return ${many('get(o, "age") + ')}0; }`,
+  "strings in one array that is passed on": `mixed get(array names, object o) { return o[names[0]]; }\nint f(object o) { return get(({ ${many('"age", ')} }), o); }`,
+  "names put together": `int f(object o, string s) { return ${many('o["ag" + s] + ')}0; }`,
+  "indices of an object": `int f(Box o) { return ${many("sizeof(indices(o)) + ")}0; }`,
+  "indices of a long chain": `int f(Box o) { return indices(o${many("->a")}; }`,
   "a condition with spaces after an arrow": `#if constant(a.${many(" ")}age)\n#endif`,
 };
 

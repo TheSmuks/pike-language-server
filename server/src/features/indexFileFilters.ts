@@ -43,6 +43,7 @@ export async function filterByFileSize(
 export async function filterByContent(
   files: string[],
   needle: string,
+  isWantedToo: (text: string) => boolean,
   connection: Connection,
 ): Promise<string[]> {
   if (needle.length === 0) throw new Error("filterByContent: empty needle matches every file");
@@ -52,7 +53,7 @@ export async function filterByContent(
         const text = await readSource(fp, (declared) =>
           logUnsupportedCharset(connection, `readFile(${fp})`, declared),
         );
-        return text.includes(needle) ? fp : null;
+        return text.includes(needle) || isWantedToo(text) ? fp : null;
       } catch {
         return fp;
       }

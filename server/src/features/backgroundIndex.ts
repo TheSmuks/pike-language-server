@@ -61,6 +61,8 @@ export interface BackgroundIndexOptions {
    * name cannot hold one, and building its symbol table is wasted work.
    */
   contentMustInclude?: string;
+  /** Files without that text to index all the same: those that can find the name in another way. */
+  isWantedToo?: (text: string) => boolean;
   /** The files to look at. Default: programs, without headers. */
   extensions?: readonly string[];
 }
@@ -270,11 +272,11 @@ async function processBatches(
 
 /** Leave out what is too large, or does not spell the name that is asked about. */
 async function withoutUnwanted(
-  files: string[], { connection, maxFileSizeBytes = 0, contentMustInclude }: BackgroundIndexOptions,
+  files: string[], { connection, maxFileSizeBytes = 0, contentMustInclude, isWantedToo = () => false }: BackgroundIndexOptions,
 ): Promise<string[]> {
   const small = maxFileSizeBytes > 0 ? await filterByFileSize(files, maxFileSizeBytes, connection) : files;
   if (contentMustInclude === undefined) return small;
-  const wanted = await filterByContent(small, contentMustInclude, connection);
+  const wanted = await filterByContent(small, contentMustInclude, isWantedToo, connection);
   logInfo(connection, `${wanted.length} of ${small.length} unindexed files mention "${contentMustInclude}"`);
   return wanted;
 }

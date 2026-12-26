@@ -5,14 +5,15 @@
  * What a string means is decided when the program runs, so a string never
  * counts as a use. It is a doubt where it can name the member:
  * - `x["cost"]`, unless `x` is known to be something else (`occurrences.ts`);
- * - the argument of a function of Pike that indexes with it, in any file;
+ * - the argument of a function that indexes with it, in any file: one of Pike,
+ *   or one of the workspace (`passedNames.ts`);
  * - alone in a string, in a file that has the program that declares it;
  * - as a word of a longer string, in such a file that compiles or resolves
  *   strings: `compile_string("int g() { return helper(); }")`.
  *
- * A file that gets the object through a third file, and names the member in a
- * string that it passes on itself, is not seen. Asking for every `"name"` of
- * the workspace would refuse a third of the members of Roxen 6.1.
+ * A string that is kept first, as in `string key = "cost";`, is seen only in
+ * such a file too. Asking for every `"name"` of the workspace would refuse a
+ * third of the members of Roxen 6.1.
  */
 
 import type { Location } from "./symbolTable";
@@ -22,14 +23,11 @@ import type { ExpressionTyper } from "./expressionType";
 import { hasWord } from "./identifierText";
 import { includedHeaders } from "./includedName";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { INDEXERS, type PassedNames } from "./passedNames";
 import { programPaths, type SourceFile } from "./programPaths";
 import { resolveInheritedProgram } from "./workspaceResolution";
 import { uriToPath } from "../util/uri";
 
-/** Functions that index their first argument, or its elements, with a string. */
-const INDEXERS: ReadonlySet<string> = new Set([
-  "map", "filter", "has_index", "column", "rows", "object_variablep", "`->", "`->=", "`[]", "`[]=",
-]);
 /** What makes code or a path of a string. */
 const READS_CODE = /\b(?:compile_string|compile|resolv|cpp)\s*\(/;
 /** Files followed from one file. Past it the file counts as one that has the program. */
@@ -40,19 +38,25 @@ export interface StringSearch {
   typer: ExpressionTyper;
   name: string;
   declarations: readonly Located[];
+  passed: PassedNames;
 }
 
 /** The strings of a file that can name one of the declarations, apart from `x["name"]`. */
 export async function namesInStrings(search: StringSearch, file: SourceFile): Promise<Location[]> {
-  const { typer, name } = search;
+  const { typer, name, passed } = search;
   const source = await typer.sources.sourceOf(file.uri);
   if (!source) return [];
   const readsCode = source.hasCode(READS_CODE);
   const strings = source.stringsWith(name).filter(({ isWhole, isIndex }) => isWhole ? !isIndex : readsCode);
   if (strings.length === 0) return [];
   const isNear = await hasProgram(search, file, source.text);
-  return strings.flatMap(({ at, isWhole }) =>
-    isNear || (isWhole && INDEXERS.has(source.callsAround(at)[0]?.name ?? "")) ? [at] : []);
+  const found: Location[] = [];
+  for (const { at, isWhole } of strings) {
+    const call = isWhole && !isNear ? source.argumentAt(at, name.length) : null;
+    const isLookedUp = isWhole && INDEXERS.has(source.callsAround(at)[0]?.name ?? "") || (call !== null && await passed.areLookedUpBy(file, call));
+    if (isNear || isLookedUp) found.push(at);
+  }
+  return found;
 }
 
 /** Does the file declare, inherit, import or include one of the programs, or does its text name the file of one? */
@@ -81,7 +85,7 @@ export async function hasProgram(
 }
 
 /** How code names a file: `Shapes` for Shapes.pmod, Shapes.pike and Shapes.pmod/module.pmod. */
-function programFileName(uri: string): string {
+export function programFileName(uri: string): string {
   const parts = uriToPath(uri).split("/");
   const last = parts.pop() ?? "";
   return (/^module\.p(?:mod|ike)$/.test(last) ? parts.pop() ?? "" : last).replace(/\.\w+$/, "");

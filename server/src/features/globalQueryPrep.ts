@@ -16,6 +16,7 @@ import type { SymbolTable } from "./symbolTable";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import type { NavigationContext } from "./navigationHandler";
 import { HEADER_EXTENSIONS, indexWorkspaceFiles, PROGRAM_EXTENSIONS } from "./backgroundIndex";
+import { findersOf } from "./foundByName";
 import { hasFolder, type WorkspaceRoot } from "../util/workspaceFolders";
 import { restoreEmptyLiveEntries, type RestoreNameFilter } from "./restoreLiveEntries";
 
@@ -43,6 +44,8 @@ export interface GlobalQueryPrepOptions {
    * then not a full one, so it is not recorded as done.
    */
   identifier?: string;
+  /** Files that do not spell it and are needed all the same (see BackgroundIndexOptions). */
+  isWantedToo?: (text: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,22 +123,31 @@ export async function prepareNameQuery(
   token: CancellationToken,
   otherName?: string,
 ): Promise<boolean> {
-  for (const identifier of otherName === undefined ? [name] : [name, otherName]) {
-    await prepareGlobalQuery({
-      connection: ctx.connection,
-      index: ctx.index,
-      workspaceRoot: ctx.index.workspaceRoot,
-      cancellationToken: token,
-      identifier,
-    });
-    if (token.isCancellationRequested) return false;
-  }
+  if (!await prepareFor(ctx, name, token)) return false;
+  if (name === undefined || otherName === undefined) return true;
+  // What declares the name is known now, and with it who can look it up.
+  return await prepareFor(ctx, otherName, token, findersOf(ctx.index, name));
+}
+
+async function prepareFor(
+  ctx: NavigationContext, identifier: string | undefined, token: CancellationToken, isWantedToo: (text: string) => boolean = () => false,
+): Promise<boolean> {
+  await prepareGlobalQuery({
+    connection: ctx.connection,
+    index: ctx.index,
+    workspaceRoot: ctx.index.workspaceRoot,
+    cancellationToken: token,
+    identifier,
+    isWantedToo,
+  });
+  if (token.isCancellationRequested) return false;
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files
   // and that empties their dependents again.
-  const filter: RestoreNameFilter | undefined = name === undefined
-    ? undefined
-    : { names: otherName === undefined ? [name] : [name, otherName], openText: (uri) => ctx.documents.get(uri)?.getText() };
+  const filter: RestoreNameFilter | undefined = identifier === undefined ? undefined : {
+    isWanted: text => text.includes(identifier) || isWantedToo(text),
+    openText: uri => ctx.documents.get(uri)?.getText(),
+  };
   await restoreEmptyLiveEntries(ctx.index, filter);
   return !token.isCancellationRequested;
 }
