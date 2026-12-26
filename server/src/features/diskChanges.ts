@@ -10,6 +10,7 @@ import type { ServerContext } from "../serverContext";
 import { getSymbolTable } from "../serverContext";
 import { deleteTree } from "../parser";
 import { refreshRoxenActivation } from "../serverDocumentHandler";
+import { hasWord } from "./identifierText";
 import { orderDependenciesFirst } from "./openDocumentRepair";
 import { clearRoxenActivationCache } from "./roxenActivation";
 
@@ -30,7 +31,7 @@ export async function applyDiskChanges(ctx: ServerContext, changes: DiskChanges)
   if (deleted.length > 0 || changes.created.length > 0) index.forgetResolvedNames();
 
   const changed = new Set([...changes.written, ...deleted]);
-  const naming = filesNaming(ctx, changes.created);
+  const naming = [...filesNaming(ctx, changes.created), ...openDocumentsNaming(ctx, [...changes.created, ...deleted])];
   const dependents = new Set([...naming, ...allDependents(ctx, [...changed, ...naming])]);
   for (const uri of changed) forgetFile(ctx, uri);
   for (const uri of deleted) {
@@ -102,6 +103,15 @@ function filesNaming(ctx: ServerContext, created: string[]): string[] {
     const last = name.replace(/["<>]/g, "").split("/").pop() ?? "";
     return names.has(last) || last.split(".").some((part) => names.has(part));
   })).map(({ uri }) => uri);
+}
+
+/**
+ * The open documents that have the name of a file that came or went. `Dog()` in
+ * code is `Dog.pike` on the module path, and no dependency says so.
+ */
+function openDocumentsNaming(ctx: ServerContext, uris: string[]): string[] {
+  const names = [...new Set(uris.flatMap(namesOfPath))];
+  return ctx.documents.all().filter((doc) => names.some((name) => hasWord(doc.getText(), name))).map(({ uri }) => uri);
 }
 
 /** `defs.h` and `defs`; the folder's names too for what a module folder holds. */

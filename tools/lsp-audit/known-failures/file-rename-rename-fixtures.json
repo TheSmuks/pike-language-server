@@ -1,0 +1,21 @@
+{
+  "broken": {},
+  "flagged": {
+    "if-constant-of-module/Feat.pmod": "Lines that may name Feat.pmod too were not updated. main.pike:15:16 spells \"Feat\" in code that could not be read. [breaks 1]",
+    "inherit-by-macro/base.pike": "Lines that may name base.pike were not updated. main.pike:1:15 has \"base.pike\" in a string, and what the program does with it is not known. [breaks 1]",
+    "name-in-compiled-string/lib.pike": "Lines that may name lib.pike too were not updated. main.pike:2:44 has \"lib.pike\" in a string, and what the program does with it is not known. [breaks 1]",
+    "name-in-resolved-path/Reg.pmod": "Lines that may name Reg.pmod too were not updated. main.pike:2:37 has \"Reg\" in a string that becomes a program or a path when the program runs. Look at main.pike:3:35 too. [breaks 1]",
+    "two-folders/ws/alpha.h": "Lines that may name alpha.h too were not updated. ws/alpha.h:2:26 has \"alpha.h\" in a string, and what the program does with it is not known. [nothing breaks]",
+    "two-folders/ws2/beta.h": "Lines that may name beta.h too were not updated. ws2/beta.h:2:25 has \"beta.h\" in a string, and what the program does with it is not known. [nothing breaks]"
+  },
+  "declined": {
+    "folders-same-names/a/conf.h": "The lines that name conf.h were not updated. Folders of the workspace have files of the same name: what b/Bar.pmod names is b/conf.h for programs in b, and a/conf.h for programs in a. [breaks 1]",
+    "folders-same-names/a/lib/tall.pike": "The lines that name tall.pike were not updated. Folders of the workspace have files of the same name: what b/sub/b_kid.pike names is b/lib/tall.pike for programs in b, and a/lib/tall.pike for programs in a. [breaks 1]",
+    "folders-same-names/a/Util.pmod": "The lines that name Util.pmod were not updated. Folders of the workspace have files of the same name: what b/Bar.pmod names is b/Util.pmod for programs in b, and a/Util.pmod for programs in a. [breaks 1]",
+    "folders-same-names/b/conf.h": "The lines that name conf.h were not updated. Folders of the workspace have files of the same name: what b/Bar.pmod names is b/conf.h for programs in b, and a/conf.h for programs in a. [breaks 1]",
+    "folders-same-names/b/lib/tall.pike": "The lines that name tall.pike were not updated. Folders of the workspace have files of the same name: what b/sub/b_kid.pike names is b/lib/tall.pike for programs in b, and a/lib/tall.pike for programs in a. [breaks 1]",
+    "folders-same-names/b/Util.pmod": "The lines that name Util.pmod were not updated. Folders of the workspace have files of the same name: what b/Bar.pmod names is b/Util.pmod for programs in b, and a/Util.pmod for programs in a. [breaks 1]",
+    "module-directory/Kit.pmod/module.pmod": "The lines that name module.pmod were not updated. A module.pmod has the name of its folder. [breaks 3]"
+  },
+  "disagrees": {}
+}

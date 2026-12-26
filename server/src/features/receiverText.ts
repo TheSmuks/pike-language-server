@@ -12,16 +12,47 @@ import { isNameCharacter } from "./identifierText";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
 import { LRUCache } from "../util/lruCache";
 
-/** Strings, characters and comments: where a bracket or an arrow means nothing. */
-const OPAQUE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+/** A string, or its quote alone when nothing ends it; and the same of a comment. */
+const STRING = String.raw`"(?:\\[\s\S]|[^"\\])*"|"`;
+const COMMENT = String.raw`\/\*[\s\S]*?\*\/|\/\*`;
+const CHARACTER_OR_LINE = String.raw`'(?:\\'|\\[^']+|[^'\\])'|\/\/[^\n]*`;
+
+/**
+ * Strings, characters and comments: where a bracket or an arrow means nothing.
+ * Where one string has no end, no later one has, nor has a comment. So the end
+ * is looked for once: looking again from each quote took minutes in a file with
+ * a long unfinished string.
+ */
+export function* opaqueParts(text: string): Generator<{ token: string; index: number }> {
+  let [strings, comments] = [[STRING], [COMMENT]];
+  const patternFrom = (at: number): RegExp => Object.assign(new RegExp([...strings, CHARACTER_OR_LINE, ...comments].join("|"), "g"), { lastIndex: at });
+  let pattern = patternFrom(0);
+  // Bounded: each match starts after the last one, and the pattern changes twice at most.
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    const { 0: token, index } = match;
+    if (token !== '"' && token !== "/*") {
+      yield { token, index };
+      continue;
+    }
+    if (token === '"') strings = [];
+    else comments = [];
+    pattern = patternFrom(index + 1);
+  }
+}
 
 /** The text with a filler for what is opaque, every offset and line kept. */
 export function codeOf(text: string): string {
-  return text.replace(OPAQUE, (match) => {
-    const filler = match.startsWith("/") ? " " : "0";
+  const parts: string[] = [];
+  let end = 0;
+  // Bounded: each part is a part of the text.
+  for (const { token, index } of opaqueParts(text)) {
+    const filler = token.startsWith("/") ? " " : "0";
     // Most are on one line, and this runs over whole files.
-    return match.includes("\n") ? match.replace(/[^\n]/g, filler) : filler.repeat(match.length);
-  });
+    parts.push(text.slice(end, index), token.includes("\n") ? token.replace(/[^\n]/g, filler) : filler.repeat(token.length));
+    end = index + token.length;
+  }
+  parts.push(text.slice(end));
+  return parts.join("");
 }
 
 /** Keywords whose parentheses hold a condition, not an operand. */
@@ -89,6 +120,14 @@ export class ReceiverSource {
     return range ? this.text.slice(this.offsetOf(range.start), this.offsetOf(range.end)) : this.text;
   }
 
+  /** The code of a line up to a place, with the lines before it that end in a backslash; no more than says what directive it is. */
+  lineBefore(offset: number): string {
+    let { line } = this.locationOf(offset);
+    for (let back = 0; back < LINKS_MAX && line > 0 && /\\\r?\n$/.test(this.text.slice(Math.max(0, this.lineStarts[line] - 3), this.lineStarts[line])); back++) line--;
+    const start = this.lineStarts[line];
+    return this.code.slice(start, Math.min(offset, start + LIST_CHARS_MAX)).replace(/\\\r?\n/g, " ");
+  }
+
   /** What the member written at `member`, as in `x->name` or `x["name"]`, is asked of, or null when it is more than a chain. */
   before(member: Location): string | null {
     const offset = this.offsetOf(member);
@@ -154,11 +193,11 @@ export class ReceiverSource {
     return /`(?:->|\[\])=?$/.exec(this.code.slice(Math.max(0, end - 4), end))?.[0] ?? this.code.slice(this.wordStart(end), end);
   }
 
-  private offsetOf({ line, character }: Location): number {
+  offsetOf({ line, character }: Location): number {
     return (this.lineStarts[line] ?? 0) + character;
   }
 
-  private locationOf(offset: number): Location {
+  locationOf(offset: number): Location {
     // The last line that starts at or before the offset.
     let line = 0;
     for (let high = this.lineStarts.length - 1; line < high;) {

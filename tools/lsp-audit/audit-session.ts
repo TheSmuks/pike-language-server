@@ -16,6 +16,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } fr
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { InitializeResult } from "vscode-languageserver-protocol";
 import { createClient } from "./lsp-stdio.mjs";
 import { pikeFiles } from "./definition-judge";
 import { asWorkspaceFolder, createTestServer } from "../../tests/lsp/helpers";
@@ -43,11 +44,16 @@ export interface Workspace {
 
 export interface AuditSession extends Workspace {
   request(method: string, file: string, params?: object): Promise<unknown>;
+  /** What an editor asks before it renames files, and what the server says to the user meanwhile. Null when it does not offer to be asked. */
+  willRename(renames: ReadonlyArray<readonly [from: string, to: string]>): Promise<{ edit: unknown; messages: string[] } | null>;
   close(): Promise<void>;
 }
 
 interface Transport {
   request(method: string, params: object): Promise<unknown>;
+  /** The texts of `window/showMessage` so far. */
+  messages: string[];
+  willRename: boolean;
   open(uri: string, text: string): void;
   close(): Promise<void>;
 }
@@ -86,12 +92,19 @@ export function readWorkspace(root: string): Workspace {
   };
 }
 
+/** All that a sweep's client does beyond answering requests. */
+const CAPABILITIES = { workspace: { fileOperations: { willRename: true, didRename: true } } };
+
 /** What `initialize` says of the folders: `rootUri` alone, as ever, or the list. */
 type ClientFolders = { rootUri: string } | { workspaceFolders: string[] };
 
 async function inProcess(client: ClientFolders, initializationOptions: object): Promise<Transport> {
-  const server = await createTestServer({ ...client, initializationOptions: { ...initializationOptions } });
+  const server = await createTestServer({ ...client, capabilities: CAPABILITIES, initializationOptions: { ...initializationOptions } });
+  const messages: string[] = [];
+  server.client.onNotification("window/showMessage", ({ message }: { message: string }) => { messages.push(message); });
   return {
+    messages,
+    willRename: server.capabilities.workspace?.fileOperations?.willRename !== undefined,
     request: (method, params) => server.client.sendRequest(method, params),
     open: (uri, text) => { server.openDoc(uri, text); },
     close: async () => {
@@ -107,13 +120,19 @@ async function builtServer(folders: ClientFolders, initializationOptions: object
     env: process.env, stdio: ["pipe", "pipe", "ignore"],
   });
   const { rootUri, workspaceFolders } = { rootUri: null, workspaceFolders: undefined, ...folders };
-  const client = createClient(server, { timeoutMs: REQUEST_TIMEOUT_MS });
-  await client.request("initialize", {
-    processId: process.pid, rootUri, capabilities: {}, initializationOptions,
-    workspaceFolders: workspaceFolders?.map(asWorkspaceFolder) ?? null,
+  const messages: string[] = [];
+  const client = createClient(server, {
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    onNotification: ({ method, params }) => { if (method === "window/showMessage") messages.push(params.message); },
   });
+  const { capabilities } = await client.request("initialize", {
+    processId: process.pid, rootUri, capabilities: CAPABILITIES, initializationOptions,
+    workspaceFolders: workspaceFolders?.map(asWorkspaceFolder) ?? null,
+  }) as InitializeResult;
   client.notify("initialized", {});
   return {
+    messages,
+    willRename: capabilities.workspace?.fileOperations?.willRename !== undefined,
     request: (method, params) => client.request(method, params),
     open: (uri, text) =>
       client.notify("textDocument/didOpen", { textDocument: { uri, languageId: "pike", version: 1, text } }),
@@ -128,10 +147,10 @@ async function builtServer(folders: ClientFolders, initializationOptions: object
 }
 
 /**
- * A server with one file open, or with every one when none is named. It starts
- * from the cache that is there: see `withState`.
+ * A server with one file open, or with every one when none is named, or none
+ * for `null`. It starts from the cache that is there: see `withState`.
  */
-export async function openSession(workspace: Workspace, options: { serverPath?: string; file?: string } = {}): Promise<AuditSession> {
+export async function openSession(workspace: Workspace, options: { serverPath?: string; file?: string | null } = {}): Promise<AuditSession> {
   const { serverPath, file } = options;
   const folders = workspace.folders.length > 1
     ? { workspaceFolders: [...workspace.folders] } : { rootUri: pathToFileURL(workspace.root).href };
@@ -142,9 +161,16 @@ export async function openSession(workspace: Workspace, options: { serverPath?: 
     ...workspace,
     request: (method, asked, params = {}) =>
       transport.request(method, { textDocument: { uri: workspace.uriOf(asked) }, ...params }),
+    willRename: async (renames) => {
+      if (!transport.willRename) return null;
+      const before = transport.messages.length;
+      const files = renames.map(([from, to]) => ({ oldUri: workspace.uriOf(from), newUri: workspace.uriOf(to) }));
+      const edit = await transport.request("workspace/willRenameFiles", { files });
+      return { edit, messages: transport.messages.slice(before) };
+    },
     close: () => transport.close(),
   };
-  const opened = file === undefined ? [...workspace.texts.keys()] : [file];
+  const opened = file === undefined ? [...workspace.texts.keys()] : file === null ? [] : [file];
   for (const each of opened) transport.open(workspace.uriOf(each), workspace.texts.get(each) ?? "");
   // Answered from the file's own table, so afterwards every file has had one.
   for (const each of opened) await session.request("textDocument/documentSymbol", each);
@@ -157,7 +183,7 @@ export async function openSession(workspace: Workspace, options: { serverPath?: 
  * workspace, since they share its cache.
  */
 export interface StateSessions {
-  open(file: string): Promise<AuditSession>;
+  open(file: string | null): Promise<AuditSession>;
   dispose(): Promise<void>;
 }
 

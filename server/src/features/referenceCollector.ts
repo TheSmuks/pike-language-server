@@ -233,7 +233,7 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
     // exactly as Pike's textual substitution does.
     if (PIKE_KEYWORDS.has(name)) continue;
 
-    const before = bodyText.slice(0, child.startIndex - body.startIndex);
+    const before = textBefore(bodyText, child.startIndex - body.startIndex);
     const bound = resolveName(name, child, state);
     // The preprocessor puts the argument in place of a parameter anywhere,
     // `args->X` included.
@@ -251,6 +251,11 @@ function collectPreprocDefineRefs(node: Node, state: BuildState): void {
     });
   }
 }
+
+/** How far before a name in a macro its receiver is read. All that stands before it took seconds in a body of 60 KB. */
+const RECEIVER_CHARS_MAX = 500;
+
+const textBefore = (body: string, offset: number): string => body.slice(Math.max(0, offset - RECEIVER_CHARS_MAX), offset);
 
 /**
  * Names a `#if` condition can contain that are not Pike symbols.
@@ -285,7 +290,7 @@ function collectPreprocConditionRefs(node: Node, state: BuildState): void {
       const name = id.text;
       if (PIKE_KEYWORDS.has(name) || PREPROC_OPERATORS.has(name)) continue;
 
-      const before = bodyText.slice(0, Math.max(0, id.startIndex - child.startIndex));
+      const before = textBefore(bodyText, Math.max(0, id.startIndex - child.startIndex));
       // `this::name` names this class's own member, which scopes already find.
       const receiver = isBody && !namesOwnMember(before) ? macroReceiver(before) : null;
       const declId = receiver === null ? resolveName(name, id, state) : null;

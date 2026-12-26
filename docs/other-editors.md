@@ -401,6 +401,7 @@ completion plugin gives you `capabilities` to pass to the client.
 | [Commands](#commands) | `workspace/executeCommand` | `pike.serverStatus`, `pike.clearCache`, `pike.checkWorkspace` |
 | Format while typing | `textDocument/onTypeFormatting` | after `}` `;` |
 | Search every folder of the workspace, and the ones added later | `workspace/didChangeWorkspaceFolders` |  |
+| [Renaming a file](#renaming-a-file) updates the lines that name it | `workspace/willRenameFiles` |  |
 | Keep the index current when a file is renamed | `workspace/didRenameFiles` |  |
 | Errors, warnings and lint | `textDocument/publishDiagnostics` | sent by the server for every file that the client does not ask about. `code` names the problem, `codeDescription.href` [explains it](diagnostics/README.md) |
 <!-- capabilities:end -->
@@ -467,6 +468,69 @@ vim.api.nvim_create_user_command("PikeClearCache", function()
   pike_command("pike.clearCache", function(cleared) return "Deleted " .. tostring(cleared.directory) .. ". Restart the server." end)
 end, {})
 ```
+
+## Renaming a file
+
+An editor that renames a file asks the server first (`workspace/willRenameFiles`).
+The server answers with the edits for every line that names the file, the editor
+applies them, and then it renames the file. Pike files, module files (`.pmod`) and
+headers count, and so do these ways to name one:
+
+| In the program | Edited when it leads to the renamed file |
+|---|---|
+| `inherit "dog.pike";`, `inherit "dog";`, `(program)"dog.pike"` | the name in the path |
+| `#include "defs.h"`, `#include <defs.h>`, `#string "defs.h"` | the name in the path |
+| `inherit Dog;`, `inherit .Dog;`, `import Shapes;`, `import .Shapes;` | the name |
+| `Shapes.count()`, `.Shapes.count()`, `Dog()`, `program p = Dog;`, `Shapes.Box b;` | the name |
+
+The server looks where each name leads, as Go to Definition does. A string or a
+comment that only contains the name stays as it is.
+
+**The places in doubt are named.** Some lines can name the file only when the
+program runs: `compile_file(dir + "/dog.pike")`, `load("dog")`, `resolv("Dog")`, or
+an undeclared `Dog` in `#if constant(Dog)`. The server edits the lines that it is
+sure of and shows one message with `window/showMessage`: "Lines that may name
+dog.pike too were not updated.", with file and line of the first ten places. Look at
+them by hand. A name without its extension counts only when the workspace makes
+programs of strings somewhere. What is only printed, and comments, never count.
+
+**Some names are missed, without a message.** These are known defects. After the
+rename of a file that a program loads in one of these ways, search for its name:
+
+- the name is looked up or put together while the program runs: `registry["dog"]`,
+  filled from `get_dir()`; `Stdio.read_file("plugins/" + n + ".pike")`; one string
+  with several names, `"cow dog"`; `low_cast_to_program("dog")`;
+  `master()->root_module["Dog"]`;
+- the file is in a module folder that is a link to a folder outside the workspace;
+- a macro joins the name from three parts, `D##X##g`, or from two arguments that are
+  not next to each other;
+- `write("dog.pike")`, where `write` is an inherited function of your own that loads it.
+
+**No edits at all** when the new name, or the kind of rename, is the problem: "The lines
+that name dog.pike were not updated." and the reason. The editor renames the file all
+the same, because a server cannot stop it. Undo the rename, or change the lines by
+hand. That happens when something names the file, and
+
+- it moves to another folder, gets another extension, or several files are renamed at once;
+- it is a module folder (`Foo.pmod/`) or its `module.pmod`;
+- the new name is taken, by a file beside it, a module on the module path or one of
+  Pike's own, or means something else at a place that would get it;
+- a line asks for the new name already, and would find the renamed file;
+- code names the file, and the new name is no Pike identifier or is a builtin of Pike;
+- the new name has letters outside ASCII, quotes, `\`, `<`, `>` or control characters,
+  or ends in `.pike.pike` or `.so.pike`, which Pike does not find in every such line;
+- two folders of the workspace have a module of that name, and programs mean both;
+- the line is in an open file outside the workspace, or in an open one that
+  `indexIgnoreGlobs` leaves out. Such files are not searched while they are closed;
+- the search takes longer than 15 seconds. On a project of 460 files it takes about
+  half a second, and up to 6 seconds as the first request after a start without a cache.
+
+A new name that hides a module of the module path, such as `Gmp.pmod`, is reported
+also when nothing names the file: "Renaming My.pmod can break programs."
+
+The editor has to announce `workspace.fileOperations.willRename`. VS Code does, for
+renames in the Explorer. No other editor was tried. Without it nothing changes: the
+lines stay as they are, and a rename of the name itself is refused.
 
 ## Troubleshooting
 

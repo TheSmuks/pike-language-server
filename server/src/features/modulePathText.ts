@@ -4,6 +4,7 @@
  */
 
 import type { TextDocument } from "vscode-languageserver-textdocument";
+import { PIKE_KEYWORDS } from "./pikeKeywords";
 
 /** One line of a document. Splitting a whole file for it costs milliseconds. */
 export function lineText(doc: Pick<TextDocument, "getText">, line: number): string {
@@ -64,6 +65,21 @@ export function modulePathAtPosition(
 
   const path = text.slice(pathStart, end);
   return MODULE_PATH_RE.test(path) ? path : null;
+}
+
+/** A path of modules is short, and a line of data can be long. */
+const PATH_CHARS_MAX = 500;
+
+/**
+ * The same path up to a `name` at an offset of the whole code, or null when no
+ * dot stands in front. Pike allows spaces and new lines at a dot, and comments,
+ * which are blank in the code: `Zoo . Dog`. But `return .Dog` has no `return` in it.
+ */
+export function dottedPathTo(code: string, offset: number, name: string): string | null {
+  const before = code.slice(Math.max(0, offset - PATH_CHARS_MAX), offset).trimEnd();
+  if (!before.endsWith(".")) return null;
+  const text = before.replace(/(?<!\w)(\w*)\s*\.\s*/g, (_all, word: string) => PIKE_KEYWORDS.has(word) ? `${word} .` : `${word}.`);
+  return modulePathAtPosition(text + name, text.length);
 }
 
 /**

@@ -197,6 +197,19 @@ describe("trust gate", () => {
     expect(evidence()).toEqual(NOTHING_RAN);
   }, TIMEOUT_MS * 2);
 
+  test("syntaxOnly: renaming a file updates the lines that name it, without Pike", async () => {
+    await withServer({ trust: "syntaxOnly" }, async ({ connection, popups }) => {
+      const uri = (file: string): string => pathToFileURL(join(workspace, file)).href;
+      const edit = await connection.sendRequest("workspace/willRenameFiles", {
+        files: [{ oldUri: uri("sibling.pmod"), newUri: uri("brother.pmod") }],
+      }) as { changes: Record<string, Array<{ newText: string }>> };
+      expect(edit.changes).toEqual({ [moduleUri]: [expect.objectContaining({ newText: "brother" })] });
+      expect(evidence()).toEqual(NOTHING_RAN);
+      expect(popups).toEqual([]);
+    });
+    expect(evidence()).toEqual(NOTHING_RAN);
+  }, TIMEOUT_MS * 2);
+
   // Without `pike --show-paths`, and in VS Code without the workspace's module
   // paths, fewer files resolve. A trusted session that restored those
   // dependency edges missed references in files it had not opened.

@@ -48,6 +48,7 @@ const FEATURES: Record<string, [feature: string, method: string]> = {
   executeCommandProvider: ["[Commands](#commands)", "`workspace/executeCommand`"],
   documentOnTypeFormattingProvider: ["Format while typing", "`textDocument/onTypeFormatting`"],
   "workspace.workspaceFolders": ["Search every folder of the workspace, and the ones added later", "`workspace/didChangeWorkspaceFolders`"],
+  "workspace.fileOperations.willRename": ["[Renaming a file](#renaming-a-file) updates the lines that name it", "`workspace/willRenameFiles`"],
   "workspace.fileOperations.didRename": ["Keep the index current when a file is renamed", "`workspace/didRenameFiles`"],
 };
 
