@@ -121,20 +121,46 @@ describe("a text that is nested too deeply", () => {
   }, 60_000);
 });
 
+/** Lets each parse take this much more time, by the clock and by the CPU. */
+async function withParsesOf(ms: number, work: () => Promise<void>): Promise<void> {
+  const { parse } = Parser.prototype;
+  const { now } = performance;
+  const { cpuUsage } = process;
+  let added = 0;
+  Parser.prototype.parse = function (...args) {
+    const tree = parse.apply(this, args);
+    added += ms;
+    return tree;
+  };
+  performance.now = () => now.call(performance) + added;
+  process.cpuUsage = Object.assign((before?: NodeJS.CpuUsage) => {
+    const { user, system } = cpuUsage.call(process, before);
+    return { user: user + added * 1000, system };
+  }, cpuUsage);
+  try {
+    await work();
+  } finally {
+    Parser.prototype.parse = parse;
+    performance.now = now;
+    process.cpuUsage = cpuUsage;
+  }
+}
+
 test("completion parses no second time what was slow to parse", async () => {
   const server = await createTestServer({ initializationOptions: { trust: "syntaxOnly" } });
   try {
-    const parsesFor = async (calls: number): Promise<number> => {
-      const text = chain(calls);
-      const uri = server.openDoc(`file:///work/chain${calls}.pike`, text);
-      const before = text.slice(0, text.indexOf("x->\n") + 3).split("\n");
-      const position = { line: before.length - 1, character: before[before.length - 1].length };
+    const text = chain(10);
+    const before = text.slice(0, text.indexOf("x->\n") + 3).split("\n");
+    const position = { line: before.length - 1, character: before[before.length - 1].length };
+    const parsesOf = async (name: string): Promise<number> => {
+      const uri = server.openDoc(`file:///work/${name}.pike`, text);
       await server.client.sendRequest("textDocument/hover", { textDocument: { uri }, position });
       return await parsesDuring(() => server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position }), "class Dog");
     };
     // A finished copy of the text. The word before the caret is parsed, too, but only by the first who asks.
-    expect(await parsesFor(10)).toBe(1);
-    expect(await parsesFor(2_000)).toBe(0);
+    expect(await parsesOf("quick")).toBe(1);
+    // The text has 500 ms and a bit.
+    await withParsesOf(400, async () => { expect(await parsesOf("slow")).toBe(0); });
   } finally {
     await server.teardown();
   }
