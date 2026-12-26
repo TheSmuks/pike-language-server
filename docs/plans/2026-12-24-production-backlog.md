@@ -399,6 +399,15 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Rename and references: the numbers of `main`. In VS Code: 35 → 38 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.988, heap after a collection 1.008, peak RSS 1.014.
   - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart; and a bare `write` beside a `write.pike` was taken for the file; and `dog::` was taken for the program of `inherit "dog.pike"`, which Pike gives no such label.
   - The last replay of `--used` found one more kind that broke without a word, in neither set of programs: a new name that is the label of another inherit (`inherit A : cat; inherit "dog"; cat::f()`). 36 programs about labels cover it, of which 11 broke.
+- [x] 2026-12-26 **Batch 2, nothing hangs, and G18** ([ADR 0069](../decisions/0069-a-text-that-costs-too-much-is-refused.md)). The instrument is `tests/perf/worstTexts.test.ts`: 25 worst texts, nine kinds of request about each, and a hover in another file behind each request. It counts the server's CPU, and 2.5 s is the limit.
+  - Requests about a worst text behind which another file waits longer, or for ever: 107 of 225 → 0. The slowest wait is now 2.4 s, for a table of 200,000 numbers, and most are under 0.1 s.
+  - Where the parser's time went: the lexer read each open comment and `#include <` to the end of the file, the grammar kept two readings of each comma between arguments, and tree-sitter's stack of 64 KB overflowed at 2,500 levels. The first two are fixed in [tree-sitter-pike#30](https://github.com/TheSmuks/tree-sitter-pike/pull/30), which needs a release and a new `tree-sitter-pike.wasm` here. Until then the limits of the ADR hold them.
+  - States in which Pike or the parser failed and the file looked clean: 6 of 6 → 0 (a crash, the pause after three, a compile that gave up, a failed request, more than 1 MB of messages, a parser that died). `tests/lsp/compilerFails.test.ts` and `parserFails.test.ts`, 15 of 17 red on `main`. Two classes that inherit each other were fixed by 36fdc50 already: no error in seven shapes.
+  - A statement with 2,000 chained calls, keystroke and completion: 2.1 s → 1.1 s; with 4,000: 9.9 s → 2.0 s, and the file is refused.
+  - A file of 700 imports of one module, Find References: 7.3 s → 0.8 s.
+  - G18, `scripts/check-regexp-cost.ts` with `recheck`: patterns flagged in `server/src` 49 of 588 → 0 of 593. It also fails on a loop over `node.child(index)`, 16 → 0. `requestGrowth.test.ts` accepts a growth of 7 instead of 9 over two doublings: the largest measured is 5.5, and n^1.5 is 8.
+  - #373 is done. #349 is done on our side and stays open for Pike's part. #342: completion no longer waits, and the hang stays, 12 of 12 fresh workers (see "Noticed, not done").
+  - Cost against `main`: CPU 1.018, heap after a collection 1.008, peak RSS 0.993. `audit:rename` and `audit:references`: 0 broken, 0 missing.
 
 ## Surprises & Discoveries
 
@@ -684,6 +693,15 @@ From G8 (`feat/file-rename`). The replays are `REPO=<worktree> bun harness.ts <c
 - A name with letters outside ASCII is always declined. With `#charset utf-8` in every file that names it, all but a cast would work.
 - A header or a `#string` text with another extension than `.pike`, `.pmod`, `.h` and `.inc` is renamed without the server being asked.
 - When a file that is closed and excluded by the settings names the renamed file, nothing is said: such files are not searched, and the guide says so.
+
+From batch 2 (`fix/nothing-hangs`).
+
+- **The cause of #342 is two lines of Pike:** `object o = Sql.pgsql_util.proxy(); destruct(o);` waits for a mutex for ever, on 8.0.1116 and 8.0.1956. `describe_program()` of pike-introspect does that with each class that it describes. It should not make an instance, or not destroy it.
+- A chain of `else if` is quadratic in the grammar: 1,000 take 0.33 s, 2,400 are refused. No file of Roxen 6.1 or Pike's library has more than 81 in all.
+- Twelve classes or more that all inherit each other cost 0.4 to 1.4 s for each request. It ends, and no real code is like it.
+- Find References leaves out a closed file that the parser refuses, with a line in the log only. Rename refuses in that case.
+- The gate for slow patterns does not see a loop of `matchAll` or `indexOf` that starts again at each match.
+- `extractParamsFromStdlibSignature` finds no parameters when a type among them has brackets inside brackets.
 
 ## Outcomes & Retrospective
 

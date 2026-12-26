@@ -18,7 +18,7 @@ The server is one thread, so a parse that takes 20 s stops every answer for 20 s
 | Two readings | 2,000 chained calls with two arguments | 1.0 s | A comma can belong to the argument list or to a comma expression. Both readings are kept, and comparing them walks the whole chain. 4,000 calls take 4.3 s. |
 | Depth | 2,500 `#define` lines after a declaration, or 2,500 calls inside each other | the parser is gone | To free its stack, tree-sitter calls itself once for each level. web-tree-sitter has 64 KB for C calls, and behind them lies its static data. It is overwritten: "memory access out of bounds" for this text and for every later one, until the server is restarted. |
 
-The first two have their cause in the grammar and are fixed there as well (tree-sitter-pike, branch `fix/no-second-reading`). A limit is needed all the same: the grammar has other places with two readings, and new ones come with each change.
+The first two have their cause in the grammar and are fixed there as well ([tree-sitter-pike#30](https://github.com/TheSmuks/tree-sitter-pike/pull/30)). A limit is needed all the same: the grammar has other places with two readings, and new ones come with each change.
 
 The Pike worker has the same shape of problem. A text that crashes the compiler (#349) was compiled again on every request, and after three crashes the server answered "no diagnostics" for 30 s: the file looked clean.
 
@@ -52,7 +52,7 @@ Any other error of the runtime means that its memory cannot be trusted. The serv
 
 - The diagnostic `file-not-parsed`, with the reason, beside the compiler's messages.
 - Requests that an editor sends by itself have no answer for that file. Rename and commands, which a user asks for and waits for, fail with the reason.
-- **A rename is refused when a refused file has the old or the new name in it.** Without that, the use in it would be left out without a word.
+- **A rename is refused when a refused file has the old or the new name in it.** Without that, the use in it would be left out without a word. The rename of a file (ADR 0066) names such a file among the places in doubt.
 - A question about another file that inherits or includes the refused one is answered without it, as for a file that cannot be read.
 
 ### No second parse
