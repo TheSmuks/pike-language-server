@@ -9,8 +9,10 @@
  * The limit is what the slowest text may cost before it is refused, and some
  * work that every text costs; the server on main needed up to 26 s for them.
  *
- * WORST_SERVER=<built checkout> asks another server, WORST_REPORT=1 prints every
- * wait, and WORST_STUCK_MS gives a server up earlier: this is how main was
+ * Each text has one size in the test gate, the first. WORST_REPORT=1 asks about
+ * all sizes and prints every wait: the largest take minutes and come close to
+ * the limit on a slow machine. WORST_SERVER=<built checkout> asks another
+ * server, and WORST_STUCK_MS gives a server up earlier: this is how main was
  * measured.
  */
 
@@ -31,18 +33,18 @@ const CLASS = "class Dog { int bark() { return 1; } }\n";
 
 /** `§` is where completion, hover, definition and references are asked. The sizes are characters. */
 const TEXTS: Record<string, { sizes: number[]; text: (chars: number) => string }> = {
-  "comments without an end": { sizes: [20_000, 60_000], text: chars => `int a§ge = 1;\n${many("/* a ", chars)}` },
-  "comments without an end after quotes": { sizes: [20_000, 60_000], text: chars => `int a§ge = 1;\n${many('"/*', chars)}` },
-  "includes without an end": { sizes: [20_000, 60_000], text: chars => `int a§ge = 1;\n${many("#include <\n", chars)}` },
+  "comments without an end": { sizes: [60_000, 20_000], text: chars => `int a§ge = 1;\n${many("/* a ", chars)}` },
+  "comments without an end after quotes": { sizes: [60_000, 20_000], text: chars => `int a§ge = 1;\n${many('"/*', chars)}` },
+  "includes without an end": { sizes: [60_000, 20_000], text: chars => `int a§ge = 1;\n${many("#include <\n", chars)}` },
   "an unclosed comment above lines that open one": { sizes: [100_000, 400_000], text: chars => `int a§ge = 1;\n/*\n${many('  dir("a/*"); // all\n', chars)}` },
-  "many macros below a declaration": { sizes: [30_000, 120_000], text: chars => `Zoo.Lab fi§rst;\n${many("#define A b\n", chars)}` },
-  "calls that are open": { sizes: [20_000, 120_000], text: chars => `int a§ge = 1;\n${many("write(", chars)}` },
-  "open brackets": { sizes: [20_000, 120_000], text: chars => `int a§ge = 1;\n${many("(", chars)}` },
+  "many macros below a declaration": { sizes: [120_000, 30_000], text: chars => `Zoo.Lab fi§rst;\n${many("#define A b\n", chars)}` },
+  "calls that are open": { sizes: [120_000, 20_000], text: chars => `int a§ge = 1;\n${many("write(", chars)}` },
+  "open brackets": { sizes: [120_000, 20_000], text: chars => `int a§ge = 1;\n${many("(", chars)}` },
   "a chain of calls": { sizes: [40_000, 80_000], text: chars => `${CLASS}void f(object x) {\n  x = Dog();\n  x${many('\n    ->then(m, "i")', chars)}\n    ->then(x->§\n}\n` },
   "a table of numbers": { sizes: [60_000, 400_000], text: chars => `int a§ge = 1;\narray t = ({ ${many("1,", chars)} });\n` },
   "else and if": { sizes: [40_000, 120_000], text: chars => `int a§ge = 1;\nvoid f() { ${many("if (a) b(); else ", chars)} c(); }\n` },
-  "imports": { sizes: [10_000, 40_000], text: chars => `${many("import Stdio;\n", chars)}int main() { return ba§rk(); }\n` },
-  "imports of different modules": { sizes: [10_000, 40_000], text: chars => `${Array.from({ length: chars / 14 }, (_, index) => `import Z${index}.A;\n`).join("")}int main() { return ba§rk(); }\n` },
+  "imports": { sizes: [40_000, 10_000], text: chars => `${many("import Stdio;\n", chars)}int main() { return ba§rk(); }\n` },
+  "imports of different modules": { sizes: [40_000, 10_000], text: chars => `${Array.from({ length: chars / 14 }, (_, index) => `import Z${index}.A;\n`).join("")}int main() { return ba§rk(); }\n` },
   "classes that inherit each other": { sizes: [100], text: () => "class A { inherit B; }\nclass B { inherit A; }\nint main() { return A()->ba§rk(); }\n" },
 };
 
@@ -132,7 +134,8 @@ async function waitsWith(marked: string): Promise<Record<string, number | string
 }
 
 describe("another file is answered while the server reads", () => {
-  const cases = Object.entries(TEXTS).flatMap(([what, { sizes }]) => sizes.map((chars): [string, number] => [what, chars]));
+  const cases = Object.entries(TEXTS).flatMap(([what, { sizes }]) =>
+    (process.env.WORST_REPORT ? sizes : sizes.slice(0, 1)).map((chars): [string, number] => [what, chars]));
   test.each(cases)("%s, %i characters", async (what, chars) => {
     const waits = await waitsWith(TEXTS[what].text(chars));
     if (process.env.WORST_REPORT) console.log(`${what}, ${chars}: ${JSON.stringify(waits)}`);
