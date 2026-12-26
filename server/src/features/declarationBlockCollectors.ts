@@ -296,6 +296,7 @@ function collectNamedDecl(decl: Node, actualKind: DeclKind, state: BuildState, s
       nameRange: toRange(nameNode),
       range: rangeWithoutAbsorbedStatement(decl),
       scopeId, declaredType: typeText, assignedType, modifiers,
+      ...(modifiers?.includes('extern') ? { isPrototype: true } : {}),
     });
   }
 }

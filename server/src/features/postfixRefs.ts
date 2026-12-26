@@ -19,7 +19,6 @@ import { elementTypeOf } from './typeResolver';
 import {
   resolveName,
   findDeclInScope,
-  declarationsNamed,
 } from './scope-helpers';
 
 /**
@@ -195,13 +194,8 @@ function findMemberInClassScope(
   for (const scope of classesOf(state).scopesByParent.get(typeClassDecl.scopeId) ?? []) {
     if (scope.range.start.line >= typeClassDecl.range.start.line &&
         scope.range.start.line <= typeClassDecl.range.end.line) {
-      const own = declarationsNamed(scope, memberName, state);
-      if (own.length > 0) return { resolvesTo: own[0], confidence: 'high' };
-      // Also check inherited scopes for the member.
-      for (const inheritedId of scope.inheritedScopes) {
-        const match = findDeclInScope(memberName, inheritedId, state);
-        if (match !== null) return { resolvesTo: match, confidence: 'high' };
-      }
+      const match = findDeclInScope(memberName, scope.id, state);
+      if (match !== null) return { resolvesTo: match, confidence: 'high' };
     }
   }
   return { resolvesTo: null, confidence: 'low' };

@@ -7,7 +7,8 @@
  * and the same holds for functions, constants and classes. So a member, those
  * that override it and those it overrides have one name between them. So do
  * several declarations of one scope: a prototype and its function, `variant`
- * functions, the branches of an `#if`.
+ * functions, the branches of an `#if`. And so do what one parent of a program
+ * leaves open, as a prototype does, and what another parent defines.
  */
 
 import type { Declaration, Scope } from "./symbolTable";
@@ -103,6 +104,7 @@ async function familyIn(workspace: Workspace, target: Located): Promise<Override
     search = searchFor(workspace.ctx, target.decl.name, workspace.programs);
     for (const file of workspace.files) search.groups.push(...await groupsNamed(workspace.ctx, file, target.decl.name, isMacro));
     await connectOverrides(search);
+    await connectSiblings(workspace, search);
     // Known from here on: `class Row { class Row { … } }` asks for its own name.
     workspace.searches.set(key, search);
     if (!isOwnToEachClass(search.name)) await connectReplacedClasses(workspace, search);
@@ -127,6 +129,34 @@ async function connectOverrides(search: Search): Promise<void> {
     if (isOwnToEachClass(search.name)) continue;
     for (const other of overridden) connect(search, first, other);
   }
+}
+
+/**
+ * `extern int total;` and `int size();` are what the program that inherits them
+ * has from another parent, whichever comes first: with `class A { extern int
+ * total; int twice() { return total * 2; } }` and `class B { int total = 5; }`,
+ * `class C { inherit B; inherit A; }` has a `twice()` of 10 under Pike
+ * 8.0.1116. Two definitions stay two members: each parent goes on reading its own.
+ */
+async function connectSiblings({ ctx, files }: Workspace, search: Search): Promise<void> {
+  if (isOwnToEachClass(search.name) || !search.groups.some(({ declarations }) => isLeftOpen(declarations))) return;
+  for (const file of files) {
+    const inherits = (await programPaths(ctx, file)).filter(({ decl }) => decl.kind === "inherit").map(({ scopeId }) => scopeId);
+    const ofSeveral = new Set(inherits.filter((scopeId, index) => inherits.indexOf(scopeId) !== index));
+    for (const scopeId of ofSeveral) {
+      const scope = file.table.scopeById.get(scopeId);
+      const provided = scope ? await overriddenBy(search, { file, scope }, new Map(), 0) : [];
+      if (!isLeftOpen(provided)) continue;
+      for (const other of provided.slice(1)) connect(search, provided[0], other);
+    }
+  }
+}
+
+/** Does one of the programs that declare the name leave it to another to define? */
+function isLeftOpen(declarations: readonly Located[]): boolean {
+  const programOf = ({ uri, decl }: Located): string => `${uri}#${decl.scopeId}`;
+  const defining = new Set(declarations.filter(({ decl }) => !decl.isPrototype).map(programOf));
+  return declarations.some(located => !defining.has(programOf(located)));
 }
 
 function connect({ neighbours }: Search, a: Located, b: Located): void {

@@ -51,7 +51,7 @@ export interface Declaration {
    * when it takes one or more.
    */
   varargs?: boolean;
-  /** For functions: declared without a body, as in `mixed query(string name);`. */
+  /** Declared for another program to define: `mixed query(string name);`, `extern int count;`. */
   isPrototype?: true;
   /** Its author wants you to use something else, see deprecation.ts. */
   deprecated?: DeprecatedBy;
