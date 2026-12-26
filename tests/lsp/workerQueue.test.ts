@@ -317,6 +317,8 @@ describe.skipIf(!pikeAvailable)("requests that wait for the worker", () => {
       const lost = own.diagnose("int x = zork;\n", join(root, "lost.pike"));
       const queued = own.diagnose("int x = zork;\n", join(root, "queued.pike"));
       await expect(lost).rejects.toThrow();
+      // The text is not to blame, so it is compiled when it is asked for again.
+      expect((await own.diagnose("int x = zork;\n", join(root, "lost.pike"))).diagnostics.map(({ message }) => message)).toContain("Undefined identifier zork.");
       expect((await queued).diagnostics.map(({ message }) => message)).toContain("Undefined identifier zork.");
     } finally {
       own.stop();

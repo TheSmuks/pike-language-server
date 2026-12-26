@@ -200,7 +200,9 @@ export abstract class PikeWorkerProcess {
         // What was not sent yet is not to blame. After several crashes in a
         // row sendNext() gives up on that, too.
         this.proc = null;
-        this.rejectInFlight(new PikeCrashedError(`Pike worker exited (code=${code}, signal=${signal})`));
+        // Pike does not kill itself: the kernel does when memory runs out, or a user, and the text is not to blame.
+        const Exited = signal === "SIGKILL" ? Error : PikeCrashedError;
+        this.rejectInFlight(new Exited(`Pike worker exited (code=${code}, signal=${signal})`));
         this.sendNext();
       }
     });
