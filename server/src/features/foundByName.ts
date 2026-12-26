@@ -12,6 +12,7 @@
 
 import type { Location, SymbolTable } from "./symbolTable";
 import type { ExpressionTyper } from "./expressionType";
+import { PATH_KINDS } from "./includedName";
 import { memberOf, placeOfReference, targetOf, type Place } from "./nameBinding";
 import { classOf, keyOf, type OverrideFamily } from "./overrideFamily";
 import { isProgram, type SourceFile } from "./programPaths";
@@ -122,9 +123,10 @@ function* putTogether(source: ReceiverSource, file: SourceFile): Generator<NameL
 export function findersOf(index: WorkspaceIndex, name: string): (text: string) => boolean {
   const owners = new Set<string>();
   for (const { uri, symbolTable } of index.getAllEntries()) {
-    for (const { scopeId } of symbolTable ? declarationsNamed(symbolTable, name) : []) {
+    for (const { scopeId, kind } of symbolTable ? declarationsNamed(symbolTable, name) : []) {
       const scope = symbolTable!.scopeById.get(scopeId);
-      if (!isProgram(scope)) continue;
+      // `indices()` does not list what a class inherits by that name.
+      if (!isProgram(scope) || PATH_KINDS.has(kind)) continue;
       owners.add(programFileName(uri));
       const owner = classOf({ file: { table: symbolTable!, uri }, scope: scope! });
       if (owner) owners.add(owner.decl.name);
