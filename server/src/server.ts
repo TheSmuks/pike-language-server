@@ -38,7 +38,7 @@ import type { WorkspaceIndex } from "./features/workspaceIndex";
 import type { DiagnosticManager } from "./features/diagnosticManager";
 import { registerInitHandler } from "./serverInitHandler";
 import { listenForFolderChanges } from "./folderChanges";
-import { registerFileWatchHandlers } from "./serverFileWatchHandler";
+import { filesAppeared, registerFileWatchHandlers } from "./serverFileWatchHandler";
 import { registerShutdownHandler } from "./serverShutdownHandler";
 import { registerDocumentHandlers } from "./serverDocumentHandler";
 import { registerCommandHandler } from "./serverCommands";
@@ -171,6 +171,7 @@ function registerFeatureHandlers(
     get clientFeatures() { return ctx.clientFeatures; },
     get clientOpensReferences() { return ctx.clientOpensReferences; },
     connection: ctx.connection,
+    filesAppeared: (uris: string[]) => filesAppeared(ctx, uris),
     beforeRequest,
   };
 

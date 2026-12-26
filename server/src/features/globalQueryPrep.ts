@@ -92,8 +92,9 @@ export async function prepareGlobalQuery(
 /** Index the files the query needs and nobody read yet. False when it was cancelled. */
 async function indexMissingFiles(options: GlobalQueryPrepOptions): Promise<boolean> {
   const { index, identifier, cancellationToken } = options;
-  const isScanned = index.isGlobalPrepDone();
-  if (isScanned && identifier === undefined) return true;
+  if (index.isGlobalPrepDone() && identifier === undefined) return true;
+  // Nobody says when a file appears that a scan would have to find.
+  const isScanned = index.isGlobalPrepDone() && index.filesOnDisk.isWatched;
   // A header is indexed with the files that include it, and those need not
   // spell the name. A full scan reads none, so a name still needs them.
   const extensions = identifier === undefined ? PROGRAM_EXTENSIONS
@@ -132,7 +133,7 @@ export async function prepareNameQuery(
 async function prepareFor(
   ctx: NavigationContext, identifier: string | undefined, token: CancellationToken, isWantedToo: (text: string) => boolean = () => false,
 ): Promise<boolean> {
-  await prepareGlobalQuery({
+  const prepare = async (): Promise<number> => await prepareGlobalQuery({
     connection: ctx.connection,
     index: ctx.index,
     workspaceRoot: ctx.index.workspaceRoot,
@@ -140,6 +141,13 @@ async function prepareFor(
     identifier,
     isWantedToo,
   });
+  await prepare();
+  const appeared = ctx.index.filesOnDisk.takeAppeared();
+  if (appeared.length > 0) {
+    // Files that named them in vain lost their tables, and get them back here.
+    await ctx.filesAppeared(appeared);
+    await prepare();
+  }
   if (token.isCancellationRequested) return false;
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files

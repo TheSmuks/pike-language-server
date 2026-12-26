@@ -58,6 +58,8 @@ export interface NavigationContext {
   clientOpensReferences: boolean;
   /** Connection for logging when content is unexpectedly null. */
   connection: Connection;
+  /** Files are there now that were not: what named them in vain is asked again. */
+  filesAppeared(uris: string[]): Promise<void>;
   /** Called before each request — records activity and gates on wake. */
   beforeRequest?: () => Promise<void>;
 }
