@@ -7,6 +7,7 @@ import { join, dirname, relative, resolve, basename, sep } from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import type { ResolveResult } from "./moduleResolver";
+import { canonicalUri } from "../util/uri";
 import { folderOf, isInside } from "../util/workspaceFolders";
 
 /** Directory entries read to list the modules in it. */
@@ -301,3 +302,11 @@ export function moduleTreeRoot(filePath: string): string | null {
   }
   return root;
 }
+
+/**
+ * The index knows a file by its real path. One found through a linked folder
+ * would else be another file, with uses of its own (ADR 0068). A module folder
+ * keeps the slash it ends in.
+ */
+export const realFolderUri = (uri: string): string => canonicalUri(uri) + (uri.endsWith("/") ? "/" : "");
+export const inRealFolders = (result: ResolveResult | null): ResolveResult | null => result && { ...result, uri: realFolderUri(result.uri) };

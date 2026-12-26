@@ -66,12 +66,14 @@ function headersOf(wanted: string, lines: readonly string[], macros: Macros): Na
   const names = new Set([wanted]);
   // A Set iterates over what is added on the way, and holds each macro once.
   for (const name of names) {
-    for (const { nameRange: { end: { line, character } }, functionLike } of macros.get(name) ?? []) {
+    for (const { nameRange, functionLike } of macros.get(name) ?? []) {
+      const { line, character } = nameRange.end;
       const body = functionLike ? null : /^([ \t]+)("[^"]*"|<[^>]*>|[A-Za-z_]\w*)/.exec(lines[line].slice(character));
       if (!body) continue;
       const start = character + body[1].length;
+      const range = { start: { line, character: start }, end: { line, character: start + body[2].length } };
       if (/^\w/.test(body[2])) names.add(body[2]);
-      else headers.push({ name: body[2], nameRange: { start: { line, character: start }, end: { line, character: start + body[2].length } } });
+      else headers.push({ name: body[2], nameRange: range });
     }
   }
   return headers;

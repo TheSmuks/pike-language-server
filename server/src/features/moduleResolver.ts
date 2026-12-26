@@ -33,11 +33,12 @@ import {
   resolveDirectoryModulePmod,
   resolveImportDirectory,
   moduleTreeRoot,
+  inRealFolders,
+  realFolderUri,
   type IncludeDeps,
 } from "./moduleResolverInternal";
 import { builtinNames } from "./builtinNames";
 import { folderOf, foldersOf, isInside, ownFolderFirst, type WorkspaceRoot } from "../util/workspaceFolders";
-import { canonicalUri } from "../util/uri";
 import { isRoxenScheme, resolveRoxenInherit } from "./roxenResolution";
 
 // Re-export pike detection utilities for backward compatibility
@@ -73,14 +74,6 @@ export interface ModuleResolverOptions {
 // ---------------------------------------------------------------------------
 // ModuleResolver
 // ---------------------------------------------------------------------------
-
-/**
- * The index knows a file by its real path. One found through a linked folder
- * would else be another file, with uses of its own (ADR 0068). A module folder
- * keeps the slash it ends in.
- */
-const realFolderUri = (uri: string): string => canonicalUri(uri) + (uri.endsWith("/") ? "/" : "");
-const inRealFolders = (result: ResolveResult | null): ResolveResult | null => result && { ...result, uri: realFolderUri(result.uri) };
 
 export class ModuleResolver {
   /** The paths of the workspace's folders. */
@@ -501,11 +494,6 @@ export class ModuleResolver {
 
     const evictCount = Math.ceil(ModuleResolver.CACHE_MAX_ENTRIES * 0.25);
     // Map iteration order is insertion order — oldest entries come first.
-    let evicted = 0;
-    for (const key of this.cache.keys()) {
-      if (evicted >= evictCount) break;
-      this.cache.delete(key);
-      evicted++;
-    }
+    for (const key of [...this.cache.keys()].slice(0, evictCount)) this.cache.delete(key);
   }
 }

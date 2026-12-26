@@ -34,6 +34,9 @@ export interface PassedNameSearch {
   canReach: (file: SourceFile, at: Location) => Promise<boolean>;
 }
 
+/** Parameters that one search remembers. One read again costs time and no more. */
+const HANDLED_MAX_ENTRIES = 10_000;
+
 /** One parameter of a function or macro, by its position. */
 interface Parameter { file: SourceFile; decl: Declaration; argument: number }
 /** What a function does with it. */
@@ -50,7 +53,10 @@ export class PassedNames {
     // A Map iterates over what is added on the way, and holds each parameter once.
     for (const [key, next] of parameters) {
       let handling = this.handled.get(key);
-      if (!handling) this.handled.set(key, handling = this.handlingOf(next));
+      if (!handling) {
+        if (this.handled.size >= HANDLED_MAX_ENTRIES) this.handled.clear();
+        this.handled.set(key, handling = this.handlingOf(next));
+      }
       const { looksUp, passesTo } = await handling;
       if (looksUp) return true;
       for (const other of passesTo) if (!parameters.has(keyOf(other))) parameters.set(keyOf(other), other);

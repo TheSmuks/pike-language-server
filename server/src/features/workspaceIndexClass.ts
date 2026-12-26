@@ -38,10 +38,6 @@ import {
 import { ModificationSource, type FileEntry, type WorkspaceIndexOptions,
   type OnDemandIndexFn, type OutlineFn, type PikeVersionDirective, type DependencyMap } from "./workspaceTypes";
 
-// ---------------------------------------------------------------------------
-// WorkspaceIndex
-// ---------------------------------------------------------------------------
-
 export class WorkspaceIndex {
   private readonly files = new Map<string, FileEntry>();
   private readonly dependents = new Map<string, Set<string>>();

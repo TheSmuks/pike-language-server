@@ -104,7 +104,7 @@ async function askWhileOthersAsk(from: string, to: string): Promise<WorkspaceEdi
   const { server, uri, messages } = editor;
   messages.length = 0;
   const limit = new AbortController();
-  const ctx = server.server.context as unknown as NavigationContext;
+  const ctx = Object.assign(Object.create(server.server.context), { filesAppeared: async () => {} }) as NavigationContext;
   const asked = willRenameFiles(ctx, [{ oldUri: uri(from), newUri: uri(to) }], CancellationToken.None, limit.signal);
   await askSomethingElse();
   const isDone = await Promise.race([asked.then(() => true), new Promise(resolve => setTimeout(resolve, STUCK_MS / 10, false))]);
