@@ -190,9 +190,10 @@ async function planAt(
   const { name } = nameQueryAt(ctx, table, params);
   const { line, character } = params.position;
   return await fromSteadyTables<RenamePlan>(
+    token,
     () => prepareNameQuery(ctx, name, token, newName),
-    () => planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
-      newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,
+    steady => planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
+      newName, token: steady, linesFollowFile: ctx.clientFeatures.fileWillRename,
     }),
     () => ({ kind: "refused", reason: `${FILES_CHANGING} Nothing was changed.` }),
   );

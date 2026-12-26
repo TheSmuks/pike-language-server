@@ -258,8 +258,9 @@ async function handleReferences(
   // In openFiles mode this scans the workspace with progress and cancellation
   // support (contracts/lsp-resource-state.md).
   const found = await fromSteadyTables(
+    token,
     () => prepareNameQuery(ctx, name, token),
-    () => occurrencesAt(ctx.index, params.textDocument.uri, at, { token }),
+    steady => occurrencesAt(ctx.index, params.textDocument.uri, at, { token: steady }),
     last => last,
   );
   if (token.isCancellationRequested) return [];

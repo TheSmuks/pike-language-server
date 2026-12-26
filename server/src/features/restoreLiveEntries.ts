@@ -1,3 +1,4 @@
+import type { CancellationToken } from "vscode-jsonrpc";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { readSource } from "../util/sourceDecoder.js";
 import { uriToPath } from "../util/uri";
@@ -106,17 +107,30 @@ export const FILES_CHANGING = "The files were changing while the server looked f
  * `whenUnsteady` makes something of the last answer when no round was quiet.
  */
 export async function fromSteadyTables<T>(
-  prepare: () => Promise<IsSteady | null>, answer: () => Promise<T>, whenUnsteady: (last: T) => T,
+  token: CancellationToken, prepare: () => Promise<IsSteady | null>, answer: (token: CancellationToken) => Promise<T>, whenUnsteady: (last: T) => T,
 ): Promise<T | null> {
-  let last: { found: T } | null = null;
-  for (let round = 0; round < STEADY_ROUNDS_MAX; round++) {
+  for (let round = 1; round < STEADY_ROUNDS_MAX; round++) {
     const isSteady = await prepare();
     if (!isSteady) return null;
-    last = { found: await answer() };
-    if (isSteady()) return last.found;
+    try {
+      const found = await answer(whileSteady(token, isSteady));
+      if (isSteady()) return found;
+    } catch (error) {
+      // Stopped for the tables, or failed over one that was gone: that is what the next round is for.
+      if (token.isCancellationRequested || isSteady()) throw error;
+    }
   }
-  return last && whenUnsteady(last.found);
+  const isSteady = await prepare();
+  if (!isSteady) return null;
+  const found = await answer(token);
+  return isSteady() ? found : whenUnsteady(found);
 }
+
+/** Stops a search too when its tables are gone, since what it finds from there on is thrown away. */
+const whileSteady = (token: CancellationToken, isSteady: IsSteady): CancellationToken => ({
+  get isCancellationRequested() { return token.isCancellationRequested || !isSteady(); },
+  onCancellationRequested: token.onCancellationRequested,
+});
 
 async function isRestored(index: WorkspaceIndex, uri: string): Promise<boolean> {
   try {

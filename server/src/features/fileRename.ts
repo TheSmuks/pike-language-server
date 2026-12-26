@@ -115,8 +115,9 @@ async function planFileRename(ctx: NavigationContext, changes: readonly PathChan
 
 async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange, token: CancellationToken): Promise<Plan> {
   return await fromSteadyTables<Plan>(
+    token,
     () => prepareNameQuery(ctx, stemOf(from), token, stemOf(to)),
-    () => planFromTables(ctx, { from, to }, token),
+    steady => planFromTables(ctx, { from, to }, steady),
     () => ({ kind: "declined", reason: FILES_CHANGING, isNamed: true }),
   ) ?? NONE;
 }
