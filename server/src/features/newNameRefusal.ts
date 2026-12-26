@@ -21,7 +21,7 @@ import {
   bindInScopes, entityOf, memberOf, placeOf, placeOfReference, programAround, targetOf, type Entity, type Place,
 } from "./nameBinding";
 import { hasProgram } from "./nameInStrings";
-import { usesOfMacros } from "./nameReach";
+import { lookupPlaces, parameterAround } from "./nameReach";
 import { isCalledByPike } from "./namesPikeCalls";
 import { spelled, type Occurrences } from "./occurrences";
 import { includedNamed, keyOf } from "./overrideFamily";
@@ -208,24 +208,6 @@ function keyOfEntity(entity: Entity, name: string): string {
   return target ? keyOf(target) : "";
 }
 
-/** The places at which the name of a place is looked up: one in a macro is, where the macro is used. */
-function* lookupPlaces({ found: { files } }: Check, file: SourceFile, ref: Reference): Generator<Place> {
-  if (!ref.inMacro) return yield placeOfReference(file.table, file.uri, ref);
-  // An argument is what the use of the macro says.
-  if (parameterAround(file, ref, ref.name)) return;
-  for (const use of usesOfMacros(files, [{ file, ref }])) {
-    if (!use.ref.inMacro) yield placeOfReference(use.file.table, use.file.uri, use.ref);
-  }
-}
-
-/** The parameter of that name of the macro that holds a reference. */
-function parameterAround({ table }: SourceFile, ref: Reference, name: string): Declaration | undefined {
-  return declarationsNamed(table, name).find(({ kind, scopeId }) => {
-    const text = kind === "macro_parameter" ? table.scopeById.get(scopeId)?.range : undefined;
-    return text !== undefined && holds(text, ref.loc);
-  });
-}
-
 /** A place of the old name at which the new one would find something nearer. */
 async function otherwiseBound(check: Check): Promise<string | null> {
   const { index, ctx, found, newName, family, turn } = check;
@@ -236,7 +218,7 @@ async function otherwiseBound(check: Check): Promise<string | null> {
     const parameter = ref.inMacro ? parameterAround(file, ref, newName) : undefined;
     if (parameter) return declaredAt(check, uri, parameter);
     if (!isBare(ref)) continue;
-    for (const place of lookupPlaces(check, file, ref)) {
+    for await (const place of lookupPlaces(ctx, found.files, file, ref)) {
       await turn.next();
       const taken = await boundAt(ctx, place, newName);
       const ours = taken && await boundAt(ctx, place, found.name);
@@ -281,11 +263,11 @@ async function reachesMember(check: Check, { table, uri }: SourceFile, ref: Refe
 }
 
 async function comesToMeanOurs(check: Check, file: SourceFile, ref: Reference): Promise<boolean> {
-  const { ctx, newName } = check;
+  const { ctx, found, newName } = check;
   const { table, uri } = file;
   if (ref.kind === "scope_access") return await hasOurs(check, programAround(placeOfReference(table, uri, ref)));
   if (!isBare(ref)) return false;
-  for (const place of lookupPlaces(check, file, ref)) {
+  for await (const place of lookupPlaces(ctx, found.files, file, ref)) {
     const taken = await boundAt(ctx, place, newName);
     const level = await levelOfOurs(check, place);
     if (level === null ? !taken && await isInHeaderOfOurs(check, file) : !taken || level <= taken.level) return true;

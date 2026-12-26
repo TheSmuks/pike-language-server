@@ -25,8 +25,8 @@ import { namesOf } from "./identifierText";
 import { namesInStrings } from "./nameInStrings";
 import { definitionText, takesName } from "./macroArguments";
 import { indexedSymbolTable } from "./liveSymbolTable";
-import { isHeader, isMacroUsedAround, reachOf } from "./nameReach";
-import { bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
+import { isHeader, isMacroUsedAround, lookupPlaces, parameterAround, reachOf } from "./nameReach";
+import { bindInScopes, bindName, entityOf, placeOfReference, targetOf, type Entity } from "./nameBinding";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { inheritNameTarget } from "./navigationInheritTarget";
 import { isFile, keyOf, overrideFamily, type OverrideFamily } from "./overrideFamily";
@@ -350,7 +350,8 @@ async function verdictOn(
     const place = await placeOfUndeclared(query, file, ref);
     const known = place === null ? undefined : query.undeclared.get(place);
     if (known) return known;
-    const verdict = await verdictOnBare(query, file, ref, family);
+    const bound = await verdictOnBare(query, file, ref, family);
+    const verdict = ref.inMacro ? await verdictWhereUsed(query, file, ref, family, bound) : bound;
     if (place !== null) query.undeclared.set(place, verdict);
     return verdict;
   }
@@ -371,6 +372,28 @@ async function verdictOnBare(
   if (isHeader(file.uri)) return "header";
   if (await isBesideUnknownPath(query, file, ref)) return "path";
   return query.isForFile ? "undeclared" : "no";
+}
+
+/**
+ * A name in a macro is looked up where the macro is used: with `#define ADD(a)
+ * (a + bias)` and a global `bias`, `ADD(1)` in a function with a `bias` of its
+ * own reads that one. The one text cannot follow both.
+ */
+async function verdictWhereUsed(
+  query: Query, file: SourceFile, ref: Reference, family: ReadonlySet<string>, bound: Verdict,
+): Promise<Verdict> {
+  if (bound !== "yes" && bound !== "no") return bound;
+  if (parameterAround(file, ref, ref.name) || declarationsNamed(file.table, ref.name).some(({ kind }) => kind === "macro")) return bound;
+  let common: Verdict | null = null;
+  for await (const place of lookupPlaces(query.ctx, query.files, file, ref)) {
+    await query.turn.next();
+    const entity = await bindInScopes(query.ctx, place, ref.name);
+    const target = entity && targetOf(entity, ref.name);
+    const verdict = target ? reached(query, target, family) : bound;
+    if (common !== null && verdict !== common) return "macro";
+    common = verdict;
+  }
+  return common ?? bound;
 }
 
 /**
