@@ -129,6 +129,8 @@ const declaredAt = ({ index, newName }: Check, uri: string, { nameRange }: Decla
 /** Would a class that finds its members by name find this one now, or no longer? */
 async function foundAsNew(check: Check): Promise<string | null> {
   const { found, newName } = check;
+  // What lists every member finds it by the old name too: a file, since any other rename is refused for that.
+  if (found.lookup) return null;
   const lookup = await selfLookup(check, found.files, newName, found) ?? (found.isOwnText ? null : await foundByName(check, found.files, newName, found));
   return lookup && looksUpAt(check, lookup.uri, lookup.loc);
 }

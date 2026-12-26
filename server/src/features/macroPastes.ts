@@ -15,7 +15,7 @@ const SPACE_CHARS_MAX = 20;
 export interface PastedPart { uri: string; offset: number }
 
 export class MacroPastes {
-  /** Both parts are written in the macro: `Do##g`. */
+  /** The macro makes the name by itself, `Do##g`, or with what goes between its parts. */
   private readonly whole: PastedPart[] = [];
   /** Each part of the name: is it the argument that makes the name in some macro, and where it is one. */
   private readonly parts: ReadonlyMap<string, { isMissing: boolean; places: PastedPart[] }>;
@@ -54,11 +54,16 @@ export class MacroPastes {
         const made = new RegExp(`^${parts.map(part => isParameter.has(part) ? "(\\w+)" : part).join("")}$`).exec(this.name);
         if (!made) continue;
         const part = this.parts.get(made[1] ?? "");
-        if (made.length === 1 && this.whole.length < PLACES_MAX) this.whole.push({ uri, offset: index + all.length - body.length + at });
+        // Of `D##X##g` nobody looks for the `o` in the middle: the macro itself is the place.
+        if (made.length === 1 || (made.length === 2 && !part)) this.addWhole({ uri, offset: index + all.length - body.length + at });
         else if (made.length === 2 && part) part.isMissing = true;
         else if (made.length > 2) this.isAnySplit = true;
       }
     }
+  }
+
+  private addWhole(place: PastedPart): void {
+    if (this.whole.length < PLACES_MAX) this.whole.push(place);
   }
 
   /** Where a part of the name stands that a macro completes, once every text is read. */

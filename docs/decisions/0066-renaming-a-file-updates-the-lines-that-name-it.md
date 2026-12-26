@@ -51,14 +51,13 @@ The second rule asks the whole workspace, because the string and the cast can be
 - what is printed in the call itself: `write`, `werror`, `error`, `report_error` and its kind, unless the file declares such a function;
 - of a name without extension, also what is only compared, looked up or searched for: `x == "log"`, `case "log":`, `m["log"]`, `has_value(a, "log")`. In a file that lists files (`get_dir`, `basename`, `glob`, `__FILE__`) or a folder that is indexed by strings, these are doubts too, since there the other side can be the file's name.
 
-**Some names are not followed, and nothing is said of them.** Each of these breaks the program without a word. They are defects of the server, not limits of this decision, and `docs/plans/2026-12-24-production-backlog.md` keeps a program for each. Without the server's answer to a rename, as before this decision, the same programs break in the same way.
+**Some names are not followed, and nothing is said of them.** Each of these breaks the program without a word, as it did before this decision. They are defects of the server, not limits of this decision ([#409](https://github.com/TheSmuks/pike-language-server/issues/409)).
 
-- *The program finds the file by a name that it makes or looks up while it runs:* `registry["dog"]`, filled from `get_dir()`; `compile(cpp(Stdio.read_file("plugins/" + n + ".pike")))`; one string with several names, `constant PLUGINS = "cow dog"`; `low_cast_to_program("dog")`; `master()->root_module["Dog"]`; a file that is read, or a process that is started, by such a name.
-- *The module folder is a link to a folder outside the workspace.* `w/m.pmod` leads to `../real`, and `real/kid.pike` has `inherit "Dog.pike";`.
-- *A macro joins three parts* (`D##X##gBig`), or two arguments that do not stand next to each other.
+- *The program lists the folder and compares:* `registry["dog"]`, filled from `get_dir()` in another file, or `if (n == "dog")` there. Roxen lists folders, so each word that is compared or looked up would be a doubt.
+- *Only a part of the name is written:* `"plug_" + n`, `n + "_mod"`, `lower_case("DOG")`.
 - *What looks printed is loaded:* `write("dog.pike")`, where the file inherits a `write` of the workspace that loads its argument. One that the file declares itself is seen.
 
-And one that is said, but not well: from the eleventh doubtful place on the message only counts, so the line that breaks can be one of "and 2 more".
+Since 2026-12-26 these are said: a file that is read, asked for or run by a name (`file_stat("plugins/" + n + ".pike")`), `low_cast_to_program("dog")`, `root_module["Dog"]`, a list of names in one string that is split elsewhere in the file, and a macro that joins its argument between two parts. A module folder that is a link to one outside the workspace is searched (ADR 0068). The message names a hundred places, and the log has every one.
 
 **An undeclared name in code is a doubt.** `#if constant(Shapes)` and a name that only a running program provides are spelled like the file, and nothing shows where they lead.
 

@@ -26,6 +26,7 @@ export const prints = (expression: string, top = "", before = ""): string =>
 type Rename = [from: string, to: string];
 const CAPITAL: Rename = ["Dog.pike", "Cat.pike"];
 const LOWER: Rename = ["dog.pike", "cat.pike"];
+const PLUGIN: Rename = ["plugins/dog.pike", "plugins/cat.pike"];
 
 /** A `main.pike` beside the file that is renamed. */
 function one(outcome: Outcomes, name: string, main: string, rename: Rename = LOWER, more: Record<string, string> = {}): RenameProgram {
@@ -158,6 +159,16 @@ const AT_RUN_TIME: RenameProgram[] = [
   one("flagged", "a member by a string", prints("Zoo[k]()->f()", "", 'string k = "Dog";'), ["Zoo.pmod/Dog.pike", "Zoo.pmod/Cat.pike"]),
   one("flagged", "a member by a string there", prints('Zoo["Dog"]()->f()'), ["Zoo.pmod/Dog.pike", "Zoo.pmod/Cat.pike"]),
   one("edited", "a member of what a variable holds", prints("z->Dog()->f()", "", "mixed z = Zoo;"), ["Zoo.pmod/Dog.pike", "Zoo.pmod/Cat.pike"]),
+  // #409: the name stands in no path, and what makes one of it does not say "program".
+  one("flagged", "a file asked for by its name", prints('!!file_stat("plugins/" + n + ".pike")', "", 'string n = "dog";'), PLUGIN),
+  one("flagged", "a file read by its name", prints('sizeof(Stdio.read_file("plugins/" + n + ".pike"))', "", 'string n = "dog";'), PLUGIN),
+  one("flagged", "a file read by its name and compiled", prints('compile(cpp(Stdio.read_file("plugins/" + n + ".pike")))()->f()', "", 'string n = "dog";'), PLUGIN),
+  one("flagged", "a header read by its name", prints('sizeof(Stdio.read_file("tpl/" + n + ".h"))', "", 'string n = "dog";'), ["tpl/dog.h", "tpl/cat.h"]),
+  one("flagged", "a file run by its name", prints('Process.run(({ "pike", n + ".pike" }))->stdout', "", 'string n = "tool";'), ["tool.pike", "cat.pike"], { "tool.pike": 'int main() { write("hi"); return 0; }\n' }),
+  one("flagged", "low_cast_to_program", prints('master()->low_cast_to_program("dog", __FILE__)()->f()')),
+  one("flagged", "root_module[]", prints('master()->root_module["Dog"]()->f()'), CAPITAL),
+  one("flagged", "a list in one string, split elsewhere", prints("0", 'constant PLUGINS = "main, dog";', 'foreach (PLUGINS / ", ", string p) if (p != "main") write("%O", ((program)p)()->f());')),
+  one("flagged", "a macro that joins its argument between two parts", prints("MK(o)()->f()", "#define MK(X) D##X##g"), CAPITAL),
   one("flagged", "the sure edits, and a list beside them", prints("Dog()->f() + master()->resolv(all[0])()->f()", 'constant all = ({ "Dog" });'), CAPITAL),
   one("edited", "strings that are no path, in a program that loads", prints('((program)p)()->f() + f() + (p == "dog" ? 1 : 2)', 'inherit "dog.pike";', 'string p = "main2.pike"; write("dog"); write("%s of dog.pike", "dog"); werror("dog"); // dog\n'),
     LOWER, { "main2.pike": COW }),

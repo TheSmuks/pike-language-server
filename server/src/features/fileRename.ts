@@ -28,6 +28,7 @@ import { misspelledPlace, type Spelling } from "./renameText";
 import { mayHide, stringLiterals } from "./stringLiterals";
 import { withSweepableIndex } from "./restoreLiveEntries";
 import { RequestTurn } from "../util/requestTurn";
+import { logInfo } from "../util/errorLog";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { isInside } from "../util/workspaceFolders";
 
@@ -124,7 +125,8 @@ async function planPlainRename(ctx: NavigationContext, { from, to }: PathChange,
   if (reason !== null) return { kind: "declined", reason, isNamed };
   if (!isNamed) return NONE;
   const doubt = mentions.doubts.length > 0 ? shownDoubts(index, mentions.doubts) : null;
-  return { kind: "edits", places, doubt };
+  if (doubt?.all) logInfo(ctx.connection, `Lines that may name ${basename(from)}: ${doubt.all}`);
+  return { kind: "edits", places, doubt: doubt?.message ?? null };
 }
 
 /** A place that is not the server's to edit: in a file outside the workspace, or one that the settings leave out. */

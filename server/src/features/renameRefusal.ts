@@ -31,7 +31,7 @@ export type ProtectedNames = ReadonlySet<string>;
 const NOTHING_CHANGED = "so nothing was changed.";
 const DECLARE_TYPE = "Declaring the type of that variable makes the rename possible.";
 /** Doubtful places that one message names. */
-export const PLACES_MAX = 10;
+const PLACES_MAX = 10;
 
 export const DOUBTS: Record<Doubt, string> = {
   receiver: "the type of what it is a member of is not known",

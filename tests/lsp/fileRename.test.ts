@@ -32,7 +32,7 @@ afterEach(async () => { await editor.stop(); });
 const NEVER = new AbortController().signal;
 /** The same, without a client in between. */
 const askDirectly = async ({ server, uri }: RenamingEditor, from: string, to: string, token: CancellationToken, limit: AbortSignal) =>
-  await willRenameFiles(server.server.context as unknown as NavigationContext, [{ oldUri: uri(from), newUri: uri(to) }], token, limit);
+  await willRenameFiles(Object.assign(Object.create(server.server.context), { filesAppeared: async () => {} }) as NavigationContext, [{ oldUri: uri(from), newUri: uri(to) }], token, limit);
 
 const DOG = "int age = 4;\n";
 
@@ -143,12 +143,12 @@ describe("a rename that cannot be followed", () => {
     else expect(said).toMatch(reason);
   });
 
-  test("beside such places the lines that are sure get the new name, and the message names ten at most", async () => {
-    const list = Array.from({ length: 14 }, () => '  "Dog.pike",').join("\n");
+  test("beside such places the lines that are sure get the new name, and the message names a hundred others at most", async () => {
+    const list = Array.from({ length: 104 }, () => '  "Dog.pike",').join("\n");
     const { ask, messages } = await start({ ...MAIN, "list.pike": `array all = ({\n${list}\n});\n` });
     expect(await ask(["Dog.pike", "Lynx.pike"])).toEqual({ "main.pike": ["inherit Lynx;"] });
     expect(messages).toEqual(['Lines that may name Dog.pike too were not updated. list.pike:2:4 has "Dog.pike" in a string, and what the program does with it is not known. ' +
-      `Look at ${Array.from({ length: 9 }, (_, index) => `list.pike:${index + 3}:4`).join(", ")} and 4 more too.`]);
+      `Look at ${Array.from({ length: 100 }, (_, index) => `${index === 0 ? "list.pike:" : ""}${index + 3}:4`).join(", ")} and 3 more, which the server's log lists, too.`]);
   });
 
   test("several files at once, one message for all", async () => {

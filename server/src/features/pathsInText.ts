@@ -31,7 +31,7 @@ const ANGLE = /^[ \t]*#[ \t]*(include|string|define)\b([^\n<]*)<([^<>\n]*)>/gm;
 const MACRO_BODY = /^[ \t]*#[ \t]*define[ \t]+\w+[ \t]+(?=\S)([^\n]*)/gm;
 
 /** What makes a program or path of the string in it. */
-const READS_STRING = /\b(?:compile_string|compile_file|compile|resolv|cpp|cast_to_(?:program|object))\s*\(|\(\s*(?:program|object)\s*\)/;
+const READS_STRING = /\b(?:compile_string|compile_file|compile|resolv|cpp|(?:low_)?cast_to_(?:program|object))\s*\(|\(\s*(?:program|object)\s*\)/;
 /** What makes a program of any string of the file. */
 const COMPILES = /\b(?:compile_string|compile|cpp)\s*\(/;
 /** How far around a string its statement is read. */
@@ -52,10 +52,16 @@ const COMPARED_BEFORE = /(?:[=!]=|\bcase)\s*$/;
 const COMPARED_AFTER = /^\s*[=!]=/;
 /** A module path is short, and a string of data can be long. */
 const MODULE_PATH_CHARS_MAX = 500;
+/** Two names and more, and nothing else: `cow, dog`. */
+const NAMES = /^\s*[\w./-]+(?:[\s,:;|]+[\w./-]+)+\s*$/;
+/** `x / ","`, in code whose strings are zeros. */
+const SPLITS = /[\w)\]]\s*\/\s*00/;
 /** Doubts looked for in one file. Nobody reads more, and the paths to edit are all found. */
 const DOUBTS_MAX = 1000;
 /** `x["dog"]`, but not `x["dog"] = 1`, which makes a key that a loop can take. */
 const INDEX_BEFORE = /[\w)\]]\s*\[\s*$/;
+/** `master()->root_module["Dog"]`: every module on the path is a member of it. */
+const MODULES_BEFORE = /\broot_module\s*(?:->)?\[\s*$/;
 const INDEX_AFTER = /^\s*\](?!\s*=(?!=))/;
 /** `"dog"::f()` asks the program of `inherit "dog";`. */
 const LABEL_AFTER = /^\s*::/;
@@ -88,20 +94,26 @@ export interface Reach {
   loads: boolean;
   /** One takes a member of the module folder that the file is in, by a string: `Zoo[name]`. */
   indexesFolder: boolean;
+  /** One reads or runs a file whose path is not written there. */
+  readsFiles: boolean;
   /** One includes what a macro says: `#include HEADER`. */
   includesMacro: boolean;
 }
 
 const LOADS = [
   /\(\s*(?:program|object)\s*\)\s*[^\s"#]/,
-  /\b(?:resolv|cast_to_program|cast_to_object|compile_file|compile_string)\b(?!\s*\(\s*"[^"\n]*"\s*[,)])/,
+  /\b(?:resolv|(?:low_)?cast_to_program|cast_to_object|compile_file|compile_string)\b(?!\s*\(\s*"[^"\n]*"\s*[,)])/,
+  /\broot_module\s*(?:->)?\[/,
   /^[ \t]*#[ \t]*define\b.*\b(?:inherit|import)\b/m,
 ];
+/** What reads, asks for or runs the file of a path that is put together: `file_stat("plugins/" + n + ".pike")`. */
+const READS_FILES = /\b(?:read_(?:file|bytes)|file_stat|exist|is_(?:file|dir|link)|(?:create_)?process|popen|spawn(?:e|_pike)?)\s*\((?!\s*"[^"\n]*"\s*[,)])|\bProcess\s*\.\s*\w+\s*\(/;
 const INCLUDES_MACRO = /^[ \t]*#[ \t]*(?:include|string)[ \t]+[A-Za-z_]/m;
 
 /** Add what one text does. A comment can say it too: that only makes more doubts. */
 export function addReach(reach: Reach, text: string, folderAsValue: RegExp | null): void {
   reach.loads ||= LOADS.some(pattern => pattern.test(text));
+  reach.readsFiles ||= READS_FILES.test(text);
   reach.includesMacro ||= INCLUDES_MACRO.test(text);
   reach.indexesFolder ||= folderAsValue?.test(text) === true;
 }
@@ -175,11 +187,14 @@ function inLiteral(source: ReceiverSource, literal: StringLiteral, name: FileNam
   const whole = name.whole().exec(value);
   if (isNoPath(source, literal, whole !== null || reach.indexesFolder)) return null;
   if (whole) return written(whole.index, whole[0], "unknown");
-  if (!name.isProgram) return null;
+  if (!name.isProgram) {
+    const from = reach.readsFiles && isKept(source, literal) && (value === name.stem || value.endsWith(`/${name.stem}`)) ? value.length - name.stem.length : -1;
+    return from < 0 ? null : written(from, value, "unknown");
+  }
   const statement = statementBefore(source, literal.start);
   const read = readIn(source, literal, name, statement);
   if (read >= 0) return written(read, name.stem, "read");
-  if (!(reach.loads || reach.indexesFolder || DEFINE.test(line) || /\binherit\b/.test(statement))) return null;
+  if (!(reach.loads || reach.readsFiles || reach.indexesFolder || DEFINE.test(line) || /\binherit\b/.test(statement))) return null;
   const possible = possiblePath(source, literal, name);
   return possible < 0 ? null : written(possible, name.stem, "unknown");
 }
@@ -191,13 +206,21 @@ function statementBefore({ code }: ReceiverSource, offset: number): string {
 }
 
 /** Where a string can be the file's name for something the program does with it, or -1. */
-function possiblePath({ code }: ReceiverSource, { value, end }: StringLiteral, name: FileName): number {
+function possiblePath(source: ReceiverSource, literal: StringLiteral, name: FileName): number {
+  const { code } = source;
+  const { value, end } = literal;
   const path = name.endOf(value, true);
   if (path >= 0) return path;
   const module = value.length > MODULE_PATH_CHARS_MAX ? null : name.modulePath().exec(value);
   if (module) return module.index;
-  // `"dog cat" / " "` is a list of names.
-  return /^\s*\/(?![/*])/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX)) ? name.listed().exec(value)?.index ?? -1 : -1;
+  // `"dog cat" / " "` is a list of names, and `PLUGINS / " "` one of those that stand elsewhere in the file.
+  const isList = /^\s*\/(?![/*])/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX)) || (source.hasCode(SPLITS) && isKept(source, literal) && NAMES.test(value));
+  return isList ? name.listed().exec(value)?.index ?? -1 : -1;
+}
+
+/** Is the string all that a variable or constant is set to: `string n = "dog";`? In a list or call it is mostly something to read. */
+function isKept({ code }: ReceiverSource, { start, end }: StringLiteral): boolean {
+  return /[^=!<>]=\s*$/.test(code.slice(Math.max(0, start - BEFORE_PATH_CHARS_MAX), start)) && /^\s*;/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX));
 }
 
 /**
@@ -217,7 +240,7 @@ function isNoPath(source: ReceiverSource, { start, end }: StringLiteral, canBeFi
   if (canBeFile || source.hasCode(LISTS_FILES)) return false;
   const near = before.slice(-BEFORE_PATH_CHARS_MAX);
   const after = source.code.slice(end, end + BEFORE_PATH_CHARS_MAX);
-  return COMPARED_BEFORE.test(near) || COMPARED_AFTER.test(after) || (INDEX_BEFORE.test(near) && INDEX_AFTER.test(after)) ||
+  return COMPARED_BEFORE.test(near) || COMPARED_AFTER.test(after) || (INDEX_BEFORE.test(near) && INDEX_AFTER.test(after) && !MODULES_BEFORE.test(near)) ||
     (LOOKED_FOR.test(before) && !source.hasCode(DECLARES_ONE));
 }
 

@@ -24,7 +24,7 @@ import { occurrencesOfFile, type Doubt, type Occurrences, type Use } from "./occ
 import { addReach, FileName, pathsTo, type PathUse, type Reach, type WrittenPath } from "./pathsInText";
 import type { SourceFile } from "./programPaths";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
-import { DOUBTS, PLACES_MAX, placeOfUse } from "./renameRefusal";
+import { DOUBTS, placeOfUse } from "./renameRefusal";
 import { unrecordedSpelling, type Spelling } from "./renameText";
 import { mayHide } from "./stringLiterals";
 import { memoize } from "../util/memoize";
@@ -70,12 +70,30 @@ export function namesFile({ found, paths, doubts }: FileMentions): boolean {
   return doubts.length > 0 || paths.length > 0 || (found !== null && found.uses.length > 0);
 }
 
-/** The places in doubt, as a message names them. */
-export function shownDoubts(index: WorkspaceIndex, doubts: readonly PlaceInDoubt[]): string {
-  const [first, ...others] = new Map(doubts.map(doubt => [`${placeOfUse(index, doubt.uri, doubt.at)}`, doubt.why]));
-  const places = others.slice(0, PLACES_MAX - 1).map(([place]) => place);
-  const rest = others.length - places.length;
-  return `${first[0]}${first[1]}${places.length > 0 ? ` Look at ${places.join(", ")}${rest > 0 ? ` and ${rest} more` : ""} too.` : ""}`;
+/** Unlike a refused rename, this one happens, and each place may have to be edited by hand. */
+const SHOWN_PLACES_MAX = 100;
+
+/** The places in doubt, as a message names them, and every one of them for the log when they are too many for it. */
+export function shownDoubts(index: WorkspaceIndex, doubts: readonly PlaceInDoubt[]): { message: string; all: string | null } {
+  const [first, ...others] = new Map(doubts.map(doubt => [placeOfUse(index, doubt.uri, doubt.at), doubt.why]));
+  const places = others.map(([place]) => place);
+  const rest = places.length - SHOWN_PLACES_MAX;
+  const more = rest > 0 ? ` and ${rest} more, which the server's log lists,` : "";
+  return {
+    message: `${first[0]}${first[1]}${places.length > 0 ? ` Look at ${byFile(places.slice(0, SHOWN_PLACES_MAX))}${more} too.` : ""}`,
+    all: rest > 0 ? byFile([first[0], ...places]) : null,
+  };
+}
+
+/** `a.pike:1:5, 2:7, b.pike:3:1`: a file is named once for the places that follow each other in it. */
+function byFile(places: readonly string[]): string {
+  let last = "";
+  return places.map((place) => {
+    const file = place.replace(/:\d+:\d+$/, "");
+    const shown = file === last ? place.slice(file.length + 1) : place;
+    last = file;
+    return shown;
+  }).join(", ");
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +214,7 @@ async function inTexts(
 async function scanned(
   texts: WorkspaceTexts, path: string, name: FileName, turn: RequestTurn,
 ): Promise<{ files: string[]; reach: Reach; pasted: PastedPart[] }> {
-  const reach: Reach = { loads: false, indexesFolder: false, includesMacro: false };
+  const reach: Reach = { loads: false, readsFiles: false, indexesFolder: false, includesMacro: false };
   const folder = /([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
   // `Zoo[name]`, `indices(Zoo)`, `object z = Zoo;`, and `this[name]` in the folder's own module.pmod.
   const folderAsValue = folder && isIdentifier(folder)
