@@ -141,13 +141,16 @@ async function prepareFor(
     identifier,
     isWantedToo,
   });
+  const { filesOnDisk } = ctx.index;
+  await filesOnDisk.settled();
+  const { takenIn } = filesOnDisk;
   await prepare();
-  const appeared = ctx.index.filesOnDisk.takeAppeared();
-  if (appeared.length > 0) {
-    // Files that named them in vain lost their tables, and get them back here.
-    await ctx.filesAppeared(appeared);
-    await prepare();
-  }
+  const appeared = filesOnDisk.takeAppeared();
+  if (appeared.length > 0) await ctx.filesAppeared(appeared);
+  // Another request, or a document that was opened, can have begun with them.
+  await filesOnDisk.settled();
+  // Files that named them in vain lost their tables, and get them back here.
+  if (filesOnDisk.takenIn !== takenIn) await prepare();
   if (token.isCancellationRequested) return false;
   // An entry the sweep finds empty is a reference missing from a rename, not a
   // slower answer. Restored after preparing, because preparing re-indexes files

@@ -56,7 +56,12 @@ export function registerFileWatchHandlers(
 }
 
 /** For a client that watches no files: some are there now that were not, as a query or an open document shows. */
-export async function filesAppeared(ctx: ServerContext, uris: string[]): Promise<void> {
+export function filesAppeared(ctx: ServerContext, uris: string[]): Promise<void> {
+  return ctx.index.filesOnDisk.inTurn(() => takeIn(ctx, uris));
+}
+
+async function takeIn(ctx: ServerContext, uris: string[]): Promise<void> {
+  ctx.index.filesOnDisk.takenIn++;
   forgetRealUris();
   ctx.worker.forgetFolders();
   ctx.outlines.forget();
@@ -71,7 +76,7 @@ async function noticeNewDocument(ctx: ServerContext, uri: string, event: "open" 
   if (event === "open" ? ctx.index.getFile(uri) : !ctx.unsavedDocuments.delete(uri)) return;
   const path = uriToPath(uri);
   if (!existsSync(path)) ctx.unsavedDocuments.add(uri);
-  else if (await filesOnDisk.isNew(path)) await filesAppeared(ctx, [uri]);
+  else await filesOnDisk.inTurn(async () => { if (await filesOnDisk.isNew(path)) await takeIn(ctx, [uri]); });
 }
 
 // ---------------------------------------------------------------------------

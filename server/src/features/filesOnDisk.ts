@@ -26,6 +26,9 @@ export class FilesOnDisk {
   private readonly found = new Map<string, ReadonlySet<string>>();
   private readonly told = new Set<string>();
   private readonly appeared = new Set<string>();
+  /** How often the index took in files that appeared. */
+  takenIn = 0;
+  private settling: Promise<void> = Promise.resolve();
 
   /** What `find` answers, or its last answer to the same question. Null when it failed. */
   async list(question: string, find: () => Promise<readonly string[] | null>): Promise<readonly string[] | null> {
@@ -34,8 +37,24 @@ export class FilesOnDisk {
     const { changes } = this;
     const files = await find();
     if (files && this.isWatched && changes === this.changes) this.lists.set(question, files);
-    if (files && !this.isWatched) await this.noteNew(question, files);
+    if (files && !this.isWatched) await this.inTurn(() => this.noteNew(question, files));
     return files;
+  }
+
+  /**
+   * One after the other: taking in a file empties the tables of those that
+   * named it, and a query that read them meanwhile would miss their uses.
+   */
+  async inTurn(work: () => Promise<void>): Promise<void> {
+    const done = this.settling.then(work);
+    // Whoever asked for the work gets its error; the next in turn only waits.
+    this.settling = done.catch(() => {});
+    await done;
+  }
+
+  /** When all that was begun is taken in. */
+  settled(): Promise<void> {
+    return this.settling;
   }
 
   private async noteNew(question: string, files: readonly string[]): Promise<void> {
