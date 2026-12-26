@@ -22,7 +22,7 @@ import type { MacroUses } from "./macroUses";
 import { maskLiteralsAndComments } from "../util/maskLiterals";
 
 const DIRECTIVE = /#.*\S/;
-/** What the preprocessor and the lexer report is not in the syntax tree. */
+/** What the preprocessor and the lexer report is not in the syntax tree. With a group, the group is the place, and ends the match. */
 const TEXTS: Readonly<Record<string, RegExp>> = {
   "message-directive": DIRECTIVE,
   "malformed-directive": DIRECTIVE,
@@ -30,11 +30,11 @@ const TEXTS: Readonly<Record<string, RegExp>> = {
   "unknown-charset": DIRECTIVE,
   "unknown-pragma": DIRECTIVE,
   "unbalanced-conditional": DIRECTIVE,
-  "include-not-found": /(?<=#\s*include\s*)\S.*\S/,
+  "include-not-found": /#\s*include\s*(\S.*\S)/,
   "merge-conflict": /\S.*\S/,
   // A literal that goes on from the line above has no quote on this one.
-  "unterminated-literal": /["'][^"']*$|(?<=^\s*)[^"'\s][^"']*$/,
-  "unknown-directive": /(?<=#\s*)\S+/,
+  "unterminated-literal": /["'][^"']*$|^\s*([^"'\s][^"']*)$/,
+  "unknown-directive": /#\s*(\S+)/,
   "empty-character-constant": /''/,
   "invalid-digits": /\\(?:x[\da-f]+|[du]?\d+)/i,
   "else-without-if": /\belse\b/,
@@ -129,7 +129,10 @@ export class MessagePlaces {
   private inText({ message }: PikeDiagnostic, code: string, row: number, nth: number): Range | null {
     if (code === "unterminated-comment") return this.unclosedComment(row);
     const text = TEXTS[code]?.exec(this.lines[row]);
-    if (text) return range(row, text.index, text.index + text[0].length);
+    if (text) {
+      const end = text.index + text[0].length;
+      return range(row, end - (text[1] ?? text[0]).length, end);
+    }
     if (code === "missing-token") {
       if (message.endsWith("after default.")) return this.word(row, "default");
       const closer = mismatches(this.code().slice(0, row + 1), /'(.+)'/.exec(message)?.[1] ?? "")[nth];
@@ -174,7 +177,7 @@ export class MessagePlaces {
     const first = /\w+|\S/.exec(code[row]);
     if (first) return range(row, first.index, first.index + first[0].length);
     for (let above = row - 1; above >= 0; above--) {
-      const last = /(?:\w+|\S)(?=\s*$)/.exec(code[above]);
+      const last = /(?<!\w)\w+$|\S$/.exec(code[above].trimEnd());
       if (last) return range(above, last.index, last.index + last[0].length);
     }
     return null;

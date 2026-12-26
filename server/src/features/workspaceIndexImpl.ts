@@ -182,7 +182,7 @@ export function parsePikeVersion(
   if (!root) return null;
 
   if (content.match(/#pike\s+__REAL_VERSION__/)) {
-    const homeVersion = pikeHome.match(/(\d+)\.(\d+)/);
+    const homeVersion = pikeHome.match(/(?<!\d)(\d+)\.(\d+)/);
     if (homeVersion) {
       return { major: parseInt(homeVersion[1], 10), minor: parseInt(homeVersion[2], 10) };
     }

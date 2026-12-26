@@ -75,7 +75,7 @@ export function buildAutodocCompletion(
     },
     documentation: {
       kind: MarkupKind.Markdown,
-      value: "```pike\n" + newText.replace(/\$\{\d+:([^}]*)\}/g, "$1") + "\n```",
+      value: "```pike\n" + newText.replace(/\$\{\d+:((?:(?!\$\{)[^}])*)\}/g, "$1") + "\n```",
     },
   };
 }

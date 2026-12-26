@@ -14,7 +14,7 @@ import type { ReceiverSource } from "./receiverText";
 import { stringLiterals, type StringLiteral } from "./stringLiterals";
 
 /** `#include` with its path in `<>` or quotes. */
-export const INCLUDE = /^[ \t]*#[ \t]*include[ \t]*(?:<([^>\n]+)>|"([^"\n]+)")/gm;
+export const INCLUDE = /^[ \t]*#[ \t]*include[ \t]*(?:<([^>\n\r\u2028\u2029]+)>|"([^"\n\r\u2028\u2029]+)")/gm;
 /** What makes the string after it the path of a program or folder, whatever its extension. */
 export const BEFORE_PATH = /(?:\binherit|\bimport|\(\s*program\s*\))\s*$/;
 export const BEFORE_PATH_CHARS_MAX = 40;
@@ -27,7 +27,7 @@ const DEFINE = /^[ \t]*#[ \t]*define\b/;
 /** Its words are text: `#error dog.pike is gone`. */
 const MESSAGE_DIRECTIVE = /^[ \t]*#[ \t]*(?:error|warning|pragma|charset|pike|line)\b/;
 /** The path in `<>` of a directive. */
-const ANGLE = /^[ \t]*#[ \t]*(include|string|define)\b([^\n<]*)<([^<>\n]*)>/gm;
+const ANGLE = /^[ \t]*#[ \t]*(include|string|define)\b([^\n\r\u2028\u2029<]*)<([^<>\n\r\u2028\u2029]*)>/gm;
 const MACRO_BODY = /^[ \t]*#[ \t]*define[ \t]+\w+[ \t]+(?=\S)([^\n]*)/gm;
 
 /** What makes a program or path of the string in it. */
@@ -119,9 +119,15 @@ export class FileName {
 
   /** `dog.pike` as a word: not that of `hotdog.pike` or `dog.pike2`. */
   readonly whole = lazy(() => new RegExp(`(?<![\\w.-])${this.word}\\${this.extension}(?![\\w-])`));
-  /** `Dog` in a string that is a module path and nothing else: `Zoo.Dog.Klass`. */
-  readonly modulePath = lazy(() => new RegExp(`(?<=^(?:\\w*\\.)*)${this.word}(?=(?:\\.\\w+)*$)`));
   readonly listed = lazy(() => new RegExp(`(?<![\\w.-])${this.word}(?![\\w.-])`));
+
+  /** Where `Dog` starts in a string that is a module path and nothing else: `Zoo.Dog.Klass`; or -1. */
+  inModulePath(text: string): number {
+    const names = text.split(".");
+    const own = names.indexOf(this.stem);
+    if (own < 0 || !names.every((name, index) => index === own || (/^\w*$/.test(name) && (index < own || name !== "")))) return -1;
+    return names.slice(0, own).reduce((start, name) => start + name.length + 1, 0);
+  }
 
   /** Where the name starts in a path that ends in the file, or -1. `inherit "dog"` finds `dog.pike`. */
   endOf(path: string, isProgramPath: boolean): number {
@@ -194,8 +200,8 @@ function statementBefore({ code }: ReceiverSource, offset: number): string {
 function possiblePath({ code }: ReceiverSource, { value, end }: StringLiteral, name: FileName): number {
   const path = name.endOf(value, true);
   if (path >= 0) return path;
-  const module = value.length > MODULE_PATH_CHARS_MAX ? null : name.modulePath().exec(value);
-  if (module) return module.index;
+  const module = value.length > MODULE_PATH_CHARS_MAX ? -1 : name.inModulePath(value);
+  if (module >= 0) return module;
   // `"dog cat" / " "` is a list of names.
   return /^\s*\/(?![/*])/.test(code.slice(end, end + BEFORE_PATH_CHARS_MAX)) ? name.listed().exec(value)?.index ?? -1 : -1;
 }
@@ -248,16 +254,17 @@ export function importsOf(source: ReceiverSource): string[] {
   return [...folders.map(({ value }) => `"${value}"`), ...modules];
 }
 
-const STRING = /"((?:\\.|[^"\\])*)"/g;
+/** With the quote that ends it, or the end of the text. */
+const STRING = /"((?:\\[^]|[^"\\])*)("?)/g;
 
 /** Every string on one line, with its quotes, and where it starts. The masked code tells it from quotes in a comment. */
 export function stringsOf({ text, code }: ReceiverSource): Array<{ at: number; quoted: string; string: string }> {
   return [...code.matchAll(/0+/g)].flatMap(({ index: start, 0: { length } }) =>
-    [...text.slice(start, start + length).matchAll(STRING)].map(({ index, 0: quoted, 1: string }) => ({ at: start + index, quoted, string })));
+    [...text.slice(start, start + length).matchAll(STRING)].filter(({ 1: string, 2: end }) => end !== "" && !string.includes("\\\n")).map(({ index, 0: quoted, 1: string }) => ({ at: start + index, quoted, string })));
 }
 
 /** Does a text name a file by where it lies itself? */
 export function namesBeside({ text, code }: ReceiverSource): boolean {
   return /^[ \t]*#[ \t]*(?:include|string)[ \t]*"/m.test(text) || /\b(?:inherit|import)\s*[.0]|\(\s*program\s*\)\s*0/.test(code) ||
-    /(?:^[^\S\n\r]*|[^\w)\].\s]\s*)\.[A-Za-z_]/m.test(code);
+    /(?:^[ \t]*|[^\w)\].\s]\s*)\.[A-Za-z_]/m.test(code);
 }

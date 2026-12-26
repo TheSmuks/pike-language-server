@@ -204,10 +204,11 @@ export function extractParamsFromPredefType(raw: string): string | null {
  */
 export function extractParamsFromStdlibSignature(signature: string): string | null {
   // Match returnType functionName(params) pattern
-  const match = signature.match(/\(([^)]*)\)\s*$/);
-  if (!match) return null;
+  const text = signature.trimEnd();
+  const open = text.indexOf("(", text.lastIndexOf(")", text.length - 2) + 1);
+  if (open < 0 || !text.endsWith(")")) return null;
 
-  const paramList = match[1].trim();
+  const paramList = text.slice(open + 1, -1).trim();
   if (!paramList) return "";
 
   // Split params by comma, handling nested parens/angles
@@ -219,8 +220,8 @@ export function extractParamsFromStdlibSignature(signature: string): string | nu
     const part = paramParts[i].trim();
     if (!part || part === "void") continue;
     // Try to extract the param name (last word after type)
-    const nameMatch = part.match(/(\w+)\s*$/);
-    const label = nameMatch ? nameMatch[1] : part;
+    const nameMatch = part.match(/(?<!\w)\w+$/);
+    const label = nameMatch ? nameMatch[0] : part;
     placeholders.push(`\${${i + 1}:${label}}`);
   }
 

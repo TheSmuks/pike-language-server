@@ -144,12 +144,18 @@ function sanitizeLogText(text: string): string {
   out = out.replace(/file:\/\/(?:\/)?[^\s)\]"']+/g, "<file-uri>");
 
   // Unix absolute paths (best-effort): /a/b, /home/user/project/file.pike
-  out = out.replace(/(^|[\s(\["'])\/(?:[^\s/]+\/)+[^\s)\]"']+/g, "$1<path>");
+  out = out.replace(/(?<![^\s(\["'])\/[^\s/]+\/(\S*)/g, (all: string, rest: string) => redactedPath(all, rest, /^(?:.*\/)?[^)\]"']+/));
 
   // Windows absolute paths: C:\Users\name\file
-  out = out.replace(/\b[A-Za-z]:\\(?:[^\\\s]+\\)+[^\\\s)\]"']+/g, "<path>");
+  out = out.replace(/\b[A-Za-z]:\\[^\\\s]+\\(\S*)/g, (all: string, rest: string) => redactedPath(all, rest, /^(?:.*\\)?[^\\)\]"']+/));
 
   return out;
+}
+
+/** `rest` is all up to the next white space, so that no part of it is read again as the start of another path. */
+function redactedPath(all: string, rest: string, inPath: RegExp): string {
+  const [path] = inPath.exec(rest) ?? [];
+  return path === undefined ? all : `<path>${rest.slice(path.length)}`;
 }
 
 /**

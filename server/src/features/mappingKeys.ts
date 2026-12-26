@@ -69,7 +69,7 @@ export function keyUses({ root, table }: KeyFile, receiver: KeyReceiver): KeyUse
   if (!body || !WHOLE_CHAIN.test(receiver.text) || body.endIndex - body.startIndex > FUNCTION_CHARS_MAX) return [];
   const { text } = body;
   const code = codeOf(text);
-  const names = receiver.text.split(new RegExp(ARROW, "u"));
+  const names = receiver.text.split(/->\??|\?->/).map(name => name.trim());
   const uses: KeyUse[] = [];
   const locate = locator(text, body);
   const isSame = sameVariable(table, names[0], receiver.start, body);

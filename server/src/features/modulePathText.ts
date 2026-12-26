@@ -78,7 +78,7 @@ const PATH_CHARS_MAX = 500;
 export function dottedPathTo(code: string, offset: number, name: string): string | null {
   const before = code.slice(Math.max(0, offset - PATH_CHARS_MAX), offset).trimEnd();
   if (!before.endsWith(".")) return null;
-  const text = before.replace(/(?<!\w)(\w*)\s*\.\s*/g, (_all, word: string) => PIKE_KEYWORDS.has(word) ? `${word} .` : `${word}.`);
+  const text = before.replace(/(?:(?<!\w)(\w+)|(?<!\s))\s*\.\s*/g, (_all, word = "") => PIKE_KEYWORDS.has(word) ? `${word} .` : `${word}.`);
   return modulePathAtPosition(text + name, text.length);
 }
 

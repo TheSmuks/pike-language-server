@@ -22,12 +22,12 @@ import { holds } from "./scope-helpers";
 const SELF = String.raw`\bthis(?:_object\s*\(\s*\))?`;
 /** In code whose strings are zeros, so that `this["name"]` is `this[000000]`. */
 const LOOKUP = new RegExp(String.raw`\b(?:indices|values)\s*\(\s*${SELF}\s*\)|${SELF}\s*(?:->)?\[(?!\s*0+\s*\])`, "g");
-/** What a function asks of a name: a glob, a start or an end. */
+/** What a function asks of a name: a glob, a start or an end. Where the same is asked in a call's arguments, that begins anew. */
 const ASKED = new RegExp([
   String.raw`\bglob\s*\(\s*"(?<glob>[\w*?]+)"`,
-  String.raw`\bhas_prefix\s*\([^;"]*,\s*"(?<start>\w+)"`,
-  String.raw`\bhas_suffix\s*\([^;"]*,\s*"(?<end>\w+)"`,
-  String.raw`\bsscanf\s*\([^;"]*,\s*"(?<scanned>\w+)%\w`,
+  String.raw`\bhas_prefix\s*\((?:(?!\bhas_prefix\b)[^;"])*,\s*"(?<start>\w+)"`,
+  String.raw`\bhas_suffix\s*\((?:(?!\bhas_suffix\b)[^;"])*,\s*"(?<end>\w+)"`,
+  String.raw`\bsscanf\s*\((?:(?!\bsscanf\b)[^;"])*,\s*"(?<scanned>\w+)%\w`,
   String.raw`${SELF}\s*(?:->)?\[\s*"(?<added>\w+)"\s*\+`,
 ].join("|"), "g");
 

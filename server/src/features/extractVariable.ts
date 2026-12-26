@@ -129,7 +129,7 @@ function nameFor(selected: Node): string {
   for (let only = node.child(0); only?.isNamed && node.childCount === 1; only = node.child(0)) node = only;
   if (node.type !== "postfix_expr") return "extracted";
   const isCall = node.child(1)?.type === "(";
-  const last = /[A-Za-z_]\w*$/.exec((isCall ? node.child(0) : node)?.text ?? "")?.[0];
+  const last = /(?<!\w)[A-Za-z_]\w*$/.exec((isCall ? node.child(0) : node)?.text ?? "")?.[0];
   if (!last) return "extracted";
   return isCall ? `${last}Result` : last;
 }

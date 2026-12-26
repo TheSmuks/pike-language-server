@@ -104,7 +104,7 @@ export class CandidateFinder {
   /** Of several places, those that agree with the types in the message. */
   private fitting(spans: Span[], { message, expected_type, actual_type }: PikeDiagnostic): Span[] {
     if (spans.length < 2) return spans;
-    const [, strictActual, strictExpected] = /^An expression of type (.+) cannot be assigned to a variable of type (.+)\.$/s.exec(message) ?? [];
+    const [, strictActual, strictExpected] = /^An expression of type (.+) cannot be assigned to a variable of type (.+)$/s.exec(message.replace(/\.$/, "")) ?? [];
     const expected = expected_type ?? strictExpected;
     const ofType = spans.filter(({ type }) => type !== undefined && type === expected);
     const candidates = ofType.length > 0 ? ofType : spans;

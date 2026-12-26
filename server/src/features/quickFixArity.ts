@@ -81,7 +81,7 @@ function callsTo(
     .filter(call => call.child(1)?.type === "(" && call.lastChild?.type === ")" &&
       call.startPosition.row <= row && call.endPosition.row >= row)
     .filter(call => {
-      const name = /(\w+)\s*$/.exec(call.child(0)?.text ?? "")?.[1];
+      const name = /(?<!\w)\w+$/.exec((call.child(0)?.text ?? "").trimEnd())?.[0];
       return name !== undefined && (name === callee || callee.endsWith(`_${name}`));
     })
     .map(call => ({ call, args: argumentsOf(call) }))

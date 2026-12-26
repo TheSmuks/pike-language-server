@@ -4,10 +4,10 @@
  * Goal: none of them reads the text of a file again for each part of it. Three
  * such places blocked the server for seconds on 40 KB of hex in one string, or
  * on 800 arms of `else if` (reviews of #403 and #406), and every other request
- * waited as long. Method: twice the input may cost less than three times the CPU
- * time; quadratic work costs four times. It is asked over two doublings, half
- * the size and twice the size, so less than nine times where work in proportion
- * costs four and quadratic work sixteen: noise does not reach that far.
+ * waited as long. Method: the same is asked at half the size and at twice the
+ * size. Work in proportion costs four times the CPU time then, work that grows
+ * with the power 1.5 eight times and quadratic work sixteen. Seven is allowed:
+ * the most that was measured in one try is 5.5, for the keys of a mapping.
  * CPU time of the process, not wall time, and the least of a few tries, so that
  * a busy machine does not fail it. A second request is sent right behind the
  * first, and what it has to wait for grows no faster either.
@@ -16,8 +16,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestServer, waitForIndexed, type TestServer } from "../lsp/helpers";
 
-/** Three for each of two doublings. */
-const GROWTH_MAX = 3 ** 2;
+/** For two doublings. */
+const GROWTH_MAX = 7;
 /** Below this the work that does not depend on the input counts for too much. */
 const CPU_MS_MIN = 20;
 const TRIES_MAX = 4;
@@ -95,7 +95,7 @@ const least = (one: Cost, other: Cost): Cost => (
   { answer: Math.min(one.answer, other.answer), secondAnswer: Math.min(one.secondAnswer, other.secondAnswer) });
 const growth = (small: number, large: number): number => large / Math.max(small, CPU_MS_MIN);
 
-describe("twice the input costs less than three times the CPU", () => {
+describe("four times the input costs less than seven times the CPU", () => {
   const cases = Object.keys(SHAPES).flatMap(shape => METHODS.map((method): [string, string] => [method, shape]));
   test.each(cases)("%s, %s", async (method, shape) => {
     const { size, code } = SHAPES[shape];

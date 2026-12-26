@@ -99,7 +99,7 @@ async function expressionToAsk(
 /** `source` with `x` for the member's name, so that typing the name asks the same question. */
 function withPlainMember(source: string, at: Location): string {
   const offset = TextDocument.create("", "pike", 0, source).offsetAt(at);
-  const [before] = /\w*$/.exec(source.slice(Math.max(0, offset - 256), offset)) ?? [""];
+  const [before] = /(?<!\w)\w*$/.exec(source.slice(Math.max(0, offset - 256), offset)) ?? [""];
   const [after] = /^\w*/.exec(source.slice(offset, offset + 256)) ?? [""];
   return `${source.slice(0, offset - before.length)}x${source.slice(offset + after.length)}`;
 }

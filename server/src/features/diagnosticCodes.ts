@@ -48,7 +48,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
   "callback-type-mismatch": /^Type mismatch for callback function /,
   "prototype-mismatch": /^Prototype doesn't match for function /,
   "multi-assignment-count": /^Argument count mismatch for multi-assignment\.$/,
-  "invalid-soft-cast": /^Soft cast of .+ to .+ isn't a valid cast\.$/s,
+  "invalid-soft-cast": /^Soft cast of (?=.+ to ).+ isn't a valid cast\.$/s,
   "redundant-soft-cast": /^Soft cast .*is a noop\.$/s,
   "unequal-replace": /^(?:Optimizer failure in replace\(\)|Replace must have equal-sized from and to arrays)\.$/,
   "bad-format-string": /^(?:Error in (?:sscanf )?format string|Unknown sscanf token|Expected \] in format string)/,

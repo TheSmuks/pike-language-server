@@ -197,7 +197,7 @@ async function scanned(
   texts: WorkspaceTexts, path: string, name: FileName, turn: RequestTurn,
 ): Promise<{ files: string[]; reach: Reach; pasted: PastedPart[] }> {
   const reach: Reach = { loads: false, indexesFolder: false, includesMacro: false };
-  const folder = /([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
+  const folder = /(?<![^/\\])([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
   // `Zoo[name]`, `indices(Zoo)`, `object z = Zoo;`, and `this[name]` in the folder's own module.pmod.
   const folderAsValue = folder && isIdentifier(folder)
     ? new RegExp(`(?<!\\w)(?:${folder}(?!\\w|\\s*(?:\\.|->|::))|this(?:_object|_module)?(?:\\s*\\(\\s*\\))?\\s*\\[)`) : null;

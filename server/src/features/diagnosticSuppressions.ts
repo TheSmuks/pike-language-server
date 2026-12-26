@@ -13,7 +13,7 @@ import { parse, type Tree } from "../parser";
 import { DIAGNOSTIC_CODES, type ServerCode } from "./diagnosticCodes";
 import { changeMessages, type Finding } from "./diagnosticFindings";
 
-const COMMENT = /^\s*\/\/\s*pike-lsp:\s*([\w-]*)\s*(.*)$/;
+const COMMENT = /^\s*\/\/\s*pike-lsp:\s*([\w-]*)(.*)$/s;
 const LINE_END = /\r?\n/;
 const NEXT_LINE = "ignore-next-line";
 const WHOLE_FILE = "ignore-file";

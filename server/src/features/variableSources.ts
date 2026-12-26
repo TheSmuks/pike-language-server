@@ -16,7 +16,7 @@ const DOC_LINES_MAX = 200;
 const ASSIGNMENTS_MAX = 8;
 
 const DOC_LINE = /^\s*\/\/!/;
-const DOCUMENTED = /^\s*\/\/!\s*@decl\s+(?:(?:protected|private|public|final|static|local|optional|inline)\s+)*(\S.*?)\s*\b(\w+)\s*;?\s*$/;
+const DOCUMENTED = /^\s*\/\/!\s*@decl\s+(?:(?:protected|private|public|final|static|local|optional|inline)\s+)*(\S.*)$/s;
 
 /**
  * The type that the doc comment right above or below gives the variable, as in
@@ -30,8 +30,10 @@ export function documentedType(lines: readonly string[], { name, range, nameRang
     for (let read = 0; read < DOC_LINES_MAX; read++) {
       line += step;
       if (!DOC_LINE.test(lines[line] ?? "")) break;
-      const [, type, documented] = DOCUMENTED.exec(lines[line]) ?? [];
-      if (documented === name) return type;
+      const [, declaration = ""] = DOCUMENTED.exec(lines[line]) ?? [];
+      const typeAndName = declaration.trimEnd().replace(/;$/, "").trimEnd();
+      const [documented] = /(?<!\w)\w+$/.exec(typeAndName) ?? [];
+      if (documented === name) return typeAndName.slice(0, -name.length).trimEnd() || null;
     }
   }
   return null;

@@ -66,7 +66,7 @@ export function stripAttributes(text: string): string {
   let out = text;
   // Bounded: each pass removes one attribute; the data has at most a handful.
   for (let i = 0; i < 16; i++) {
-    const next = out.replace(/__attribute__\("[^"]*",\s*([^()]*)\)/, "$1");
+    const next = out.replace(/__attribute__\("[^"]*",([^()]*)\)/, (_, type: string) => type.trimStart());
     if (next === out) break;
     out = next;
   }

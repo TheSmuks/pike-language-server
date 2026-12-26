@@ -92,7 +92,7 @@ async function keysFor(
 function finishedIndex(root: Node, source: string, offset: number, receiverStart: number): string {
   const closed = /^[^"\\\n]*"\s*\]?/.exec(source.slice(offset, offset + 200))?.[0].length ?? 0;
   const after = source.slice(offset + closed);
-  const isLineEnd = /^[^\S\n]*[)\]]*[^\S\n]*(?:\n|$)/.exec(after);
+  const isLineEnd = /^[^\S\n]*(?:[)\]]+[^\S\n]*)?(?:\n|$)/.exec(after);
   const closers = isLineEnd ? `${openBracketsBefore(root, source, receiverStart)};` : "";
   return `${source.slice(0, offset)}"]${closers}${after.slice(isLineEnd ? isLineEnd[0].trimEnd().length : 0)}`;
 }

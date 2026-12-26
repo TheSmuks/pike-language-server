@@ -98,7 +98,7 @@ function cleanPikeType(type: string): string {
   // Remove full-range constraints — `int(2..2147483647)` → `int`
   result = result.replace(/\bint\(\d+\.\.\d+\)/g, "int");
   // Collapse whitespace around |
-  result = result.replace(/\s*\|\s*/g, "|");
+  result = result.split("|").map(part => part.trim()).join("|");
   // void|int means optional parameter — display as `void|int`
   return result;
 }
@@ -267,8 +267,8 @@ export function getSource(uri: string, documents: TextDocuments<TextDocument>): 
 /** Declarations whose first brace opens a body, which hover leaves out. */
 const KINDS_WITH_BODY: ReadonlySet<string> = new Set(["function", "method", "class", "enum"]);
 
-/** A string or character, which stays, or a comment, which goes. */
-const LITERAL_OR_COMMENT = /("(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\\n])+')|\/\*[\s\S]*?\*\/|\/\/.*/g;
+/** A string or character, which stays, or a comment, which goes. One without an end goes on to the end of the text. */
+const LITERAL_OR_COMMENT = /("(?:\\[\s\S]|[^"\\])*"?|'(?:\\.|[^'\\\n])+'?)|\/\*[\s\S]*?(?:\*\/|$)|\/\/.*/g;
 
 /** Extract and clean the declaration signature from source lines. */
 function extractSignature(
@@ -300,10 +300,10 @@ function extractSignature(
     }
     raw = parts.join("\n");
   }
-  const text = raw.replace(LITERAL_OR_COMMENT, "$1").replace(/\s*;\s*$/, "").trim();
+  const text = raw.replace(LITERAL_OR_COMMENT, "$1").trimEnd().replace(/;$/, "").trim();
   // A property (int `size() { … }) is a variable to every reader, with a body.
   const isProperty = lines[decl.nameRange.start.line]?.[decl.nameRange.start.character] === "`";
-  if (KINDS_WITH_BODY.has(decl.kind) || isProperty) return text.replace(/\s*\{[\s\S]*$/, "");
+  if (KINDS_WITH_BODY.has(decl.kind) || isProperty) return text.replace(/\{[\s\S]*$/, "").trimEnd();
   // Any other brace is part of a value. A long value is cut, and says so.
   return text.includes("\n") ? text.replace(/\{[\s\S]*$/, "{ …") : text;
 }

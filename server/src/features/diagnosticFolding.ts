@@ -276,6 +276,6 @@ function stepOperator(node: Node, parent: Node): Step {
 
 /** Pike leaves an argument without a value out. */
 function tooFewArguments(list: Node): RegExp {
-  const name = /([\p{L}\p{N}_]+)\s*$/u.exec(list.parent?.child(0)?.text ?? "")?.[1] ?? "\\S+";
+  const name = /(?<![\p{L}\p{N}_])[\p{L}\p{N}_]+$/u.exec((list.parent?.child(0)?.text ?? "").trimEnd())?.[0] ?? "\\S+";
   return new RegExp(`^Too few arguments to ${name} `, "u");
 }
