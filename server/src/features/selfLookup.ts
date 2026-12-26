@@ -23,7 +23,7 @@ const SELF = String.raw`\bthis(?:_object\s*\(\s*\))?`;
 const LOOKUP = new RegExp(String.raw`\b(?:indices|values)\s*\(\s*${SELF}\s*\)|${SELF}\s*(?:->)?\[(?!\s*0+\s*\])`, "g");
 /** What a function asks of a name: a glob, a start or an end. */
 const ASKED = new RegExp([
-  String.raw`\bglob\s*\(\s*"(?<glob>[\w*?]+)"`,
+  String.raw`\bglob\s*\(\s*"(?<glob>[^"\\]+)"`,
   String.raw`\bhas_prefix\s*\([^;"]*,\s*"(?<start>\w+)"`,
   String.raw`\bhas_suffix\s*\([^;"]*,\s*"(?<end>\w+)"`,
   String.raw`\bsscanf\s*\([^;"]*,\s*"(?<scanned>\w+)%\w`,
@@ -115,6 +115,24 @@ export function canMean(asked: AskedNames, name: string): boolean {
         : name.startsWith(start ?? scanned ?? added ?? ""));
 }
 
+/** As `glob()` does: `*` is any text and `?` one letter. No pattern search, which a glob of many stars holds up for minutes. */
 function globMatches(glob: string, name: string): boolean {
-  return new RegExp(`^${glob.replaceAll("*", ".*").replaceAll("?", ".")}$`, "u").test(name);
+  let at = 0;
+  let from = 0;
+  let star = -1;
+  let starFrom = 0;
+  while (from < name.length) {
+    if (glob[at] === "*") {
+      star = at++;
+      starFrom = from;
+    } else if (glob[at] === "?" || glob[at] === name[from]) {
+      at++;
+      from++;
+    } else if (star >= 0) {
+      // The last star takes one letter more; the ones before it need not.
+      at = star + 1;
+      from = ++starFrom;
+    } else return false;
+  }
+  return /^\**$/.test(glob.slice(at));
 }

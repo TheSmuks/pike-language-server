@@ -69,11 +69,11 @@ export async function foundByName(
   return null;
 }
 
-/** Is a variable set to something that names one of the program files? */
+/** Is a variable set to something with the path of one of the files, as in `(object)"lib.pike"`? `Lib()` has a type. */
 function isMadeFrom(variable: string, programFiles: readonly string[], text: string): boolean {
   if (programFiles.length === 0 || !/^\w+$/.test(variable)) return false;
   return [...text.matchAll(new RegExp(String.raw`\b${variable}\s*=([^=;][^;]*)`, "g"))].some(([, value]) =>
-    programFiles.some(name => hasWord(value, name)));
+    [...value.matchAll(/"(?:[^"\n]*\/)?(\w+)(?:\.p(?:ike|mod))?"/g)].some(([, file]) => programFiles.includes(file)));
 }
 
 /** Finding them reads every file: once for each version of it. */
@@ -130,7 +130,7 @@ export function findersOf(index: WorkspaceIndex, name: string): (text: string) =
       if (owner) owners.add(owner.decl.name);
     }
   }
-  return text => [LISTED, PUT_TOGETHER].some(pattern => text.search(pattern) >= 0) && [...owners].some(owner => hasWord(text, owner));
+  return text => [...owners].some(owner => hasWord(text, owner)) && [LISTED, PUT_TOGETHER].some(pattern => text.search(pattern) >= 0);
 }
 
 const placeAt = ({ table, uri }: SourceFile, loc: Location): Place =>
