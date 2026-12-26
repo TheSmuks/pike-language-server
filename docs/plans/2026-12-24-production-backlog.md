@@ -405,7 +405,7 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Corpus: `audit:rename`, `audit:references` and `audit:rename-used` give the numbers of `main` (0 broken, 0 uses missing, 21 needless refusals of 1,000).
   - Roxen 6.1, 400 declarations: renamed 142 → 138 (−2.8 %). The four new refusals each name a place that looks members up by name. Five more renames edit 1 to 8 places that `main` left out in a long session.
   - Flow typing changed none of the 400 answers: 85bff4f and e95e981 give the same. That is what its ADR says, since rename uses declared types only.
-  - Time on the same 400: median 270 → 247 ms, p95 977 → 1,588 ms, all together 142 → 158 s. The first rename of a session for a member whose class many files name reads those files: `transform_from_form` 0.6 → 3.4 s, once.
+  - Time on the same 400: median 270 → 247 ms, p95 977 → 1,588 ms, all together 142 → 158 s. The sample opens the file again for every rename, and that is where the time goes: the first rename after a file is opened now also reads the files that name its class and look members up by name. In `RXML.pmod`, 24 of the 400, that is 1.0 → 1.6 s each. The first of a session for `transform_from_form` takes 3.4 s instead of 0.6 s. A second rename in the open file takes as long as before.
   - Cost against `main` (`compare-builds.mjs`): CPU 1.012, heap after a collection 1.008, peak RSS 1.000.
   - #409 stays open: names compared with a `get_dir()` list of another file, parts of a name (`"plug_" + n`, `lower_case(n)`), a load through an inherited `write()`, `sscanf` into a list, and a macro that pastes two arguments apart have no message.
 

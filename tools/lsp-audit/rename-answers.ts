@@ -42,7 +42,8 @@ export type StateAnswers = ReadonlyMap<string, RenameAnswer>;
 
 /**
  * Every reason the server gives for a refusal. Anything else, a timeout or "no
- * renamable symbol", tells a user nothing and counts as a failure.
+ * renamable symbol", tells a user nothing and counts as a failure. So does "The
+ * files were changing": nothing changes them in a sweep.
  */
 const REASONS = [
   /is the name of a file/, /registered with add_constant/, /declared outside the workspace/, /Pike itself calls/,
