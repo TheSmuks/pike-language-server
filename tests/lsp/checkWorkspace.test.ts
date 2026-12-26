@@ -292,7 +292,7 @@ describe.skipIf(!pikeAvailable)("check workspace", () => {
     writeFileSync(join(root, "Dep.pmod"), "void create() { _exit(1); }\n");
     onDisk(server, join(root, "Dep.pmod"), FileChangeType.Changed);
     await poll(() => messages(server).find((text) => text.startsWith("1 Pike file with problems could not be checked again")));
-    expect(pushed(server, x)?.map(({ severity }) => severity)).toEqual([4]);
+    expect(pushed(server, x)?.map(({ code }) => code).sort()).toEqual(["file-not-compiled", "unused-parameter"]);
     // Nothing more is lost by the next change, so nothing more is said.
     onDisk(server, join(root, "Dep.pmod"), FileChangeType.Changed);
     await poll(() => checksAgain(server) === 2 || null);

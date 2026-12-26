@@ -8,6 +8,7 @@
 
 import { CancellationToken, MessageType, ShowMessageNotification, type WorkDoneProgressReporter } from "vscode-languageserver/node";
 import type { FileAnswer, FilesAnswer, WorkspaceJob } from "../check/jobProtocol";
+import type { ServerCode } from "../features/diagnosticCodes";
 import { isPikeAllowed } from "../features/pikeTrust";
 import type { ServerContext } from "../serverContext";
 import { logInfo, logWarn } from "../util/errorLog";
@@ -27,6 +28,10 @@ const RECHECK_AFTER_MS = 500;
 const REPORT_EVERY_MS = 100;
 
 type ProgressWithToken = WorkDoneProgressReporter & { token: CancellationToken };
+
+/** That Pike has not compiled the file is no problem that was found in it. */
+const problemCount = ({ diagnostics }: Pick<FileAnswer, "diagnostics">): number =>
+  diagnostics.filter(({ code }) => code !== ("file-not-compiled" satisfies ServerCode)).length;
 
 export interface WorkspaceCheckLimits { filesMax: number; timeMs: number }
 
@@ -233,8 +238,9 @@ export class WorkspaceCheck {
     const job = this.run([...left], ({ files }) => { found = new Set(files); }, (file) => {
       left.delete(file.path);
       // The server finds some problems without Pike. With fewer than before, some of the others are lost.
-      const before = this.listed.get(realPathOf(file.uri) ?? "")?.diagnostics.length ?? 1;
-      if (file.notChecked?.kind === "failed" && file.diagnostics.length < before) unanswered++;
+      const listed = this.listed.get(realPathOf(file.uri) ?? "");
+      const before = listed ? problemCount(listed) : 1;
+      if (file.notChecked?.kind === "failed" && problemCount(file) < before) unanswered++;
       this.take(file);
     });
     const end = await job.ended;
