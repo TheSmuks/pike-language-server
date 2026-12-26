@@ -1,7 +1,7 @@
 /** Completion of the keys of a mapping, after `args->` and in `args["` (ADR 0067). */
 
 import { CompletionItemKind, type CompletionItem } from "vscode-languageserver/node";
-import type { Node } from "web-tree-sitter";
+import type { Node, Tree } from "web-tree-sitter";
 import { padSortKey } from "./completion-items";
 import type { Caret } from "./completion-members";
 import { readText, resolutionFor } from "./completion-resolution";
@@ -63,20 +63,20 @@ export async function completeKeys(caret: Caret, lineText: string, ctx: Completi
   const tree = parse(source);
   try {
     const table = buildSymbolTable(tree, ctx.uri, 0, undefined, source);
-    return await keysFor({ at, source, root: tree.rootNode, table }, index, isClosed ? rest.length : 0, isClosed, ctx);
+    return await keysFor({ at, source, root: tree.rootNode, table }, index, isClosed ? rest.length : 0, isClosed, ctx, () => tree.copy());
   } finally {
     tree.delete();
   }
 }
 
-/** The items, each in the place of the string from its start to `restLength` after the caret. */
+/** The items, each in the place of the string from its start to `restLength` after the caret. `read` gives the tree of a source that is not the document's. */
 async function keysFor(
   { at, source, root, table }: KeyFile & { at: Location; source: string }, { receiver, start }: OpenIndex,
-  restLength: number, isClosed: boolean, ctx: CompletionContext,
+  restLength: number, isClosed: boolean, ctx: CompletionContext, read?: () => Tree,
 ): Promise<CompletionItem[]> {
   const typer = new ExpressionTyper(resolutionFor(table, ctx), async uri => uri === ctx.uri ? source : await readText(ctx, uri), { flow: {} });
   try {
-    await typer.sources.treeOf(ctx.uri, ctx.uri, source === ctx.source ? undefined : text => parse(text));
+    await typer.sources.treeOf(ctx.uri, ctx.uri, read);
     const place = { table, uri: ctx.uri, scopeId: scopeAt(table, receiver.start), at: { line: at.line, character: start } };
     const valueType = await mappingValueType(typer, await typer.written(receiver.text, place));
     if (valueType === null) return [];

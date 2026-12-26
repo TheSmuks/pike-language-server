@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Parser } from "web-tree-sitter";
 import { initParser, parse, UnreadableText } from "../../server/src/parser";
+import { createTestServer } from "./helpers";
 import { startStdioServer, type Message } from "../helpers/stdioClient";
 
 beforeAll(() => initParser());
@@ -114,3 +115,22 @@ describe("a text that is nested too deeply", () => {
     }
   }, 60_000);
 });
+
+test("completion parses no second time what was slow to parse", async () => {
+  const server = await createTestServer({ initializationOptions: { trust: "syntaxOnly" } });
+  try {
+    const parsesFor = async (calls: number): Promise<number> => {
+      const text = chain(calls);
+      const uri = server.openDoc(`file:///work/chain${calls}.pike`, text);
+      const before = text.slice(0, text.indexOf("x->\n") + 3).split("\n");
+      const position = { line: before.length - 1, character: before[before.length - 1].length };
+      await server.client.sendRequest("textDocument/hover", { textDocument: { uri }, position });
+      return await parsesDuring(() => server.client.sendRequest("textDocument/completion", { textDocument: { uri }, position }));
+    };
+    // The word before the caret, and a finished copy of the text once.
+    expect(await parsesFor(10)).toBe(2);
+    expect(await parsesFor(2_000)).toBe(1);
+  } finally {
+    await server.teardown();
+  }
+}, 60_000);
