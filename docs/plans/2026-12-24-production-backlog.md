@@ -399,6 +399,15 @@ Asked once, when the rest is done. A recommendation is given for each.
   - Rename and references: the numbers of `main`. In VS Code: 35 → 38 integration tests. `trust: "syntaxOnly"`: 0 Pike processes. Cost against `main`: CPU 0.988, heap after a collection 1.008, peak RSS 1.014.
   - Found on the way and fixed: a module that appears or goes stayed "Undefined identifier", or defined, in open files until a restart; and a bare `write` beside a `write.pike` was taken for the file; and `dog::` was taken for the program of `inherit "dog.pike"`, which Pike gives no such label.
   - The last replay of `--used` found one more kind that broke without a word, in neither set of programs: a new name that is the label of another inherit (`inherit A : cat; inherit "dog"; cat::f()`). 36 programs about labels cover it, of which 11 broke.
+- [x] 2026-12-26 **Batch 1: rename keeps programs** (#407, #394, #372, #377, #386 and #264 closed; #409 in part; [ADR 0068](../decisions/0068-one-real-name-inside-the-clients-name-outside.md)). "Before" is `main` at e95e981, with the file rename (#403) and flow typing (#406).
+  - The instrument is `tools/lsp-audit/rename-run-sweep.ts` on 17 new fixtures in `tests/fixtures/rename`, every name of every file, in three states. Distinct renames that change a program: 55 of 212 → 0 of 175. Answers that differ between states or places: 14 → 0. Names refused: 119 → 113 of 539.
+  - File renames that break a program without a word (`audit:file-rename-programs`, 172 programs, 162 of them broken when nobody asks the server): 9 → 0. On Roxen 6.1, 155 files: with a message 93 → 93, with edits 35 → 35, "and N more" 28 → 3 messages.
+  - Corpus: `audit:rename`, `audit:references` and `audit:rename-used` give the numbers of `main` (0 broken, 0 uses missing, 21 needless refusals of 1,000).
+  - Roxen 6.1, 400 declarations: renamed 142 → 138 (−2.8 %). The four new refusals each name a place that looks members up by name. Five more renames edit 1 to 8 places that `main` left out in a long session.
+  - Flow typing changed none of the 400 answers: 85bff4f and e95e981 give the same. That is what its ADR says, since rename uses declared types only.
+  - Time on the same 400: median 270 → 247 ms, p95 977 → 1,588 ms, all together 142 → 158 s. The first rename of a session for a member whose class many files name reads those files: `transform_from_form` 0.6 → 3.4 s, once.
+  - Cost against `main` (`compare-builds.mjs`): CPU 1.012, heap after a collection 1.008, peak RSS 1.000.
+  - #409 stays open: names compared with a `get_dir()` list of another file, parts of a name (`"plug_" + n`, `lower_case(n)`), a load through an inherited `write()`, `sscanf` into a list, and a macro that pastes two arguments apart have no message.
 
 ## Surprises & Discoveries
 
@@ -439,6 +448,7 @@ Asked once, when the rest is done. A recommendation is given for each.
 - 2026-12-25 G9: the engine of `check` cannot run inside the server: the trust gate, the index cache switch and the unpacked Pike files belong to a process. A second process also gives its memory back.
 - 2026-12-25 G8: Pike's master lists a module folder once. A module file created later is "undefined" for the process that listed it.
 - 2026-12-25 G8: `inherit "x"` and `.X` in a header start at the header, not at the file that includes it, in both Pike versions. A file called `this.pike` on the module path breaks every program that says `this`.
+- 2026-12-26 A rename on `tests/fixtures/rename/header-in-class` changed the program in one of two runs of the suite. The file that was just opened had its dependencies read in the background; at the end that empties tables, and a search that had just prepared the index did without them. `main` had it too. With random delays in the index, 6 of 560 renames gave the wrong edit before the fix, 0 of 1,260 after. A sweep in which every question waits for the last does not show it; a loaded machine does.
 
 ## Decision Log
 
@@ -686,6 +696,8 @@ From batch 1 (`fix/rename-keeps-programs`):
 - A file made while the editor reports no file events is found by the next query by name, when it is opened, and when it is first saved. Hover and Go to Definition in a file that named it, before any of these, still have no answer.
 - A changed or deleted file is not noticed at all without file events, unless it is open.
 - A nested `constant Own = Second; class K { inherit Own; }` inside a class crashes Pike 8.0.1116 and 8.0.1956 (segmentation fault).
+- Call hierarchy, supertypes and Go to Implementation still take the index as it is when their search begins, while a file is being read in the background. Rename, the rename of a file and references search again (`fromSteadyTables`).
+- `reference-inverse-sweep.ts --state later --sample 150` on Roxen did not finish within 280 s.
 - `tools/lsp-audit/rename-run-sweep.ts` starts up to 8 servers at once and `tests/tooling/rename-reference-sweeps.test.ts` about seven sweeps side by side. Under one lock that is one heavy step, but not a small one.
 
 ## Outcomes & Retrospective

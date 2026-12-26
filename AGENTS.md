@@ -52,7 +52,8 @@ thing you trust before pushing.
 - **Indexing is `openFiles` by default (ADR 0031)**: no background scan runs, and the log says
   "openFiles mode — skipping workspace scan". Global features prepare on demand.
 - **Indexing a file empties its dependents' symbol tables** (rewire). Anything that sweeps entries
-  must call `restoreEmptyLiveEntries` *after* any preparation that indexes files. Anything that follows
+  must call `restoreEmptyLiveEntries` *after* any preparation that indexes files, and background work can
+  empty them again before the sweep ends: run it in `fromSteadyTables`, which sweeps again when a table is gone. Anything that follows
   a name into another file reads its table through `liveSymbolTable()`, never from the index directly.
 - **pmp 0.6.0 or newer**: the server expects `modules/Introspect.pmod`. Older versions link the module
   under another name, and Introspect-backed tests then fail locally.
