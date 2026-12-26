@@ -2,8 +2,8 @@
  * When Pike fails, the file does not look clean, and the same failure is not
  * asked for again (#349).
  *
- * Goal: a crash, a pause and a compile that gives up without a word are all said
- * in the file. Method: texts that make the real Pike fail each time, asked of
+ * Goal: a crash, a pause, an answer that is too long and a compile that gives
+ * up without a word are all said in the file. Method: texts that make the real Pike fail each time, asked of
  * the worker and of a whole server.
  */
 
@@ -65,6 +65,22 @@ describe.skipIf(!pikeAvailable)("a text that crashes the compiler", () => {
     }
   }, 60_000);
 });
+
+test.skipIf(!pikeAvailable)("thousands of messages fit the answer, and an error is among them", async () => {
+  const unused = Array.from({ length: 9_000 }, (_, index) => `  int unused_variable_number_${index};\n`).join("");
+  const worker = new PikeWorker(WORKER);
+  try {
+    const result = await worker.diagnose(`int main() {\n${unused}  return cuont;\n}\n`, "/work/long.pike");
+    expect(result).toMatchObject({ truncated: true });
+    expect(result.diagnostics[0]).toMatchObject({ line: 9_002, severity: "error" });
+    const warned = await worker.diagnose(`int main() {\n${unused}  return 0;\n}\n`, "/work/long.pike");
+    expect(warned).toMatchObject({ exit_code: 0, truncated: true });
+    expect(warned.diagnostics.length).toBeGreaterThan(1_000);
+    expect(warned.diagnostics[0]).toMatchObject({ line: 2, severity: "warning" });
+  } finally {
+    worker.stop();
+  }
+}, 60_000);
 
 describe("a compile without an answer", () => {
   const URI = "file:///work/silent.pike";

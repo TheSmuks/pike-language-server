@@ -241,17 +241,30 @@ array(mapping) without_known(array(mapping) messages, array(mapping) known) {
 //! own library has 11000. The server takes an answer of 1 MB, and the hints of
 //! one file that it publishes are 1000 at most.
 constant PREVIEW_MAX = 900;
-constant PREVIEW_BYTES_MAX = 400000;
+//! Bytes of the messages of one compile, and the same of the preview.
+constant MESSAGES_BYTES_MAX = 400000;
+
+//! The first of `messages` that fit an answer.
+array(mapping) fitting(array(mapping) messages) {
+  int bytes;
+  foreach (messages; int index; mapping message) {
+    bytes += sizeof(Standards.JSON.encode(as_utf8(message)));
+    if (bytes > MESSAGES_BYTES_MAX) return messages[..index - 1];
+  }
+  return messages;
+}
+
+//! The same for a compile. An error is never left out for a warning.
+array(mapping) fitting_errors_first(array(mapping) messages) {
+  if (sizeof(fitting(messages)) == sizeof(messages)) return messages;
+  array(int) is_error = map(messages, lambda(mapping message) { return message["severity"] == "error"; });
+  return fitting(filter(messages, is_error) + filter(messages, map(is_error, `!)));
+}
 
 //! The first of `messages` that fit an answer, and how many do not.
 mapping fit_preview(array(mapping) messages) {
-  int bytes, fitting;
-  foreach (messages[..PREVIEW_MAX - 1], mapping message) {
-    bytes += sizeof(Standards.JSON.encode(as_utf8(message)));
-    if (bytes > PREVIEW_BYTES_MAX) break;
-    fitting++;
-  }
-  return ([ "state": "compiled", "diagnostics": messages[..fitting - 1], "omitted": sizeof(messages) - fitting ]);
+  array(mapping) shown = fitting(messages[..PREVIEW_MAX - 1]);
+  return ([ "state": "compiled", "diagnostics": shown, "omitted": sizeof(messages) - sizeof(shown) ]);
 }
 
 //! What Pike would say more if the file began with `#pragma strict_types`
@@ -289,11 +302,12 @@ mapping handle_diagnose(mapping params) {
   };
 
   array diagnostics = Common()->normalize_diagnostics(handler->errors, handler->warnings, filepath);
+  array(mapping) shown = fitting_errors_first(diagnostics);
   mapping result = ([
-    "diagnostics": diagnostics,
+    "diagnostics": shown,
     "exit_code": compile_err ? 1 : 0,
     // The compiler reports 21 errors and drops the rest.
-    "truncated": sizeof(handler->errors) > 20 ? Val.true : Val.false,
+    "truncated": sizeof(handler->errors) > 20 || sizeof(shown) < sizeof(diagnostics) ? Val.true : Val.false,
     // Without an error either, the file told Pike not to compile it.
     "has_program": compiled_prog ? Val.true : Val.false,
   ]);
