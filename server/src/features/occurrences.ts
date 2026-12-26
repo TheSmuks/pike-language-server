@@ -393,7 +393,8 @@ async function verdictWhereUsed(
 ): Promise<Verdict> {
   if (bound !== "yes" && bound !== "no") return bound;
   if (parameterAround(file, ref, ref.name) || declarationsNamed(file.table, ref.name).some(({ kind }) => kind === "macro")) return bound;
-  let common: Verdict | null = null;
+  // A file that uses a header's macro need not spell the name, and then nobody has read it.
+  let common: Verdict | null = isHeader(file.uri) ? bound : null;
   for await (const place of lookupPlaces(query.ctx, query.files, file, ref)) {
     await query.turn.next();
     const entity = await bindInScopes(query.ctx, place, ref.name);

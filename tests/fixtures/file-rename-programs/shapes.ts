@@ -134,6 +134,10 @@ const HEADERS: RenameProgram[] = [
   many("flagged", "a header by a macro", { "dog.h": HEADER, "main.pike": `#define H <dog.h>\n#include H\n${prints("A")}` }, ["dog.h", "cat.h"]),
   many("flagged", "a header by two macros", { "dog.h": HEADER, "main.pike": `#define N dog\n#define H <N.h>\n#include H\n${prints("A")}` }, ["dog.h", "cat.h"]),
   many("edited", "a header with a comment before it", { "dog.h": HEADER, "main.pike": `#include /* x */ "dog.h"\n${prints("A")}` }, ["dog.h", "cat.h"]),
+  many("flagged", "a macro of a header, where one file means a variable by the name", {
+    "Dog.pike": DOG, "names.h": "#define LOC (Dog()->f())\n", "kid.pike": '#include "names.h"\nint g() { return LOC; }\n',
+    "main.pike": prints('LOC + ((program)"kid.pike")()->g()', '#include "names.h"\nclass Cow { int f() { return 1; } }', "program Dog = Cow;"),
+  }, CAPITAL),
   many("edited", "a file as text", { "dog.h": "hi", "main.pike": prints("s", 'string s =\n#string "dog.h"\n;') }, ["dog.h", "cat.h"]),
   many("flagged", "a header read as a file", { "dog.h": "hi", "main.pike": prints('Stdio.read_file("dog.h")') }, ["dog.h", "cat.h"]),
 ];
