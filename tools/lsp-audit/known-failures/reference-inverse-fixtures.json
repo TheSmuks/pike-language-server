@@ -1,5 +1,9 @@
 {
-  "missing": {},
+  "missing": {
+    "member-of-another-parent/main.pike:7:71 -> second.pike:1:5": "write(\"%d %d %d %d %d\\n\", a->fd, a->size(), show(C()), d->other, f->depth + f->first_id);",
+    "member-of-another-parent/main.pike:7:71 -> second.pike:1:5 first": "write(\"%d %d %d %d %d\\n\", a->fd, a->size(), show(C()), d->other, f->depth + f->first_id);",
+    "member-of-another-parent/main.pike:7:71 -> second.pike:1:5 later": "write(\"%d %d %d %d %d\\n\", a->fd, a->size(), show(C()), d->other, f->depth + f->first_id);"
+  },
   "listsDiffer": {
     "linked-below-root/w/main.pike:1:31": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:45",
     "linked-below-root/w/main.pike:1:31 first": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:45",

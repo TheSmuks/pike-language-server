@@ -13,17 +13,21 @@ import type {
   Connection,
   CancellationToken,
   Hover,
+  MarkupContent,
 } from "vscode-languageserver/node";
 import type { TextDocuments } from "vscode-languageserver/node";
-import { ownDefinitionAt } from "./crossFileDefinition";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { parse, withBorrowedTree } from "../parser";
 import type { Tree, Node } from "web-tree-sitter";
 import { getLocalDeclarationAt, type SymbolTable, type Declaration } from "./symbolTable";
 import { isWrittenInFile } from "./query";
 import {
+  accessReferenceAt,
+  boundDefinitionAt,
+  readDocument,
   resolveAccessDeclaration,
   resolveAccessQualifiedType,
+  type AccessResult,
   type ResolutionContext,
 } from "./accessResolver";
 import type { PikeWorker } from "./pikeWorker";
@@ -43,6 +47,8 @@ import { canAskCompiler } from "./compilerType";
 import { isAccessOperator } from "./expressionType";
 import { describePredef, hoverInC } from "./hoverBuiltin";
 import { expressionTypeHover, withInitialiserType } from "./hoverCompilerType";
+import { mappingKeyHover } from "./hoverMappingKey";
+import { keyAt } from "./mappingKeys";
 import { memberOfMemberlessReceiver } from "./receiverMembers";
 import { magicConstantHover } from "./pikeMagicConstants";
 import { hoverFromModulePath, hoverFromRunningPike } from "./hoverModulePath";
@@ -182,12 +188,14 @@ async function handleHover(
 
   // `Outer::this` leads to a class, and is described as that class's object.
   const decl = isScopedThisAt(table, params.position)
-    ? null : await ownDefinitionAt(
-      ctx.index.resolutionCtx(), table, doc.uri, params.position.line, params.position.character);
+    ? null : await boundDefinitionAt(resolutionCtx, table, doc.uri, params.position);
+  const key = decl ? null : await withBorrowedTree(parse(doc.getText(), doc.uri), tree => keyAt(
+    ctx.index.resolutionCtx(), { root: tree.rootNode, table }, doc.uri, params.position, uri => readDocument(ctx, uri)));
   const hover = decl
     ? await resolveHoverForDecl(decl, ctx, params)
-    : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
+    : key ? null : await resolveHoverFallback(ctx, resolutionCtx, table, doc, params);
   const typed = await withCompilerType(ctx, table, doc.getText(), params, { decl, hover }, token);
+  if (key) return mappingKeyHover(doc.uri, key, typed);
 
   // Every tier computes its own range from what it resolved; only this knows
   // what the user actually hovered.
@@ -244,9 +252,10 @@ async function resolveHoverFallback(
   doc: { getText(): string; uri: string },
   params: { textDocument: { uri: string }; position: { line: number; character: number } },
 ): Promise<Hover | null> {
-  const crossFile = await ctx.index.resolveCrossFileDefinition(
-    params.textDocument.uri, params.position.line, params.position.character,
-  );
+  const { line, character } = params.position;
+  // A member is looked up in what its receiver is, below.
+  const crossFile = accessReferenceAt(table, line, character)
+    ? null : await ctx.index.resolveCrossFileDefinition(params.textDocument.uri, line, character);
   // `this` outside every class leads to this file, which has no signature.
   const isFileObject = crossFile?.decl.scopeId === -1 && crossFile.uri === params.textDocument.uri;
   if (crossFile && !isFileObject) return crossFileHover(crossFile, ctx, params.position);
@@ -293,7 +302,7 @@ async function hoverFromTree(
     const qualified = await hoverFromQualifiedStdlib(
       ctx, resolutionCtx, table, params, hoverTree,
     );
-    if (qualified) return qualified;
+    if (qualified) return withDeclaredSignature(qualified, accessDecl, ctx);
 
     return formatHover(declForHover(accessDecl.decl, accessDecl.uri, ctx));
   }
@@ -399,6 +408,20 @@ function hoverFromStdlibAccess(
     character: decl.nameRange.start.character,
     isAutodoc: true,
   };
+}
+
+/**
+ * `hover` of a member of Pike's library with the signature its source has. The
+ * index keeps one of the signatures that the autodoc spells, which can leave
+ * out arguments: it has `void close()` for `int close(void|string how)`.
+ */
+function withDeclaredSignature(hover: Hover, { decl, uri }: AccessResult, ctx: HoverContext): Hover {
+  const isMethod = decl.kind === "function" || decl.kind === "method";
+  const signature = isMethod ? declForHover(decl, uri, ctx)?.signature : decl.declaredType && `${decl.declaredType} ${decl.name}`;
+  if (!signature?.includes(decl.name)) return hover;
+  const contents = hover.contents as MarkupContent;
+  const value = contents.value.replace(/^```pike\n[^\n]*\n```/, () => `\`\`\`pike\n${signature}\n\`\`\``);
+  return { ...hover, contents: { ...contents, value } };
 }
 
 /**

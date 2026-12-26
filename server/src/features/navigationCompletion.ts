@@ -8,6 +8,7 @@ import {
   type Connection,
   type CancellationToken,
   type CompletionItem,
+  type CompletionParams,
   MarkupKind,
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
@@ -123,7 +124,7 @@ async function handleCompletion(
   connection: Connection,
   ctx: NavigationContext,
   completionBase: { index: typeof ctx.index; stdlibIndex: typeof ctx.stdlibIndex; predefBuiltins: typeof ctx.predefBuiltins; predefAutodoc: typeof ctx.predefAutodoc; roxenIndex: typeof ctx.roxenIndex; memberResolver: (typeName: string) => Promise<import("./pikeWorker").ResolveResult | null> },
-  params: { textDocument: { uri: string }; position: { line: number; character: number } },
+  params: CompletionParams,
   token: CancellationToken,
 ): Promise<{ isIncomplete: boolean; items: CompletionItem[] }> {
   const empty: { isIncomplete: false; items: CompletionItem[] } = { isIncomplete: false, items: [] };
@@ -152,6 +153,7 @@ async function handleCompletion(
           ...completionBase,
           uri: params.textDocument.uri,
           source,
+          triggerCharacter: params.context?.triggerCharacter,
           // Read, not recomputed: activation was decided when the document last
           // changed, so completion never touches the filesystem.
           roxenActive: ctx.roxenActive.get(params.textDocument.uri) === true,

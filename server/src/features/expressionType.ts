@@ -15,14 +15,16 @@ import type { ResolutionContext } from "./workspaceResolution";
 import { PRIMITIVE_TYPES } from "./scope-helpers";
 import { arrayElement, indexedType, mappedType, programName, returnedType, typeAlternatives } from "./typeText";
 import { bindName, bindPath, memberOf, placeOf, programAround, scopeAt, type DeclarationEntity, type Entity, type Place } from "./nameBinding";
-import { ExpressionSources, type ReadText } from "./expressionSources";
+import { ExpressionSources, readOnce, type ReadText } from "./expressionSources";
 import {
   enclosingProgram, isMemberless, isModule, unknownAt, UNKNOWN_TYPE, type Program, type TypeValue, type Value,
 } from "./expressionValue";
 import { isLibraryFile } from "./libraryFiles";
+import { valuesAt, type FlowOptions } from "./flowValues";
+import { RequestTurn } from "../util/requestTurn";
 import { libraryPathOf } from "./libraryPath";
 import { masterProgramUris } from "./globalNames";
-import { definitionText, macroArguments } from "./macroArguments";
+import { definitionText } from "./macroArguments";
 import { resolveScopedName } from "./scopedName";
 import { declarationsNamed, referencesNamed } from "./tableLookup";
 import { assignedNear, documentedType } from "./variableSources";
@@ -45,22 +47,27 @@ export class ExpressionTyper {
   /** The texts and trees of this request. */
   readonly sources: ExpressionSources;
   private steps = 0;
+  /** With flow a step can read a whole function, and up to 400 of them would hold up every other request. */
+  private readonly turn: RequestTurn | null;
   /** The variables whose assignments are being read. */
   private readonly following = new Set<Declaration>();
-  /** What is passed for each macro parameter asked about: a long macro asks for the same one at every use. */
-  private readonly passedFor = new Map<Declaration, ReturnType<typeof macroArguments>>();
 
   /**
    * `declaredOnly` keeps to what a declaration guarantees. Finding a member may
    * guess from the first value of a `mixed` variable, or look through an array
    * whose members `->` collects; writing the type into the source may not.
+   *
+   * `flow` reads what the code before the place says a local holds there (ADR
+   * 0067). Rename and references go without: they must know when they guess.
    */
   constructor(
     private readonly ctx: ResolutionContext,
     readText: ReadText,
-    private readonly options: { declaredOnly: boolean } = { declaredOnly: false },
+    private readonly options: { declaredOnly?: boolean; flow?: FlowOptions } = {},
   ) {
-    this.sources = new ExpressionSources(readText);
+    // Between two turns the file can change, and this request goes on with what it began with.
+    this.sources = new ExpressionSources(options.flow ? readOnce(readText) : readText);
+    this.turn = options.flow ? new RequestTurn(undefined, performance.now()) : null;
   }
 
   /** Free the trees parsed for this request. */
@@ -125,6 +132,7 @@ export class ExpressionTyper {
   /** The values `node`, written at `place`, can have. */
   async values(node: Node, place: Place, depth = 0): Promise<Value[]> {
     if (depth > DEPTH_MAX || ++this.steps > STEPS_MAX) return [];
+    if (this.turn) await this.turn.next();
     // Precedence levels with nothing to apply wrap a single child.
     const only = node.childCount === 1 ? node.child(0) : null;
     if (only?.isNamed) return await this.values(only, place, depth);
@@ -212,7 +220,7 @@ export class ExpressionTyper {
    * The alternatives of a type, a typedef as the type it stands for: with
    * `typedef array(Point) Spots;`, `list[0]` of `Spots list` is a Point.
    */
-  private async alternativesOf(value: TypeValue, depth = 0): Promise<TypeValue[]> {
+  async alternativesOf(value: TypeValue, depth = 0): Promise<TypeValue[]> {
     const alternatives: TypeValue[] = [];
     for (const text of typeAlternatives(value.text)) {
       const name = programName(text);
@@ -276,6 +284,13 @@ export class ExpressionTyper {
     if (decl.kind !== "variable" && decl.kind !== "parameter" && decl.kind !== "constant") {
       return [{ kind: "entity", entity }];
     }
+    const known = (): Promise<Value[]> => this.declaredOrGuessed(entity, depth, use);
+    return use && this.options.flow ? await valuesAt(this.ctx, this, this.options.flow, entity, use, depth, known) : await known();
+  }
+
+  /** The values of a variable or constant by its declaration, or by what is assigned to it anywhere near. */
+  private async declaredOrGuessed(entity: DeclarationEntity, depth: number, use?: Place): Promise<Value[]> {
+    const { decl } = entity;
     // `string ... words` declares an array of what the text says.
     if (this.options.declaredOnly && decl.varargs) return [];
     const text = decl.declaredType ?? "mixed";
@@ -340,11 +355,9 @@ export class ExpressionTyper {
 
   /** The values this file passes for a macro's parameter. */
   private async passed(parameter: DeclarationEntity, depth: number): Promise<Value[]> {
-    const { table, uri, decl } = parameter;
+    const { table, uri } = parameter;
     const values: Value[] = [];
-    const passed = this.passedFor.get(decl) ?? macroArguments(table, await this.sources.linesOf(uri), decl);
-    this.passedFor.set(decl, passed);
-    for (const { text, at } of passed) {
+    for (const { text, at } of await this.sources.passedFor(parameter)) {
       values.push(...await this.written(text, { table, uri, scopeId: scopeAt(table, at), at }, depth));
     }
     return values;
@@ -404,7 +417,7 @@ export class ExpressionTyper {
   }
 
   /** What `value[…]` holds, for containers declared with their contents. */
-  private async indexed(values: Value[]): Promise<Value[]> {
+  async indexed(values: Value[]): Promise<Value[]> {
     const results: Value[] = [];
     for (const value of values) {
       if (value.kind !== "type") continue;

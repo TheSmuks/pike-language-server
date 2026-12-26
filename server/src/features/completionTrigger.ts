@@ -24,6 +24,8 @@ export interface CompletionContext {
   uri: string;
   /** Full document text — used for line extraction in detectTriggerContext. */
   source: string;
+  /** The character whose typing asked for this, when one did. */
+  triggerCharacter?: string;
   /** Bundled Roxen vocabulary. Offered only when `roxenActive` says so. */
   roxenIndex?: RoxenIndexData;
   /**

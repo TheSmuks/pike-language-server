@@ -39,7 +39,7 @@ import { isProgram, programPaths, scopeChain, type SourceFile } from "./programP
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
-import { memoize } from "../util/memoize";
+import { readOnce } from "./expressionSources";
 import { RequestTurn } from "../util/requestTurn";
 import { canonicalUri, normalizeUri } from "../util/uri";
 
@@ -143,7 +143,7 @@ async function searching<T>(
   // the same question would list the same places in another order.
   const files = index.getAllEntries().flatMap(entry =>
     entry.symbolTable ? [{ table: entry.symbolTable, uri: entry.uri }] : []).sort((a, b) => a.uri < b.uri ? -1 : 1);
-  const read = memoize((file: string) => readDocument(index, file));
+  const read = readOnce(file => readDocument(index, file));
   const typer = new ExpressionTyper(ctx, read);
   try {
     return await run({ read, ctx, typer, files, undeclared: new Map(), turn: new RequestTurn(token), inText, within });

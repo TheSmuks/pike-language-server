@@ -40,7 +40,7 @@ function contains({ range }: Declaration, { line, character }: Location): boolea
 }
 
 /** The arguments of a call, from the text after its name; none when it is no call. */
-function splitArguments(text: string): string[] {
+export function splitArguments(text: string): string[] {
   const open = /^\s*\(/.exec(text);
   if (!open) return [];
   const parts: string[] = [""];
@@ -58,11 +58,12 @@ function splitArguments(text: string): string[] {
 
 /** The rest of a `#define` from a position on, its continued lines joined. */
 export function definitionText(lines: readonly string[], line: number, character: number): string {
-  let text = lines[line]?.slice(character) ?? "";
-  for (let next = line + 1; /\\\r?$/.test(text) && next < lines.length; next++) {
-    text = `${text.replace(/\\\r?$/, "")} ${lines[next]}`;
+  const parts = [lines[line]?.slice(character) ?? ""];
+  for (let next = line + 1; /\\\r?$/.test(parts[parts.length - 1]) && next < lines.length; next++) {
+    parts[parts.length - 1] = parts[parts.length - 1].replace(/\\\r?$/, "");
+    parts.push(lines[next]);
   }
-  return text;
+  return parts.join(" ");
 }
 
 /**
