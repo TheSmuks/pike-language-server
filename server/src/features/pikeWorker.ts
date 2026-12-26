@@ -131,10 +131,11 @@ export class PikeWorker extends PikeWorkerProcess {
   /** Symbols that did not resolve. */
   private readonly failures = new Set<string>();
   /**
-   * Hashes of texts that crashed the worker, with all else that was said about
-   * them. A compile does not change what they do, so they are not asked again
-   * before a file on disk has changed (#349).
+   * Symbols that hung the worker, and hashes of texts that crashed it, with all
+   * else that was said about them. A compile does not change what they do, so
+   * they are not asked again before a file on disk has changed (#342, #349).
    */
+  private readonly hanging = new Set<string>();
   private readonly crashing = new Map<string, string>();
 
   /** Counts the changes of files on disk: the worker keeps what it compiled of them until the next. */
@@ -160,6 +161,7 @@ export class PikeWorker extends PikeWorkerProcess {
   /** Ask again what module paths or other files decide: they have changed. */
   forgetAnswers(): void {
     this.forgetCompiled();
+    this.hanging.clear();
     this.crashing.clear();
   }
 
@@ -343,6 +345,7 @@ export class PikeWorker extends PikeWorkerProcess {
     const cached = this.resolveCache.get(symbol);
     if (cached) return cached;
     if (this.failures.has(symbol)) return { resolved: false };
+    if (this.hanging.has(symbol)) return { resolved: false, error: "Timeout" };
 
     try {
       const response = await this.enqueue("resolve", { symbol }, token, PikePriority.interactive);
@@ -355,6 +358,7 @@ export class PikeWorker extends PikeWorkerProcess {
       return result;
     } catch (err) {
       if ((err as Error).message?.startsWith("TIMEOUT:")) {
+        this.remember(symbol, this.hanging, FAILURES_MAX);
         return { resolved: false, error: "Timeout" };
       }
       throw err;

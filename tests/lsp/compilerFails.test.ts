@@ -1,10 +1,11 @@
 /**
  * When Pike fails, the file does not look clean, and the same failure is not
- * asked for again (#349, #373).
+ * asked for again (#349, #342, #373).
  *
  * Goal: a crash, a pause, an answer that is too long and a compile that gives
- * up without a word are all said in the file. Method: texts that make the real Pike fail each time, asked of
- * the worker and of a whole server.
+ * up without a word are all said in the file. Method: each failure is made to
+ * happen and asked of the worker, and of a whole server where the user sees it.
+ * Where the real Pike fails only in some runs, a stand-in does (standInPike.ts).
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -15,10 +16,9 @@ import { DiagnosticManager } from "../../server/src/features/diagnosticManager";
 import { PikeWorker, type DiagnoseResult } from "../../server/src/features/pikeWorker";
 import { initParser } from "../../server/src/parser";
 import { PIKE_BINARY, pikeAvailable } from "../helpers/pikeAvailable";
+import { standInPike, type StandInPike } from "../helpers/standInPike";
 import { poll, startStdioServer, type StdioServer } from "../helpers/stdioClient";
 
-/** Ends the compiler with SIGSEGV in Pike 8.0.1116 and 8.0.1956 alike. */
-const CRASHES = ["class a h", "class b h", "class c h"];
 const WORKER = { pikeBinaryPath: PIKE_BINARY, niceValue: 0, requestTimeoutMs: 20_000 };
 
 let directory: string;
@@ -35,39 +35,41 @@ const shownWith = (server: StdioServer, uri: string, code: string): Promise<Show
   return (published.at(-1)?.params.diagnostics as Shown[] | undefined)?.find(shown => shown.code === code);
 });
 
-describe.skipIf(!pikeAvailable)("a text that crashes the compiler", () => {
-  test("is not compiled again until it changes", async () => {
-    const worker = new PikeWorker(WORKER);
+describe("a text that crashes the compiler", () => {
+  const compiled = (pike: StandInPike): number => pike.asked().filter(({ method }) => method === "diagnose").length;
+
+  test("is not compiled again until it or a file on disk changes", async () => {
+    const pike = standInPike(mkdtempSync(join(directory, "crash-")));
+    const worker = new PikeWorker({ ...WORKER, pikeBinaryPath: pike.path });
+    const crashed = { exit_code: 1, notAsked: expect.stringContaining("crashed on this text") };
     try {
-      expect(await worker.diagnose(CRASHES[0], "/work/a.pike")).toMatchObject({ exit_code: 1, notAsked: expect.stringContaining("crashed on this text") });
-      expect(worker.isAlive).toBe(false);
-      // No process is started for it.
-      expect(await worker.diagnose(CRASHES[0], "/work/a.pike")).toMatchObject({ notAsked: expect.stringContaining("crashed on this text") });
-      expect(worker.isAlive).toBe(false);
-      // Finished, it is a text like any other.
+      expect(await worker.diagnose("class a CRASH", "/work/a.pike")).toMatchObject(crashed);
+      expect(await worker.diagnose("class a CRASH", "/work/a.pike")).toMatchObject(crashed);
+      expect(compiled(pike)).toBe(1);
       expect(await worker.diagnose("class a { }", "/work/a.pike")).toMatchObject({ exit_code: 0, diagnostics: [] });
-      // Another compile says nothing about it. A change on disk may.
-      expect((await worker.diagnose(CRASHES[0], "/work/a.pike")).notAsked).toBeDefined();
-      expect(worker.isAlive).toBe(true);
+      // Another compile says nothing about it.
+      expect(await worker.diagnose("class a CRASH", "/work/a.pike")).toMatchObject(crashed);
+      expect(compiled(pike)).toBe(2);
       worker.forgetAnswers();
-      expect((await worker.diagnose(CRASHES[0], "/work/a.pike")).notAsked).toBeDefined();
-      expect(worker.isAlive).toBe(false);
+      expect(await worker.diagnose("class a CRASH", "/work/a.pike")).toMatchObject(crashed);
+      expect(compiled(pike)).toBe(3);
     } finally {
       worker.stop();
     }
-  }, 60_000);
+  }, 30_000);
 
   test("says so in the file, and so does every file while Pike is paused", async () => {
-    const server = await startStdioServer({ initialize: { initializationOptions: { pikeBinaryPath: PIKE_BINARY } } });
+    const pike = standInPike(mkdtempSync(join(directory, "paused-")));
+    const server = await startStdioServer({ initialize: { initializationOptions: { pikeBinaryPath: pike.path } } });
     try {
-      for (const [index, text] of CRASHES.entries()) {
-        const uri = `file:///work/crash${index}.pike`;
-        server.open(uri, text);
-        expect((await shownWith(server, uri, "file-not-compiled")).message).toContain("crashed on this text");
+      for (const name of ["a", "b", "c"]) {
+        const uri = `file:///work/${name}.pike`;
+        server.open(uri, `class ${name} CRASH`);
+        // The third may be paused already: a text is compiled again when the start has found the module paths.
+        expect((await shownWith(server, uri, "file-not-compiled")).message).toMatch(/crashed on this text|paused/);
       }
-      // Pike would say `Undefined identifier cuont.` here.
-      server.open("file:///work/wrong.pike", "int main() { return cuont; }\n");
-      expect((await shownWith(server, "file:///work/wrong.pike", "file-not-compiled")).message).toContain("paused");
+      server.open("file:///work/other.pike", "int a;\n");
+      expect((await shownWith(server, "file:///work/other.pike", "file-not-compiled")).message).toContain("paused");
     } finally {
       await server.stop();
     }
@@ -75,16 +77,16 @@ describe.skipIf(!pikeAvailable)("a text that crashes the compiler", () => {
 });
 
 test.skipIf(!pikeAvailable)("thousands of messages fit the answer, and an error is among them", async () => {
-  const unused = Array.from({ length: 9_000 }, (_, index) => `  int unused_variable_number_${index};\n`).join("");
+  // One function for each: Pike allows 255 variables in one.
+  const unused = Array.from({ length: 9_000 }, (_, index) => `void f${index}() { int unused_variable_number_${index}; }\n`).join("");
   const worker = new PikeWorker(WORKER);
   try {
-    const result = await worker.diagnose(`int main() {\n${unused}  return cuont;\n}\n`, "/work/long.pike");
-    expect(result).toMatchObject({ truncated: true });
-    expect(result.diagnostics[0]).toMatchObject({ line: 9_002, severity: "error" });
-    const warned = await worker.diagnose(`int main() {\n${unused}  return 0;\n}\n`, "/work/long.pike");
+    const warned = await worker.diagnose(unused, "/work/long.pike");
     expect(warned).toMatchObject({ exit_code: 0, truncated: true });
     expect(warned.diagnostics.length).toBeGreaterThan(1_000);
-    expect(warned.diagnostics[0]).toMatchObject({ line: 2, severity: "warning" });
+    expect(warned.diagnostics[0]).toMatchObject({ line: 1, severity: "warning" });
+    const failed = await worker.diagnose(`${unused}int main() { return cuont; }\n`, "/work/long.pike");
+    expect(failed.diagnostics[0]).toMatchObject({ line: 9_001, severity: "error" });
   } finally {
     worker.stop();
   }
@@ -139,3 +141,38 @@ test("a Pike process that ignores SIGTERM is killed", async () => {
   await waiting;
   expect(await poll(() => proc.signalCode)).toBe("SIGKILL");
 }, 30_000);
+
+describe("a module that hangs while it loads", () => {
+  test("is not asked for again until something changes", async () => {
+    const pike = standInPike(mkdtempSync(join(directory, "resolve-")));
+    const worker = new PikeWorker({ ...WORKER, pikeBinaryPath: pike.path, requestTimeoutMs: 300 });
+    const timesAsked = () => pike.asked().filter(({ method }) => method === "resolve").length;
+    try {
+      expect(await worker.resolve("Sql.HANG")).toEqual({ resolved: false, error: "Timeout" });
+      expect(await worker.resolve("Sql.HANG")).toEqual({ resolved: false, error: "Timeout" });
+      expect(timesAsked()).toBe(1);
+      worker.forgetAnswers();
+      await worker.resolve("Sql.HANG");
+      expect(timesAsked()).toBe(2);
+    } finally {
+      worker.stop();
+    }
+  });
+
+  test("does not hold a completion", async () => {
+    const pike = standInPike(mkdtempSync(join(directory, "completion-")));
+    const server = await startStdioServer({ initialize: { initializationOptions: { pikeBinaryPath: pike.path } } });
+    try {
+      const text = "int main() { Sql.HANG db; db->; }\n";
+      server.open("file:///work/c.pike", text);
+      const answer = await server.client.sendRequest<{ isIncomplete: boolean }>("textDocument/completion", {
+        textDocument: { uri: "file:///work/c.pike" }, position: { line: 0, character: text.indexOf("->") + 2 },
+      });
+      // The worker still has the question. After its time limit it would have said that there is nothing.
+      expect(pike.asked().filter(({ method }) => method === "resolve")).toHaveLength(1);
+      expect(answer.isIncomplete).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  }, 30_000);
+});
