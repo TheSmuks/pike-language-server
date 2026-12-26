@@ -41,12 +41,5 @@
     "where": "[worker] worker.stderr message: [pike-worker stderr] Type mark stack underflow",
     "seed": 100471,
     "file": "nested-scope-chain.pike"
-  },
-  {
-    "issue": "https://github.com/TheSmuks/pike-language-server/issues/349",
-    "kind": "logged-error",
-    "where": "[diagnostics] diagnosticManager.dispatchDiagnose message: write EPIPE",
-    "seed": 200609,
-    "file": "rename-base.pike"
   }
 ]
