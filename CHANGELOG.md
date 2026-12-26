@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Some 2,500 `#define` lines in a row, or as many calls inside each other, broke the parser for every file until the server was restarted.
   - Rename is refused, with the name of the file, when a file that the server could not read has the name in it.
   - Completion in a statement with 2,000 chained calls took 1 s longer than the keystroke before it.
+  - With 3,000 `import` lines in one file, Find References and Go to Definition held the server for up to 14 s. The first 500 `inherit` and `import` lines of a program are followed. The most in one file of Pike or Roxen is 224.
 - **Hover on a member of Pike's library shows the signature of its source.** `Stdio.File()->close` had `void close()` for `int close(void|string how)`, and `Standards.ASN1.Types.Integer(4)->value` was a `string`. The documentation below it is the same.
 - **Completion in deeply nested brackets no longer blocks the server.** The time grew with the square of the depth.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.
