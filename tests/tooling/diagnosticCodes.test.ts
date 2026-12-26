@@ -32,7 +32,7 @@ const ROOT = resolve(import.meta.dir, "..", "..");
 /** Diagnostics on the corpus when the sweep was written, with room for another Pike. */
 const DIAGNOSTICS_MIN = 200;
 /** Codes with a page and no program that shows them: notices about the server's own work. */
-const WITHOUT_EXAMPLE = ["compile-timeout", "diagnostics-pending", "pike-warning", "roxen-name", "too-many-problems", "unused-suppression"];
+const WITHOUT_EXAMPLE = ["compile-timeout", "diagnostics-pending", "file-not-parsed", "pike-warning", "roxen-name", "too-many-problems", "unused-suppression"];
 
 const pages = readPages();
 const isServerCode = (code: string): boolean => (SERVER_CODES as readonly string[]).includes(code);

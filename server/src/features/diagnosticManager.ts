@@ -24,12 +24,10 @@ import { CompilerChecks } from "./compilerChecks";
 
 import { PikeWorker } from "./pikeWorker.js";
 import { isPikeUnavailable } from "./pikeWorkerTypes";
-import { getParseDiagnostics } from "./diagnostics";
 import { safeLintDiagnostics, safeParse } from "./sourceFindings";
 import { deprecatedUsesElsewhere } from "./deprecatedElsewhere";
 import { DiagnosticRules } from "./diagnosticRules";
 import { suppress } from "./diagnosticSuppressions";
-import { parse } from "../parser";
 import { readClientFeatures } from "../clientFeatures";
 import type { WorkspaceIndex } from "./workspaceIndex";
 import { logError, logInfo, ErrorCategory } from "../util/errorLog.js";
@@ -148,11 +146,9 @@ export class DiagnosticManager {
     // Merged with Pike's last ones, which are not cleared while a run is pending or skipped.
     try {
       const source = doc.getText();
-      const tree = parse(source, uri);
+      const { tree, diagnostics: parseDiags, lines } = safeParse(this.connection, source, uri);
       if (!this.disposed) {
-        const lines = source.split('\n');
-        const parseDiags = getParseDiagnostics(tree);
-        const merged = mergeWithPreview(this.strictTypesPreview, this.pikeCache.get(uri), parseDiags, tree, [], lines, uriToPath(uri), uri);
+        const merged = mergeWithPreview(this.strictTypesPreview, this.pikeCache.get(uri), parseDiags, tree ?? undefined, [], lines, uriToPath(uri), uri);
         this.connection.sendDiagnostics({
           uri,
           diagnostics: publishable(uri, suppress(merged, uri, source, "nobody"), this.publishing),
@@ -165,7 +161,7 @@ export class DiagnosticManager {
         this.disposed = true;
         return;
       }
-      // Parse failure — log but don't crash the manager
+      // Log but don't crash the manager
       logError(this.connection, ErrorCategory.Parse, `diagnosticManager.publishParseDiags(${uri})`, err);
     }
 

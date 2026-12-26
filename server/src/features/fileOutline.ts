@@ -9,7 +9,7 @@
 import type { Declaration, SymbolTable } from "./symbolTable";
 import { buildSymbolTable } from "./symbolTable";
 import { outlineText } from "./outlineText";
-import { parse } from "../parser";
+import { parseUnopened } from "../parser";
 import { normalizeUri, uriToPath } from "../util/uri";
 import { readSource } from "../util/sourceDecoder";
 
@@ -48,7 +48,7 @@ export class FileOutlines {
     }
     const text = await outline.text;
     if (text === null || (name !== undefined && !mentions(text, name))) return null;
-    outline.table ??= Promise.resolve(buildOutline(key, text));
+    outline.table ??= buildOutline(key, text);
     return await outline.table;
   }
 
@@ -67,9 +67,10 @@ async function readOutline(uri: string): Promise<string | null> {
   }
 }
 
-function buildOutline(uri: string, text: string): SymbolTable {
-  // Parsed without a URI: the tree cache is for documents being edited.
-  const tree = parse(text);
+/** Null, as for a file that cannot be read, when the parser refuses it. */
+async function buildOutline(uri: string, text: string): Promise<SymbolTable | null> {
+  const tree = parseUnopened(text, uri);
+  if (!tree) return null;
   try {
     const table = buildSymbolTable(tree, uri, 0, { declarationsOnly: true }, text);
     for (const decl of table.declarations) homes.set(decl, uri);
@@ -80,7 +81,7 @@ function buildOutline(uri: string, text: string): SymbolTable {
 }
 
 /** Does `name` stand in `text` as a word of its own, unlike `sprintf` in `_sprintf`? */
-function mentions(text: string, name: string): boolean {
+export function mentions(text: string, name: string): boolean {
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
     if (!/\w/.test(text[at - 1] ?? "") && !/\w/.test(text[at + name.length] ?? "")) return true;
   }

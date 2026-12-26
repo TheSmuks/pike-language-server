@@ -18,7 +18,7 @@ import { getCompletions } from "./completion";
 import type { AskCompiler } from "./completion-compiler";
 import { findIdentifierPrefixRange } from "./completion-items";
 import { deprecatedFieldsRead, entryDeprecatedBy } from "./deprecation";
-import { parse, withBorrowedTree } from "../parser";
+import { parse, UnreadableText, withBorrowedTree } from "../parser";
 import { logError, ErrorCategory } from "../util/errorLog.js";
 
 /**
@@ -167,6 +167,7 @@ async function handleCompletion(
       return result;
     });
   } catch (err) {
+    if (err instanceof UnreadableText) throw err;
     logError(connection, ErrorCategory.Diagnostics, "navigationHandler.handleCompletion", err);
     return { isIncomplete: false, items: [] };
   }

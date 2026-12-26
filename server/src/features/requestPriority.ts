@@ -10,9 +10,9 @@
  * index waits for the edits sent before it, whichever document they were in.
  */
 
-import type { Connection } from "vscode-languageserver/node";
+import { LSPErrorCodes, ResponseError, type Connection } from "vscode-languageserver/node";
 import type { ServerContext } from "../serverContext";
-import { initParser, isParserReady } from "../parser";
+import { initParser, isParserReady, UnreadableText } from "../parser";
 
 /**
  * Event-loop turns from a message waiting in the pipe to its answer written:
@@ -83,6 +83,16 @@ const SYNTAX_ONLY: ReadonlySet<unknown> = new Set([
   "onDocumentFormatting", "onDocumentRangeFormatting", "onDocumentOnTypeFormatting",
 ]);
 
+/** What a user asks for by name, and then waits for. An editor asks for the rest by itself, and would show each error. */
+const SAYS_WHY: ReadonlySet<unknown> = new Set(["onPrepareRename", "onRenameRequest", "onExecuteCommand"]);
+
+/** The answer about a file that the parser refuses: none. A diagnostic in the file says so too. */
+function refusalOr(error: unknown, saysWhy: boolean): null {
+  if (!(error instanceof UnreadableText)) throw error;
+  if (saysWhy) throw new ResponseError(LSPErrorCodes.RequestFailed, error.message);
+  return null;
+}
+
 /**
  * The same connection, except that every handler registered through it is in
  * `requestsRunning` from its call until its answer is ready, and starts only
@@ -94,23 +104,25 @@ export function trackRequests(
   ctx: Pick<ServerContext, "requestsRunning" | "editsInFlight" | "foldersChanging">,
 ): Connection {
   const running = ctx.requestsRunning;
-  const run = (handler: Handler, args: Parameters<Handler>, isSyntaxOnly: boolean): unknown => {
+  const run = (handler: Handler, args: Parameters<Handler>, name: unknown): unknown => {
+    const isSyntaxOnly = SYNTAX_ONLY.has(name);
     const start = (): unknown => {
       const waits = !isSyntaxOnly && ctx.editsInFlight.size > 0;
       return waits ? waitForEdits(ctx).then(() => handler(...args)) : handler(...args);
     };
     // Without a parser the handler still runs: it says better than we can what it lacks.
-    const answer = Promise.resolve(isParserReady() ? start() : initParser().then(start, start));
+    const answer = (isParserReady() ? new Promise(resolve => { resolve(start()); }) : initParser().then(start, start))
+      .catch((error: unknown) => refusalOr(error, SAYS_WHY.has(name)));
     running.add(answer);
     const forget = (): void => { running.delete(answer); };
     answer.then(forget, forget);
     return answer;
   };
-  const tracked = (handler: Handler, isSyntaxOnly: boolean): Handler => (...args) => {
+  const tracked = (handler: Handler, name: unknown): Handler => (...args) => {
     // The user sees the new folders already. Not counted as running meanwhile:
     // the indexing that it waits for gives way to what is.
-    if (ctx.foldersChanging && !isSyntaxOnly) return ctx.foldersChanging.then(() => run(handler, args, isSyntaxOnly));
-    return run(handler, args, isSyntaxOnly);
+    if (ctx.foldersChanging && !SYNTAX_ONLY.has(name)) return ctx.foldersChanging.then(() => run(handler, args, name));
+    return run(handler, args, name);
   };
   return new Proxy(connection, {
     get(target, property) {
@@ -122,8 +134,7 @@ export function trackRequests(
       return (...args: unknown[]) => {
         const handler = args.pop();
         if (typeof handler !== "function") return member.call(target, ...args, handler);
-        const isSyntaxOnly = SYNTAX_ONLY.has(args[0] ?? property);
-        return member.call(target, ...args, tracked(handler as Handler, isSyntaxOnly));
+        return member.call(target, ...args, tracked(handler as Handler, args[0] ?? property));
       };
     },
   });

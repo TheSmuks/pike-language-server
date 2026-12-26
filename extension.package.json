@@ -344,7 +344,7 @@
               "bad-splice", "callback-type-mismatch", "case-not-constant", "case-type-mismatch", "compilation-failed", "compile-timeout",
               "constant-evaluation-failed", "cyclic-dependency", "deprecated", "deprecated-keyword", "diagnostics-pending",
               "division-by-zero", "dots-mismatch", "duplicate-case", "duplicate-definition", "else-without-if",
-              "empty-character-constant", "final-redefined", "foreach-maybe-array", "foreach-type-mismatch", "illegal-character",
+              "empty-character-constant", "file-not-parsed", "final-redefined", "foreach-maybe-array", "foreach-type-mismatch", "illegal-character",
               "illegal-index", "illegal-lvalue", "illegal-redefinition", "include-not-found", "index-not-in-module",
               "indexing-mixed", "invalid-digits", "invalid-range", "invalid-soft-cast", "macro-arguments",
               "malformed-directive", "malformed-macro-definition", "merge-conflict", "message-directive", "missing-accessor",

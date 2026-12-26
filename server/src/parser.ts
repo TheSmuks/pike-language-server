@@ -7,10 +7,11 @@
 // 1,199 Roxen and Pike library files. An answer must depend on the text, not
 // on how it was typed (ADR 0042).
 
-import { Parser, Tree, Language } from 'web-tree-sitter';
+import { Language, type Tree } from 'web-tree-sitter';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { getEmbeddedAssets } from './embeddedAssets';
+import { initRuntime, parseWithinLimits, UnreadableText, useLanguage, type Parsed } from './parserRuntime';
 import { LRUCache } from './util/lruCache';
 import { startSpan, stopSpan, bump, measureSync, measureAsync } from './features/profiler';
 
@@ -18,7 +19,6 @@ import { startSpan, stopSpan, bump, measureSync, measureAsync } from './features
 // Parser singleton
 // ---------------------------------------------------------------------------
 
-let parserInstance: Parser | null = null;
 let language: Language | null = null;
 let initPromise: Promise<void> | null = null;
 let parserReady = false;
@@ -44,19 +44,12 @@ async function doInit(wasmPath?: string): Promise<void> {
   await measureAsync("parserInit", async () => {
     const embedded = getEmbeddedAssets();
 
-    // In the compiled binary there is no .wasm on disk: hand emscripten the
-    // bytes directly, or it aborts with ENOENT trying to locate its own
-    // runtime. Elsewhere `embedded` is empty and web-tree-sitter loads it
-    // from disk as usual.
-    await Parser.init(
-      embedded.runtimeWasm ? { wasmBinary: embedded.runtimeWasm } : undefined,
-    );
-    const parser = new Parser();
+    // In the compiled binary there is no .wasm on disk, so its bytes are at hand.
+    await initRuntime(embedded.runtimeWasm);
 
     if (embedded.grammarWasm) {
       language = await Language.load(embedded.grammarWasm);
-      parser.setLanguage(language);
-      parserInstance = parser;
+      useLanguage(language);
       parserReady = true;
       return;
     }
@@ -75,23 +68,18 @@ async function doInit(wasmPath?: string): Promise<void> {
       resolve(thisDir, '..', 'tree-sitter-pike.wasm'),
       resolve(thisDir, '..', '..', 'tree-sitter-pike.wasm'),
     ];
-    let loaded = false;
     for (const candidate of candidates) {
       try {
         language = await Language.load(candidate);
-        loaded = true;
         break;
       } catch {
         // Try next location
       }
     }
-    if (!loaded) {
+    if (!language) {
       throw new Error(`tree-sitter-pike.wasm not found. Searched: ${candidates.join(', ')}`);
     }
-    parser.setLanguage(language);
-    // Only assign parserInstance after language is fully loaded so parse() callers
-    // always see a fully-initialized parser.
-    parserInstance = parser;
+    useLanguage(language);
     parserReady = true;
   });
 }
@@ -100,8 +88,7 @@ async function doInit(wasmPath?: string): Promise<void> {
 // Tree cache — LRUCache with memory ceiling
 // ---------------------------------------------------------------------------
 
-interface TreeEntry {
-  tree: Tree;
+interface TreeEntry extends Parsed {
   source: string;
 }
 
@@ -128,6 +115,40 @@ const treeCache = new LRUCache<TreeEntry>({
   onEvict(_key, entry) { entry.tree.delete(); },
 });
 
+/**
+ * The last texts that were refused, because each request asks for the same one
+ * again, and refusing takes as long as the limit allows.
+ */
+const refused: { source: string; refusal: UnreadableText }[] = [];
+const REFUSED_MAX = 8;
+/** Files whose last text was refused. Bounded by the files of the workspace, and only those that no real code is like. */
+const unreadable = new Set<string>();
+
+function parseOrRefuse(source: string, uri: string): Parsed {
+  try {
+    const parsed = parseUnlessKnown(source, uri);
+    unreadable.delete(uri);
+    return parsed;
+  } catch (error) {
+    if (uri && error instanceof UnreadableText) unreadable.add(uri);
+    throw error;
+  }
+}
+
+function parseUnlessKnown(source: string, uri: string): Parsed {
+  const known = refused.find(each => each.source === source);
+  if (known) throw known.refusal;
+  try {
+    return parseWithinLimits(source, uri);
+  } catch (error) {
+    if (error instanceof UnreadableText) {
+      refused.unshift({ source, refusal: error });
+      refused.length = Math.min(refused.length, REFUSED_MAX);
+    }
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -146,11 +167,13 @@ export function isParserReady(): boolean {
  *
  * With a `uri` the tree goes into the cache, which owns and frees it. Without
  * one it belongs to the caller, who must delete it.
+ *
+ * Throws an `UnreadableText` for a text that would hold the server for seconds.
  */
 export function parse(source: string, uri?: string): Tree {
   bump("parseCalls");
   return measureSync("parse", () => {
-    if (!parserInstance) throw new Error('Parser not initialized — call initParser() first');
+    if (!parserReady) throw new Error('Parser not initialized — call initParser() first');
 
     // Many feature handlers (hover, completion, definition, links…) call
     // parse(doc.getText(), uri) on every request, mostly for text that has not
@@ -162,15 +185,41 @@ export function parse(source: string, uri?: string): Tree {
       return cached.tree;
     }
 
-    const tree = parserInstance.parse(source);
-    if (!tree) throw new Error('Parse returned null — is a language set?');
+    const parsed = parseOrRefuse(source, uri ?? "");
 
     if (uri) {
-      treeCache.set(uri, { tree, source });
+      treeCache.set(uri, { ...parsed, source });
     }
 
-    return tree;
+    return parsed.tree;
   });
+}
+
+/**
+ * Parse the text of a file that is not being edited. The tree belongs to the
+ * caller: the cache is for documents, and other files must not push them out.
+ * Null when the parser refuses the text: whoever asked about another file gets
+ * the answer without this one, and `unreadableFiles` names it.
+ */
+export function parseUnopened(source: string, uri: string): Tree | null {
+  if (!parserReady) throw new Error('Parser not initialized — call initParser() first');
+  bump("parseCalls");
+  return unlessUnreadable(() => measureSync("parse", () => parseOrRefuse(source, uri).tree));
+}
+
+/** Null instead of a refusal, for a text without which there is still an answer. */
+export function unlessUnreadable<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof UnreadableText) return null;
+    throw error;
+  }
+}
+
+/** The files that have no tree, so that an answer over all files lacks them. */
+export function unreadableFiles(): readonly string[] {
+  return [...unreadable];
 }
 
 /**
@@ -218,6 +267,11 @@ export function getCachedTree(uri: string): Tree | null {
   return entry?.tree ?? null;
 }
 
+/** Was the document's text so slow to parse that another form of it should not be parsed for one request? */
+export function isSlowToParse(uri: string): boolean {
+  return treeCache.get(uri)?.isSlow === true;
+}
+
 /**
  * Clear all cached trees.  Called on shutdown.
  */
@@ -252,4 +306,4 @@ export function getLanguage(): Language {
 }
 
 export type { Tree } from 'web-tree-sitter';
-export { parserInstance };
+export { UnreadableText };

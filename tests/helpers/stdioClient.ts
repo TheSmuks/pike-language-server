@@ -30,10 +30,13 @@ export interface StdioServerOptions {
   answers?: Record<string, (params: any) => unknown>;
   /** Default: a cache of its own, so no answer comes from another run. */
   cacheHome?: string;
+  /** Another server than this repository's sources: the program and its arguments. */
+  command?: string[];
 }
 
 export interface StdioServer {
   client: MessageConnection;
+  pid: number;
   result: InitializeResult;
   notifications: Message[];
   /** What the server asked the client. */
@@ -42,11 +45,14 @@ export interface StdioServer {
   /** The first notification or request that matches, also one that has arrived already. */
   message(matches: (message: Message) => boolean, timeoutMs?: number): Promise<Message>;
   stop(): Promise<void>;
+  /** For a server that does not answer any more. */
+  kill(): Promise<void>;
 }
 
 export async function startStdioServer(options: StdioServerOptions = {}): Promise<StdioServer> {
   const cacheHome = options.cacheHome ?? mkdtempSync(join(tmpdir(), "stdio-cache-"));
-  const child = spawn("bun", [MAIN, "--stdio"], {
+  const [program, ...programArguments] = options.command ?? ["bun", MAIN, "--stdio"];
+  const child = spawn(program, programArguments, {
     stdio: ["pipe", "pipe", "inherit"],
     env: { ...process.env, XDG_CACHE_HOME: cacheHome },
   });
@@ -60,16 +66,22 @@ export async function startStdioServer(options: StdioServerOptions = {}): Promis
     return options.answers?.[method]?.(params) ?? null;
   });
   client.listen();
-  const result = await client.sendRequest<InitializeResult>("initialize", {
-    processId: null, rootUri: null, capabilities: {}, ...options.initialize,
-  });
+  const result = await Promise.race([
+    client.sendRequest<InitializeResult>("initialize", { processId: null, rootUri: null, capabilities: {}, ...options.initialize }),
+    exited.then(() => { throw new Error("The server ended before it was initialized"); }),
+  ]);
   await client.sendNotification("initialized", {});
   return {
-    client, result, notifications, requests,
+    client, pid: child.pid!, result, notifications, requests,
     open: (uri, text, version = 1) => {
       void client.sendNotification("textDocument/didOpen", { textDocument: { uri, languageId: "pike", version, text } });
     },
     message: (matches, timeoutMs = 15_000) => poll(() => [...notifications, ...requests].find(matches), timeoutMs),
+    kill: async () => {
+      child.kill("SIGKILL");
+      await exited;
+      client.dispose();
+    },
     stop: async () => {
       const timer = setTimeout(() => child.kill("SIGKILL"), STOP_MS_MAX);
       await client.sendRequest("shutdown").catch(() => {});

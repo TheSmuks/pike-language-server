@@ -14,7 +14,7 @@
 import { fileURLToPath } from "node:url";
 import type { Tree } from "web-tree-sitter";
 import type { ServerContext } from "../serverContext";
-import { parse, treeBytes } from "../parser";
+import { parseUnopened, treeBytes } from "../parser";
 import { logUnsupportedCharset } from "../util/errorLog";
 import { readSource } from "../util/sourceDecoder";
 import { hydrateFromCache } from "./cacheHydrate";
@@ -200,9 +200,8 @@ async function readDependency(walk: Walk, uri: string): Promise<FoundFile | null
     return { content, tree: null, dependencies: { all: dependencies, includes: dependencies } };
   }
 
-  // Parsed without a URI: the tree cache is for documents being edited, and
-  // one closure used to push them all out of it.
-  const tree = parse(content);
+  const tree = parseUnopened(content, uri);
+  if (!tree) return null;
   try {
     return { content, tree, dependencies: await ctx.index.resolveTreeDependencies(tree, uri) };
   } catch (err) {
@@ -230,7 +229,8 @@ async function buildFoundFile(walk: Walk, uri: string, file: FoundFile): Promise
   await walk.pause();
   if (isDone()) return;
   if (!file.tree) {
-    file.tree = parse(file.content);
+    file.tree = parseUnopened(file.content, uri);
+    if (!file.tree) return;
     await walk.pause();
     if (isDone()) return;
   }

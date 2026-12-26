@@ -477,6 +477,7 @@
               "duplicate-definition",
               "else-without-if",
               "empty-character-constant",
+              "file-not-parsed",
               "final-redefined",
               "foreach-maybe-array",
               "foreach-type-mismatch",

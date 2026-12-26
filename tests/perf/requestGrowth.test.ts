@@ -114,7 +114,7 @@ test("a second request is answered while a long one runs", async () => {
   // Each variable is given one of two others, and flow looks at every mention of each.
   const names = Array.from({ length: 63 }, (_, index) => `v${index + 1}`);
   const declared = names.map((name, index) => `  object ${name} = ${index < 31 ? `v${2 * index + 2} || v${2 * index + 3}` : "x"};\n`).reverse().join("");
-  const place = await open(within(`${declared}${`  g(${names.join(", ")});\n`.repeat(300)}  v1->§bark();`));
+  const place = await open(within(`${declared}${`  g(${names.join(", ")});\n`.repeat(200)}  v1->§bark();`));
   const other = await open("int v§alue = 1;\n");
   await settle();
   const answered: string[] = [];

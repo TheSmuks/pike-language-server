@@ -126,7 +126,7 @@ export const COMPILER_CODES: Readonly<Record<string, RegExp>> = {
 /** What the server itself says: its lint rules and its notices. */
 export const SERVER_CODES = [
   "unused-parameter", "unreachable-code", "missing-return",
-  "roxen-name", "too-many-problems", "diagnostics-pending", "compile-timeout", "unused-suppression",
+  "roxen-name", "too-many-problems", "diagnostics-pending", "compile-timeout", "file-not-parsed", "unused-suppression",
 ] as const;
 
 /** Messages of no known family. */

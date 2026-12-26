@@ -69,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One file can no longer stop the server for all others** (ADR 0069).
+  - An open `/*` above many comments, or a statement with thousands of chained calls, held every answer for up to 26 s. Such a text is now refused after 2 s of work at most. The file then says `file-not-parsed`, with the reason, and the other files keep their answers. No file of Pike's library or of Roxen 6.1 comes near the limits.
+  - Some 2,500 `#define` lines in a row, or as many calls inside each other, broke the parser for every file until the server was restarted.
+  - Rename is refused, with the name of the file, when a file that the server could not read has the name in it.
 - **Hover on a member of Pike's library shows the signature of its source.** `Stdio.File()->close` had `void close()` for `int close(void|string how)`, and `Standards.ASN1.Types.Integer(4)->value` was a `string`. The documentation below it is the same.
 - **Completion in deeply nested brackets no longer blocks the server.** The time grew with the square of the depth.
 - **A module that is created, renamed or deleted is known to open files at once.** Pike lists a module folder once, so a new `Shapes.pmod` stayed "Undefined identifier" in open files until the server was restarted, and a deleted one stayed defined.

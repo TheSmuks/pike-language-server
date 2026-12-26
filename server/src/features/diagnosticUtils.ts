@@ -110,6 +110,17 @@ export function buildTimeoutDiagnostic(): Diagnostic {
   };
 }
 
+/** Shown when the parser has no tree of the file. `error` is what it threw. */
+export function buildUnparsedDiagnostic(error: unknown): Diagnostic {
+  return {
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+    severity: DiagnosticSeverity.Warning,
+    source: "pike-lsp",
+    code: "file-not-parsed" satisfies ServerCode,
+    message: error instanceof UnreadableText ? error.message : "The parser failed on this file, so the server has no answers for it.",
+  };
+}
+
 import type { PikeDiagnostic } from "./pikeWorker";
 import type { ClientFeatures } from "../clientFeatures";
 import { CandidateFinder } from "./diagnosticCandidates";
@@ -121,7 +132,7 @@ import { CODE_DEPRECATED } from "./lintRules/deprecatedUses";
 import { joinFollowUps, messageElsewhere, pikeMessageText, PREVIEW_SOURCE, relatedAsText, RelatedLines, withFollowUps, type Finding } from "./diagnosticFindings";
 import { compilerCode, withPage, type ServerCode } from "./diagnosticCodes";
 import type { DiagnosticRules } from "./diagnosticRules";
-import type { Tree } from "../parser";
+import { UnreadableText, type Tree } from "../parser";
 
 // ---------------------------------------------------------------------------
 // mergeDiagnostics

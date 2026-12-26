@@ -15,7 +15,7 @@ import { applySettings, effectiveSettings, pikePathOverrides } from "./applySett
 import { uriToPath } from "./util/uri";
 import { foldersNowhere, initialFolders, searchedFolders, type WorkspaceRoot } from "./util/workspaceFolders";
 import type { Tree } from "web-tree-sitter";
-import { parse, withBorrowedTree } from "./parser";
+import { parseUnopened, withBorrowedTree } from "./parser";
 import { WorkspaceIndex, ModificationSource } from "./features/workspaceIndex";
 import type { FileEntry } from "./features/workspaceTypes";
 import { findWalkedFile, indexIncludedFiles } from "./features/dependencyClosure";
@@ -211,9 +211,8 @@ async function indexFromDisk(ctx: ServerContext, targetUri: string): Promise<Fil
     if (await hydrateFromCache(ctx.index, ctx.index.workspaceRoot, targetUri, content)) {
       return ctx.index.getFile(targetUri) ?? null;
     }
-    // Parsed without a URI: the tree cache is for documents being edited, and
-    // indexing other files must not push them out of it.
-    const tree = parse(content);
+    const tree = parseUnopened(content, targetUri);
+    if (!tree) return null;
     try {
       return await index(tree, content);
     } finally {
