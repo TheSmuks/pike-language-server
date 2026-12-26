@@ -1,6 +1,12 @@
 {
   "missing": {},
   "listsDiffer": {
+    "linked-below-root/w/main.pike:1:31": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:45",
+    "linked-below-root/w/main.pike:1:31 first": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:45",
+    "linked-below-root/w/main.pike:1:31 later": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:45",
+    "linked-below-root/w/main.pike:1:45": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:31",
+    "linked-below-root/w/main.pike:1:45 first": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:31",
+    "linked-below-root/w/main.pike:1:45 later": "only in definition: outside/Dog.pike:1:1 outside/kid.pike:1:1; only in references: w/main.pike:1:31",
     "two-folders/ws/use_beta.pike:19:17": "only in definition: ws/Net.pmod/Client.pmod:1:1; only in references: -",
     "two-folders/ws/use_beta.pike:19:17 first": "only in definition: ws/Net.pmod/Client.pmod:1:1; only in references: -",
     "two-folders/ws/use_beta.pike:19:17 later": "only in definition: ws/Net.pmod/Client.pmod:1:1; only in references: -",

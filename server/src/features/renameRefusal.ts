@@ -40,7 +40,7 @@ export const DOUBTS: Record<Doubt, string> = {
   shared: "it can also reach a member of another class",
   string: "it is written in a string",
   header: "a header can use names of the file that includes it",
-  path: "nothing declares it, and an inherit or import there leads nowhere",
+  path: "nothing declares it, and an inherit, import or include there leads nowhere",
   undeclared: "nothing the server finds declares it, and a program with another module path can find the file",
   link: "it leads to a symbolic link to the file, or to the file that the link leads to",
   macro: "it is written in or for a macro, and what it names depends on that",

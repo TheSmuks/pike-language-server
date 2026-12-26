@@ -18,6 +18,8 @@ import { accessedMembers } from "./accessTarget";
 import {
   aliasDeclaration, ownDefinitionAt, qualifiedProgram, targetInTable, type Located,
 } from "./crossFileDefinition";
+import { includedHeaders } from "./includedName";
+import { leadsNowhere } from "./macroIncludes";
 import { ExpressionTyper } from "./expressionType";
 import { registeredGlobal } from "./globalNames";
 import { isLibraryFile } from "./libraryFiles";
@@ -57,7 +59,7 @@ export type Doubt =
   | "header"
   /** Written in a macro; what it names is decided where that expands. */
   | "macro"
-  /** Nothing declares the name, in a file with an inherit or import that leads nowhere. */
+  /** Nothing declares the name, in a file with an inherit, import or include that leads nowhere. */
   | "path"
   /** Nothing declares the name, and what is asked about is a file, which a program started with another module path finds. */
   | "undeclared"
@@ -415,13 +417,20 @@ function isMacroOf(family: ReadonlySet<string>, { table, uri }: SourceFile, { na
     decl.kind === "macro" && family.has(keyOf({ uri: decl.sourceUri ?? uri, decl })));
 }
 
-/** Does an inherit or import around the place lead nowhere? The name can be from there. */
+const NAMES_OF_PROGRAMS: ReadonlySet<string> = new Set(["constant", "typedef"]);
+
+/** Does an inherit, import or include around the place lead nowhere? The name can be from there. */
 async function isBesideUnknownPath({ ctx }: Query, file: SourceFile, ref: Reference): Promise<boolean> {
   const programs: ResolvedPrograms = new Map();
   const place = placeOfReference(file.table, file.uri, ref);
   const around = new Set(scopeChain(file.table, place.scopeId).map(({ id }) => id));
+  const texts = [file, ...await includedHeaders(ctx, file.table, file.uri)];
+  if (texts.some(({ table }) => pathDeclarations(table).some(leadsNowhere))) return true;
   for (const path of await programPaths(ctx, file)) {
-    if (!around.has(path.scopeId) || await resolveInheritedProgram(ctx, file, path, programs)) continue;
+    if (!around.has(path.scopeId)) continue;
+    // A constant is here when its value does not say which program it is: `constant Base = old ? One : Two;`.
+    const program = await resolveInheritedProgram(ctx, file, path, programs);
+    if (program && !NAMES_OF_PROGRAMS.has(program.decl.kind)) continue;
     // A class written in C has no source: `inherit Stdio.Port`.
     const module = await bindName(ctx, place, path.decl.name.split(".")[0]);
     if (module?.kind !== "file" || !isLibraryFile(ctx, module.uri)) return true;
