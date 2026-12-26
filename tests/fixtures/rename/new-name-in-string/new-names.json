@@ -1,0 +1,7 @@
+[
+  { "at": "main.pike:1:20", "to": "stop" },
+  { "at": "main.pike:1:46", "to": "stop" },
+  { "at": "main.pike:1:20", "to": "pause" },
+  { "at": "main.pike:1:20", "to": "begin" },
+  { "at": "plugged.pike:2:5", "to": "resume" }
+]

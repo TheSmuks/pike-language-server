@@ -1,0 +1,10 @@
+[
+  { "at": "main.pike:1:5", "to": "tool" },
+  { "at": "main.pike:1:5", "to": "spare" },
+  { "at": "main.pike:2:5", "to": "tool" },
+  { "at": "Kit.pmod:1:5", "to": "other" },
+  { "at": "Kit.pmod:1:5", "to": "in_block" },
+  { "at": "Kit.pmod:1:5", "to": "main" },
+  { "at": "Kit.pmod:1:5", "to": "open" },
+  { "at": "Kit.pmod:2:5", "to": "other" }
+]
