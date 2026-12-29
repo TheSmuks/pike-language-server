@@ -16,7 +16,6 @@ daily run reports issues that were closed by hand
 - Names bind to imports and classes in an inactive `#if` branch: [#324](https://github.com/TheSmuks/pike-language-server/issues/324)
 - A macro in the path of an `import` or `inherit` (`#define A X`, `import A;`) is not expanded: [#269](https://github.com/TheSmuks/pike-language-server/issues/269)
 - `inherit Dir;` of a directory module gives the names of its `module.pmod`, which Pike rejects: [#271](https://github.com/TheSmuks/pike-language-server/issues/271)
-- Go to Definition opens a `private` member through `->`, which Pike does not reach: [#310](https://github.com/TheSmuks/pike-language-server/issues/310)
 - References on a function that Roxen registers under another name (`roxen_perror`, used as `werror`) leave those uses out: [#316](https://github.com/TheSmuks/pike-language-server/issues/316)
 - Renaming a file says nothing of a program that finds it by a name from a list of the folder (`registry["dog"]` filled from `get_dir()`), by a part of its name (`"plug_" + n`), or through an inherited `write()` of its own: [#409](https://github.com/TheSmuks/pike-language-server/issues/409)
 - Names in an `#elif` condition have no hover, definition or references: [tree-sitter-pike#29](https://github.com/TheSmuks/tree-sitter-pike/issues/29)

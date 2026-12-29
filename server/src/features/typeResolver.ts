@@ -12,6 +12,7 @@
  */
 
 import { liveSymbolTable } from "./liveSymbolTable";
+import { isIndexable } from "./memberVisibility";
 import { PRIMITIVE_TYPES, resolveTypeName } from "./symbolTable";
 import type { Declaration, Reference, Scope, SymbolTable } from "./symbolTable";
 import { containsRange } from "./scopeBuilder";
@@ -202,8 +203,9 @@ function findMemberInClassOrInherited(
   classDecl: Declaration,
   table: SymbolTable,
 ): Declaration | null {
-  return findMemberInClass(memberName, classDecl, table)
+  const member = findMemberInClass(memberName, classDecl, table)
     ?? findMemberInInheritedScopes(memberName, classDecl, table);
+  return member && isIndexable(member) ? member : null;
 }
 
 /**

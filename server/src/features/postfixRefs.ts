@@ -16,6 +16,7 @@ import type { BuildState, Declaration, Scope } from './symbolTable';
 import { PRIMITIVE_TYPES } from './symbolTable';
 import { toLoc, resolveTypeName } from './scope-helpers';
 import { elementTypeOf } from './typeResolver';
+import { isIndexable } from './memberVisibility';
 import {
   resolveName,
   findDeclInScope,
@@ -195,7 +196,8 @@ function findMemberInClassScope(
     if (scope.range.start.line >= typeClassDecl.range.start.line &&
         scope.range.start.line <= typeClassDecl.range.end.line) {
       const match = findDeclInScope(memberName, scope.id, state);
-      if (match !== null) return { resolvesTo: match, confidence: 'high' };
+      const member = match === null ? undefined : state.declMap.get(match);
+      if (member && isIndexable(member)) return { resolvesTo: member.id, confidence: 'high' };
     }
   }
   return { resolvesTo: null, confidence: 'low' };

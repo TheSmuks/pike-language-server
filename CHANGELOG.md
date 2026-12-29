@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Go to Definition respects private and protected members** (#310). On `a->hid` and `this->hid` it no longer opens a private `hid` that Pike cannot reach. The bare name `hid` inside its class still opens the declaration.
+
 ## [0.11.1] — 2026-12-26
 
 ### Fixed

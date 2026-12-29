@@ -98,6 +98,7 @@ function mergeIncludedDeclarations(
       range: remote.range,
       scopeId: program.id,
       declaredType: remote.declaredType,
+      modifiers: remote.modifiers,
       assignedType: remote.assignedType,
       functionLike: remote.functionLike,
       ...(remote.isPrototype ? { isPrototype: true } : {}),

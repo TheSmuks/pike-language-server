@@ -14,12 +14,13 @@
 
 import type { Declaration, Location, Reference, Scope, SymbolTable } from "./symbolTable";
 import {
-  findInheritableInclude, inheritedProgramScope, resolveUnresolvedReference,
+  inheritedProgramScope, resolveUnresolvedReference,
   type ProgramSearch, type ResolutionContext, type ResolvedPrograms,
 } from "./workspaceResolution";
 import { resolveGlobalName } from "./globalNames";
 import { synthesizeFileClassDecl } from "./inheritedClassTarget";
 import { liveSymbolTable } from "./liveSymbolTable";
+import { isIndexable } from "./memberVisibility";
 import { isDeclaredAt } from "./localVisibility";
 import { findInIncludes, PATH_KINDS } from "./includedName";
 import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
@@ -222,24 +223,23 @@ export async function memberOf(
   ctx: ResolutionContext, entity: Entity, name: string, programs: ResolvedPrograms = new Map(),
 ): Promise<Entity | null> {
   const program = await programScope(ctx, entity);
-  let hidden: Declaration | null = null;
   if (program) {
     const { table, uri, scope } = program;
+    // A hidden declaration still hides an inherited member of the same name.
     const own = memberDeclaration(table, scope, name);
-    const isHidden = own?.modifiers?.some(m => m === "protected" || m === "private") ?? false;
-    if (own && !isHidden) return await entityOf(ctx, uri, own);
-    hidden = own;
-    const included = own ? null : await findInheritableInclude(ctx, table, scope, uri, name);
-    if (included) return await entityOf(ctx, included.uri, included.decl);
-    const inherited = own ? null : await inheritedMember(ctx, table, uri, { scope }, name, programs);
-    if (inherited) return inherited;
+    const included = own ? null : await findInIncludes(ctx, table, uri, name, [scope]);
+    const local = own ?? (included?.decl.kind === "macro" ? null : included?.decl);
+    if (local) {
+      if (isIndexable(local)) return await entityOf(ctx, included?.uri ?? uri, local);
+    } else {
+      const inherited = await inheritedMember(ctx, table, uri, { scope }, name, programs);
+      if (inherited && (inherited.kind === "file" || isIndexable(inherited.decl))) return inherited;
+    }
   }
   // A directory module also has the files beside its module.pmod, and
   // `RXML.PXml` is PXml.pike although module.pmod has a protected PXml.
   const submodule = entity.kind === "file" ? await submodulesOf(ctx)(entity.uri, name) : null;
-  if (submodule) return fileEntity(submodule);
-  // Indexing cannot reach a protected member, but it is what the code means.
-  return program && hidden ? await entityOf(ctx, program.uri, hidden) : null;
+  return submodule ? fileEntity(submodule) : null;
 }
 
 /** A macro or header name is text in the file, not a member of its program. */
